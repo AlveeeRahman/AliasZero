@@ -13,5 +13,6 @@ Changes that matter to someone running AliasZero. The first tagged release will 
 - Optional PGP/MIME encryption of forwards to your key, and of replies to customers who publish a key through WKD.
 - The Worker marks any copy that skipped the relay with `X-AliasZero-Fallback`, and `ALIASZERO_FALLBACK=off` refuses instead.
 - New commands: `doctor`, `init`, `threads`, `revoke`, `reopen`, `revoke-customer` and `wkd`, plus a one-command installer.
+- A Go client (`clients/go`, standard library only) with a ready `net/http` contact-form handler and an example form.
 - TypeScript and Python clients for contact forms, with React, Node and Django examples.
 - Release builds with checksums and signed build provenance, pinned workflows, Dependabot, CodeQL and Go fuzz targets.

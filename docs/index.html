@@ -78,6 +78,7 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
   <div class="links">
     <a href="#how">How it works</a>
     <a href="#security">Security</a>
+    <a href="#stack">Your stack</a>
     <a href="#install">Install</a>
     <a href="#faq">Questions</a>
     <a href="https://github.com/AlveeeRahman/AliasZero">GitHub</a>
@@ -91,6 +92,7 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
   </picture>
   <h1>Answer support mail from your own mailbox</h1>
   <p class="tag">Mail to support@yourdomain reaches your Gmail, Proton, Outlook or iCloud inbox. You press Reply as usual, and the customer gets the answer from support@, in the same thread. Your personal address never reaches them.</p>
+  <p class="tag"><b>In beta.</b> Point a test address at it first, and <a href="https://github.com/AlveeeRahman/AliasZero/issues">open an issue</a> when something looks off.</p>
   <div class="ctas">
     <a class="cta primary" href="#install">Install</a>
     <a class="cta" href="https://github.com/AlveeeRahman/AliasZero">View on GitHub</a>
@@ -106,6 +108,7 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
     <div class="card"><h3>Nothing names you</h3><p>Every outgoing message is rebuilt, and your address is removed from headers, quotes and signatures.</p></div>
     <div class="card"><h3>Mail keeps flowing</h3><p>DNS, DMARC and key lookups only warn. If the server is down, the Worker still forwards customer mail to you, marked so you know.</p></div>
     <div class="card"><h3>Optional PGP</h3><p>Forwards can be encrypted to your key, and replies to customers who publish one.</p></div>
+    <div class="card"><h3>Any backend</h3><p>Contact forms from Go, Node, Bun, Deno, Python or Django, with a React example. The secret stays on your server.</p></div>
     <div class="card"><h3>No dashboard</h3><p>Conversations are listed, closed and reopened from the command line over SSH, so there's no extra login on the internet.</p></div>
   </div>
 </section>
@@ -137,6 +140,21 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
   <p>The defences are mapped to MITRE ATT&amp;CK and D3FEND in the <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/SECURITY_MODEL.md">security model</a>. <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/SECURITY.md">SECURITY.md</a> says what AliasZero does and does not protect, and how to report a problem privately.</p>
 </section>
 
+<section id="stack">
+  <h2>Works with your stack</h2>
+  <p>The server takes one signed HTTP call, <code>POST /inbound</code>. The clients make that call from your backend, so a contact form on your site reaches you like any other support mail.</p>
+  <ul>
+    <li><b>Go:</b> <code>clients/go</code>, standard library only, with a ready <code>net/http</code> handler and an example form.</li>
+    <li><b>JavaScript and TypeScript:</b> <code>clients/js</code> for Node, Bun, Deno and edge runtimes, with a browser entry that holds no secret, and a Node and Express example.</li>
+    <li><b>React:</b> a contact form built on Meta's Astryx design system.</li>
+    <li><b>Python and Django:</b> <code>clients/python</code> and a Django app.</li>
+    <li><b>Anything else:</b> sign one POST yourself, as <code>api/openapi.yaml</code> describes.</li>
+  </ul>
+  <p>Every client checks the same signature test vector and answers with the same JSON, and CI runs each one against a real dev server.</p>
+  <figure class="fig"><img src="images/workflow/contact-forms.png" width="3000" height="3180" loading="lazy" alt="Your website, any language. A visitor's form goes to your backend in Go, Node, Python or Django, which calls the AliasZero client. The client checks the fields, builds the mail and sends a signed HTTPS post to the relay, which sends it to your mailbox over SMTP with TLS. Clients exist for Go, JavaScript, React, Python and Django, and any other language can sign the call per api/openapi.yaml."></figure>
+  <p>The <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/clients/README.md">clients guide</a> shows each one.</p>
+</section>
+
 <section id="install">
   <h2>Install</h2>
   <p>You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and an SMTP provider that has verified your domain. Resend's free plan works.</p>
@@ -165,6 +183,7 @@ aliaszero wkd ADDRESS              show the PGP key an address publishes, if any
   <details><summary>Can someone who knows the reply address write as me?</summary><p>No. A reply address only lets a message out when it comes from one of your mailboxes with that mailbox's own valid DKIM signature. A forged From fails, a second From is refused, and a signed reply copied into another conversation is refused too.</p></details>
   <details><summary>Does my address leak somewhere anyway?</summary><p>Not through the headers. The outgoing message is rebuilt, and every header that could name you is dropped. Not through the quoted text either, because your owner addresses are replaced with the support address by default. What you type yourself, like your name or a phone number in your signature, goes out as written.</p></details>
   <details><summary>What happens when my server is down?</summary><p>Customer mail still reaches you, straight from the Worker, with a header that says the relay was skipped. A reply sent while it is down bounces back to you so you can send it again. If privacy matters more than uptime, one setting makes the Worker refuse instead, so the sender's server retries later.</p></details>
+  <details><summary>My website is written in Go. Can it use AliasZero?</summary><p>Yes. <code>clients/go</code> is its own Go module with no dependencies outside the standard library. Its <code>ContactHandler</code> gives you a ready endpoint for a contact form.</p></details>
   <details><summary>Where does my customers' data go?</summary><p>Into one SQLite file on your own server, with addresses and names sealed. No message bodies or subjects are stored, and conversations are deleted after 180 days without activity.</p></details>
 </section>
 

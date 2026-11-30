@@ -214,8 +214,37 @@ def install_deploy(out):
     c.save(out)
 
 
+def contact_forms(out):
+    c = Canvas(1060, "Your website, any language",
+               "A contact form reaches you like any other support mail.\n"
+               "The secret stays on your server, never in the page.")
+    lx, lw = 40, 440
+    c.label(lx, 196, "What happens to one message", fill=INK, size=23, weight="semi")
+    column(c, lx, lw, 240,
+           [("Visitor's browser", ["fills in your form"]),
+            ("Your backend", ["Go, Node, Python or Django"]),
+            ("AliasZero client", ["checks fields, builds the mail"]),
+            ("AliasZero relay", ["POST /inbound, HMAC checked"]),
+            ("Your mailbox", ["from \"Jane via Support\""])],
+           ["JSON or form post", "called in your code", "signed HTTPS post", "SMTP over TLS"],
+           2, box_h=100, gap=58)
+    rx, rw = 520, 440
+    c.zone(rx, 196, rw, 744, "One signed call")
+    y = 252
+    for title, line in [("Go", "clients/go, a net/http handler"),
+                        ("JavaScript", "TypeScript for Node, Bun, Deno"),
+                        ("React", "a form on Meta's Astryx"),
+                        ("Python and Django", "a client and a Django app"),
+                        ("Any other language", "sign it per api/openapi.yaml")]:
+        c.box(rx + 20, y, rw - 40, 116, title, [line])
+        y += 136
+    c.label(40, 1000, "Every client signs the same way and gets the same JSON answers.", size=21)
+    c.save(out)
+
+
 if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))
     reply_flow(os.path.join(here, "reply-flow.png"))
     security_model(os.path.join(here, "trust-boundaries.png"))
     install_deploy(os.path.join(here, "install-deploy.png"))
+    contact_forms(os.path.join(here, "contact-forms.png"))

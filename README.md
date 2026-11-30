@@ -6,8 +6,12 @@
 </p>
 
 <p align="center">
+<img src="https://img.shields.io/badge/status-beta-orange.svg" alt="Status: beta">
+<a href="https://github.com/AlveeeRahman/AliasZero/actions/workflows/ci.yml"><img src="https://github.com/AlveeeRahman/AliasZero/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+<a href="https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/AliasZero"><img src="https://api.scorecard.dev/projects/github.com/AlveeeRahman/AliasZero/badge" alt="OpenSSF Scorecard"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 <img src="https://img.shields.io/badge/Go-1.26-00ADD8.svg" alt="Go 1.26">
+<img src="https://img.shields.io/badge/clients-Go%20%7C%20TypeScript%20%7C%20Python-lightgrey.svg" alt="Clients for Go, TypeScript and Python">
 <img src="https://img.shields.io/badge/Cloudflare-Email%20Workers-F38020.svg" alt="Cloudflare Email Workers">
 <img src="https://img.shields.io/badge/SMTP-465%20%7C%20587-lightgrey.svg" alt="SMTP on port 465 or 587">
 </p>
@@ -19,6 +23,9 @@ It is a small Go server and a Cloudflare Email Worker. It runs on any Linux host
 Google's help page says Gmail stops supporting "Send as" for outside addresses from January 2027. AliasZero does the same job from any mail app, without that setting.
 
 Licence: MIT. It needs no account with us, no dashboard and no hosted service: you run it, and your mail stays between you, Cloudflare and your SMTP provider.
+
+> [!NOTE]
+> AliasZero is in beta. Every check in `scripts/ci.sh` passes, but it has not yet carried mail for many sites. Point a test address at it first, keep `support@` going straight to your inbox until a test reply comes back right, and [open an issue](https://github.com/AlveeeRahman/AliasZero/issues) when something looks off.
 
 <details>
 <summary><b>Stats for nerds</b> (how a reply is trusted)</summary>
@@ -33,7 +40,16 @@ A reply goes out only when its From address is one of your mailboxes and it carr
 <li><a href="#what-you-get">What you get</a></li>
 <li><a href="#things-people-ask">Things people ask</a></li>
 <li><a href="#how-it-works">How it works</a></li>
-<li><a href="#security">Security</a></li>
+<li><a href="#security-features">Security features</a>
+<ol type="A">
+<li><a href="#openssf-scorecard">OpenSSF Scorecard</a></li>
+</ol>
+</li>
+<li><a href="#works-with-your-stack">Works with your stack</a>
+<ol type="A">
+<li><a href="#how-every-language-gets-the-same-result">How every language gets the same result</a></li>
+</ol>
+</li>
 <li><a href="#install">Install</a>
 <ol type="A">
 <li><a href="#first-run">First run</a></li>
@@ -42,10 +58,9 @@ A reply goes out only when its From address is one of your mailboxes and it carr
 </ol>
 </li>
 <li><a href="#command-line">Command line</a></li>
-<li><a href="#clients-and-contact-forms">Clients and contact forms</a></li>
 <li><a href="#what-it-keeps">What it keeps</a></li>
 <li><a href="#if-something-looks-wrong">If something looks wrong</a></li>
-<li><a href="#limits-in-this-version">Limits in this version</a></li>
+<li><a href="#beta-status-and-limits">Beta status and limits</a></li>
 <li><a href="#repository-layout">Repository layout</a></li>
 <li><a href="#credits-and-licence">Credits and licence</a></li>
 </ol>
@@ -58,7 +73,7 @@ A reply goes out only when its From address is one of your mailboxes and it carr
 - **Mail never stops for an outside check.** DNS, DMARC and key lookups only warn. If the server is down, the Worker still forwards customer mail to you, marked so you know.
 - **Optional PGP.** Forwards can be encrypted to your key, and replies to customers who publish one.
 - **A one-command installer** with a doctor that checks your settings, key, database and DNS records before mail flows.
-- **Clients for contact forms** in TypeScript and Python, with Node, Django and React examples.
+- **Contact forms from any backend.** Clients for Go, TypeScript and Python, with a ready Go handler, a Django app, and Node, Express and React examples.
 - **No web dashboard on purpose.** Conversations are listed, closed and reopened from the command line over SSH.
 
 ## Things people ask
@@ -92,6 +107,20 @@ Customer mail still reaches you, straight from the Worker, with a header that sa
 </details>
 
 <details>
+<summary><b>"My website is written in Go. Can it use AliasZero?"</b></summary>
+
+Yes. `clients/go` is its own Go module with no dependencies outside the standard library. `ContactHandler` gives you a ready `net/http` endpoint for a contact form, and `Client` sends any message you build yourself. See [Works with your stack](#works-with-your-stack).
+
+</details>
+
+<details>
+<summary><b>"What does it cost?"</b></summary>
+
+Nothing from us. Cloudflare Email Routing and Email Workers have free plans, and so does Resend for sending. You pay only for the server you already run it on.
+
+</details>
+
+<details>
 <summary><b>"Where does my customers' data go?"</b></summary>
 
 Into one SQLite file on your own server, with addresses and names sealed. No message bodies or subjects are stored, and conversations are deleted after 180 days without activity.
@@ -109,19 +138,85 @@ Into one SQLite file on your own server, with addresses and names sealed. No mes
 5. It builds a new message from your support address to the customer, threaded onto the messages the customer already has. The body and attachments go through untouched.
 6. The SMTP provider signs it for your domain and sends it. The customer's next message joins the same thread.
 
-## Security
+## Security features
 
-AliasZero makes three promises. Nobody else can send as support, your private address never reaches a customer, and customer data stays private at rest.
-
-- **Identity** comes from aligned DKIM on your reply, with strict header checks so the signature can't vouch for something else.
-- **Privacy** comes from rebuilding every outgoing message and rewriting your address out of quotes and signatures.
-- **Transport** is TLS on every hop, with HMAC-signed posts from the Worker and a replay window.
-- **Storage** is sealed with AES-256-GCM, and logs mask addresses and tokens.
-- **Supply chain** is watched by pinned Actions, Dependabot, CodeQL, Go fuzzing and the OpenSSF Scorecard, and releases carry checksums and signed build provenance.
+AliasZero makes three promises. Nobody else can send as support, your private address never reaches a customer, and customer data stays private at rest. Each line below is something the code does, with the file that does it.
 
 <p align="center"><img src="docs/images/workflow/trust-boundaries.png" width="900" alt="Trust boundaries, as four stacked zones. The internet, where the customer or anyone writes. Cloudflare, with Email Routing doing spam checks and DMARC, and the Email Worker posting to https only. Your server, where the AliasZero relay takes only HMAC-signed, recent posts from Cloudflare, checks headers, removes your address and keeps a sealed database. Your mail accounts, where the SMTP provider takes mail over TLS 1.2 or later and signs for your domain, and your mailbox uses two-step sign-in. Your reply goes back through Cloudflare and needs aligned DKIM and the right conversation."></p>
 
+**Only you can send as support** (`internal/relay`)
+
+- A reply goes out only when its From is one of your owner mailboxes and it carries a valid DKIM signature from that mailbox's own domain.
+- It must have exactly one From and no repeated signed headers, so a second From can't ride on someone else's signature.
+- When your provider signs the To header, the reply must be addressed to this conversation's reply address, so a signed copy can't be moved to another conversation.
+- A reply older than 7 days or dated more than a day ahead is refused, and a reply already sent is never sent twice.
+- Only the `Authentication-Results` header that Cloudflare adds (`mx.cloudflare.net`) is read. Any copy the sender wrote in is ignored.
+
+**Your address stays private** (`internal/relay`)
+
+- The message a customer gets is rebuilt from scratch. Only the MIME headers survive, and threading ids are mapped to ids the customer has already seen.
+- Your owner addresses are replaced with the support address in quotes and signatures. `ALIASZERO_LEAK_POLICY=block` refuses such a reply instead.
+
+**Every hop is checked** (`internal/server`, `workers/inbound`, `internal/smtpout`)
+
+- The Worker signs each post with HMAC-SHA256 over a timestamp, the envelope and a hash of the body. The server accepts it only within 5 minutes and remembers each signature, so a captured post can't be sent again.
+- The Worker posts only to an `https` URL with a secret of 32 characters or more. If the server can't be reached, its fallback copy is marked `X-AliasZero-Fallback`, and `ALIASZERO_FALLBACK=off` refuses instead.
+- Outgoing SMTP needs TLS 1.2 or later. Oversize or malformed posts are refused before the body is read.
+- Per-customer hourly limits and a daily send cap stop floods.
+
+**Stored data is sealed** (`internal/seal`, `internal/store`, `internal/redact`)
+
+- Customer addresses, names and tokens are sealed in SQLite with AES-256-GCM, using keys derived with HKDF, and found again by blind index.
+- No message bodies or subjects are stored, and logs mask addresses and tokens.
+
+**Contact forms are safe by default** (`clients/`)
+
+- The secret never reaches the browser. CI builds the React example and fails if the secret shows up in the bundle.
+- Every client strips line breaks and control characters from names, emails and subjects, so a form can't inject mail headers.
+- Forms carry a hidden honeypot field, and the Go handler refuses posts from other sites unless you list them.
+
+**The code itself is watched** (`.github/`, `scripts/ci.sh`)
+
+- Every GitHub Action is pinned to a commit. Dependabot watches every module and package, and CodeQL and the OpenSSF Scorecard run on every push to `main`.
+- gitleaks scans the whole git history, and Go fuzz tests cover the relay, PGP and log redaction.
+- Releases carry `SHA256SUMS` and signed build provenance.
+
 The defences are mapped to MITRE ATT&CK and D3FEND (email spoofing, impersonation, adversary-in-the-middle, public-facing input, server-side request forgery, credentials in files, supply chain) in [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md). [SECURITY.md](SECURITY.md) says what AliasZero does and does not protect, and how to report a problem privately.
+
+### OpenSSF Scorecard
+
+The [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/AliasZero) grades how safely a project is built and kept. It runs on every push to `main`, and the badge at the top shows the latest score.
+
+The first public score was 6.7 out of 10. Dangerous workflows, token permissions, pinned dependencies, binary artifacts, fuzzing, vulnerabilities, dependency updates, licence and security policy all scored 10. The checks still at 0 need a project history or a setting rather than code:
+
+- **Maintained:** scored only after the repository is 90 days old.
+- **Code review** and **CI tests:** counted on reviewed pull requests, so they rise as changes go through pull requests.
+- **Branch protection:** a ruleset on `main`.
+- **Signed releases:** scored once the first release is tagged.
+
+## Works with your stack
+
+The server takes one signed HTTP call, `POST /inbound`, described in [api/openapi.yaml](api/openapi.yaml). The clients make that call from your backend, so a contact form on your site reaches you like any other support mail, threaded and answerable from your mailbox.
+
+<p align="center"><img src="docs/images/workflow/contact-forms.png" width="900" alt="Your website, any language. Left, what happens to one message: the visitor's browser fills in your form and sends JSON or a form post to your backend in Go, Node, Python or Django. Your backend calls the AliasZero client, which checks the fields and builds the mail, then sends a signed HTTPS post to the AliasZero relay at POST /inbound, where the HMAC is checked. The relay sends it to your mailbox over SMTP with TLS, from Jane via Support. Right, one signed call: Go in clients/go with a net/http handler, JavaScript with TypeScript for Node, Bun and Deno, React with a form on Meta's Astryx, Python and Django with a client and a Django app, and any other language signing it per api/openapi.yaml. Every client signs the same way and gets the same JSON answers."></p>
+
+| Your stack | Use | What you get |
+|---|---|---|
+| Go (`net/http`, or any router that takes an `http.Handler`) | [`clients/go`](clients/go) | `ContactHandler`, a ready endpoint, plus `Client`, `Sign` and `VerifySignature`. Standard library only. A runnable form is in `clients/go/examples/contactform`. |
+| Node, Bun, Deno, edge runtimes | [`clients/js`](clients/js) | A TypeScript client and a handler. [`examples/node`](examples/node) shows plain `node:http` and Express. |
+| Browser | `clients/js` browser entry | Posts the form to your backend. It holds no secret. |
+| React | [`examples/react-astryx`](examples/react-astryx) | A contact form built on Meta's Astryx design system. |
+| Python and Django | [`clients/python`](clients/python) | A client and a Django app. [`examples/django_site`](examples/django_site) is a working site. |
+| Anything else | [`api/openapi.yaml`](api/openapi.yaml) | Sign one POST yourself. The signature is HMAC-SHA256 over the timestamp, the envelope and a hash of the body. |
+
+[clients/README.md](clients/README.md) shows each one, with the responses and errors.
+
+### How every language gets the same result
+
+- **One contract.** Every client speaks the one HTTP call in `api/openapi.yaml`, and CI validates that file.
+- **One signature test.** The Go server, the Worker, and the Go, TypeScript and Python clients all check the same signature vector, `internal/server/testdata/signature.json`, so a client that signs differently fails its tests.
+- **The same checks and answers.** Field limits, email checks, header cleaning and the honeypot match across Go, TypeScript and Python. The Go handler, the JavaScript handler and the Django view all answer with the same JSON: `ok`, `status`, and field `errors` when something is missing.
+- **Tested against a real server.** `scripts/ci.sh` starts the dev server with a fake mail sender and runs every client and example against it, then reads what arrived. That run includes the Go client and its example form, the TypeScript client, the Node and Express example, the React build, the Python client and the Django site.
 
 ## Install
 
@@ -205,16 +300,6 @@ aliaszero version                  print the version
 
 Run them as the service user, `sudo -u aliaszero aliaszero threads`, so files stay owned by it. There's no web dashboard on purpose, because it would be one more login on the internet, next to every customer's mail. Over the network it answers only the Worker's signed post, plus a health check on localhost.
 
-## Clients and contact forms
-
-The server takes one signed HTTP call, described in [api/openapi.yaml](api/openapi.yaml). The clients make that call from your backend, so a contact form on your site reaches you like any other support mail.
-
-- `clients/js`: TypeScript, for Node, Bun, Deno and edge runtimes, with a browser entry that holds no secret.
-- `clients/python`: Python, with a Django app.
-- `examples/`: a React contact form, a Node backend and a Django site.
-
-[clients/README.md](clients/README.md) shows each one.
-
 ## What it keeps
 
 One SQLite file, `/var/lib/aliaszero/aliaszero.db`, and its key next to it:
@@ -234,7 +319,11 @@ No message bodies or subjects are stored. Quiet conversations are deleted once a
 - **Customer mail arrives with an `X-AliasZero-Fallback` header.** The Worker couldn't reach the server. Check `journalctl -u aliaszero` and the health check. Don't reply to that copy, because the reply would come from your private address.
 - **Mail lands in spam.** Check that your SMTP provider shows the domain as verified, and that the received headers show `dkim=pass` and `dmarc=pass` for your domain.
 
-## Limits in this version
+## Beta status and limits
+
+AliasZero is in beta. The relay, the Worker and every client pass the checks in `scripts/ci.sh`, but they have not yet run for many sites. Until the first tagged release, install from `main` and test on one address before you move `support@`.
+
+What this version does not do yet:
 
 - A reply goes only to the customer. Cc on your reply is dropped.
 - Your typed signature and your provider's footer stay in the body. Your addresses are removed.
@@ -248,8 +337,8 @@ cmd/aliaszero-devserver/  a local server with a fake mail sender
 internal/                 settings, relay rules, PGP, sealing, HTTP endpoint, SMTP, storage
 workers/inbound/          the Cloudflare Email Worker
 api/                      OpenAPI description of the HTTP endpoint
-clients/                  TypeScript and Python clients
-examples/                 React, Node and Django contact forms
+clients/                  Go, TypeScript and Python clients
+examples/                 React, Node and Django contact forms (the Go one is in clients/go/examples)
 deploy/                   installer, systemd unit, settings example, Caddy block
 docs/                     setup, deploy checklist, encryption, security model, diagrams
 logo/                     the logo, mark and social preview
