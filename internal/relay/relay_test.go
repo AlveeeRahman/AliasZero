@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
@@ -72,6 +73,7 @@ func newFixture(t *testing.T) *fixture {
 		RequireDKIM: true,
 		LookupTXT:   lookup,
 	}, st, snd, nil)
+	r.now = func() time.Time { return time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC) }
 	return &fixture{relay: r, sender: snd, key: key}
 }
 

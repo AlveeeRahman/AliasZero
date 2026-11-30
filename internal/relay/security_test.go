@@ -221,3 +221,42 @@ func TestLogsNeverHoldTokensOrCustomerAddresses(t *testing.T) {
 		}
 	}
 }
+
+// A signed reply captured from one conversation must not be accepted at
+// another conversation's reply address.
+func TestASignedReplyCannotBeMovedToAnotherConversation(t *testing.T) {
+	f := newFixture(t)
+	tokenA := f.forward(t)
+	bob := strings.ReplaceAll(strings.ReplaceAll(crlf(customerMail), "Jane Doe <jane@customer.example>", "Bob <bob@other.example>"), "<c1@customer.example>", "<b1@other.example>")
+	if _, err := f.relay.Handle(context.Background(), "support@buildforpeople.dev", []byte(bob)); err != nil {
+		t.Fatal(err)
+	}
+	tokenB := replyAddr.FindStringSubmatch(header(t, f.sender.out[len(f.sender.out)-1].raw).Header.Get("Reply-To"))[1]
+	if tokenA == tokenB {
+		t.Fatal("two customers got one conversation")
+	}
+	signedForA := f.sign(t, ownerReply(tokenA))
+	sent := len(f.sender.out)
+	_, err := f.reply(t, tokenB, signedForA)
+	var rej Rejected
+	if !errors.As(err, &rej) || len(f.sender.out) != sent {
+		t.Fatalf("a reply signed for one conversation went out in another: %v", err)
+	}
+}
+
+func TestAnOldOrFutureDatedReplyIsRefused(t *testing.T) {
+	for name, date := range map[string]string{
+		"two weeks old": "Mon, 16 Nov 2026 08:00:00 +0000",
+		"next week":     "Mon, 07 Dec 2026 08:00:00 +0000",
+		"no valid date": "yesterday",
+	} {
+		f := newFixture(t)
+		token := f.forward(t)
+		raw := f.sign(t, strings.Replace(ownerReply(token), "Mon, 30 Nov 2026 08:00:00 +0000", date, 1))
+		_, err := f.reply(t, token, raw)
+		var rej Rejected
+		if !errors.As(err, &rej) {
+			t.Fatalf("%s: got %v, want a refusal", name, err)
+		}
+	}
+}

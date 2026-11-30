@@ -290,6 +290,27 @@ func (r *Relay) findThread(ctx context.Context, msg *Message) (string, error) {
 }
 
 // ownerReply sends the owner's reply to the customer as the support address.
+// MaxReplyAge is how old an owner's reply may be, by its Date header.
+const MaxReplyAge = 7 * 24 * time.Hour
+
+// addressedTo reports whether To or Cc names addr.
+func addressedTo(msg *Message, addr string) bool {
+	for _, h := range []string{"To", "Cc"} {
+		for _, v := range msg.Header.Values(h) {
+			list, err := mail.ParseAddressList(v)
+			if err != nil {
+				continue
+			}
+			for _, a := range list {
+				if strings.EqualFold(a.Address, addr) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw []byte) (Result, error) {
 	t, err := r.store.Thread(ctx, token)
 	if errors.Is(err, store.ErrNotFound) {
@@ -316,10 +337,26 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	}
 	if r.cfg.RequireDKIM {
 		_, fromDomain, _ := strings.Cut(from.Address, "@")
-		if err := VerifyOwner(raw, fromDomain, r.cfg.LookupTXT); err != nil {
+		signed, err := verifyOwner(raw, fromDomain, r.cfg.LookupTXT)
+		if err != nil {
 			r.log.Warn("reply failed sender check", "thread", redact.Token(token), "err", redact.Err(err))
 			return "", Rejected{"the reply could not be verified as coming from the mailbox owner"}
 		}
+		// A signed reply could be captured and sent to another conversation's
+		// address. When the owner's provider signed To and Cc, they must name
+		// this conversation's reply address.
+		if signs(signed, "to") && !addressedTo(msg, r.replyAddress(token)) {
+			r.log.Warn("signed reply addressed to another conversation refused", "thread", redact.Token(token))
+			return "", Rejected{"this reply was written to a different conversation"}
+		}
+	}
+	// A signed reply is only good for a few days, so an old captured copy
+	// cannot be sent again once its Message-ID has been pruned.
+	if d, err := mail.ParseDate(msg.Header.Get("Date")); err != nil {
+		return "", Rejected{"the reply has no valid Date header"}
+	} else if age := r.now().Sub(d); age > MaxReplyAge || age < -24*time.Hour {
+		r.log.Warn("reply with an out-of-range date refused", "thread", redact.Token(token))
+		return "", Rejected{"the reply is too old or dated in the future, write it again"}
 	}
 	if t.Status != store.StatusOpen {
 		r.log.Info("reply to a closed conversation refused", "thread", redact.Token(token))

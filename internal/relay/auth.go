@@ -15,16 +15,23 @@ type LookupTXT func(domain string) ([]string, error)
 // domain of its From address (relaxed alignment, as DMARC uses). A reply that
 // fails this could have been written by anyone who knows the reply address.
 func VerifyOwner(raw []byte, fromDomain string, lookup LookupTXT) error {
+	_, err := verifyOwner(raw, fromDomain, lookup)
+	return err
+}
+
+// verifyOwner also returns the header names the aligned signature covers,
+// so the caller can tell which headers the owner's provider vouched for.
+func verifyOwner(raw []byte, fromDomain string, lookup LookupTXT) ([]string, error) {
 	opts := &dkim.VerifyOptions{}
 	if lookup != nil {
 		opts.LookupTXT = lookup
 	}
 	vs, err := dkim.VerifyWithOptions(bytes.NewReader(raw), opts)
 	if err != nil {
-		return fmt.Errorf("dkim: %w", err)
+		return nil, fmt.Errorf("dkim: %w", err)
 	}
 	if len(vs) == 0 {
-		return fmt.Errorf("dkim: no signature")
+		return nil, fmt.Errorf("dkim: no signature")
 	}
 	var seen []string
 	for _, v := range vs {
@@ -37,16 +44,18 @@ func VerifyOwner(raw []byte, fromDomain string, lookup LookupTXT) error {
 			continue
 		}
 		if aligned(v.Domain, fromDomain) {
-			return nil
+			return v.HeaderKeys, nil
 		}
 		seen = append(seen, v.Domain+" (not aligned)")
 	}
-	return fmt.Errorf("dkim: no aligned signature for %s: %s", fromDomain, strings.Join(seen, ", "))
+	return nil, fmt.Errorf("dkim: no aligned signature for %s: %s", fromDomain, strings.Join(seen, ", "))
 }
 
-func signsFrom(keys []string) bool {
+func signsFrom(keys []string) bool { return signs(keys, "from") }
+
+func signs(keys []string, name string) bool {
 	for _, k := range keys {
-		if strings.EqualFold(k, "from") {
+		if strings.EqualFold(strings.TrimSpace(k), name) {
 			return true
 		}
 	}
