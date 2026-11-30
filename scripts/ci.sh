@@ -109,6 +109,14 @@ no_secret_in_bundle() {
   echo "browser bundle holds no secret, signature header or server client"
 }
 
+licences_in_bundle() {
+  local f
+  for f in astryx-MIT.txt figtree-OFL-1.1.txt; do
+    [ -s "examples/react-astryx/dist/licenses/$f" ] || { echo "missing dist/licenses/$f"; return 1; }
+  done
+  echo "Astryx MIT and Figtree OFL texts are in dist/licenses"
+}
+
 echo "AliasZero local CI, $(date -u)"
 echo "commit: $(git rev-parse --short HEAD 2>/dev/null) on $(git branch --show-current 2>/dev/null)"
 echo "go: $(go version 2>&1)  node: $(node --version)  npm: $(npm --version)  python: $(python3 --version 2>&1)"
@@ -140,7 +148,10 @@ step node-example "tests (node:http + Express + dev server)" in_dir examples/nod
 step react "npm ci" in_dir examples/react-astryx npm ci --no-audit --no-fund --ignore-scripts
 step react "tests (jsdom)" in_dir examples/react-astryx npm test --silent
 step react "typecheck + vite build" in_dir examples/react-astryx npm run -s build
-step react "astryx doctor --built" in_dir examples/react-astryx npx --no-install astryx doctor --built dist
+# Run on the project folder, not dist: on dist alone the doctor skips its
+# check of how the source uses Astryx components.
+step react "astryx doctor (source and build)" in_dir examples/react-astryx npx --no-install astryx doctor --built .
+step react "licence texts ship in the build" licences_in_bundle
 step react "no secret in browser bundle" no_secret_in_bundle
 
 # ---- Python client, Django app and Django example, in a clean venv

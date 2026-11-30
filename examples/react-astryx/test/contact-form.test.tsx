@@ -59,4 +59,37 @@ describe("Astryx contact form", () => {
     await waitFor(() => expect(screen.getByText("Your message was not sent.")).toBeTruthy());
     expect(screen.getByText("Your message could not be sent right now. Please try again later.")).toBeTruthy();
   });
+
+  it("says the outcome to screen readers through a live region", async () => {
+    render(<App endpoint={endpoint} fetcher={backend(200, { ok: true, status: "forwarded" })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(liveText("assertive")).toContain("Please enter your name."));
+    fill("Name", "Jane");
+    fill("Email", "jane@customer.example");
+    fill("Message", "Hello");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(liveText("polite")).toContain("Thanks, your message is on its way."));
+  });
+
+  it("says a backend error to screen readers at once", async () => {
+    render(<App endpoint={endpoint} fetcher={backend(502, { ok: false, error: "Please try again later." })} />);
+    fill("Name", "Jane");
+    fill("Email", "jane@customer.example");
+    fill("Message", "Hello");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(liveText("assertive")).toContain("Your message was not sent. Please try again later."));
+  });
+
+  it("marks a field with an error as invalid and points it at the error text", async () => {
+    render(<App endpoint={endpoint} fetcher={backend(200, { ok: true, status: "forwarded" })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(screen.getByText("Please enter your name.")).toBeTruthy());
+    const name = screen.getByLabelText("Name", { exact: false });
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toBe("Please enter your name.");
+  });
 });
+
+function liveText(politeness: "polite" | "assertive"): string {
+  return [...document.querySelectorAll(`[aria-live="${politeness}"]`)].map((n) => n.textContent ?? "").join(" ");
+}

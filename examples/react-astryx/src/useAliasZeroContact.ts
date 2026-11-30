@@ -7,6 +7,9 @@ import { submitContact, type ContactErrors, type ContactInput } from "@aliaszero
 
 export type ContactState = "idle" | "sending" | "sent" | "error";
 
+// What a submit came to: sent, or not, with the message for the whole form.
+export type SubmitResult = { ok: boolean; error?: string };
+
 export function useAliasZeroContact(endpoint: string, opts: { fetch?: typeof fetch } = {}) {
   const [state, setState] = useState<ContactState>("idle");
   const [errors, setErrors] = useState<ContactErrors>({});
@@ -14,7 +17,7 @@ export function useAliasZeroContact(endpoint: string, opts: { fetch?: typeof fet
   const inFlight = useRef<AbortController | null>(null);
 
   const submit = useCallback(
-    async (input: ContactInput): Promise<boolean> => {
+    async (input: ContactInput): Promise<SubmitResult> => {
       inFlight.current?.abort();
       const ctl = new AbortController();
       inFlight.current = ctl;
@@ -22,15 +25,15 @@ export function useAliasZeroContact(endpoint: string, opts: { fetch?: typeof fet
       setErrors({});
       setError(undefined);
       const r = await submitContact(endpoint, input, { fetch: opts.fetch, signal: ctl.signal });
-      if (ctl.signal.aborted) return false;
+      if (ctl.signal.aborted) return { ok: false };
       if (r.ok) {
         setState("sent");
-        return true;
+        return { ok: true };
       }
       setErrors(r.errors ?? {});
       setError(r.error);
       setState("error");
-      return false;
+      return { ok: false, error: r.error };
     },
     [endpoint, opts.fetch],
   );
