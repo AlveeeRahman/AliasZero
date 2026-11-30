@@ -1,0 +1,78 @@
+// Contact form input and its checks. This file has no secrets and no Node
+// imports, so the browser entry point and the server entry point share it.
+
+export interface ContactInput {
+  name: string;
+  email: string;
+  subject?: string;
+  message: string;
+  /** Extra fields shown at the end of the message, for example a page or an order number. */
+  fields?: Record<string, string>;
+  /** Honeypot. Real people leave it empty. Bots that fill it are ignored. */
+  website?: string;
+}
+
+export type ContactErrors = Partial<Record<"name" | "email" | "subject" | "message" | "fields", string>>;
+
+export const LIMITS = { name: 100, email: 254, subject: 200, message: 20000, fields: 20, fieldValue: 500 } as const;
+
+const EMAIL = /^[^\s@<>()[\]",;:\\]+@[^\s@<>()[\]",;:\\]+\.[^\s@<>()[\]",;:\\]+$/;
+
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+
+/** clean trims a single-line value and removes line breaks and control characters. */
+export function cleanLine(v: unknown): string {
+  return String(v ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .replace(CONTROL, "")
+    .trim();
+}
+
+function cleanText(v: unknown): string {
+  return String(v ?? "")
+    .replace(/\r\n?/g, "\n")
+    .replace(CONTROL, "")
+    .trim();
+}
+
+/** normalizeContact turns loose form data into a ContactInput with clean values. */
+export function normalizeContact(raw: Record<string, unknown>): ContactInput {
+  const fields: Record<string, string> = {};
+  if (raw.fields && typeof raw.fields === "object") {
+    for (const [k, v] of Object.entries(raw.fields as Record<string, unknown>)) fields[cleanLine(k)] = cleanLine(v);
+  }
+  const out: ContactInput = {
+    name: cleanLine(raw.name),
+    email: cleanLine(raw.email),
+    subject: cleanLine(raw.subject),
+    message: cleanText(raw.message),
+    website: cleanLine(raw.website),
+  };
+  if (Object.keys(fields).length) out.fields = fields;
+  return out;
+}
+
+/** validateContact returns an error per field, or an empty object when the input is fine. */
+export function validateContact(c: ContactInput): ContactErrors {
+  const e: ContactErrors = {};
+  if (!c.name) e.name = "Please enter your name.";
+  else if (c.name.length > LIMITS.name) e.name = `Keep your name under ${LIMITS.name} characters.`;
+  if (!c.email) e.email = "Please enter your email address.";
+  else if (c.email.length > LIMITS.email || !EMAIL.test(c.email)) e.email = "Please enter a valid email address.";
+  if (c.subject && c.subject.length > LIMITS.subject) e.subject = `Keep the subject under ${LIMITS.subject} characters.`;
+  if (!c.message) e.message = "Please write a message.";
+  else if (c.message.length > LIMITS.message) e.message = `Keep the message under ${LIMITS.message} characters.`;
+  if (c.fields) {
+    const entries = Object.entries(c.fields);
+    if (entries.length > LIMITS.fields || entries.some(([k, v]) => !k || k.length > 100 || v.length > LIMITS.fieldValue)) {
+      e.fields = "Too many or too long extra fields.";
+    }
+  }
+  return e;
+}
+
+/** The JSON your backend's contact endpoint answers with. */
+export type ContactResponse =
+  | { ok: true; status: "forwarded" | "replied" | "dropped" | "ignored" }
+  | { ok: false; errors?: ContactErrors; error?: string };

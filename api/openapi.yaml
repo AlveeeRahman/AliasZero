@@ -1,0 +1,136 @@
+openapi: 3.1.0
+info:
+  title: AliasZero inbound API
+  version: 1.0.0
+  summary: The one HTTP endpoint the AliasZero Go server exposes.
+  description: |
+    AliasZero takes raw email over HTTP. Whoever posts a message (the
+    Cloudflare Email Worker, a Node or Django backend, any other inbound hook)
+    signs it with the shared secret `ALIASZERO_SECRET`.
+
+    Signature: lower-case hex HMAC-SHA256, keyed with the secret, over
+
+        <unix seconds>\n<envelope from>\n<envelope to>\n<lower-case hex SHA-256 of the body>
+
+    The timestamp must be within 5 minutes of the server clock.
+    The secret is a server secret. Never send it to a browser or a mobile app.
+    Browser code posts to your own backend, and your backend calls this API.
+
+    On buildforpeople.dev the public path is `/aliaszero/inbound`, which Caddy
+    rewrites to `/inbound` and only accepts through Cloudflare. `/healthz` is
+    reachable on the VM's loopback address only.
+  license:
+    name: MIT
+servers:
+  - url: http://127.0.0.1:8090
+    description: The server itself on its host (systemd default listen address)
+  - url: https://buildforpeople.dev/aliaszero
+    description: Public path through Cloudflare and Caddy (only /inbound is exposed)
+paths:
+  /healthz:
+    get:
+      operationId: health
+      summary: Liveness check
+      responses:
+        "200":
+          description: The server is up.
+          content:
+            text/plain:
+              schema:
+                type: string
+                const: "ok\n"
+  /inbound:
+    post:
+      operationId: inbound
+      summary: Hand one raw message to the relay
+      description: |
+        A message to a support address (for example support@buildforpeople.dev)
+        is forwarded to the owner with a reply address. A message to a reply
+        address (reply+<token>@...) must come from an owner with a valid DKIM
+        signature and is sent on to the customer.
+      parameters:
+        - name: X-AliasZero-Timestamp
+          in: header
+          required: true
+          description: Unix time in seconds, as a decimal string.
+          schema: { type: string, pattern: "^[0-9]+$" }
+        - name: X-AliasZero-From
+          in: header
+          required: false
+          description: Envelope sender (SMTP MAIL FROM). May be empty, but it is part of the signature.
+          schema: { type: string }
+        - name: X-AliasZero-To
+          in: header
+          required: true
+          description: Envelope recipient (SMTP RCPT TO), a support address or a reply address.
+          schema: { type: string }
+        - name: X-AliasZero-Signature
+          in: header
+          required: true
+          description: Lower-case hex HMAC-SHA256 as described above.
+          schema: { type: string, pattern: "^[0-9a-f]{64}$" }
+      requestBody:
+        required: true
+        description: The raw RFC 5322 message, at most 25 MiB.
+        content:
+          message/rfc822:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The relay handled the message.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Handled" }
+        "400":
+          description: The timestamp or the recipient header is missing.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: Bad signature or a timestamp more than 5 minutes off.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413":
+          description: The message is larger than 25 MiB. Permanent.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reject" }
+        "422":
+          description: The relay refused the message for good, for example an unknown recipient or a reply that is not from an owner.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reject" }
+        "502":
+          description: A temporary failure, such as the SMTP provider being down. Try again later.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+components:
+  schemas:
+    Handled:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [forwarded, replied, dropped]
+          description: |
+            forwarded: a customer's mail went to the owner.
+            replied: the owner's reply went to the customer.
+            dropped: a mail loop was stopped.
+    Reject:
+      type: object
+      required: [reject]
+      properties:
+        reject:
+          type: string
+          description: A reason safe to show to the sender.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

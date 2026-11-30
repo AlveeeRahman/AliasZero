@@ -1,0 +1,155 @@
+import email
+import io
+import json
+import urllib.error
+from datetime import datetime, timezone
+from email import policy
+
+import pytest
+
+from aliaszero import (
+    AliasZeroAuthError,
+    AliasZeroBadRequest,
+    AliasZeroClient,
+    AliasZeroError,
+    AliasZeroRejected,
+    AliasZeroTemporaryError,
+    AliasZeroValidationError,
+    Contact,
+    build_contact_message,
+    sign,
+    verify_signature,
+)
+
+from .conftest import SECRET
+
+
+def test_signature_matches_the_shared_vector(vector):
+    assert sign(vector["secret"], vector["ts"], vector["from"], vector["to"], vector["body"]) == vector["signature"]
+    assert sign(vector["secret"], vector["ts"], vector["from"], vector["to"], vector["body"].encode()) == vector["signature"]
+
+
+def test_verify_checks_clock_and_content(vector):
+    kw = dict(timestamp=vector["ts"], envelope_from=vector["from"], envelope_to=vector["to"], signature=vector["signature"])
+    assert verify_signature(vector["secret"], body=vector["body"], now=1_800_000_000, **kw)
+    assert verify_signature(vector["secret"], body=vector["body"], now=1_800_000_299, **kw)
+    assert not verify_signature(vector["secret"], body=vector["body"], now=1_800_000_301, **kw)
+    assert not verify_signature(vector["secret"], body=vector["body"] + "x", now=1_800_000_000, **kw)
+    assert not verify_signature(vector["secret"], body=vector["body"], now=1_800_000_000, **{**kw, "timestamp": "1.8e9"})
+
+
+def test_contact_validation_names_every_bad_field():
+    assert Contact.from_mapping({"name": " Jane ", "email": "jane@customer.example", "message": "hi"}).errors() == {}
+    errs = Contact.from_mapping({"name": "", "email": "nope", "message": ""}).errors()
+    assert sorted(errs) == ["email", "message", "name"]
+    assert Contact.from_mapping({"name": "a", "email": "a b@c.d", "message": "m"}).errors()["email"]
+
+
+def test_message_round_trips_through_the_email_parser():
+    c = Contact.from_mapping(
+        {"name": 'Jané O"Neil', "email": "jane@customer.example", "subject": "Résumé ✓", "message": "Line one\nLine two ü", "fields": {"page": "/pricing"}}
+    )
+    m = build_contact_message(c, to="support@buildforpeople.dev", date=datetime(2026, 11, 30, 8, tzinfo=timezone.utc))
+    parsed = email.message_from_bytes(m.raw, policy=policy.default)
+    assert parsed["From"].addresses[0].display_name == 'Jané O"Neil'
+    assert parsed["From"].addresses[0].addr_spec == "jane@customer.example"
+    assert str(parsed["Subject"]) == "Résumé ✓"
+    assert parsed["Content-Transfer-Encoding"] == "base64"
+    # base64 text keeps the canonical CRLF line breaks of RFC 2045
+    assert parsed.get_content().replace("\r\n", "\n") == "Line one\nLine two ü\n\n--\npage: /pricing\n"
+    assert m.message_id.endswith("@buildforpeople.dev>")
+    assert all(len(line) <= 78 for line in m.raw.split(b"\r\n"))
+
+
+def test_line_breaks_cannot_inject_headers():
+    c = Contact.from_mapping({"name": "Eve\r\nBcc: victim@x.example", "email": "eve@x.example", "subject": "hi\nBcc: v@x.example", "message": "m"})
+    raw = build_contact_message(c, to="support@buildforpeople.dev").raw
+    head = raw.split(b"\r\n\r\n", 1)[0]
+    assert not any(line.lower().startswith(b"bcc:") for line in head.split(b"\r\n"))
+
+
+class FakeResponse(io.BytesIO):
+    def __init__(self, status, body):
+        super().__init__(body)
+        self.status = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def opener_for(status, payload, seen=None):
+    body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+
+    def _open(req, timeout=None):
+        if seen is not None:
+            seen.append(req)
+        if status >= 400:
+            raise urllib.error.HTTPError(req.full_url, status, "err", {}, io.BytesIO(body))
+        return FakeResponse(status, body)
+
+    return _open
+
+
+def test_client_signs_what_it_sends():
+    seen = []
+    c = AliasZeroClient("http://x/inbound", SECRET, opener=opener_for(200, {"status": "forwarded"}, seen))
+    assert c.send(b"From: a@b.example\r\n\r\nx\r\n", to="support@buildforpeople.dev", envelope_from="a@b.example") == "forwarded"
+    req = seen[0]
+    h = {k.lower(): v for k, v in req.header_items()}
+    assert verify_signature(
+        SECRET,
+        timestamp=h["x-aliaszero-timestamp"],
+        envelope_from=h["x-aliaszero-from"],
+        envelope_to=h["x-aliaszero-to"],
+        signature=h["x-aliaszero-signature"],
+        body=req.data,
+    )
+    assert "secret" not in repr(c).lower() or SECRET not in repr(c)
+
+
+@pytest.mark.parametrize(
+    "status,payload,cls",
+    [
+        (422, {"reject": "unknown recipient"}, AliasZeroRejected),
+        (413, {"reject": "message too large"}, AliasZeroRejected),
+        (401, {"error": "bad signature"}, AliasZeroAuthError),
+        (400, {"error": "missing headers"}, AliasZeroBadRequest),
+        (502, {"error": "temporary failure"}, AliasZeroTemporaryError),
+        (503, b"<html>busy</html>", AliasZeroTemporaryError),
+        (200, {"status": "new-thing"}, AliasZeroTemporaryError),
+    ],
+)
+def test_client_maps_status_codes(status, payload, cls):
+    c = AliasZeroClient("http://x/inbound", SECRET, opener=opener_for(status, payload))
+    with pytest.raises(cls) as e:
+        c.send("x", to="support@buildforpeople.dev")
+    assert e.value.http_status == status
+
+
+def test_network_failure_is_temporary():
+    def down(req, timeout=None):
+        raise urllib.error.URLError("refused")
+
+    with pytest.raises(AliasZeroTemporaryError):
+        AliasZeroClient("http://x/inbound", SECRET, opener=down).send("x", to="s@x.example")
+
+
+def test_client_refuses_bad_settings():
+    with pytest.raises(AliasZeroError):
+        AliasZeroClient("http://x/inbound", "short")
+    with pytest.raises(AliasZeroError):
+        AliasZeroClient("", SECRET)
+
+
+def test_submit_contact_validates_and_honours_the_honeypot():
+    seen = []
+    c = AliasZeroClient("http://x/inbound", SECRET, support_address="support@buildforpeople.dev", opener=opener_for(200, {"status": "forwarded"}, seen))
+    with pytest.raises(AliasZeroValidationError) as e:
+        c.submit_contact({"name": "", "email": "x", "message": ""})
+    assert sorted(e.value.errors) == ["email", "message", "name"]
+    assert c.submit_contact({"name": "Bot", "email": "b@x.example", "message": "spam", "website": "http://spam"}) == {"status": "ignored"}
+    assert seen == []
+    assert c.health_url == "http://x/healthz"

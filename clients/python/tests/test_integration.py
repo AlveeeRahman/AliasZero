@@ -1,0 +1,45 @@
+"""End to end against the real AliasZero server code (cmd/aliaszero-devserver)."""
+
+import email
+import time
+from email import policy
+
+import pytest
+
+from aliaszero import AliasZeroAuthError, AliasZeroClient, AliasZeroRejected
+
+from .conftest import DEV_URL, SECRET
+
+
+def client(**kw):
+    return AliasZeroClient(f"{DEV_URL}/inbound", kw.pop("secret", SECRET), support_address="support@buildforpeople.dev", **kw)
+
+
+def test_health(dev):
+    assert client().health()
+
+
+def test_contact_form_is_forwarded_with_a_reply_address(dev):
+    r = client().submit_contact({"name": "Jané Doe", "email": "jane@customer.example", "subject": "Résumé ✓", "message": "Hello from Python"})
+    assert r["status"] == "forwarded"
+    out = dev()
+    assert len(out) == 1 and out[0]["rcpt"] == "owner@gmail.example"
+    m = email.message_from_string(out[0]["raw"], policy=policy.default)
+    assert m["Reply-To"].addresses[0].addr_spec.startswith("reply+")
+    assert m["Reply-To"].addresses[0].domain == "buildforpeople.dev"
+    assert m["From"].addresses[0].display_name == "Jané Doe via BuildForPeople Support"
+    assert str(m["Subject"]) == "Résumé ✓"
+    assert m["Message-ID"] == r["message_id"]
+    assert "Hello from Python" in m.get_content()
+
+
+def test_unknown_recipient_is_rejected(dev):
+    with pytest.raises(AliasZeroRejected):
+        client().submit_contact({"name": "a", "email": "a@b.example", "message": "m"}, to="nobody@buildforpeople.dev")
+
+
+def test_wrong_secret_and_stale_clock_are_refused(dev):
+    with pytest.raises(AliasZeroAuthError):
+        client(secret="z" * 40).submit_contact({"name": "a", "email": "a@b.example", "message": "m"})
+    with pytest.raises(AliasZeroAuthError):
+        client(clock=lambda: time.time() - 600).submit_contact({"name": "a", "email": "a@b.example", "message": "m"})

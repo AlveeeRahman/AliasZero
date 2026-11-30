@@ -1,0 +1,102 @@
+# AliasZero clients
+
+AliasZero's server takes one signed HTTP call, `POST /inbound`, described in [../api/openapi.yaml](../api/openapi.yaml). These packages make that call for you. They do not change how mail flows: Cloudflare, then the Worker, then the Go server, then your SMTP provider.
+
+The usual job is a contact form. The browser posts the form to your own backend. Your backend holds `ALIASZERO_SECRET` and sends the message to AliasZero, which forwards it to the owner with a reply address, like any other support mail.
+
+**Never put `ALIASZERO_SECRET` or your SMTP key in browser code.** The server clients refuse to run in a browser.
+
+## JavaScript and TypeScript
+
+`clients/js` is `@aliaszero/client`, for Node 20.3 or newer, Bun, Deno and edge runtimes. It is not on npm. Install it by path: `npm install ../path/to/AliasZero/clients/js`, after `npm run build` there.
+
+A Next.js route handler, `app/api/contact/route.ts`:
+
+```ts
+import { AliasZeroClient, createContactHandler } from "@aliaszero/client";
+
+const client = new AliasZeroClient({
+  endpoint: process.env.ALIASZERO_ENDPOINT!, // http://127.0.0.1:8090/inbound on the same host
+  secret: process.env.ALIASZERO_SECRET!,
+  supportAddress: "support@buildforpeople.dev",
+});
+
+export const POST = createContactHandler({ client });
+```
+
+Express or plain node:http: see [../examples/node](../examples/node). It uses `createNodeContactHandler` from `@aliaszero/client/node`.
+
+In the browser, use only the browser entry. It holds no secret and posts JSON to your backend:
+
+```ts
+import { submitContact } from "@aliaszero/client/browser";
+
+const result = await submitContact("/api/contact", { name, email, subject, message });
+if (result.ok) showThanks();
+else showErrors(result.errors ?? { form: result.error });
+```
+
+## React
+
+[../examples/react-astryx](../examples/react-astryx) is a contact page built on Meta's Astryx design system with a small `useAliasZeroContact` hook. Copy the hook into any React app. It needs only `@aliaszero/client/browser`.
+
+## Python and Django
+
+`clients/python` is the `aliaszero` package, standard library only, for Python 3.10 or newer. Install it by path: `pip install "./clients/python[django]"`.
+
+```python
+import os
+from aliaszero import AliasZeroClient
+
+client = AliasZeroClient(
+    "http://127.0.0.1:8090/inbound",
+    os.environ["ALIASZERO_SECRET"],
+    support_address="support@buildforpeople.dev",
+)
+client.submit_contact({"name": "Jane", "email": "jane@example.com", "message": "Hello"})
+```
+
+Django:
+
+```python
+INSTALLED_APPS = [..., "aliaszero.django"]
+ALIASZERO = {
+    "ENDPOINT": "http://127.0.0.1:8090/inbound",
+    "SECRET": os.environ["ALIASZERO_SECRET"],
+    "SUPPORT_ADDRESS": "support@buildforpeople.dev",
+}
+# urls.py
+urlpatterns = [path("api/", include("aliaszero.django.urls"))]  # POST /api/contact
+```
+
+Or use `aliaszero.django.forms.ContactForm` in your own view and call `form.send()`. CSRF protection stays on: a script posting JSON sends the `csrftoken` cookie value in the `X-CSRFToken` header. [../examples/django_site](../examples/django_site) shows both.
+
+## Responses
+
+The JavaScript handler and the Django view answer the same way, so a form can post to either:
+
+| HTTP | Body | Meaning |
+| --- | --- | --- |
+| 200 | `{"ok": true, "status": "forwarded"}` | Sent. `status` may also be `ignored` when the honeypot field was filled |
+| 400 | `{"ok": false, "errors": {"email": "..."}}` | A field is wrong. Nothing was sent |
+| 422 | `{"ok": false, "error": "..."}` | AliasZero refused it for good, for example an unknown support address |
+| 502 | `{"ok": false, "error": "..."}` | A server-side problem. Details stay in your logs, not in the answer |
+
+## Errors from the clients
+
+| Class | When |
+| --- | --- |
+| `AliasZeroRejected` | HTTP 413 or 422. Don't retry |
+| `AliasZeroAuthError` | HTTP 401: wrong secret, or the clocks differ by more than five minutes |
+| `AliasZeroBadRequest` | HTTP 400 |
+| `AliasZeroTemporaryError` | Network error, timeout or 5xx. Safe to retry |
+| `AliasZeroValidationError` | The contact input failed the checks. Nothing was sent |
+
+## Before a form goes live
+
+- Add a captcha and a rate limit. Anyone can type any address into a contact form.
+- Keep the backend on the same host as AliasZero if you can. The public `/aliaszero/inbound` route accepts only Cloudflare and may be blocked by Bot Fight Mode.
+
+## Testing
+
+`scripts/ci.sh` at the repo root runs every test here, including end to end runs against `cmd/aliaszero-devserver`, which uses the real server code with a fake mail sender.
