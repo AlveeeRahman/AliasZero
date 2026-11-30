@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import worker, { sign, isReplyAddress, configProblem } from "./worker.js";
+import worker, { sign, isReplyAddress, configProblem, fallbackAllowed } from "./worker.js";
 
 const vector = JSON.parse(readFileSync(new URL("../../internal/server/testdata/signature.json", import.meta.url)));
 
@@ -83,4 +83,27 @@ test("ALIASZERO_FALLBACK=off keeps all mail inside the relay", async () => {
   await worker.email(m, { ...env, ALIASZERO_FALLBACK: "off" });
   assert.equal(m.forwardedTo, null);
   assert.match(m.rejected, /Temporary/);
+});
+
+test("a redirect is not followed and is flagged on the fallback copy", async () => {
+  let init = null;
+  globalThis.fetch = async (_url, i) => { init = i; return new Response(null, { status: 301, headers: { Location: "https://elsewhere.example/" } }); };
+  const m = fakeMessage("support@buildforpeople.dev");
+  await worker.email(m, env);
+  assert.equal(init.redirect, "manual");
+  assert.equal(m.forwardedTo, "owner@proton.example");
+  assert.match(m.forwardHeaders.get("X-AliasZero-Fallback"), /redirect/);
+});
+
+test("with ALIASES set, only listed support addresses fall back", async () => {
+  globalThis.fetch = async () => { throw new Error("connection refused"); };
+  const listed = { ...env, ALIASES: "Support@buildforpeople.dev, hello@buildforpeople.dev" };
+  const ok = fakeMessage("support@buildforpeople.dev");
+  await worker.email(ok, listed);
+  assert.equal(ok.forwardedTo, "owner@proton.example");
+  const other = fakeMessage("random@buildforpeople.dev");
+  await worker.email(other, listed);
+  assert.equal(other.forwardedTo, null);
+  assert.match(other.rejected, /Temporary/);
+  assert.equal(fallbackAllowed("random@buildforpeople.dev", env), true);
 });

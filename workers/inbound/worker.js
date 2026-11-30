@@ -14,6 +14,9 @@
 //   ALIASZERO_FALLBACK "forward" (default) sends customer mail to FALLBACK_TO
 //                    when the server is down. "off" refuses it instead, so
 //                    no mail ever skips the relay.
+//   ALIASES          optional, comma separated support addresses. When set,
+//                    only mail to one of them is ever sent to FALLBACK_TO,
+//                    even if Email Routing sends other addresses here.
 //
 // The Worker fails closed. It only posts to an https:// URL with a secret of
 // at least 32 characters, so customer mail and the signature never travel in
@@ -54,10 +57,19 @@ export function configProblem(env) {
   return "";
 }
 
+// fallbackAllowed says whether mail to this address may go straight to
+// FALLBACK_TO. Owner replies never do, and with ALIASES set only the listed
+// support addresses do.
+export function fallbackAllowed(to, env) {
+  if (String(env.ALIASZERO_FALLBACK || "forward").toLowerCase() === "off") return false;
+  if (!env.FALLBACK_TO || isReplyAddress(to, env.REPLY_PREFIX)) return false;
+  const list = String(env.ALIASES || "").split(",").map((a) => a.trim().toLowerCase()).filter(Boolean);
+  return list.length === 0 || list.includes(String(to).toLowerCase());
+}
+
 async function fallback(message, env, why) {
   console.log("aliaszero fallback", why);
-  const off = String(env.ALIASZERO_FALLBACK || "forward").toLowerCase() === "off";
-  if (!off && env.FALLBACK_TO && !isReplyAddress(message.to, env.REPLY_PREFIX)) {
+  if (fallbackAllowed(message.to, env)) {
     const h = new Headers();
     h.set("X-AliasZero-Fallback", why + ". This copy skipped the relay, so do not reply to it from your personal address.");
     await message.forward(env.FALLBACK_TO, h);
@@ -88,12 +100,17 @@ export default {
           "X-AliasZero-Signature": sig,
         },
         body,
+        // A redirect is never followed, so the signed message cannot be
+        // sent on to a host the URL did not name.
+        redirect: "manual",
       });
     } catch (err) {
       console.log("aliaszero unreachable", String(err));
     }
 
     if (res && res.ok) return;
+
+    if (res && res.status >= 300 && res.status < 400) return fallback(message, env, "the relay answered with a redirect, check ALIASZERO_URL and the SSL/TLS mode");
 
     if (res && res.status === 401) return fallback(message, env, "the relay rejected the signature, check that ALIASZERO_SECRET matches on both sides");
 

@@ -14,3 +14,6 @@ REPLY_PREFIX = "reply+"
 # "forward" sends customer mail to FALLBACK_TO when the relay is down, marked
 # with an X-AliasZero-Fallback header. "off" refuses it so nothing skips the relay.
 ALIASZERO_FALLBACK = "forward"
+# Optional. When set, only mail to these support addresses can fall back to
+# FALLBACK_TO. Leave empty to allow every non-reply address routed here.
+ALIASES = ""
