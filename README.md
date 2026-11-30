@@ -177,6 +177,7 @@ docs/                   setup guide, threat model, encryption guide, audit repor
 ## More
 
 - [docs/SETUP.md](docs/SETUP.md): the full setup on Cloudflare, Resend and a VM.
+- [docs/DEPLOY_CHECKLIST.md](docs/DEPLOY_CHECKLIST.md): the five settings left to you (pinned commit, Caddy rule order, Full strict TLS, Authenticated Origin Pulls, the Worker fallback), with safe defaults.
 - [WEBMASTER.md](WEBMASTER.md): the handover for whoever builds, tests and finishes the buildforpeople.dev setup, with a prompt for an agent.
 - [docs/SETUP_AGENT_PROMPT.md](docs/SETUP_AGENT_PROMPT.md): the same setup for buildforpeople.dev, written as a prompt for a browser agent, with a stop for the owner's yes before every change.
 - [SECURITY.md](SECURITY.md): what AliasZero protects and what it does not.
