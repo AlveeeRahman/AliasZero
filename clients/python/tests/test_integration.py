@@ -12,7 +12,7 @@ from .conftest import DEV_URL, SECRET
 
 
 def client(**kw):
-    return AliasZeroClient(f"{DEV_URL}/inbound", kw.pop("secret", SECRET), support_address="support@buildforpeople.dev", **kw)
+    return AliasZeroClient(f"{DEV_URL}/inbound", kw.pop("secret", SECRET), support_address="support@example.com", **kw)
 
 
 def test_health(dev):
@@ -26,8 +26,8 @@ def test_contact_form_is_forwarded_with_a_reply_address(dev):
     assert len(out) == 1 and out[0]["rcpt"] == "owner@gmail.example"
     m = email.message_from_string(out[0]["raw"], policy=policy.default)
     assert m["Reply-To"].addresses[0].addr_spec.startswith("reply+")
-    assert m["Reply-To"].addresses[0].domain == "buildforpeople.dev"
-    assert m["From"].addresses[0].display_name == "Jané Doe (jane@customer.example) via BuildForPeople Support"
+    assert m["Reply-To"].addresses[0].domain == "example.com"
+    assert m["From"].addresses[0].display_name == "Jané Doe (jane@customer.example) via Example Support"
     assert str(m["Subject"]) == "Résumé ✓"
     assert m["Message-ID"] == r["message_id"]
     assert "Hello from Python" in m.get_content()
@@ -35,7 +35,7 @@ def test_contact_form_is_forwarded_with_a_reply_address(dev):
 
 def test_unknown_recipient_is_rejected(dev):
     with pytest.raises(AliasZeroRejected):
-        client().submit_contact({"name": "a", "email": "a@b.example", "message": "m"}, to="nobody@buildforpeople.dev")
+        client().submit_contact({"name": "a", "email": "a@b.example", "message": "m"}, to="nobody@example.com")
 
 
 def test_wrong_secret_and_stale_clock_are_refused(dev):

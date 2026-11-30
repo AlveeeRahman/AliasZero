@@ -14,8 +14,8 @@ test("signature matches the Go server", async () => {
 });
 
 test("reply addresses are told apart from support addresses", () => {
-  assert.equal(isReplyAddress("Reply+abc@buildforpeople.dev", "reply+"), true);
-  assert.equal(isReplyAddress("support@buildforpeople.dev", "reply+"), false);
+  assert.equal(isReplyAddress("Reply+abc@example.com", "reply+"), true);
+  assert.equal(isReplyAddress("support@example.com", "reply+"), false);
 });
 
 function fakeMessage(to) {
@@ -36,21 +36,21 @@ const env = { ALIASZERO_URL: "https://relay.test/inbound", ALIASZERO_SECRET: "s"
 
 test("a refusal from the server becomes an SMTP rejection", async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ reject: "unknown recipient" }), { status: 422 });
-  const m = fakeMessage("support@buildforpeople.dev");
+  const m = fakeMessage("support@example.com");
   await worker.email(m, env);
   assert.equal(m.rejected, "unknown recipient");
 });
 
 test("customer mail falls back to the owner when the server is down", async () => {
   globalThis.fetch = async () => { throw new Error("connection refused"); };
-  const m = fakeMessage("support@buildforpeople.dev");
+  const m = fakeMessage("support@example.com");
   await worker.email(m, env);
   assert.equal(m.forwardedTo, "owner@proton.example");
 });
 
 test("an owner reply is deferred, not lost, when the server is down", async () => {
   globalThis.fetch = async () => new Response("", { status: 502 });
-  const m = fakeMessage("reply+abcdefghijklmnopqrst@buildforpeople.dev");
+  const m = fakeMessage("reply+abcdefghijklmnopqrst@example.com");
   await worker.email(m, env);
   assert.equal(m.forwardedTo, null);
   assert.match(m.rejected, /Temporary/);
@@ -60,7 +60,7 @@ test("the Worker never posts to plain http or with a short secret", async () => 
   let called = false;
   globalThis.fetch = async () => { called = true; return new Response("{}", { status: 200 }); };
   for (const bad of [{ ALIASZERO_URL: "http://relay.test/inbound" }, { ALIASZERO_SECRET: "short" }, { ALIASZERO_URL: "https://relay.test/inbound?key=1" }]) {
-    const m = fakeMessage("support@buildforpeople.dev");
+    const m = fakeMessage("support@example.com");
     await worker.email(m, { ...env, ...bad });
     assert.equal(called, false);
     assert.equal(m.forwardedTo, "owner@proton.example");
@@ -71,7 +71,7 @@ test("the Worker never posts to plain http or with a short secret", async () => 
 
 test("a wrong secret is flagged on the fallback copy instead of passing silently", async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ error: "bad signature" }), { status: 401 });
-  const m = fakeMessage("support@buildforpeople.dev");
+  const m = fakeMessage("support@example.com");
   await worker.email(m, env);
   assert.equal(m.forwardedTo, "owner@proton.example");
   assert.match(m.forwardHeaders.get("X-AliasZero-Fallback"), /signature/);
@@ -79,7 +79,7 @@ test("a wrong secret is flagged on the fallback copy instead of passing silently
 
 test("ALIASZERO_FALLBACK=off keeps all mail inside the relay", async () => {
   globalThis.fetch = async () => { throw new Error("connection refused"); };
-  const m = fakeMessage("support@buildforpeople.dev");
+  const m = fakeMessage("support@example.com");
   await worker.email(m, { ...env, ALIASZERO_FALLBACK: "off" });
   assert.equal(m.forwardedTo, null);
   assert.match(m.rejected, /Temporary/);
@@ -88,7 +88,7 @@ test("ALIASZERO_FALLBACK=off keeps all mail inside the relay", async () => {
 test("a redirect is not followed and is flagged on the fallback copy", async () => {
   let init = null;
   globalThis.fetch = async (_url, i) => { init = i; return new Response(null, { status: 301, headers: { Location: "https://elsewhere.example/" } }); };
-  const m = fakeMessage("support@buildforpeople.dev");
+  const m = fakeMessage("support@example.com");
   await worker.email(m, env);
   assert.equal(init.redirect, "manual");
   assert.equal(m.forwardedTo, "owner@proton.example");
@@ -97,13 +97,13 @@ test("a redirect is not followed and is flagged on the fallback copy", async () 
 
 test("with ALIASES set, only listed support addresses fall back", async () => {
   globalThis.fetch = async () => { throw new Error("connection refused"); };
-  const listed = { ...env, ALIASES: "Support@buildforpeople.dev, hello@buildforpeople.dev" };
-  const ok = fakeMessage("support@buildforpeople.dev");
+  const listed = { ...env, ALIASES: "Support@example.com, hello@example.com" };
+  const ok = fakeMessage("support@example.com");
   await worker.email(ok, listed);
   assert.equal(ok.forwardedTo, "owner@proton.example");
-  const other = fakeMessage("random@buildforpeople.dev");
+  const other = fakeMessage("random@example.com");
   await worker.email(other, listed);
   assert.equal(other.forwardedTo, null);
   assert.match(other.rejected, /Temporary/);
-  assert.equal(fallbackAllowed("random@buildforpeople.dev", env), true);
+  assert.equal(fallbackAllowed("random@example.com", env), true);
 });

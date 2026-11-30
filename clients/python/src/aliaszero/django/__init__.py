@@ -5,7 +5,7 @@ Add "aliaszero.django" to INSTALLED_APPS and configure:
     ALIASZERO = {
         "ENDPOINT": "http://127.0.0.1:8090/inbound",
         "SECRET": os.environ["ALIASZERO_SECRET"],
-        "SUPPORT_ADDRESS": "support@buildforpeople.dev",
+        "SUPPORT_ADDRESS": "support@example.com",
     }
 """
 

@@ -13,7 +13,7 @@ func TestNothingPersonalSurvives(t *testing.T) {
 	if got := Token("k3j5abcdefghijklmnop"); got != "k3j5…" {
 		t.Fatalf("Token: %q", got)
 	}
-	got := Err(errors.New("smtp rcpt: 550 5.1.1 <jane@customer.example> unknown, reply+k3j5abcdefghijklmnop@buildforpeople.dev"))
+	got := Err(errors.New("smtp rcpt: 550 5.1.1 <jane@customer.example> unknown, reply+k3j5abcdefghijklmnop@example.com"))
 	for _, leak := range []string{"jane@", "k3j5abcdefghijklmnop"} {
 		if strings.Contains(got, leak) {
 			t.Fatalf("leaks %q: %s", leak, got)

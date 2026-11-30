@@ -1,6 +1,6 @@
 // Package smtpout hands finished messages to an SMTP relay such as Resend,
 // Brevo or SMTP2GO. It only authenticates over TLS: STARTTLS on port 587,
-// implicit TLS on port 465. This follows internal/mailer in buildforpeople.dev.
+// implicit TLS on port 465. This follows internal/mailer in example.com.
 package smtpout
 
 import (

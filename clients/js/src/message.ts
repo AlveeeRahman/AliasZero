@@ -49,7 +49,7 @@ function randomHex(bytes: number): string {
 }
 
 export interface BuildOptions {
-  /** The support address the message goes to, for example support@buildforpeople.dev. */
+  /** The support address the message goes to, for example support@example.com. */
   to: string;
   /** Used for the Message-ID. Defaults to the domain of `to`. */
   messageIdDomain?: string;

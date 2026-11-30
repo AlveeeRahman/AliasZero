@@ -322,8 +322,8 @@ func plural(ok bool, yes, no string) string {
 // in from the answers given as flags. It never writes a file itself.
 func initEnv(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
-	domain := fs.String("domain", "", "your domain, for example buildforpeople.dev")
-	alias := fs.String("alias", "", `the support address as customers see it, for example "BuildForPeople Support <support@buildforpeople.dev>"`)
+	domain := fs.String("domain", "", "your domain, for example example.com")
+	alias := fs.String("alias", "", `the support address as customers see it, for example "Example Support <support@example.com>"`)
 	owners := fs.String("owners", "", "the mailboxes you reply from, separated by commas")
 	if err := fs.Parse(args); err != nil {
 		return err

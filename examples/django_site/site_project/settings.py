@@ -39,5 +39,5 @@ USE_TZ = True
 ALIASZERO = {
     "ENDPOINT": os.environ.get("ALIASZERO_ENDPOINT", "http://127.0.0.1:8090/inbound"),
     "SECRET": os.environ.get("ALIASZERO_SECRET", ""),
-    "SUPPORT_ADDRESS": os.environ.get("ALIASZERO_SUPPORT_ADDRESS", "support@buildforpeople.dev"),
+    "SUPPORT_ADDRESS": os.environ.get("ALIASZERO_SUPPORT_ADDRESS", "support@example.com"),
 }

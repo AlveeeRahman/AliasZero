@@ -18,7 +18,7 @@ import { AliasZeroClient, createContactHandler } from "@aliaszero/client";
 const client = new AliasZeroClient({
   endpoint: process.env.ALIASZERO_ENDPOINT!, // http://127.0.0.1:8090/inbound on the same host
   secret: process.env.ALIASZERO_SECRET!,
-  supportAddress: "support@buildforpeople.dev",
+  supportAddress: "support@example.com",
 });
 
 export const POST = createContactHandler({ client });
@@ -51,7 +51,7 @@ from aliaszero import AliasZeroClient
 client = AliasZeroClient(
     "http://127.0.0.1:8090/inbound",
     os.environ["ALIASZERO_SECRET"],
-    support_address="support@buildforpeople.dev",
+    support_address="support@example.com",
 )
 client.submit_contact({"name": "Jane", "email": "jane@example.com", "message": "Hello"})
 ```
@@ -63,7 +63,7 @@ INSTALLED_APPS = [..., "aliaszero.django"]
 ALIASZERO = {
     "ENDPOINT": "http://127.0.0.1:8090/inbound",
     "SECRET": os.environ["ALIASZERO_SECRET"],
-    "SUPPORT_ADDRESS": "support@buildforpeople.dev",
+    "SUPPORT_ADDRESS": "support@example.com",
 }
 # urls.py
 urlpatterns = [path("api/", include("aliaszero.django.urls"))]  # POST /api/contact

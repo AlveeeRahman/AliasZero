@@ -56,7 +56,7 @@ const (
 // Config is how one relay is set up.
 type Config struct {
 	Domain      string          // domain of the support addresses and reply addresses
-	Aliases     []*mail.Address // support addresses, for example "BuildForPeople Support <support@buildforpeople.dev>"
+	Aliases     []*mail.Address // support addresses, for example "Example Support <support@example.com>"
 	Owners      []string        // owner mailboxes allowed to reply, lower case
 	ForwardTo   string          // where customer mail goes, normally Owners[0]
 	ReplyPrefix string          // local part prefix of reply addresses, for example "reply+"

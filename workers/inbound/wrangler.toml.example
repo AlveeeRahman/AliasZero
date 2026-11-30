@@ -8,7 +8,7 @@ main = "worker.js"
 compatibility_date = "2026-11-01"
 
 [vars]
-ALIASZERO_URL = "https://buildforpeople.dev/aliaszero/inbound"
+ALIASZERO_URL = "https://example.com/aliaszero/inbound"
 FALLBACK_TO = "you@proton.me"
 REPLY_PREFIX = "reply+"
 # "forward" sends customer mail to FALLBACK_TO when the relay is down, marked

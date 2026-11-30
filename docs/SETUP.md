@@ -37,7 +37,7 @@ Leave DMARC at `p=none` until step 7 shows passing results.
 Follow [Install](../README.md#install). In `/etc/aliaszero/env`:
 
 - `ALIASZERO_SECRET`: `openssl rand -hex 32`. You give the same value to the Worker.
-- `ALIASZERO_ALIASES`: for example `BuildForPeople Support <support@buildforpeople.dev>`.
+- `ALIASZERO_ALIASES`: for example `Example Support <support@example.com>`.
 - `ALIASZERO_OWNERS`: every mailbox you will reply from, for example your Gmail and your Proton address.
 - `ALIASZERO_FORWARD_TO`: where customer mail should land.
 - `ALIASZERO_SMTP_*`: `smtp.resend.com`, `465`, `resend`, the API key.

@@ -1,5 +1,5 @@
 // Package config reads aliaszero settings from environment variables, the same
-// way buildforpeople.dev does (an EnvironmentFile for systemd).
+// way example.com does (an EnvironmentFile for systemd).
 package config
 
 import (
@@ -81,7 +81,7 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, errors.New("ALIASZERO_SECRET must be at least 32 characters (openssl rand -hex 32)"))
 	}
 	if c.Domain == "" {
-		errs = append(errs, errors.New("ALIASZERO_DOMAIN must be set, for example buildforpeople.dev"))
+		errs = append(errs, errors.New("ALIASZERO_DOMAIN must be set, for example example.com"))
 	}
 	if c.SMTPHost == "" {
 		errs = append(errs, errors.New("ALIASZERO_SMTP_HOST must be set, for example smtp.resend.com"))

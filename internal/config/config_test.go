@@ -10,9 +10,9 @@ func env(m map[string]string) func(string) string { return func(k string) string
 func base() map[string]string {
 	return map[string]string{
 		"ALIASZERO_SECRET":    strings.Repeat("a", 64),
-		"ALIASZERO_DOMAIN":    "buildforpeople.dev",
+		"ALIASZERO_DOMAIN":    "example.com",
 		"ALIASZERO_SMTP_HOST": "smtp.resend.com",
-		"ALIASZERO_ALIASES":   "BuildForPeople Support <support@buildforpeople.dev>",
+		"ALIASZERO_ALIASES":   "Example Support <support@example.com>",
 		"ALIASZERO_OWNERS":    "Owner@Gmail.example, owner@proton.example",
 	}
 }
@@ -31,12 +31,12 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 	cases := map[string][2]string{
 		"short secret":        {"ALIASZERO_SECRET", "short"},
 		"alias off domain":    {"ALIASZERO_ALIASES", "support@other.example"},
-		"owner on own domain": {"ALIASZERO_OWNERS", "me@buildforpeople.dev"},
+		"owner on own domain": {"ALIASZERO_OWNERS", "me@example.com"},
 		"bad port":            {"ALIASZERO_SMTP_PORT", "smtp"},
 		"bad dkim switch":     {"ALIASZERO_REQUIRE_DKIM", "maybe"},
 		"forward to two":      {"ALIASZERO_FORWARD_TO", "a@x.example, b@y.example"},
 		"forward with name":   {"ALIASZERO_FORWARD_TO", "Me <me@x.example>"},
-		"forward loops":       {"ALIASZERO_FORWARD_TO", "inbox@buildforpeople.dev"},
+		"forward loops":       {"ALIASZERO_FORWARD_TO", "inbox@example.com"},
 		"bad leak policy":     {"ALIASZERO_LEAK_POLICY", "sometimes"},
 		"bad sender notice":   {"ALIASZERO_SENDER_NOTICE", "maybe"},
 		"bad rate":            {"ALIASZERO_RATE_PER_HOUR", "-1"},

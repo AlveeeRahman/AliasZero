@@ -21,4 +21,3 @@ The name is always written "AliasZero", with a capital A and a capital Z. The wo
 
 `build_logo.py` rebuilds every file here: `python3 logo/build_logo.py` (needs fonttools, uharfbuzz, cairosvg and Pillow, plus the Inter fonts; set `INTER_DIR` if they live elsewhere).
 
-The five earlier drafts are in `drafts/`.

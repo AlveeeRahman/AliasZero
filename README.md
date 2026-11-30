@@ -183,7 +183,7 @@ docs/                   setup guide, threat model, encryption guide, audit repor
 
 - [docs/SETUP.md](docs/SETUP.md): the full setup on Cloudflare, Resend and a VM.
 - [docs/DEPLOY_CHECKLIST.md](docs/DEPLOY_CHECKLIST.md): the five settings left to you (pinned commit, Caddy rule order, Full strict TLS, Authenticated Origin Pulls, the Worker fallback), with safe defaults.
-- [deploy/buildforpeople/](deploy/buildforpeople/): how the project's own support address at buildforpeople.dev is deployed, as a worked example.
+- [deploy/buildforpeople/](deploy/buildforpeople/): how the project's own support address at example.com is deployed, as a worked example.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to build, check and send changes.
 - [SECURITY.md](SECURITY.md): what AliasZero protects, what it does not, and how to report a problem privately.
 - [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): the attacks AliasZero plans for, mapped to MITRE ATT&CK and D3FEND, with the test behind each defence and which checks block or only warn.
