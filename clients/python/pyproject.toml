@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aliaszero"
+version = "0.1.0"
+description = "Client for the AliasZero inbound API, with a Django app for contact forms"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+django = ["Django>=4.2"]
+test = ["pytest>=8", "Django>=4.2"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+aliaszero = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

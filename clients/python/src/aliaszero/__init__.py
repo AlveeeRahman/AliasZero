@@ -1,0 +1,32 @@
+"""AliasZero client: sign and send mail to the AliasZero relay from Python."""
+
+from .client import (
+    AliasZeroAuthError,
+    AliasZeroBadRequest,
+    AliasZeroClient,
+    AliasZeroError,
+    AliasZeroRejected,
+    AliasZeroTemporaryError,
+    AliasZeroValidationError,
+)
+from .contact import LIMITS, Contact, clean_line
+from .message import BuiltMessage, build_contact_message
+from .signature import sign, verify_signature
+
+__all__ = [
+    "AliasZeroAuthError",
+    "AliasZeroBadRequest",
+    "AliasZeroClient",
+    "AliasZeroError",
+    "AliasZeroRejected",
+    "AliasZeroTemporaryError",
+    "AliasZeroValidationError",
+    "BuiltMessage",
+    "Contact",
+    "LIMITS",
+    "build_contact_message",
+    "clean_line",
+    "sign",
+    "verify_signature",
+]
+__version__ = "0.1.0"

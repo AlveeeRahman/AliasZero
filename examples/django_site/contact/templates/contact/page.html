@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contact us</title>
+  <style>.hp{position:absolute;left:-10000px}</style>
+</head>
+<body>
+  <main>
+    <h1>Contact us</h1>
+    {% if sent == "forwarded" or sent == "ignored" %}<p role="status">Thanks, your message is on its way.</p>{% endif %}
+    <form method="post">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      <p>{{ form.name.label_tag }} {{ form.name }} {{ form.name.errors }}</p>
+      <p>{{ form.email.label_tag }} {{ form.email }} {{ form.email.errors }}</p>
+      <p>{{ form.subject.label_tag }} {{ form.subject }}</p>
+      <p>{{ form.message.label_tag }} {{ form.message }} {{ form.message.errors }}</p>
+      <p class="hp" aria-hidden="true">{{ form.website.label_tag }} {{ form.website }}</p>
+      <button type="submit">Send</button>
+    </form>
+  </main>
+</body>
+</html>

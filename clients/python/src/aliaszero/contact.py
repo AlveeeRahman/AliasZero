@@ -1,0 +1,72 @@
+"""Contact form input and its checks. The rules match the JavaScript package."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Mapping
+
+LIMITS = {"name": 100, "email": 254, "subject": 200, "message": 20000, "fields": 20, "field_value": 500}
+
+_EMAIL = re.compile(r'^[^\s@<>()\[\]",;:\\]+@[^\s@<>()\[\]",;:\\]+\.[^\s@<>()\[\]",;:\\]+$')
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def clean_line(v: Any) -> str:
+    """Trim a single-line value and remove line breaks and control characters."""
+    s = "" if v is None else str(v)
+    s = re.sub(r"[\r\n]+", " ", s)
+    return _CONTROL.sub("", s).strip()
+
+
+def _clean_text(v: Any) -> str:
+    s = "" if v is None else str(v)
+    s = s.replace("\r\n", "\n").replace("\r", "\n")
+    return _CONTROL.sub("", s).strip()
+
+
+@dataclass
+class Contact:
+    name: str
+    email: str
+    message: str
+    subject: str = ""
+    fields: dict[str, str] = field(default_factory=dict)
+    website: str = ""  # honeypot: people leave it empty
+
+    @classmethod
+    def from_mapping(cls, raw: Mapping[str, Any]) -> "Contact":
+        extra = raw.get("fields") or {}
+        fields = {clean_line(k): clean_line(v) for k, v in extra.items()} if isinstance(extra, Mapping) else {}
+        return cls(
+            name=clean_line(raw.get("name")),
+            email=clean_line(raw.get("email")),
+            subject=clean_line(raw.get("subject")),
+            message=_clean_text(raw.get("message")),
+            fields=fields,
+            website=clean_line(raw.get("website")),
+        )
+
+    def errors(self) -> dict[str, str]:
+        """An error per field, or an empty dict when the input is fine."""
+        e: dict[str, str] = {}
+        if not self.name:
+            e["name"] = "Please enter your name."
+        elif len(self.name) > LIMITS["name"]:
+            e["name"] = f"Keep your name under {LIMITS['name']} characters."
+        if not self.email:
+            e["email"] = "Please enter your email address."
+        elif len(self.email) > LIMITS["email"] or not _EMAIL.match(self.email):
+            e["email"] = "Please enter a valid email address."
+        if self.subject and len(self.subject) > LIMITS["subject"]:
+            e["subject"] = f"Keep the subject under {LIMITS['subject']} characters."
+        if not self.message:
+            e["message"] = "Please write a message."
+        elif len(self.message) > LIMITS["message"]:
+            e["message"] = f"Keep the message under {LIMITS['message']} characters."
+        if self.fields and (
+            len(self.fields) > LIMITS["fields"]
+            or any(not k or len(k) > 100 or len(v) > LIMITS["field_value"] for k, v in self.fields.items())
+        ):
+            e["fields"] = "Too many or too long extra fields."
+        return e
