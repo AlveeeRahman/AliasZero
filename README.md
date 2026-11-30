@@ -23,7 +23,7 @@ Licence: MIT. It needs no account with us, no dashboard and no hosted service: y
 <details>
 <summary><b>Stats for nerds</b> (how a reply is trusted)</summary>
 
-A reply goes out only when its From address is one of your mailboxes and it carries a DKIM signature aligned with that address, so the signature itself is the proof of who wrote it. The reply must hold exactly one From, no repeated signed headers, the reply address of its own conversation and a recent date, so a signed copy can't be moved or replayed. The message the customer gets is rebuilt from scratch, keeping only the MIME headers, with threading ids mapped to ids the customer has already seen. The Worker's posts are HMAC-SHA256 over a timestamp, the envelope and the body, with a replay window. Customer addresses, names and tokens are sealed in SQLite with AES-256-GCM and found again by blind index.
+A reply goes out only when its From address is one of your mailboxes and it carries a DKIM signature aligned with that address, so the signature itself is the proof of who wrote it. It must hold exactly one From, no repeated signed headers, the reply address of its own conversation and a recent date, so a signed copy can't be moved or replayed. The message the customer gets is rebuilt from scratch, keeping only the MIME headers, with threading ids mapped to ids the customer has already seen. Each post from the Worker is signed with HMAC-SHA256 over a timestamp, the envelope and the body, and only a recent one is accepted. Customer addresses, names and tokens are sealed in SQLite with AES-256-GCM and found again by blind index.
 
 </details>
 
@@ -80,7 +80,7 @@ No. A reply address only lets a message out when it comes from one of your mailb
 <details>
 <summary><b>"Does my address leak somewhere anyway?"</b></summary>
 
-Not through the headers: the outgoing message is rebuilt and every header that could name you is dropped. Not through the quoted text either: your owner addresses are replaced with the support address by default. What you type yourself, like your name or a phone number in your signature, goes out as written.
+Not through the headers. The outgoing message is rebuilt, and every header that could name you is dropped. Not through the quoted text either, because your owner addresses are replaced with the support address by default. What you type yourself, like your name or a phone number in your signature, goes out as written.
 
 </details>
 
@@ -100,26 +100,26 @@ Into one SQLite file on your own server, with addresses and names sealed. No mes
 
 ## How it works
 
-<p align="center"><img src="docs/images/workflow/reply-flow.png" width="900" alt="How a reply moves. Top row: a customer writes to support@, Cloudflare Email Routing hands it to the Email Worker, the Worker sends an HMAC-signed HTTPS post to AliasZero, which opens a conversation, seals the customer's details and forwards the mail through your SMTP provider over TLS to your mailbox, from 'Jane via Support' with a reply-plus-token Reply-To. Bottom row: you press Reply, your mailbox signs it with DKIM and sends it to the reply address, Cloudflare posts it to AliasZero, which checks for one From, aligned DKIM and the right conversation, removes your address and sends it from support@ to the customer in the same thread."></p>
+<p align="center"><img src="docs/images/workflow/reply-flow.png" width="900" alt="How a reply moves, in two columns. Left, a customer writes in: the customer writes to support@, Cloudflare Email Routing and the Email Worker pass it on as a signed HTTPS post, AliasZero opens a conversation, and the mail reaches your mailbox over SMTP with TLS, from Jane via Support. Right, you press Reply: your mailbox signs the reply with DKIM, Cloudflare passes it on as a signed HTTPS post, AliasZero checks DKIM and removes your address, and the customer sees only support@."></p>
 
 1. A customer writes to `support@`. The Worker posts the raw message to AliasZero with an HMAC signature.
 2. AliasZero opens a conversation with a random reply token and forwards the mail to you, from your support address, with `Reply-To: reply+<token>@yourdomain`.
 3. You reply. Your provider sends it to the reply address, so Cloudflare hands it back to the Worker.
 4. AliasZero checks that the reply came from one of your mailboxes, with a valid DKIM signature from that mailbox's own domain.
-5. It builds a new message from your support address to the customer, threaded onto the messages the customer actually has. The body and attachments go through untouched.
+5. It builds a new message from your support address to the customer, threaded onto the messages the customer already has. The body and attachments go through untouched.
 6. The SMTP provider signs it for your domain and sends it. The customer's next message joins the same thread.
 
 ## Security
 
-AliasZero is built around three promises: nobody else can send as support, your private address never reaches a customer, and customer data stays private at rest.
+AliasZero makes three promises. Nobody else can send as support, your private address never reaches a customer, and customer data stays private at rest.
 
 - **Identity** comes from aligned DKIM on your reply, with strict header checks so the signature can't vouch for something else.
 - **Privacy** comes from rebuilding every outgoing message and rewriting your address out of quotes and signatures.
 - **Transport** is TLS on every hop, with HMAC-signed posts from the Worker and a replay window.
 - **Storage** is sealed with AES-256-GCM, and logs mask addresses and tokens.
-- **Supply chain**: every Action is pinned to a commit, Dependabot, CodeQL, Go fuzzing and the OpenSSF Scorecard run on the repository, and releases carry checksums and signed build provenance.
+- **Supply chain** is watched by pinned Actions, Dependabot, CodeQL, Go fuzzing and the OpenSSF Scorecard, and releases carry checksums and signed build provenance.
 
-<p align="center"><img src="docs/images/workflow/trust-boundaries.png" width="900" alt="Trust boundaries. Four zones from left to right: the internet, which is untrusted, where the customer or anyone writes; Cloudflare, your account, with Email Routing doing spam checks and the DMARC result and the Email Worker posting to https only; your server, where the AliasZero relay accepts only HMAC-signed, recent posts from Cloudflare, runs header and size checks, address scrubbing and per-customer limits, and keeps a database sealed with AES-256-GCM; and your mail accounts, where the SMTP provider takes mail over TLS 1.2 or later and your mailbox, protected by two-step sign-in, signs every reply with DKIM. Your reply comes back through Cloudflare and must have one From, aligned DKIM, the right conversation and a recent date."></p>
+<p align="center"><img src="docs/images/workflow/trust-boundaries.png" width="900" alt="Trust boundaries, as four stacked zones. The internet, where the customer or anyone writes. Cloudflare, with Email Routing doing spam checks and DMARC, and the Email Worker posting to https only. Your server, where the AliasZero relay takes only HMAC-signed, recent posts from Cloudflare, checks headers, removes your address and keeps a sealed database. Your mail accounts, where the SMTP provider takes mail over TLS 1.2 or later and signs for your domain, and your mailbox uses two-step sign-in. Your reply goes back through Cloudflare and needs aligned DKIM and the right conversation."></p>
 
 The defences are mapped to MITRE ATT&CK and D3FEND (email spoofing, impersonation, adversary-in-the-middle, public-facing input, server-side request forgery, credentials in files, supply chain) in [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md). [SECURITY.md](SECURITY.md) says what AliasZero does and does not protect, and how to report a problem privately.
 
@@ -127,12 +127,12 @@ The defences are mapped to MITRE ATT&CK and D3FEND (email spoofing, impersonatio
 
 You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and an SMTP provider that has verified your domain. Resend's free plan works.
 
-<p align="center"><img src="docs/images/workflow/install-deploy.png" width="900" alt="Install and deploy in eight steps. On the server: get the code, run install.sh, which builds AliasZero, makes its own user and secret and starts the service, run the doctor, where settings problems are FAIL lines and DNS results are WARN lines, and add the printed web server block that takes posts from Cloudflare's addresses only. In your Cloudflare dashboard: deploy the Email Worker with the shared secret, add one Email Routing rule for a test address, send a test and reply from your mailbox, then point the real support@ rule at the Worker."></p>
+<p align="center"><img src="docs/images/workflow/install-deploy.png" width="900" alt="Install and deploy in eight steps. On your server: get the code, run install.sh to make the user, secret and service, run the doctor, where FAIL stops and WARN only warns, and add the printed web server block. In your Cloudflare dashboard: deploy the Email Worker and paste the secret, add one rule for a test address, send a test and reply from your mailbox, then point support@ at the Worker."></p>
 
 On the server, from a clean checkout:
 
 ```
-git clone https://github.com/AlveeeRahman/aliaszero2.git && cd aliaszero2
+git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
 sudo ./deploy/install.sh --domain example.com \
   --alias "Example Support <support@example.com>" \
   --owners "you@gmail.com, you@proton.me"
@@ -203,7 +203,7 @@ aliaszero serve                    run the server (what systemd starts)
 aliaszero version                  print the version
 ```
 
-Run them as the service user, `sudo -u aliaszero aliaszero threads`, so files stay owned by it. There is no web dashboard on purpose: it would be one more login on the internet, next to every customer's mail. The server answers only the Worker's signed post and a health check on localhost.
+Run them as the service user, `sudo -u aliaszero aliaszero threads`, so files stay owned by it. There's no web dashboard on purpose, because it would be one more login on the internet, next to every customer's mail. Over the network it answers only the Worker's signed post, plus a health check on localhost.
 
 ## Clients and contact forms
 

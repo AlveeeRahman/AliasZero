@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AliasZero: answer support mail from your own mailbox</title>
+<meta name="description" content="AliasZero lets you answer support mail from Gmail, Proton, Outlook or iCloud while customers only ever see your support address. A small Go server and a Cloudflare Email Worker. MIT licence.">
+<link rel="canonical" href="https://alveeerahman.github.io/AliasZero/">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="icon" href="assets/aliaszero-mark-light.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="AliasZero">
+<meta property="og:description" content="Answer support mail from your own mailbox. Customers only ever see support@yourdomain.">
+<meta property="og:url" content="https://alveeerahman.github.io/AliasZero/">
+<meta property="og:image" content="https://alveeerahman.github.io/AliasZero/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="AliasZero">
+<meta name="twitter:description" content="Answer support mail from your own mailbox. Customers only ever see support@yourdomain.">
+<meta name="twitter:image" content="https://alveeerahman.github.io/AliasZero/assets/social-preview.png">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+{"@type":"SoftwareSourceCode","name":"AliasZero","codeRepository":"https://github.com/AlveeeRahman/AliasZero","programmingLanguage":["Go","JavaScript"],"license":"https://opensource.org/licenses/MIT","description":"A relay that lets you answer support mail from your own mailbox while customers only see your support address."},
+{"@type":"SoftwareApplication","name":"AliasZero","applicationCategory":"CommunicationApplication","operatingSystem":"Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://alveeerahman.github.io/AliasZero/"},
+{"@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"Why not just use Gmail's Send as?","acceptedAnswer":{"@type":"Answer","text":"Google's help page says Gmail stops supporting it for outside addresses from January 2027, and it only ever worked in Gmail. AliasZero works from any mail app, because it relies on the DKIM signature every major provider already adds."}},
+{"@type":"Question","name":"Can someone who knows the reply address write as me?","acceptedAnswer":{"@type":"Answer","text":"No. A reply address only lets a message out when it comes from one of your mailboxes with that mailbox's own valid DKIM signature."}},
+{"@type":"Question","name":"Where does my customers' data go?","acceptedAnswer":{"@type":"Answer","text":"Into one SQLite file on your own server, with addresses and names sealed. No message bodies or subjects are stored."}}
+]}
+]}
+</script>
+<style>
+:root{--bg:#10151D;--panel:#18202B;--ink:#E8ECF2;--sub:#A3ADBB;--line:#2C3644;--accent:#7FA2FF;--code:#0C1118}
+@media (prefers-color-scheme:light){:root{--bg:#F5F2EB;--panel:#FFFFFF;--ink:#17212E;--sub:#57616F;--line:#C9C1B3;--accent:#2F5FD0;--code:#EFEBE2}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--accent)}
+.wrap{max-width:72rem;margin:0 auto;padding:0 1.25rem}
+nav{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem 0;border-bottom:1px solid var(--line)}
+nav .brand{display:flex;align-items:center;gap:.6rem;font-weight:700;color:var(--ink);text-decoration:none}
+nav .brand img{width:32px;height:32px}
+nav .links{display:flex;flex-wrap:wrap;gap:1rem}
+nav .links a{color:var(--sub);text-decoration:none}
+nav .links a:hover{color:var(--ink)}
+.hero{text-align:center;padding:4rem 0 3rem}
+.hero picture img{width:min(360px,80%);height:auto}
+.hero h1{font-size:clamp(2rem,5vw,3.2rem);line-height:1.15;margin:1.5rem 0 .75rem}
+.tag{color:var(--sub);font-size:1.15rem;max-width:44rem;margin:0 auto}
+.ctas{display:flex;flex-wrap:wrap;justify-content:center;gap:.75rem;margin-top:2rem}
+.cta{display:inline-block;padding:.7rem 1.3rem;border:1px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none;font-weight:600}
+.cta.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+section{padding:3rem 0;border-top:1px solid var(--line)}
+section h2{font-size:1.8rem;margin:0 0 1rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:1rem;margin-top:1.5rem}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:1.25rem 1.4rem}
+.card h3{margin:0 0 .4rem;font-size:1.1rem}
+.card p{margin:0;color:var(--sub)}
+.fig{margin:2rem auto 0;max-width:52rem}
+.fig img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:14px}
+ol li,ul li{margin:.35rem 0}
+details{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:.9rem 1.2rem;margin:.75rem 0}
+summary{cursor:pointer;font-weight:600}
+details p{color:var(--sub);margin:.75rem 0 0}
+pre{background:var(--code);border:1px solid var(--line);border-radius:12px;padding:1rem 1.2rem;overflow-x:auto;font-size:.92rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+p code,li code{background:var(--code);padding:.1rem .35rem;border-radius:6px;font-size:.92em}
+table{width:100%;border-collapse:collapse;margin-top:1rem;font-size:.95rem}
+th,td{text-align:left;padding:.55rem .7rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--sub);font-weight:600}
+footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);font-size:.95rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <a class="brand" href="#top"><picture><source media="(prefers-color-scheme: light)" srcset="assets/aliaszero-mark-light.svg"><img src="assets/aliaszero-mark-dark.svg" alt=""></picture>AliasZero</a>
+  <div class="links">
+    <a href="#how">How it works</a>
+    <a href="#security">Security</a>
+    <a href="#install">Install</a>
+    <a href="#faq">Questions</a>
+    <a href="https://github.com/AlveeeRahman/AliasZero">GitHub</a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/aliaszero-logo-light.svg">
+    <img src="assets/aliaszero-logo-dark.svg" alt="AliasZero logo: an envelope wearing a blue mask">
+  </picture>
+  <h1>Answer support mail from your own mailbox</h1>
+  <p class="tag">Mail to support@yourdomain reaches your Gmail, Proton, Outlook or iCloud inbox. You press Reply as usual, and the customer gets the answer from support@, in the same thread. Your personal address never reaches them.</p>
+  <div class="ctas">
+    <a class="cta primary" href="#install">Install</a>
+    <a class="cta" href="https://github.com/AlveeeRahman/AliasZero">View on GitHub</a>
+  </div>
+</header>
+
+<section id="what">
+  <h2>What you get</h2>
+  <p>A small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and sends through any SMTP provider on port 465 or 587, so it works where port 25 is blocked. With Cloudflare Email Routing and the Resend free plan it costs nothing.</p>
+  <div class="grid">
+    <div class="card"><h3>One support address</h3><p>Customers write to support@yourdomain. You read and reply in the mail app you already have.</p></div>
+    <div class="card"><h3>Only you can reply</h3><p>Your mailbox's own DKIM signature is the proof. Anyone else who writes to a reply address is refused.</p></div>
+    <div class="card"><h3>Nothing names you</h3><p>Every outgoing message is rebuilt, and your address is removed from headers, quotes and signatures.</p></div>
+    <div class="card"><h3>Mail keeps flowing</h3><p>DNS, DMARC and key lookups only warn. If the server is down, the Worker still forwards customer mail to you, marked so you know.</p></div>
+    <div class="card"><h3>Optional PGP</h3><p>Forwards can be encrypted to your key, and replies to customers who publish one.</p></div>
+    <div class="card"><h3>No dashboard</h3><p>Conversations are listed, closed and reopened from the command line over SSH, so there's no extra login on the internet.</p></div>
+  </div>
+</section>
+
+<section id="how">
+  <h2>How it works</h2>
+  <ol>
+    <li>A customer writes to <code>support@</code>. The Worker posts the raw message to AliasZero with an HMAC signature.</li>
+    <li>AliasZero opens a conversation with a random reply token and forwards the mail to you, with <code>Reply-To: reply+&lt;token&gt;@yourdomain</code>.</li>
+    <li>You reply. Your provider sends it to the reply address, so Cloudflare hands it back to the Worker.</li>
+    <li>AliasZero checks that the reply came from one of your mailboxes, with a valid DKIM signature from that mailbox's own domain.</li>
+    <li>It builds a new message from your support address to the customer, threaded onto the messages they already have.</li>
+    <li>The SMTP provider signs it for your domain and sends it. The customer's next message joins the same thread.</li>
+  </ol>
+  <figure class="fig"><img src="images/workflow/reply-flow.png" width="3000" height="2850" loading="lazy" alt="How a reply moves, in two columns. Left, a customer writes in: the customer writes to support@, Cloudflare passes it on as a signed HTTPS post, AliasZero opens a conversation, and the mail reaches your mailbox over SMTP with TLS. Right, you press Reply: your mailbox signs the reply with DKIM, Cloudflare passes it on, AliasZero checks DKIM and removes your address, and the customer sees only support@."></figure>
+</section>
+
+<section id="security">
+  <h2>Security</h2>
+  <p>AliasZero makes three promises. Nobody else can send as support, your private address never reaches a customer, and customer data stays private at rest.</p>
+  <ul>
+    <li><b>Identity</b> comes from aligned DKIM on your reply, with strict header checks so the signature can't vouch for something else.</li>
+    <li><b>Privacy</b> comes from rebuilding every outgoing message and rewriting your address out of quotes and signatures.</li>
+    <li><b>Transport</b> is TLS on every hop, with HMAC-signed posts from the Worker and a replay window.</li>
+    <li><b>Storage</b> is sealed with AES-256-GCM, and logs mask addresses and tokens.</li>
+    <li><b>Supply chain</b> is watched by pinned Actions, Dependabot, CodeQL, Go fuzzing and the OpenSSF Scorecard, and releases carry checksums and signed build provenance.</li>
+  </ul>
+  <figure class="fig"><img src="images/workflow/trust-boundaries.png" width="3000" height="3480" loading="lazy" alt="Trust boundaries, as four stacked zones: the internet, Cloudflare, your server with the AliasZero relay and a sealed database, and your mail accounts. Checks at each crossing: HMAC, a recent date and Cloudflare-only addresses into the server, and TLS 1.2 or later to the SMTP provider. Your reply goes back through Cloudflare and needs aligned DKIM and the right conversation."></figure>
+  <p>The defences are mapped to MITRE ATT&amp;CK and D3FEND in the <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/SECURITY_MODEL.md">security model</a>. <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/SECURITY.md">SECURITY.md</a> says what AliasZero does and does not protect, and how to report a problem privately.</p>
+</section>
+
+<section id="install">
+  <h2>Install</h2>
+  <p>You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and an SMTP provider that has verified your domain. Resend's free plan works.</p>
+<pre><code>git clone https://github.com/AlveeeRahman/AliasZero.git &amp;&amp; cd AliasZero
+sudo ./deploy/install.sh --domain example.com \
+  --alias "Example Support &lt;support@example.com&gt;" \
+  --owners "you@gmail.com, you@proton.me"</code></pre>
+  <p>It builds AliasZero, creates its own user, writes the settings with a new shared secret, asks for the SMTP password without showing it, starts the service and runs the doctor. Then it prints what is left for you: the Caddy block, the Worker secret and the Email Routing rules. It never changes Cloudflare, DNS or your web server.</p>
+  <figure class="fig"><img src="images/workflow/install-deploy.png" width="3000" height="2790" loading="lazy" alt="Install and deploy in eight steps. On your server: get the code, run install.sh, run the doctor and add the printed web server block. In your Cloudflare dashboard: deploy the Email Worker and paste the secret, add one rule for a test address, send a test and reply from your mailbox, then point support@ at the Worker."></figure>
+  <p>The <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/SETUP.md">setup guide</a> walks through every step by hand, and the <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/DEPLOY_CHECKLIST.md">deploy checklist</a> lists the Cloudflare and web server settings that are yours, with safe defaults.</p>
+</section>
+
+<section id="cli">
+  <h2>Command line</h2>
+<pre><code>aliaszero doctor                   check settings, key, database and DNS records
+aliaszero threads                  list conversations, with customer addresses masked
+aliaszero revoke ID                close a conversation, so its reply address stops working
+aliaszero reopen ID                open it again
+aliaszero revoke-customer ADDRESS  close every open conversation with one customer
+aliaszero wkd ADDRESS              show the PGP key an address publishes, if any</code></pre>
+</section>
+
+<section id="faq">
+  <h2>Questions</h2>
+  <details><summary>Why not just use Gmail's Send as?</summary><p>Google's help page says Gmail stops supporting it for outside addresses from January 2027, and it only ever worked in Gmail. AliasZero works from any mail app, because it relies on the DKIM signature every major provider already adds.</p></details>
+  <details><summary>Can someone who knows the reply address write as me?</summary><p>No. A reply address only lets a message out when it comes from one of your mailboxes with that mailbox's own valid DKIM signature. A forged From fails, a second From is refused, and a signed reply copied into another conversation is refused too.</p></details>
+  <details><summary>Does my address leak somewhere anyway?</summary><p>Not through the headers. The outgoing message is rebuilt, and every header that could name you is dropped. Not through the quoted text either, because your owner addresses are replaced with the support address by default. What you type yourself, like your name or a phone number in your signature, goes out as written.</p></details>
+  <details><summary>What happens when my server is down?</summary><p>Customer mail still reaches you, straight from the Worker, with a header that says the relay was skipped. A reply sent while it is down bounces back to you so you can send it again. If privacy matters more than uptime, one setting makes the Worker refuse instead, so the sender's server retries later.</p></details>
+  <details><summary>Where does my customers' data go?</summary><p>Into one SQLite file on your own server, with addresses and names sealed. No message bodies or subjects are stored, and conversations are deleted after 180 days without activity.</p></details>
+</section>
+
+<footer>
+  AliasZero is released under the <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/LICENSE">MIT licence</a>. It builds on go-msgauth, GopenPGP and modernc.org/sqlite, each under its own licence. Source on <a href="https://github.com/AlveeeRahman/AliasZero">GitHub</a>.
+</footer>
+</div>
+</body>
+</html>

@@ -4,7 +4,7 @@ name: release
 # Linux on amd64 and arm64, a SHA256SUMS file, and a Sigstore build
 # provenance bundle (aliaszero-<version>.intoto.jsonl) that is attached to
 # the release and registered as a GitHub attestation. Check a download with:
-#   gh attestation verify aliaszero_<version>_linux_amd64.tar.gz -R AlveeeRahman/aliaszero2
+#   gh attestation verify aliaszero_<version>_linux_amd64.tar.gz -R AlveeeRahman/AliasZero
 # Skipped while the repository is private.
 on:
   push:
