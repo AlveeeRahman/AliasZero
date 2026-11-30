@@ -65,11 +65,36 @@ func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 	if err != nil {
 		return fmt.Errorf("smtp data: %w", err)
 	}
-	if _, err := w.Write(raw); err != nil {
+	if _, err := w.Write(CanonicalLines(raw)); err != nil {
 		return fmt.Errorf("smtp write: %w", err)
 	}
 	if err := w.Close(); err != nil {
 		return fmt.Errorf("smtp send: %w", err)
 	}
 	return c.Quit()
+}
+
+// CanonicalLines turns every bare CR into CRLF. net/smtp dot-stuffs a line
+// that starts with a dot only after LF, so a body with CR . CR LF would reach
+// the provider unescaped, and a provider that ends lines at a bare CR could
+// read what follows as SMTP commands in our authenticated session (SMTP
+// smuggling). Bare LF is already turned into CRLF by net/smtp.
+func CanonicalLines(raw []byte) []byte {
+	n := 0
+	for i, c := range raw {
+		if c == '\r' && (i+1 == len(raw) || raw[i+1] != '\n') {
+			n++
+		}
+	}
+	if n == 0 {
+		return raw
+	}
+	out := make([]byte, 0, len(raw)+n)
+	for i, c := range raw {
+		out = append(out, c)
+		if c == '\r' && (i+1 == len(raw) || raw[i+1] != '\n') {
+			out = append(out, '\n')
+		}
+	}
+	return out
 }
