@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 	"github.com/emersion/go-msgauth/dkim"
 )
@@ -38,7 +39,12 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "r.db"))
+	dataKey, _ := seal.ParseKey(seal.NewKeyHex())
+	sl, err := seal.New(dataKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "r.db"), sl)
 	if err != nil {
 		t.Fatal(err)
 	}

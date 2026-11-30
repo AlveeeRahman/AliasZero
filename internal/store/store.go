@@ -1,5 +1,10 @@
 // Package store keeps conversations in SQLite: which customer and support
 // address each reply token stands for, and which message ids belong to it.
+//
+// Everything that names a person or could be used to answer as support is
+// sealed (AES-256-GCM, see internal/seal): reply tokens, customer names and
+// addresses, Message-IDs and customer OpenPGP keys. Lookups go through keyed
+// blind indexes, so the file alone gives none of it away.
 package store
 
 import (
@@ -10,60 +15,201 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	_ "modernc.org/sqlite"
+)
+
+// Status of a conversation.
+const (
+	StatusOpen    = "open"
+	StatusRevoked = "revoked"
 )
 
 // Thread is one conversation between a customer and a support address.
 type Thread struct {
-	Token        string
+	Token        string // the reply token, only known to the server
+	ID           string // short public id for the dashboard and the CLI
 	Alias        string // the support address, as a full "Name <addr>" value
 	CustomerName string
 	CustomerAddr string
+	Status       string
+	Messages     int
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	RevokedAt    time.Time
 }
 
 // ErrNotFound means no row matched.
 var ErrNotFound = errors.New("not found")
 
+// ErrAmbiguous means a short id matched more than one conversation.
+var ErrAmbiguous = errors.New("more than one conversation matches, use more characters of the id")
+
 // Store is the SQLite database.
-type Store struct{ db *sql.DB }
+type Store struct {
+	db   *sql.DB
+	seal *seal.Sealer
+}
+
+const schemaVersion = 2
 
 const schema = `
 CREATE TABLE IF NOT EXISTS threads (
-	token TEXT PRIMARY KEY,
-	alias TEXT NOT NULL,
-	customer_name TEXT NOT NULL,
-	customer_addr TEXT NOT NULL,
+	id TEXT PRIMARY KEY,           -- blind index of the token
+	token TEXT NOT NULL,           -- sealed
+	alias TEXT NOT NULL,           -- the public support address
+	customer_name TEXT NOT NULL,   -- sealed
+	customer_addr TEXT NOT NULL,   -- sealed
+	customer_key TEXT NOT NULL,    -- blind index of the lower-case address
+	status TEXT NOT NULL DEFAULT 'open',
 	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
+	updated_at TEXT NOT NULL,
+	revoked_at TEXT NOT NULL DEFAULT ''
 );
+CREATE INDEX IF NOT EXISTS threads_customer ON threads(alias, customer_key, updated_at);
 CREATE TABLE IF NOT EXISTS messages (
-	message_id TEXT PRIMARY KEY,
-	outward_id TEXT NOT NULL,
-	token TEXT NOT NULL REFERENCES threads(token) ON DELETE CASCADE,
+	message_key TEXT PRIMARY KEY,  -- blind index of the id the message arrived with
+	outward_key TEXT NOT NULL,     -- blind index of the id the customer sees
+	outward_id TEXT NOT NULL,      -- sealed
+	thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
 	created_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS messages_outward ON messages(outward_id);
-CREATE INDEX IF NOT EXISTS messages_token ON messages(token, created_at);
+CREATE INDEX IF NOT EXISTS messages_outward ON messages(outward_key);
+CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread_id, created_at);
+CREATE TABLE IF NOT EXISTS events (
+	kind TEXT NOT NULL,
+	subject TEXT NOT NULL,         -- a blind index, never an address
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_lookup ON events(kind, subject, created_at);
+CREATE TABLE IF NOT EXISTS seen (
+	key TEXT PRIMARY KEY,          -- a blind index
+	created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pgp_keys (
+	customer_key TEXT PRIMARY KEY,
+	source TEXT NOT NULL,          -- wkd or autocrypt
+	armored TEXT NOT NULL,         -- sealed
+	updated_at TEXT NOT NULL
+);
 `
 
-// Open opens or creates the database at path.
-func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+// Open opens or creates the database at path. Databases written by the first
+// version, with plain text columns, are converted in place.
+func Open(path string, s *seal.Sealer) (*Store, error) {
+	if s == nil {
+		return nil, errors.New("store: a data key is required")
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=secure_delete(1)")
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	st := &Store{db: db, seal: s}
+	if err := st.migrate(context.Background()); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("schema: %w", err)
+		return nil, err
 	}
-	return &Store{db: db}, nil
+	return st, nil
 }
 
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) migrate(ctx context.Context) error {
+	var v int
+	if err := s.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&v); err != nil {
+		return err
+	}
+	if v > schemaVersion {
+		return fmt.Errorf("database was written by a newer AliasZero (schema %d), upgrade the binary", v)
+	}
+	if v == schemaVersion {
+		_, err := s.db.ExecContext(ctx, schema)
+		return err
+	}
+	var legacy int
+	_ = s.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'customer_addr'`).Scan(&legacy)
+	var hasID int
+	_ = s.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'customer_key'`).Scan(&hasID)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if legacy > 0 && hasID == 0 {
+		if err := s.convertV1(ctx, tx); err != nil {
+			return fmt.Errorf("convert old database: %w", err)
+		}
+	} else if _, err := tx.ExecContext(ctx, schema); err != nil {
+		return fmt.Errorf("schema: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// convertV1 seals the plain text columns of a first version database.
+func (s *Store) convertV1(ctx context.Context, tx *sql.Tx) error {
+	for _, q := range []string{
+		`ALTER TABLE threads RENAME TO threads_v1`,
+		`ALTER TABLE messages RENAME TO messages_v1`,
+		`DROP INDEX IF EXISTS messages_outward`,
+		`DROP INDEX IF EXISTS messages_token`,
+		schema,
+	} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT token, alias, customer_name, customer_addr, created_at, updated_at FROM threads_v1`)
+	if err != nil {
+		return err
+	}
+	type row struct{ token, alias, name, addr, c, u string }
+	var all []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.token, &r.alias, &r.name, &r.addr, &r.c, &r.u); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, r)
+	}
+	rows.Close()
+	for _, r := range all {
+		if err := s.insertThread(ctx, tx, Thread{Token: r.token, Alias: r.alias, CustomerName: r.name, CustomerAddr: r.addr}, r.c, r.u); err != nil {
+			return err
+		}
+	}
+	mrows, err := tx.QueryContext(ctx, `SELECT message_id, outward_id, token, created_at FROM messages_v1`)
+	if err != nil {
+		return err
+	}
+	type mrow struct{ id, out, token, c string }
+	var msgs []mrow
+	for mrows.Next() {
+		var m mrow
+		if err := mrows.Scan(&m.id, &m.out, &m.token, &m.c); err != nil {
+			mrows.Close()
+			return err
+		}
+		msgs = append(msgs, m)
+	}
+	mrows.Close()
+	for _, m := range msgs {
+		if err := s.insertMessage(ctx, tx, m.token, m.id, m.out, m.c); err != nil {
+			return err
+		}
+	}
+	for _, q := range []string{`DROP TABLE messages_v1`, `DROP TABLE threads_v1`} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // stamp sorts as text, unlike RFC3339Nano, which trims trailing zeros.
 const stamp = "2006-01-02T15:04:05.000000000Z"
@@ -75,30 +221,80 @@ func parseTime(v string) time.Time {
 	return t
 }
 
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func (s *Store) threadID(token string) string { return s.seal.Index("token", strings.ToLower(token)) }
+func (s *Store) customerKey(addr string) string {
+	return s.seal.Index("customer", strings.ToLower(strings.TrimSpace(addr)))
+}
+func (s *Store) msgKey(id string) string { return s.seal.Index("msgid", id) }
+
+// CustomerKey is the blind index of an address, for rate limits and keys.
+func (s *Store) CustomerKey(addr string) string { return s.customerKey(addr) }
+
+// Index exposes the blind index for other per-value keys (replay checks).
+func (s *Store) Index(kind, value string) string { return s.seal.Index(kind, value) }
+
+func (s *Store) insertThread(ctx context.Context, x execer, t Thread, created, updated string) error {
+	id := s.threadID(t.Token)
+	_, err := x.ExecContext(ctx, `INSERT INTO threads (id, token, alias, customer_name, customer_addr, customer_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+		id, s.seal.Seal(t.Token, "thread:"+id+":token"), t.Alias,
+		s.seal.Seal(t.CustomerName, "thread:"+id+":customer_name"),
+		s.seal.Seal(strings.ToLower(t.CustomerAddr), "thread:"+id+":customer_addr"),
+		s.customerKey(t.CustomerAddr), created, updated)
+	return err
+}
+
+func (s *Store) insertMessage(ctx context.Context, x execer, token, messageID, outwardID, created string) error {
+	key := s.msgKey(messageID)
+	_, err := x.ExecContext(ctx, `INSERT OR IGNORE INTO messages (message_key, outward_key, outward_id, thread_id, created_at) VALUES (?, ?, ?, ?, ?)`,
+		key, s.msgKey(outwardID), s.seal.Seal(outwardID, "message:"+key+":outward_id"), s.threadID(token), created)
+	return err
+}
+
 // CreateThread stores a new conversation.
 func (s *Store) CreateThread(ctx context.Context, t Thread) error {
 	n := now()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO threads (token, alias, customer_name, customer_addr, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		t.Token, t.Alias, t.CustomerName, t.CustomerAddr, n, n)
-	return err
+	return s.insertThread(ctx, s.db, t, n, n)
+}
+
+const threadCols = `t.id, t.token, t.alias, t.customer_name, t.customer_addr, t.status, t.created_at, t.updated_at, t.revoked_at, (SELECT count(*) FROM messages m WHERE m.thread_id = t.id)`
+
+func (s *Store) scanThread(sc interface{ Scan(...any) error }) (Thread, error) {
+	var t Thread
+	var tok, name, addr, c, u, r string
+	if err := sc.Scan(&t.ID, &tok, &t.Alias, &name, &addr, &t.Status, &c, &u, &r, &t.Messages); err != nil {
+		return t, err
+	}
+	var err error
+	if t.Token, err = s.seal.Open(tok, "thread:"+t.ID+":token"); err != nil {
+		return t, fmt.Errorf("thread %s: %w", t.ID[:12], err)
+	}
+	if t.CustomerName, err = s.seal.Open(name, "thread:"+t.ID+":customer_name"); err != nil {
+		return t, fmt.Errorf("thread %s: %w", t.ID[:12], err)
+	}
+	if t.CustomerAddr, err = s.seal.Open(addr, "thread:"+t.ID+":customer_addr"); err != nil {
+		return t, fmt.Errorf("thread %s: %w", t.ID[:12], err)
+	}
+	t.CreatedAt, t.UpdatedAt, t.RevokedAt = parseTime(c), parseTime(u), parseTime(r)
+	t.ID = t.ID[:16]
+	return t, nil
 }
 
 // Thread loads a conversation by its reply token.
 func (s *Store) Thread(ctx context.Context, token string) (Thread, error) {
-	var t Thread
-	var c, u string
-	err := s.db.QueryRowContext(ctx, `SELECT token, alias, customer_name, customer_addr, created_at, updated_at FROM threads WHERE token = ?`, token).
-		Scan(&t.Token, &t.Alias, &t.CustomerName, &t.CustomerAddr, &c, &u)
+	t, err := s.scanThread(s.db.QueryRowContext(ctx, `SELECT `+threadCols+` FROM threads t WHERE t.id = ?`, s.threadID(token)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
-	t.CreatedAt, t.UpdatedAt = parseTime(c), parseTime(u)
 	return t, err
 }
 
 // Touch marks a conversation as active, which keeps it from being pruned.
 func (s *Store) Touch(ctx context.Context, token string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE threads SET updated_at = ? WHERE token = ?`, now(), token)
+	_, err := s.db.ExecContext(ctx, `UPDATE threads SET updated_at = ? WHERE id = ?`, now(), s.threadID(token))
 	return err
 }
 
@@ -106,49 +302,193 @@ func (s *Store) Touch(ctx context.Context, token string) error {
 // message arrived with, outwardID the id the customer sees, which differs
 // only for the owner's replies.
 func (s *Store) AddMessage(ctx context.Context, token, messageID, outwardID string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO messages (message_id, outward_id, token, created_at) VALUES (?, ?, ?, ?)`,
-		messageID, outwardID, token, now())
-	return err
+	return s.insertMessage(ctx, s.db, token, messageID, outwardID, now())
 }
 
 // Lookup finds the conversation and outward id of a message id, matching
 // either the id it arrived with or the id the customer saw.
 func (s *Store) Lookup(ctx context.Context, id string) (token, outwardID string, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT token, outward_id FROM messages WHERE message_id = ? OR outward_id = ? LIMIT 1`, id, id).Scan(&token, &outwardID)
+	k := s.msgKey(id)
+	var key, sealedOut, sealedTok, tid string
+	err = s.db.QueryRowContext(ctx, `SELECT m.message_key, m.outward_id, t.token, t.id FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.message_key = ? OR m.outward_key = ? LIMIT 1`, k, k).
+		Scan(&key, &sealedOut, &sealedTok, &tid)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", ErrNotFound
 	}
+	if err != nil {
+		return "", "", err
+	}
+	if outwardID, err = s.seal.Open(sealedOut, "message:"+key+":outward_id"); err != nil {
+		return "", "", err
+	}
+	token, err = s.seal.Open(sealedTok, "thread:"+tid+":token")
 	return token, outwardID, err
 }
 
-// LatestThread is the most recently active conversation between a support
-// address and a customer.
+// LatestThread is the most recently active open conversation between a
+// support address and a customer.
 func (s *Store) LatestThread(ctx context.Context, alias, customerAddr string) (string, error) {
-	var token string
-	err := s.db.QueryRowContext(ctx, `SELECT token FROM threads WHERE alias = ? AND customer_addr = ? ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
-		alias, strings.ToLower(customerAddr)).Scan(&token)
+	var id, tok string
+	err := s.db.QueryRowContext(ctx, `SELECT id, token FROM threads WHERE alias = ? AND customer_key = ? AND status = 'open' ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
+		alias, s.customerKey(customerAddr)).Scan(&id, &tok)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
-	return token, err
+	if err != nil {
+		return "", err
+	}
+	return s.seal.Open(tok, "thread:"+id+":token")
 }
 
 // LastOutwardID is the newest id of a conversation as the customer sees it.
 func (s *Store) LastOutwardID(ctx context.Context, token string) (string, error) {
-	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT outward_id FROM messages WHERE token = ? ORDER BY rowid DESC LIMIT 1`, token).Scan(&id)
+	var key, out string
+	err := s.db.QueryRowContext(ctx, `SELECT message_key, outward_id FROM messages WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1`, s.threadID(token)).Scan(&key, &out)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
-	return id, err
+	if err != nil {
+		return "", err
+	}
+	return s.seal.Open(out, "message:"+key+":outward_id")
 }
 
-// Prune deletes conversations idle for longer than keep, and returns how many.
+// List returns conversations, most recently active first.
+func (s *Store) List(ctx context.Context, limit int) ([]Thread, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+threadCols+` FROM threads t ORDER BY t.updated_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Thread
+	for rows.Next() {
+		t, err := s.scanThread(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// SetStatus revokes or reopens the conversation whose public id starts with
+// idPrefix (at least 6 characters).
+func (s *Store) SetStatus(ctx context.Context, idPrefix, status string) (Thread, error) {
+	idPrefix = strings.ToLower(strings.TrimSpace(idPrefix))
+	if len(idPrefix) < 6 || strings.Trim(idPrefix, "0123456789abcdef") != "" {
+		return Thread{}, errors.New("give at least 6 characters of the conversation id, as shown by aliaszero threads")
+	}
+	if status != StatusOpen && status != StatusRevoked {
+		return Thread{}, fmt.Errorf("unknown status %q", status)
+	}
+	var ids []string
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM threads WHERE substr(id, 1, ?) = ?`, len(idPrefix), idPrefix)
+	if err != nil {
+		return Thread{}, err
+	}
+	for rows.Next() {
+		var id string
+		_ = rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	rows.Close()
+	switch len(ids) {
+	case 0:
+		return Thread{}, ErrNotFound
+	case 1:
+	default:
+		return Thread{}, ErrAmbiguous
+	}
+	rev := ""
+	if status == StatusRevoked {
+		rev = now()
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE threads SET status = ?, revoked_at = ? WHERE id = ?`, status, rev, ids[0]); err != nil {
+		return Thread{}, err
+	}
+	t, err := s.scanThread(s.db.QueryRowContext(ctx, `SELECT `+threadCols+` FROM threads t WHERE t.id = ?`, ids[0]))
+	return t, err
+}
+
+// RevokeCustomer closes every open conversation with one customer address
+// and returns how many.
+func (s *Store) RevokeCustomer(ctx context.Context, addr string) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE threads SET status = 'revoked', revoked_at = ? WHERE customer_key = ? AND status = 'open'`, now(), s.customerKey(addr))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// AddEvent records that something happened, for rate limits.
+func (s *Store) AddEvent(ctx context.Context, kind, subject string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO events (kind, subject, created_at) VALUES (?, ?, ?)`, kind, subject, now())
+	return err
+}
+
+// CountEvents counts events of a kind for a subject since a time. An empty
+// subject counts every subject.
+func (s *Store) CountEvents(ctx context.Context, kind, subject string, since time.Time) (int, error) {
+	var n int
+	q := `SELECT count(*) FROM events WHERE kind = ? AND created_at >= ?`
+	args := []any{kind, since.UTC().Format(stamp)}
+	if subject != "" {
+		q += ` AND subject = ?`
+		args = append(args, subject)
+	}
+	err := s.db.QueryRowContext(ctx, q, args...).Scan(&n)
+	return n, err
+}
+
+// FirstTime records key and reports whether it was new. It is how replays
+// and duplicate deliveries are caught.
+func (s *Store) FirstTime(ctx context.Context, key string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO seen (key, created_at) VALUES (?, ?)`, key, now())
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// PutKey stores a customer's OpenPGP public key.
+func (s *Store) PutKey(ctx context.Context, addr, source, armored string) error {
+	k := s.customerKey(addr)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO pgp_keys (customer_key, source, armored, updated_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT(customer_key) DO UPDATE SET source = excluded.source, armored = excluded.armored, updated_at = excluded.updated_at`,
+		k, source, s.seal.Seal(armored, "key:"+k), now())
+	return err
+}
+
+// Key loads a customer's OpenPGP public key.
+func (s *Store) Key(ctx context.Context, addr string) (source, armored string, updated time.Time, err error) {
+	k := s.customerKey(addr)
+	var sealed, u string
+	err = s.db.QueryRowContext(ctx, `SELECT source, armored, updated_at FROM pgp_keys WHERE customer_key = ?`, k).Scan(&source, &sealed, &u)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", time.Time{}, ErrNotFound
+	}
+	if err != nil {
+		return "", "", time.Time{}, err
+	}
+	armored, err = s.seal.Open(sealed, "key:"+k)
+	return source, armored, parseTime(u), err
+}
+
+// Prune deletes conversations idle for longer than keep, rate limit events
+// older than two days and replay records older than thirty days, and returns
+// how many conversations went.
 func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	cut := time.Now().UTC().Add(-keep).Format(stamp)
 	res, err := s.db.ExecContext(ctx, `DELETE FROM threads WHERE updated_at < ?`, cut)
 	if err != nil {
 		return 0, err
 	}
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM events WHERE created_at < ?`, time.Now().UTC().Add(-48*time.Hour).Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM seen WHERE created_at < ?`, time.Now().UTC().Add(-30*24*time.Hour).Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM pgp_keys WHERE updated_at < ?`, cut)
 	return res.RowsAffected()
 }

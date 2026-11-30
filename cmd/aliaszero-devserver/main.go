@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
+	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
@@ -96,7 +97,12 @@ func run(listen, secret, domain, aliasStr, owner string) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	st, err := store.Open(filepath.Join(dir, "dev.db"))
+	key, _ := seal.ParseKey(seal.NewKeyHex())
+	sl, err := seal.New(key)
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(filepath.Join(dir, "dev.db"), sl)
 	if err != nil {
 		return err
 	}

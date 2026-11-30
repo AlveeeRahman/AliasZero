@@ -1,0 +1,181 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/seal"
+)
+
+func sealer(t *testing.T) *seal.Sealer {
+	t.Helper()
+	k, err := seal.ParseKey("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := seal.New(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func open(t *testing.T, path string) *Store {
+	t.Helper()
+	st, err := Open(path, sealer(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return st
+}
+
+func TestRoundTripAndNothingReadableOnDisk(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "a.db")
+	st := open(t, path)
+	th := Thread{Token: "abcdefghijklmnopqrst", Alias: "Support <support@example.com>", CustomerName: "Jane Customer", CustomerAddr: "Jane@Customer.example"}
+	if err := st.CreateThread(ctx, th); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddMessage(ctx, th.Token, "<in-1@customer.example>", "<in-1@customer.example>"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Thread(ctx, th.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CustomerAddr != "jane@customer.example" || got.CustomerName != "Jane Customer" || got.Status != StatusOpen || got.Messages != 1 {
+		t.Fatalf("got %+v", got)
+	}
+	tok, out, err := st.Lookup(ctx, "<in-1@customer.example>")
+	if err != nil || tok != th.Token || out != "<in-1@customer.example>" {
+		t.Fatalf("lookup %q %q %v", tok, out, err)
+	}
+	if l, err := st.LatestThread(ctx, th.Alias, "JANE@customer.example"); err != nil || l != th.Token {
+		t.Fatalf("latest %q %v", l, err)
+	}
+	st.Close()
+	var all []byte
+	for _, f := range []string{path, path + "-wal"} {
+		b, _ := os.ReadFile(f)
+		all = append(all, b...)
+	}
+	for _, secret := range []string{"jane@customer.example", "Jane Customer", th.Token, "in-1@customer.example"} {
+		if bytes.Contains(bytes.ToLower(all), bytes.ToLower([]byte(secret))) {
+			t.Errorf("%q is readable in the database file", secret)
+		}
+	}
+}
+
+func TestWrongKeyIsRefused(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "a.db")
+	st := open(t, path)
+	_ = st.CreateThread(ctx, Thread{Token: "tok", Alias: "a@b", CustomerName: "n", CustomerAddr: "c@d"})
+	st.Close()
+	other, _ := seal.ParseKey("ff0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+	s2, _ := seal.New(other)
+	st2, err := Open(path, s2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st2.Close()
+	if _, err := st2.List(ctx, 10); !errors.Is(err, seal.ErrTampered) {
+		t.Fatalf("want ErrTampered, got %v", err)
+	}
+}
+
+func TestRevokeHidesTheThreadFromNewMail(t *testing.T) {
+	ctx := context.Background()
+	st := open(t, filepath.Join(t.TempDir(), "a.db"))
+	_ = st.CreateThread(ctx, Thread{Token: "tok1", Alias: "a", CustomerName: "n", CustomerAddr: "c@d"})
+	list, _ := st.List(ctx, 10)
+	if len(list) != 1 {
+		t.Fatal(list)
+	}
+	if _, err := st.SetStatus(ctx, "abc", StatusRevoked); err == nil {
+		t.Fatal("short id accepted")
+	}
+	got, err := st.SetStatus(ctx, list[0].ID[:8], StatusRevoked)
+	if err != nil || got.Status != StatusRevoked || got.RevokedAt.IsZero() {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if _, err := st.LatestThread(ctx, "a", "c@d"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoked thread still offered: %v", err)
+	}
+	if got, _ := st.SetStatus(ctx, list[0].ID, StatusOpen); got.Status != StatusOpen {
+		t.Fatal("reopen failed")
+	}
+	if n, _ := st.RevokeCustomer(ctx, "C@D"); n != 1 {
+		t.Fatalf("revoke customer %d", n)
+	}
+}
+
+func TestFirstTimeEventsAndKeys(t *testing.T) {
+	ctx := context.Background()
+	st := open(t, filepath.Join(t.TempDir(), "a.db"))
+	if ok, _ := st.FirstTime(ctx, "k"); !ok {
+		t.Fatal("first")
+	}
+	if ok, _ := st.FirstTime(ctx, "k"); ok {
+		t.Fatal("second time reported as new")
+	}
+	for i := 0; i < 3; i++ {
+		_ = st.AddEvent(ctx, "in", "x")
+	}
+	_ = st.AddEvent(ctx, "in", "y")
+	if n, _ := st.CountEvents(ctx, "in", "x", time.Now().Add(-time.Hour)); n != 3 {
+		t.Fatalf("count %d", n)
+	}
+	if n, _ := st.CountEvents(ctx, "in", "", time.Now().Add(-time.Hour)); n != 4 {
+		t.Fatalf("count all %d", n)
+	}
+	if err := st.PutKey(ctx, "C@D", "wkd", "ARMORED"); err != nil {
+		t.Fatal(err)
+	}
+	src, k, _, err := st.Key(ctx, "c@d")
+	if err != nil || src != "wkd" || k != "ARMORED" {
+		t.Fatalf("%q %q %v", src, k, err)
+	}
+}
+
+func TestVersionOneDatabaseIsConverted(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`CREATE TABLE threads (token TEXT PRIMARY KEY, alias TEXT NOT NULL, customer_name TEXT NOT NULL, customer_addr TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`CREATE TABLE messages (message_id TEXT PRIMARY KEY, outward_id TEXT NOT NULL, token TEXT NOT NULL REFERENCES threads(token) ON DELETE CASCADE, created_at TEXT NOT NULL)`,
+		`CREATE INDEX messages_outward ON messages(outward_id)`,
+		`CREATE INDEX messages_token ON messages(token, created_at)`,
+		`INSERT INTO threads VALUES ('oldtoken', 'Support <s@x>', 'Bob', 'bob@y.example', '2026-01-01T00:00:00.000000000Z', '2026-01-02T00:00:00.000000000Z')`,
+		`INSERT INTO messages VALUES ('<m1@y>', '<m1@y>', 'oldtoken', '2026-01-01T00:00:00.000000000Z')`,
+		`INSERT INTO messages VALUES ('<owner@gmail>', '<out@x>', 'oldtoken', '2026-01-02T00:00:00.000000000Z')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	db.Close()
+	st := open(t, path)
+	th, err := st.Thread(ctx, "oldtoken")
+	if err != nil || th.CustomerAddr != "bob@y.example" || th.Messages != 2 {
+		t.Fatalf("%+v %v", th, err)
+	}
+	if tok, out, err := st.Lookup(ctx, "<owner@gmail>"); err != nil || tok != "oldtoken" || out != "<out@x>" {
+		t.Fatalf("%q %q %v", tok, out, err)
+	}
+	if last, _ := st.LastOutwardID(ctx, "oldtoken"); last != "<out@x>" {
+		t.Fatalf("last %q", last)
+	}
+}

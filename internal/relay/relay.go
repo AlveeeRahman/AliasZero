@@ -13,7 +13,9 @@ package relay
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base32"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -35,13 +38,18 @@ type Rejected struct{ Reason string }
 
 func (r Rejected) Error() string { return "rejected: " + r.Reason }
 
+// ErrQuota means the relay's own sending cap for the day is reached. The
+// server answers 503, so the Worker forwards customer mail straight to the
+// owner instead of losing it.
+var ErrQuota = errors.New("daily sending limit reached")
+
 // Result says what the relay did with a message.
 type Result string
 
 const (
 	Forwarded Result = "forwarded" // a customer's mail went to the owner
 	Replied   Result = "replied"   // the owner's reply went to the customer
-	Dropped   Result = "dropped"   // a mail loop was stopped
+	Dropped   Result = "dropped"   // a mail loop or a duplicate delivery was stopped
 )
 
 // Config is how one relay is set up.
@@ -53,6 +61,16 @@ type Config struct {
 	ReplyPrefix string          // local part prefix of reply addresses, for example "reply+"
 	RequireDKIM bool            // check the owner's DKIM signature (keep on outside tests)
 	LookupTXT   LookupTXT       // nil uses the system resolver
+
+	// LeakPolicy decides what happens when the owner's reply names the
+	// owner's own address in its text. Empty means LeakRewrite.
+	LeakPolicy LeakPolicy
+	// RatePerHour caps new messages from one customer address per hour.
+	// Zero means no cap.
+	RatePerHour int
+	// DailySendLimit caps all messages the relay sends in 24 hours, as a
+	// brake on abuse and on provider bills. Zero means no cap.
+	DailySendLimit int
 }
 
 // Relay handles inbound mail.
@@ -84,6 +102,34 @@ func newToken() string {
 
 func (r *Relay) replyAddress(token string) string {
 	return r.cfg.ReplyPrefix + token + "@" + r.cfg.Domain
+}
+
+// Event kinds counted in the store.
+const (
+	eventInbound = "inbound" // a customer's message, keyed by customer
+	eventSent    = "sent"    // anything the relay sent
+)
+
+// underDailyLimit reports whether one more send fits in the daily cap.
+func (r *Relay) underDailyLimit(ctx context.Context) error {
+	if r.cfg.DailySendLimit <= 0 {
+		return nil
+	}
+	n, err := r.store.CountEvents(ctx, eventSent, "", r.now().Add(-24*time.Hour))
+	if err != nil {
+		return err
+	}
+	if n >= r.cfg.DailySendLimit {
+		r.log.Warn("daily sending limit reached", "limit", r.cfg.DailySendLimit)
+		return ErrQuota
+	}
+	return nil
+}
+
+func (r *Relay) sent(ctx context.Context) {
+	if err := r.store.AddEvent(ctx, eventSent, ""); err != nil {
+		r.log.Error("count send", "err", redact.Err(err))
+	}
 }
 
 // Handle processes one message that arrived for envelope recipient rcpt.
@@ -121,7 +167,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 	}
 	// Mail from our own domain is a loop: the forward or a reply came back.
 	if r.isOurs(from.Address) {
-		r.log.Warn("loop stopped", "from", from.Address)
+		r.log.Warn("loop stopped", "from", redact.Email(from.Address))
 		return Dropped, nil
 	}
 	// Answers go to Reply-To when the customer set one.
@@ -133,14 +179,38 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 	msgID := firstID(msg.Header.Get("Message-Id"))
 	if msgID == "" {
 		msgID = NewMessageID(r.cfg.Domain)
+	} else if _, _, err := r.store.Lookup(ctx, msgID); err == nil {
+		// The same message again, for example a retried delivery. It was
+		// forwarded the first time.
+		r.log.Info("duplicate delivery ignored", "alias", alias.Address)
+		return Dropped, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return "", err
+	}
+	if r.cfg.RatePerHour > 0 {
+		key := r.store.CustomerKey(customer.Address)
+		n, err := r.store.CountEvents(ctx, eventInbound, key, r.now().Add(-time.Hour))
+		if err != nil {
+			return "", err
+		}
+		if n >= r.cfg.RatePerHour {
+			r.log.Warn("customer over hourly limit", "customer", redact.Email(customer.Address), "limit", r.cfg.RatePerHour)
+			return "", Rejected{"too many messages from this address, please try again in an hour"}
+		}
+		if err := r.store.AddEvent(ctx, eventInbound, key); err != nil {
+			return "", err
+		}
+	}
+	if err := r.underDailyLimit(ctx); err != nil {
+		return "", err
 	}
 	token, err := r.findThread(ctx, msg)
 	if err != nil {
 		return "", err
 	}
 	if token != "" {
-		if t, err := r.store.Thread(ctx, token); err != nil || !strings.EqualFold(t.CustomerAddr, customer.Address) {
-			token = "" // a different sender quoted someone else's thread: start fresh
+		if t, err := r.store.Thread(ctx, token); err != nil || !strings.EqualFold(t.CustomerAddr, customer.Address) || t.Status != store.StatusOpen {
+			token = "" // someone else's thread, or a closed one: start fresh
 		}
 	}
 	// An answer whose ids are all unknown, for example because the SMTP
@@ -189,9 +259,10 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 		},
 	}
 	if err := r.send.Send(ctx, alias.Address, r.cfg.ForwardTo, out.Build(msg)); err != nil {
-		return "", fmt.Errorf("forward: %w", err)
+		return "", fmt.Errorf("forward: %s", redact.Err(err))
 	}
-	r.log.Info("forwarded", "thread", token, "alias", alias.Address)
+	r.sent(ctx)
+	r.log.Info("forwarded", "thread", redact.Token(token), "alias", alias.Address)
 	return Forwarded, nil
 }
 
@@ -227,20 +298,53 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if err != nil {
 		return "", err
 	}
-	from, err := mail.ParseAddress(msg.Header.Get("From"))
+	// Exactly one From. DKIM signs the last From header while a mail app
+	// shows the first, so two From headers could pass the check with one
+	// address and claim another.
+	froms := msg.Header.Values("From")
+	if len(froms) != 1 || len(msg.Header.Values("Sender")) > 1 {
+		r.log.Warn("reply with several From headers refused", "thread", redact.Token(token))
+		return "", Rejected{"the reply must have exactly one From header"}
+	}
+	from, err := mail.ParseAddress(froms[0])
 	if err != nil {
 		return "", Rejected{"no valid From address"}
 	}
 	if !r.isOwner(from.Address) {
-		r.log.Warn("reply from a stranger refused", "thread", token)
+		r.log.Warn("reply from a stranger refused", "thread", redact.Token(token))
 		return "", Rejected{"this address only accepts replies from the mailbox owner"}
 	}
 	if r.cfg.RequireDKIM {
 		_, fromDomain, _ := strings.Cut(from.Address, "@")
 		if err := VerifyOwner(raw, fromDomain, r.cfg.LookupTXT); err != nil {
-			r.log.Warn("reply failed sender check", "thread", token, "err", err)
+			r.log.Warn("reply failed sender check", "thread", redact.Token(token), "err", redact.Err(err))
 			return "", Rejected{"the reply could not be verified as coming from the mailbox owner"}
 		}
+	}
+	if t.Status != store.StatusOpen {
+		r.log.Info("reply to a closed conversation refused", "thread", redact.Token(token))
+		return "", Rejected{"this conversation was closed in AliasZero, reopen it with aliaszero reopen or the dashboard to answer"}
+	}
+	// A reply the relay has seen before, for example a replayed or retried
+	// delivery, is not sent twice. With no Message-ID the hash of the whole
+	// message stands in for it.
+	ownerID := firstID(msg.Header.Get("Message-Id"))
+	dedupe := ownerID
+	if dedupe == "" {
+		sum := sha256.Sum256(raw)
+		dedupe = "sha256:" + hex.EncodeToString(sum[:])
+	}
+	if tok, _, err := r.store.Lookup(ctx, dedupe); err == nil {
+		if tok == token {
+			r.log.Info("duplicate reply ignored", "thread", redact.Token(token))
+			return Replied, nil
+		}
+		return "", Rejected{"this message was already sent in another conversation"}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return "", err
+	}
+	if err := r.underDailyLimit(ctx); err != nil {
+		return "", err
 	}
 	alias, err := mail.ParseAddress(t.Alias)
 	if err != nil {
@@ -275,9 +379,12 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	}
 
 	outID := NewMessageID(r.cfg.Domain)
-	ownerID := firstID(msg.Header.Get("Message-Id"))
 	if ownerID == "" {
-		ownerID = outID
+		ownerID = dedupe
+	}
+	body, err := r.scrubLeaks(msg, alias.Address, r.replyAddress(token))
+	if err != nil {
+		return "", err
 	}
 	out := Outgoing{
 		From:       alias,
@@ -288,15 +395,46 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 		InReplyTo:  inReplyTo,
 		References: refs,
 	}
-	if err := r.send.Send(ctx, alias.Address, t.CustomerAddr, out.Build(msg)); err != nil {
-		return "", fmt.Errorf("send reply: %w", err)
+	if err := r.send.Send(ctx, alias.Address, t.CustomerAddr, out.Build(&Message{Header: msg.Header, Body: body})); err != nil {
+		return "", fmt.Errorf("send reply: %s", redact.Err(err))
 	}
+	r.sent(ctx)
 	if err := r.store.AddMessage(ctx, token, ownerID, outID); err != nil {
-		r.log.Error("reply sent but not recorded", "thread", token, "err", err)
+		r.log.Error("reply sent but not recorded", "thread", redact.Token(token), "err", redact.Err(err))
 	}
 	_ = r.store.Touch(ctx, token)
-	r.log.Info("replied", "thread", token, "alias", alias.Address)
+	r.log.Info("replied", "thread", redact.Token(token), "alias", alias.Address)
 	return Replied, nil
+}
+
+// scrubLeaks applies the leak policy to the reply's body: the owner's own
+// addresses, and this domain's reply addresses, become the support address.
+func (r *Relay) scrubLeaks(msg *Message, aliasAddr, replyAddr string) ([]byte, error) {
+	if r.cfg.LeakPolicy == LeakOff {
+		return msg.Body, nil
+	}
+	private := append([]string{replyAddr}, r.cfg.Owners...)
+	if r.cfg.ForwardTo != "" {
+		private = append(private, r.cfg.ForwardTo)
+	}
+	s := newScrubber(private, aliasAddr)
+	if s == nil {
+		return msg.Body, nil
+	}
+	body, err := s.Scrub(msg.Header, msg.Body)
+	if errors.Is(err, errSignedLeak) {
+		return nil, Rejected{err.Error()}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if s.found && r.cfg.LeakPolicy == LeakBlock {
+		return nil, Rejected{"the reply names your private address in its text, remove it from the quote or signature and send again"}
+	}
+	if s.found {
+		r.log.Info("private address removed from reply text")
+	}
+	return body, nil
 }
 
 func (r *Relay) isOwner(addr string) bool {
