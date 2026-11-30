@@ -13,13 +13,14 @@ The security fixes are on the AliasZero repo's `main` at `8921d533c9f03304fe32cd
 ```
 git clone https://github.com/AlveeeRahman/AliasZero.git /opt/src/aliaszero
 git -C /opt/src/aliaszero checkout --detach 8921d533c9f03304fe32cd6aec6106b97c5a0a76
+test "$(git -C /opt/src/aliaszero rev-parse HEAD)" = 8921d533c9f03304fe32cd6aec6106b97c5a0a76 && echo pinned
 ALIASZERO_SRC=/opt/src/aliaszero ALIASZERO_COMMIT=8921d533c9f03304fe32cd6aec6106b97c5a0a76 \
   bash /opt/src/aliaszero/deploy/install-vm.sh 2>&1 | tail -20
 ```
 
 The repo is private, so the VM needs read access to it (a deploy key or a token). Whether your-vm has that today was not checked.
 
-**Check:** the installer prints `building commit 8921d53...`. It stops if the checkout is at another commit or has local changes. Then run `sudo aliaszero doctor`. It must show no `FAIL` lines. `WARN` lines about DNS don't stop mail.
+**Check:** the `test` line prints `pinned`. The installer in 8921d53 doesn't check the commit of an `ALIASZERO_SRC` checkout itself. The version on `feat/security-ux` (not merged yet) does: it prints `building commit ...` and stops if the checkout is at another commit or has local changes. Then run `sudo aliaszero doctor`. It must show no `FAIL` lines. `WARN` lines about DNS don't stop mail.
 
 **Undo:** check out the commit you ran before and run the installer again. The database and `/etc/aliaszero/env` are kept between runs.
 
