@@ -155,7 +155,7 @@ sudo -u aliaszero aliaszero doctor
 curl -s http://127.0.0.1:8090/healthz
 ```
 
-Then send a test to `support@` from a mailbox that is not one of your owner addresses. It should reach your inbox from "<sender name> via <support name>". Reply from an owner mailbox, and the test mailbox should get the answer from `support@`, in the same thread.
+Then send a test to `support@` from a mailbox that is not one of your owner addresses. It should reach your inbox from `<sender name> via <support name>`. Reply from an owner mailbox, and the test mailbox should get the answer from `support@`, in the same thread.
 
 ### Settings
 

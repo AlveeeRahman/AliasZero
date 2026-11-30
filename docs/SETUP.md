@@ -89,7 +89,7 @@ Then let reply addresses reach the Worker. Either way works:
 Now, from a mailbox you control that is not one of your owners:
 
 1. Send a message to `aliaszero-test@yourdomain`.
-2. It should reach `ALIASZERO_FORWARD_TO` from "<test sender name> (<test sender address>) via <support name>". Open the original and check `Reply-To: <reply+...@yourdomain>`.
+2. It should reach `ALIASZERO_FORWARD_TO` from `<test sender name> (<test sender address>) via <support name>`. Open the original and check `Reply-To: <reply+...@yourdomain>`.
 3. Reply from an owner mailbox.
 4. The test mailbox should get the reply from the support address, in the same thread. In its original, check `dkim=pass header.d=yourdomain`, `spf=pass`, `dmarc=pass`, and that no header names your personal address.
 5. Reply again from the test mailbox. It should join the same thread in your inbox.
