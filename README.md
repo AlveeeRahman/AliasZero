@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logo/aliaszero-logo-dark.svg">
+    <img src="logo/aliaszero-logo-light.svg" alt="AliasZero logo: an envelope wearing a blue mask" width="360">
+  </picture>
+</p>
+
 # AliasZero
 
 Reply to your customers from your own mailbox, and they see your support address.
