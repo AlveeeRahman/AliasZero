@@ -156,7 +156,7 @@ clients/python/         Python client and Django app
 examples/               React (Astryx), Node and Django contact form examples
 scripts/ci.sh           the full local CI
 deploy/                 systemd unit, env example, Caddy snippet
-docs/                   setup guide, security notes
+docs/                   setup guide, threat model, encryption guide, audit report
 ```
 
 ## More
@@ -165,8 +165,11 @@ docs/                   setup guide, security notes
 - [WEBMASTER.md](WEBMASTER.md): the handover for whoever builds, tests and finishes the buildforpeople.dev setup, with a prompt for an agent.
 - [docs/SETUP_AGENT_PROMPT.md](docs/SETUP_AGENT_PROMPT.md): the same setup for buildforpeople.dev, written as a prompt for a browser agent, with a stop for the owner's yes before every change.
 - [SECURITY.md](SECURITY.md): what AliasZero protects and what it does not.
+- [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): the attacks AliasZero plans for, mapped to MITRE ATT&CK and D3FEND, with the test behind each defence and which checks block or only warn.
+- [docs/ENCRYPTION.md](docs/ENCRYPTION.md): optional encryption, with steps for Gmail, Proton Mail and Apple Mail.
+- [docs/security-audit/](docs/security-audit/): the security audit report and its findings.
 - [clients/README.md](clients/README.md): using AliasZero from JavaScript, React, Node, Python and Django.
-- Limits in this version: a reply goes only to the customer (Cc on your reply is dropped), your signature and your provider's footer stay in the body, and you cannot start a new conversation from the support address yet.
+- Limits in this version: a reply goes only to the customer (Cc on your reply is dropped), your typed signature and your provider's footer stay in the body (your addresses are removed), and you cannot start a new conversation from the support address yet.
 
 ## License
 

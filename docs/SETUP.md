@@ -4,6 +4,16 @@ This guide uses the setup it was built for: a domain on Cloudflare (Free plan), 
 
 Work through the steps in order. Nothing changes for real customers until step 6, so you can stop at any point before it.
 
+## Before you start: a host behind Cloudflare
+
+The server can run on any host. What matters is that DNS and the mail edge are on Cloudflare.
+
+- **Proxy the web record.** The DNS record for the host that serves `/aliaszero/inbound` should be proxied (orange cloud), so the Worker reaches it through Cloudflare. MX records are never proxied.
+- **Only let Cloudflare in.** Either allow only Cloudflare's addresses at the host (the `cloudflare_only` snippet in Caddy does this, using the lists at https://www.cloudflare.com/ips-v4/ and https://www.cloudflare.com/ips-v6/, which change, so pull them at deploy time), or run a Cloudflare Tunnel and open no inbound port at all.
+- **SSL/TLS mode: Full (strict).** In the zone's SSL/TLS settings. Then Cloudflare only talks to your host over a certificate that is valid for the hostname. Flexible would send the signed post in plain HTTP. Authenticated Origin Pulls is an optional extra on top.
+- **Forwarded IP headers don't matter here.** AliasZero never reads `X-Forwarded-For` or `CF-Connecting-IP`. It trusts only the signature on each post, so a faked IP header changes nothing.
+- **Mail on the same domain.** Email Routing needs Cloudflare's MX records. If the host or another provider already receives mail for the same domain, only one set of MX records can win. Use Email Routing for the domain, or put AliasZero on a subdomain that has its own MX.
+
 ## 1. Check the sending domain
 
 Your SMTP provider must be allowed to sign for your domain, or replies land in spam.
@@ -32,6 +42,9 @@ Follow [Install](../README.md#install). In `/etc/aliaszero/env`:
 - `ALIASZERO_FORWARD_TO`: where customer mail should land.
 - `ALIASZERO_SMTP_*`: `smtp.resend.com`, `465`, `resend`, the API key.
 - `ALIASZERO_DB_PATH=/var/lib/aliaszero/aliaszero.db`
+- The database key is made on first start next to the database (`aliaszero.key`). Back it up, or set `ALIASZERO_DATA_KEY` yourself. Without it the stored conversations can't be read.
+
+To build one exact commit instead of the latest on the branch, run the installer with `ALIASZERO_COMMIT=<full 40-character commit id>`. It checks that the commit is on the branch.
 
 Then `aliaszero check`, start the service and `curl -s http://127.0.0.1:8090/healthz`. It answers `ok`.
 
@@ -59,6 +72,10 @@ Set these variables on the Worker:
 | `ALIASZERO_SECRET` | secret | the same value as on the server |
 | `FALLBACK_TO` | text | your inbox, already a verified destination in Email Routing |
 | `REPLY_PREFIX` | text | `reply+` |
+| `ALIASZERO_FALLBACK` | text | `forward` (default) or `off` |
+| `ALIASES` | text | optional, for example `support@yourdomain`. Only these addresses can fall back to `FALLBACK_TO` |
+
+When the relay is down or busy, `forward` still delivers customer mail to `FALLBACK_TO` with an `X-AliasZero-Fallback` header that says why. Replying to that copy would come from your personal address, so wait for the relay or write from the support address. `off` refuses the mail instead and the sender's server retries later. Set `ALIASES` if you use a catch-all rule, so random addresses never fall back to your inbox.
 
 ## 5. Test with an address that is not live
 
@@ -72,7 +89,7 @@ Then let reply addresses reach the Worker. Either way works:
 Now, from a mailbox you control that is not one of your owners:
 
 1. Send a message to `aliaszero-test@yourdomain`.
-2. It should reach `ALIASZERO_FORWARD_TO` from "<test sender name> via <support name>". Open the original and check `Reply-To: <reply+...@yourdomain>`.
+2. It should reach `ALIASZERO_FORWARD_TO` from "<test sender name> (<test sender address>) via <support name>". Open the original and check `Reply-To: <reply+...@yourdomain>`.
 3. Reply from an owner mailbox.
 4. The test mailbox should get the reply from the support address, in the same thread. In its original, check `dkim=pass header.d=yourdomain`, `spf=pass`, `dmarc=pass`, and that no header names your personal address.
 5. Reply again from the test mailbox. It should join the same thread in your inbox.
@@ -86,9 +103,11 @@ Change the Email Routing rule for `support@` from "Send to an email" to "Send to
 
 From now on, reply to customer mail that came "via Support". Old forwards that came straight from the customer still reply from your personal address, so answer those by writing from scratch to the customer only if you must, or ask the customer to write to support again.
 
-## 7. Tighten DMARC
+## 7. Tighten DMARC and transport
 
-After a week of passing reports, move the DMARC record to `p=quarantine`, then `p=reject`. Your personal replies no longer use the domain, so nothing legitimate fails.
+After a week of passing reports, move the DMARC record to `p=quarantine`, then `p=reject`. Your personal replies no longer use the domain, so nothing legitimate fails, and nobody else can send mail that passes as your domain. If you later want your logo shown next to your mail (BIMI), that comes after `p=reject`. BIMI's own requirements were not checked for this guide.
+
+Then set up MTA-STS and TLS-RPT so other servers must use TLS to reach you. The steps are in [ENCRYPTION.md](ENCRYPTION.md#level-1-make-senders-use-tls-to-reach-you-mta-sts-and-tls-rpt).
 
 ## Rolling back
 
