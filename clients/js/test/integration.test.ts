@@ -36,7 +36,7 @@ run("against the AliasZero dev server", () => {
     expect(out[0]!.rcpt).toBe("owner@gmail.example");
     const { headers, body } = parse(out[0]!.raw);
     expect(headers["reply-to"]).toMatch(/reply\+[a-z2-7]{20}@buildforpeople\.dev/);
-    expect(decodeWords(headers.from!)).toContain("Jané Doe via BuildForPeople Support");
+    expect(decodeWords(headers.from!)).toContain("Jané Doe (jane@customer.example) via BuildForPeople Support");
     expect(decodeWords(headers.subject!)).toBe("Résumé ✓");
     expect(headers["message-id"]).toBe(r.messageId);
     expect(decodeBase64Body(body)).toContain("Hello from the JS client");

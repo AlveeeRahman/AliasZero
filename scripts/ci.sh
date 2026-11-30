@@ -127,17 +127,17 @@ if start_devserver; then RESULTS+=("PASS  [go] start dev server on $DEV_URL"); e
 export ALIASZERO_DEV_URL="$DEV_URL"
 
 # ---- TypeScript client (Node and jsdom browser tests)
-step js "npm ci" in_dir clients/js npm ci --no-audit --no-fund
+step js "npm ci" in_dir clients/js npm ci --no-audit --no-fund --ignore-scripts
 step js "typecheck" in_dir clients/js npm run -s typecheck
 step js "build" in_dir clients/js npm run -s build
 step js "tests (node + jsdom + dev server)" in_dir clients/js npm test --silent
 
 # ---- Node and Express example
-step node-example "npm ci" in_dir examples/node npm ci --no-audit --no-fund
+step node-example "npm ci" in_dir examples/node npm ci --no-audit --no-fund --ignore-scripts
 step node-example "tests (node:http + Express + dev server)" in_dir examples/node npm test --silent
 
 # ---- React form on Astryx
-step react "npm ci" in_dir examples/react-astryx npm ci --no-audit --no-fund
+step react "npm ci" in_dir examples/react-astryx npm ci --no-audit --no-fund --ignore-scripts
 step react "tests (jsdom)" in_dir examples/react-astryx npm test --silent
 step react "typecheck + vite build" in_dir examples/react-astryx npm run -s build
 step react "astryx doctor --built" in_dir examples/react-astryx npx --no-install astryx doctor --built dist

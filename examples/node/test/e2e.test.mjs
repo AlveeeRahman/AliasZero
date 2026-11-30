@@ -68,3 +68,23 @@ for (const [name, make] of [["node:http", () => makeServer(env)], ["express", ()
 test("missing settings fail fast", () => {
   assert.throws(() => makeServer({}), /ALIASZERO_ENDPOINT is not set/);
 });
+
+test("a malformed Host header gets 400 and the server keeps running", async () => {
+  const net = await import("node:net");
+  const srv = await listen(makeServer({ ...env, ALIASZERO_ENDPOINT: "https://relay.test/inbound" }));
+  const port = new URL(srv.url).port;
+  const raw = (host) =>
+    new Promise((resolve, reject) => {
+      const c = net.connect(port, "127.0.0.1", () => c.end(`POST /api/contact HTTP/1.1\r\nHost: ${host}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`));
+      let data = "";
+      c.on("data", (d) => (data += d));
+      c.on("end", () => resolve(data));
+      c.on("error", reject);
+    });
+  try {
+    assert.match(await raw("["), /^HTTP\/1\.1 400/);
+    assert.match(await raw("127.0.0.1"), /^HTTP\/1\.1 400/); // empty form: field errors, proving it still answers
+  } finally {
+    await srv.close();
+  }
+});

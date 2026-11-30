@@ -32,7 +32,14 @@ func TestSealedValuesRoundTripAndStayBoundToTheirRow(t *testing.T) {
 	if _, err := s.Open(c, "thread:2:addr"); err != ErrTampered {
 		t.Fatal("a value moved to another row decrypted")
 	}
-	if _, err := s.Open(c[:len(c)-2]+"AA", "thread:1:addr"); err != ErrTampered {
+	// Change one character of the ciphertext. Picking a different letter
+	// each time keeps the edit real even when the value already ends in it.
+	last := c[len(c)-2]
+	swap := byte('A')
+	if last == 'A' {
+		swap = 'B'
+	}
+	if _, err := s.Open(c[:len(c)-2]+string(swap)+c[len(c)-1:], "thread:1:addr"); err != ErrTampered {
 		t.Fatal("an edited value decrypted")
 	}
 	k2, _ := ParseKey(strings.Repeat("cd", 32))
