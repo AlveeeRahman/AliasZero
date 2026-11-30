@@ -1,0 +1,51 @@
+name: release
+
+# Builds a release from a version tag (v1.2.3): static aliaszero binaries for
+# Linux on amd64 and arm64, a SHA256SUMS file, and a Sigstore build
+# provenance bundle (aliaszero-<version>.intoto.jsonl) that is attached to
+# the release and registered as a GitHub attestation. Check a download with:
+#   gh attestation verify aliaszero_<version>_linux_amd64.tar.gz -R AlveeeRahman/aliaszero2
+# Skipped while the repository is private.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - name: Attach the provenance bundle to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" "aliaszero-${TAG#v}.intoto.jsonl"
+          gh release upload "$TAG" "aliaszero-${TAG#v}.intoto.jsonl" --repo "$GITHUB_REPOSITORY"

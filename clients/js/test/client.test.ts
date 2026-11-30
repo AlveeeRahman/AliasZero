@@ -19,7 +19,7 @@ describe("AliasZeroClient", () => {
     const seen: Request[] = [];
     const c = new AliasZeroClient({ endpoint, secret: SECRET, fetch: fakeFetch(200, { status: "forwarded" }, seen) });
     const raw = "From: a@b.example\r\nSubject: s\r\n\r\nbody\r\n";
-    expect(await c.send(raw, { to: "support@buildforpeople.dev", from: "a@b.example" })).toEqual({ status: "forwarded" });
+    expect(await c.send(raw, { to: "support@example.com", from: "a@b.example" })).toEqual({ status: "forwarded" });
     const req = seen[0]!;
     expect(req.headers.get("content-type")).toBe("message/rfc822");
     const ok = await verifySignature(
@@ -45,7 +45,7 @@ describe("AliasZeroClient", () => {
     [200, { status: "something-new" }, AliasZeroTemporaryError],
   ])("maps HTTP %i to the right error", async (code, body, cls) => {
     const c = new AliasZeroClient({ endpoint, secret: SECRET, fetch: fakeFetch(code, body) });
-    const err = await c.send("x", { to: "support@buildforpeople.dev" }).catch((e) => e);
+    const err = await c.send("x", { to: "support@example.com" }).catch((e) => e);
     expect(err).toBeInstanceOf(cls);
     expect(err.httpStatus).toBe(code);
   });
@@ -58,7 +58,7 @@ describe("AliasZeroClient", () => {
         throw new TypeError("fetch failed");
       }) as typeof fetch,
     });
-    await expect(c.send("x", { to: "support@buildforpeople.dev" })).rejects.toBeInstanceOf(AliasZeroTemporaryError);
+    await expect(c.send("x", { to: "support@example.com" })).rejects.toBeInstanceOf(AliasZeroTemporaryError);
   });
 
   it("refuses a short secret and a missing endpoint", () => {
@@ -68,7 +68,7 @@ describe("AliasZeroClient", () => {
 
   it("validates contact input before sending anything", async () => {
     const seen: Request[] = [];
-    const c = new AliasZeroClient({ endpoint, secret: SECRET, supportAddress: "support@buildforpeople.dev", fetch: fakeFetch(200, { status: "forwarded" }, seen) });
+    const c = new AliasZeroClient({ endpoint, secret: SECRET, supportAddress: "support@example.com", fetch: fakeFetch(200, { status: "forwarded" }, seen) });
     const err = await c.submitContact({ name: "", email: "x", message: "" }).catch((e) => e);
     expect(err).toBeInstanceOf(AliasZeroValidationError);
     expect(Object.keys(err.errors).sort()).toEqual(["email", "message", "name"]);
@@ -77,7 +77,7 @@ describe("AliasZeroClient", () => {
 
   it("ignores a filled honeypot without sending", async () => {
     const seen: Request[] = [];
-    const c = new AliasZeroClient({ endpoint, secret: SECRET, supportAddress: "support@buildforpeople.dev", fetch: fakeFetch(200, { status: "forwarded" }, seen) });
+    const c = new AliasZeroClient({ endpoint, secret: SECRET, supportAddress: "support@example.com", fetch: fakeFetch(200, { status: "forwarded" }, seen) });
     expect(await c.submitContact({ name: "Bot", email: "b@x.example", message: "spam", website: "http://spam.example" })).toEqual({ status: "ignored" });
     expect(seen).toHaveLength(0);
   });

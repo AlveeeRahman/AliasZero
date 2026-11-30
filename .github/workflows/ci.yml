@@ -1,0 +1,39 @@
+name: ci
+
+# Runs scripts/ci.sh, the same checks the maintainer runs before every push:
+# gitleaks over the history, gofmt, go vet, the Go tests with their fuzz
+# seeds, the Worker tests, the JavaScript and Python clients and the example
+# sites. While the repository is private every job is skipped, so it uses no
+# Actions minutes. Public repositories run on standard runners for free.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the secret scan reads every commit
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: scripts/ci.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ci-log
+          path: ci-logs/
+          retention-days: 14

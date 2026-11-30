@@ -10,7 +10,7 @@ const base = process.env.ALIASZERO_DEV_URL;
 const env = {
   ALIASZERO_ENDPOINT: `${base}/inbound`,
   ALIASZERO_SECRET: "aliaszero-dev-secret-do-not-use-in-production",
-  ALIASZERO_SUPPORT_ADDRESS: "support@buildforpeople.dev",
+  ALIASZERO_SUPPORT_ADDRESS: "support@example.com",
 };
 
 function listen(server) {
@@ -31,7 +31,7 @@ for (const [name, make] of [["node:http", () => makeServer(env)], ["express", ()
       assert.deepEqual(r, { ok: true, status: "forwarded" });
       const out = await (await fetch(`${base}/_dev/outbox`)).json();
       assert.equal(out.length, 1);
-      assert.match(out[0].raw, /Reply-To: .*reply\+[a-z2-7]{20}@buildforpeople\.dev/);
+      assert.match(out[0].raw, /Reply-To: .*reply\+[a-z2-7]{20}@example\.com/);
     });
 
     test("an HTML form post works too", async () => {

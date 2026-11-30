@@ -25,7 +25,7 @@ def pytest_configure():
             ALIASZERO={
                 "ENDPOINT": f"{DEV_URL or 'http://127.0.0.1:1'}/inbound",
                 "SECRET": SECRET,
-                "SUPPORT_ADDRESS": "support@buildforpeople.dev",
+                "SUPPORT_ADDRESS": "support@example.com",
                 "TIMEOUT": 5,
             },
         )

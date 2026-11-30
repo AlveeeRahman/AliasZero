@@ -49,7 +49,7 @@ def test_message_round_trips_through_the_email_parser():
     c = Contact.from_mapping(
         {"name": 'Jané O"Neil', "email": "jane@customer.example", "subject": "Résumé ✓", "message": "Line one\nLine two ü", "fields": {"page": "/pricing"}}
     )
-    m = build_contact_message(c, to="support@buildforpeople.dev", date=datetime(2026, 11, 30, 8, tzinfo=timezone.utc))
+    m = build_contact_message(c, to="support@example.com", date=datetime(2026, 11, 30, 8, tzinfo=timezone.utc))
     parsed = email.message_from_bytes(m.raw, policy=policy.default)
     assert parsed["From"].addresses[0].display_name == 'Jané O"Neil'
     assert parsed["From"].addresses[0].addr_spec == "jane@customer.example"
@@ -57,13 +57,13 @@ def test_message_round_trips_through_the_email_parser():
     assert parsed["Content-Transfer-Encoding"] == "base64"
     # base64 text keeps the canonical CRLF line breaks of RFC 2045
     assert parsed.get_content().replace("\r\n", "\n") == "Line one\nLine two ü\n\n--\npage: /pricing\n"
-    assert m.message_id.endswith("@buildforpeople.dev>")
+    assert m.message_id.endswith("@example.com>")
     assert all(len(line) <= 78 for line in m.raw.split(b"\r\n"))
 
 
 def test_line_breaks_cannot_inject_headers():
     c = Contact.from_mapping({"name": "Eve\r\nBcc: victim@x.example", "email": "eve@x.example", "subject": "hi\nBcc: v@x.example", "message": "m"})
-    raw = build_contact_message(c, to="support@buildforpeople.dev").raw
+    raw = build_contact_message(c, to="support@example.com").raw
     head = raw.split(b"\r\n\r\n", 1)[0]
     assert not any(line.lower().startswith(b"bcc:") for line in head.split(b"\r\n"))
 
@@ -96,7 +96,7 @@ def opener_for(status, payload, seen=None):
 def test_client_signs_what_it_sends():
     seen = []
     c = AliasZeroClient("http://x/inbound", SECRET, opener=opener_for(200, {"status": "forwarded"}, seen))
-    assert c.send(b"From: a@b.example\r\n\r\nx\r\n", to="support@buildforpeople.dev", envelope_from="a@b.example") == "forwarded"
+    assert c.send(b"From: a@b.example\r\n\r\nx\r\n", to="support@example.com", envelope_from="a@b.example") == "forwarded"
     req = seen[0]
     h = {k.lower(): v for k, v in req.header_items()}
     assert verify_signature(
@@ -125,7 +125,7 @@ def test_client_signs_what_it_sends():
 def test_client_maps_status_codes(status, payload, cls):
     c = AliasZeroClient("http://x/inbound", SECRET, opener=opener_for(status, payload))
     with pytest.raises(cls) as e:
-        c.send("x", to="support@buildforpeople.dev")
+        c.send("x", to="support@example.com")
     assert e.value.http_status == status
 
 
@@ -146,7 +146,7 @@ def test_client_refuses_bad_settings():
 
 def test_submit_contact_validates_and_honours_the_honeypot():
     seen = []
-    c = AliasZeroClient("http://x/inbound", SECRET, support_address="support@buildforpeople.dev", opener=opener_for(200, {"status": "forwarded"}, seen))
+    c = AliasZeroClient("http://x/inbound", SECRET, support_address="support@example.com", opener=opener_for(200, {"status": "forwarded"}, seen))
     with pytest.raises(AliasZeroValidationError) as e:
         c.submit_contact({"name": "", "email": "x", "message": ""})
     assert sorted(e.value.errors) == ["email", "message", "name"]

@@ -8,7 +8,7 @@ import (
 
 func forwardedFrom(t *testing.T, f *fixture, raw string) string {
 	t.Helper()
-	res, err := f.relay.Handle(context.Background(), "support@buildforpeople.dev", []byte(crlf(raw)))
+	res, err := f.relay.Handle(context.Background(), "support@example.com", []byte(crlf(raw)))
 	if err != nil || res != Forwarded {
 		t.Fatalf("got %v %v", res, err)
 	}
@@ -66,7 +66,7 @@ func TestSenderNoticeCanBeTurnedOff(t *testing.T) {
 	f.relay.cfg.PlainSender = true
 	raw := "Authentication-Results: mx.cloudflare.net; dmarc=fail\n" + customerMail
 	from := forwardedFrom(t, f, raw)
-	if !strings.Contains(from, "Jane Doe via BuildForPeople Support") || strings.Contains(from, "Unverified") || strings.Contains(from, "jane@") {
+	if !strings.Contains(from, "Jane Doe via Example Support") || strings.Contains(from, "Unverified") || strings.Contains(from, "jane@") {
 		t.Fatalf("From %q", from)
 	}
 }

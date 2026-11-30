@@ -30,7 +30,7 @@ func TestSlowUnsignedPostsCannotKeepSignedMailOut(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer c.Close()
-		fmt.Fprintf(c, "POST /inbound HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\nX-AliasZero-Timestamp: %s\r\nX-AliasZero-From: a@b.example\r\nX-AliasZero-To: support@buildforpeople.dev\r\nX-AliasZero-Signature: %s\r\n\r\npartial", now, strings.Repeat("0", 64))
+		fmt.Fprintf(c, "POST /inbound HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\nX-AliasZero-Timestamp: %s\r\nX-AliasZero-From: a@b.example\r\nX-AliasZero-To: support@example.com\r\nX-AliasZero-Signature: %s\r\n\r\npartial", now, strings.Repeat("0", 64))
 	}
 	time.Sleep(200 * time.Millisecond)
 
@@ -38,8 +38,8 @@ func TestSlowUnsignedPostsCannotKeepSignedMailOut(t *testing.T) {
 	req, _ := http.NewRequest("POST", ts.URL+"/inbound", strings.NewReader(body))
 	req.Header.Set("X-AliasZero-Timestamp", now)
 	req.Header.Set("X-AliasZero-From", "jane@customer.example")
-	req.Header.Set("X-AliasZero-To", "support@buildforpeople.dev")
-	req.Header.Set("X-AliasZero-Signature", Sign(secret, now, "jane@customer.example", "support@buildforpeople.dev", []byte(body)))
+	req.Header.Set("X-AliasZero-To", "support@example.com")
+	req.Header.Set("X-AliasZero-Signature", Sign(secret, now, "jane@customer.example", "support@example.com", []byte(body)))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

@@ -5,3 +5,5 @@
 wrangler.toml
 .wrangler/
 node_modules/
+ci-logs/
+dist/

@@ -1,7 +1,7 @@
 // Settings come from the environment, so the secret never sits in code.
 //   ALIASZERO_ENDPOINT        e.g. http://127.0.0.1:8090/inbound on the VM itself
 //   ALIASZERO_SECRET          the same value as on the AliasZero server
-//   ALIASZERO_SUPPORT_ADDRESS e.g. support@buildforpeople.dev
+//   ALIASZERO_SUPPORT_ADDRESS e.g. support@example.com
 //   ALLOWED_ORIGINS           optional, comma separated, for a frontend on another origin
 import { AliasZeroClient } from "@aliaszero/client/node";
 

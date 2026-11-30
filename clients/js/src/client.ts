@@ -30,11 +30,11 @@ export class AliasZeroValidationError extends AliasZeroError {
 }
 
 export interface ClientOptions {
-  /** Full URL of the inbound endpoint, for example http://127.0.0.1:8090/inbound or https://buildforpeople.dev/aliaszero/inbound. */
+  /** Full URL of the inbound endpoint, for example http://127.0.0.1:8090/inbound or https://example.com/aliaszero/inbound. */
   endpoint: string;
   /** ALIASZERO_SECRET. Read it from an environment variable, never from code. */
   secret: string;
-  /** Default support address for contact form messages, for example support@buildforpeople.dev. */
+  /** Default support address for contact form messages, for example support@example.com. */
   supportAddress?: string;
   /** Request timeout. Default 30 seconds. */
   timeoutMs?: number;

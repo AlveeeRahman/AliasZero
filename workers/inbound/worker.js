@@ -5,7 +5,7 @@
 // turns the server's answer into delivery or rejection.
 //
 // Settings (wrangler.toml [vars] and secrets):
-//   ALIASZERO_URL      https://buildforpeople.dev/aliaszero/inbound
+//   ALIASZERO_URL      https://example.com/aliaszero/inbound
 //   ALIASZERO_SECRET   the same value as ALIASZERO_SECRET on the server (secret)
 //   FALLBACK_TO      a verified Email Routing destination, for example the
 //                    owner's Proton address. If the server cannot be reached,

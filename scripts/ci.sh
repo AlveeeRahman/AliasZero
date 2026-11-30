@@ -131,7 +131,7 @@ echo "go: $(go version 2>&1)  node: $(node --version)  npm: $(npm --version)  py
 
 # ---- Secrets and install scripts
 step repo "gitleaks over the git history" secret_scan
-step repo "install scripts parse" bash -c 'for f; do bash -n "$f" || exit 1; done; echo "$# scripts parse"' _ deploy/install.sh deploy/buildforpeople/install-vm.sh
+step repo "install scripts parse" bash -c 'for f; do bash -n "$f" || exit 1; done; echo "$# scripts parse"' _ deploy/install.sh
 
 # ---- Go server and Worker
 step go "gofmt" gofmt_check

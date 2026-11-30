@@ -9,7 +9,7 @@ function client(code = 200, body: unknown = { status: "forwarded" }, seen: Reque
   return new AliasZeroClient({
     endpoint: "http://127.0.0.1:1/inbound",
     secret: SECRET,
-    supportAddress: "support@buildforpeople.dev",
+    supportAddress: "support@example.com",
     fetch: fakeFetch(code, body, seen),
   });
 }

@@ -69,8 +69,8 @@ func (o *outbox) reset() {
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8099", "address to listen on (loopback only)")
 	secret := flag.String("secret", envOr("ALIASZERO_SECRET", DefaultSecret), "shared secret")
-	domain := flag.String("domain", "buildforpeople.dev", "support domain")
-	alias := flag.String("alias", "BuildForPeople Support <support@buildforpeople.dev>", "support address")
+	domain := flag.String("domain", "example.com", "support domain")
+	alias := flag.String("alias", "Example Support <support@example.com>", "support address")
 	owner := flag.String("owner", "owner@gmail.example", "owner mailbox")
 	flag.Parse()
 

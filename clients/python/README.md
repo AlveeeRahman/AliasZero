@@ -8,7 +8,7 @@ from aliaszero import AliasZeroClient
 client = AliasZeroClient(
     "http://127.0.0.1:8090/inbound",
     os.environ["ALIASZERO_SECRET"],
-    support_address="support@buildforpeople.dev",
+    support_address="support@example.com",
 )
 client.submit_contact({"name": "Jane", "email": "jane@example.com", "message": "Hello"})
 ```

@@ -1,0 +1,43 @@
+name: scorecard
+
+# OpenSSF Scorecard: an automated review of the repository's security
+# practices (pinned dependencies, token permissions, branch rules, signed
+# releases and more), scored out of 10. Results go to the Security tab and,
+# with publish_results, to the public Scorecard API behind the README badge.
+#
+# It follows the rules the Scorecard API enforces on a publishing workflow:
+# no top-level env or defaults, read-only workflow permissions, id-token
+# write only on this job, an ubuntu-latest runner, and only approved actions
+# as steps. The API accepts results from public repositories only, so the job
+# is skipped while the repository is private.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  analysis:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SARIF file
+          path: results.sarif
+          retention-days: 5
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: results.sarif

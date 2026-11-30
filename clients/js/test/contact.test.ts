@@ -23,7 +23,7 @@ describe("contact input", () => {
       subject: "hi\nBcc: victim@x.example",
       message: "m",
     });
-    const { raw } = buildContactMessage(c, { to: "support@buildforpeople.dev" });
+    const { raw } = buildContactMessage(c, { to: "support@example.com" });
     const head = raw.slice(0, raw.indexOf("\r\n\r\n"));
     expect(head.split("\r\n").some((l) => /^bcc:/i.test(l))).toBe(false);
   });
@@ -38,13 +38,13 @@ describe("buildContactMessage", () => {
       message: "Line one\nLine two ü",
       fields: { page: "/pricing" },
     });
-    const m = buildContactMessage(c, { to: "support@buildforpeople.dev", date: new Date(Date.UTC(2026, 10, 30, 8, 0, 0)) });
+    const m = buildContactMessage(c, { to: "support@example.com", date: new Date(Date.UTC(2026, 10, 30, 8, 0, 0)) });
     const { headers, body } = parse(m.raw);
     expect(decodeWords(headers.from!)).toBe("Jané O\"Neil <jane@customer.example>");
-    expect(headers.to).toBe("<support@buildforpeople.dev>");
+    expect(headers.to).toBe("<support@example.com>");
     expect(decodeWords(headers.subject!)).toBe("Résumé question ✓");
     expect(headers.date).toBe("Mon, 30 Nov 2026 08:00:00 +0000");
-    expect(headers["message-id"]).toMatch(/^<[0-9a-f]{32}@buildforpeople\.dev>$/);
+    expect(headers["message-id"]).toMatch(/^<[0-9a-f]{32}@example\.com>$/);
     expect(headers["content-transfer-encoding"]).toBe("base64");
     expect(decodeBase64Body(body)).toBe("Line one\r\nLine two ü\r\n\r\n--\r\npage: /pricing\r\n");
     expect(m.envelopeFrom).toBe("jane@customer.example");
@@ -53,14 +53,14 @@ describe("buildContactMessage", () => {
 
   it("quotes an ASCII name with special characters", () => {
     const { raw } = buildContactMessage(normalizeContact({ name: 'Bob "B" \\ Smith', email: "b@x.example", message: "m" }), {
-      to: "support@buildforpeople.dev",
+      to: "support@example.com",
     });
     expect(parse(raw).headers.from).toBe('"Bob \\"B\\" \\\\ Smith" <b@x.example>');
   });
 
   it("uses the default subject", () => {
     const { raw } = buildContactMessage(normalizeContact({ name: "a", email: "a@b.co", message: "m" }), {
-      to: "support@buildforpeople.dev",
+      to: "support@example.com",
       defaultSubject: "Website enquiry",
     });
     expect(parse(raw).headers.subject).toBe("Website enquiry");

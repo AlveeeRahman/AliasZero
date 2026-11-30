@@ -32,7 +32,7 @@ func post(t *testing.T, s *Server, ts time.Time, sig func(ts, body string) strin
 	req := httptest.NewRequest("POST", "/inbound", strings.NewReader(body))
 	req.Header.Set("X-AliasZero-Timestamp", tsv)
 	req.Header.Set("X-AliasZero-From", "jane@customer.example")
-	req.Header.Set("X-AliasZero-To", "support@buildforpeople.dev")
+	req.Header.Set("X-AliasZero-To", "support@example.com")
 	req.Header.Set("X-AliasZero-Signature", sig(tsv, body))
 	w := httptest.NewRecorder()
 	s.Routes().ServeHTTP(w, req)
@@ -42,7 +42,7 @@ func post(t *testing.T, s *Server, ts time.Time, sig func(ts, body string) strin
 func TestInboundChecksTheSignatureAndTheClock(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
 	good := func(ts, body string) string {
-		return Sign(secret, ts, "jane@customer.example", "support@buildforpeople.dev", []byte(body))
+		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
 	}
 	now := time.Unix(1_800_000_000, 0)
 	cases := map[string]struct {
@@ -54,7 +54,7 @@ func TestInboundChecksTheSignatureAndTheClock(t *testing.T) {
 	}{
 		"signed and fresh": {now, good, nil, 200, 1},
 		"wrong secret": {now, func(ts, b string) string {
-			return Sign([]byte("x"), ts, "jane@customer.example", "support@buildforpeople.dev", []byte(b))
+			return Sign([]byte("x"), ts, "jane@customer.example", "support@example.com", []byte(b))
 		}, nil, 401, 0},
 		"ten minutes old":   {now.Add(-10 * time.Minute), good, nil, 401, 0},
 		"relay refuses":     {now, good, relay.Rejected{Reason: "unknown recipient"}, 422, 1},
@@ -89,7 +89,7 @@ func TestSignatureVectorSharedWithTheWorker(t *testing.T) {
 func TestAReplayedSignedRequestIsHandledOnce(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
 	good := func(ts, body string) string {
-		return Sign(secret, ts, "jane@customer.example", "support@buildforpeople.dev", []byte(body))
+		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
 	}
 	now := time.Unix(1_800_000_000, 0)
 	fr := &fakeRelay{}
@@ -108,7 +108,7 @@ func TestAReplayedSignedRequestIsHandledOnce(t *testing.T) {
 func TestTheDailyLimitAsksTheWorkerToTryLater(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
 	good := func(ts, body string) string {
-		return Sign(secret, ts, "jane@customer.example", "support@buildforpeople.dev", []byte(body))
+		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
 	}
 	now := time.Unix(1_800_000_000, 0)
 	s := &Server{Secret: secret, Relay: &fakeRelay{err: relay.ErrQuota}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
@@ -127,7 +127,7 @@ func TestOversizeAndMalformedRequestsAreRefusedBeforeTheBodyIsRead(t *testing.T)
 	req := httptest.NewRequest("POST", "/inbound", strings.NewReader("x"))
 	req.ContentLength = MaxMessage + 1
 	req.Header.Set("X-AliasZero-Timestamp", tsv)
-	req.Header.Set("X-AliasZero-To", "support@buildforpeople.dev")
+	req.Header.Set("X-AliasZero-To", "support@example.com")
 	req.Header.Set("X-AliasZero-Signature", strings.Repeat("a", 64))
 	w := httptest.NewRecorder()
 	s.Routes().ServeHTTP(w, req)
@@ -137,7 +137,7 @@ func TestOversizeAndMalformedRequestsAreRefusedBeforeTheBodyIsRead(t *testing.T)
 
 	req = httptest.NewRequest("POST", "/inbound", strings.NewReader("x"))
 	req.Header.Set("X-AliasZero-Timestamp", tsv)
-	req.Header.Set("X-AliasZero-To", "support@buildforpeople.dev")
+	req.Header.Set("X-AliasZero-To", "support@example.com")
 	req.Header.Set("X-AliasZero-Signature", "short")
 	w = httptest.NewRecorder()
 	s.Routes().ServeHTTP(w, req)

@@ -16,7 +16,7 @@ info:
     The secret is a server secret. Never send it to a browser or a mobile app.
     Browser code posts to your own backend, and your backend calls this API.
 
-    On buildforpeople.dev the public path is `/aliaszero/inbound`, which Caddy
+    On example.com the public path is `/aliaszero/inbound`, which Caddy
     rewrites to `/inbound` and only accepts through Cloudflare. `/healthz` is
     reachable on the VM's loopback address only.
   license:
@@ -24,7 +24,7 @@ info:
 servers:
   - url: http://127.0.0.1:8090
     description: The server itself on its host (systemd default listen address)
-  - url: https://buildforpeople.dev/aliaszero
+  - url: https://example.com/aliaszero
     description: Public path through Cloudflare and Caddy (only /inbound is exposed)
 paths:
   /healthz:
@@ -44,7 +44,7 @@ paths:
       operationId: inbound
       summary: Hand one raw message to the relay
       description: |
-        A message to a support address (for example support@buildforpeople.dev)
+        A message to a support address (for example support@example.com)
         is forwarded to the owner with a reply address. A message to a reply
         address (reply+<token>@...) must come from an owner with a valid DKIM
         signature and is sent on to the customer.

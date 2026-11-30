@@ -62,10 +62,10 @@ func newFixture(t *testing.T) *fixture {
 		}
 		return nil, errors.New("no such record")
 	}
-	alias, _ := mail.ParseAddress("BuildForPeople Support <support@buildforpeople.dev>")
+	alias, _ := mail.ParseAddress("Example Support <support@example.com>")
 	snd := &fakeSender{}
 	r := New(Config{
-		Domain:      "buildforpeople.dev",
+		Domain:      "example.com",
 		Aliases:     []*mail.Address{alias},
 		Owners:      []string{"owner@gmail.example"},
 		ForwardTo:   "owner@gmail.example",
@@ -93,7 +93,7 @@ func (f *fixture) sign(t *testing.T, raw string) []byte {
 func crlf(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
 
 const customerMail = `From: Jane Doe <jane@customer.example>
-To: support@buildforpeople.dev
+To: support@example.com
 Subject: Question about GlassVGL
 Date: Mon, 30 Nov 2026 07:00:00 +0000
 Message-ID: <c1@customer.example>
@@ -103,7 +103,7 @@ Content-Type: text/plain; charset=utf-8
 Hello, does it work on ESP32?
 `
 
-var replyAddr = regexp.MustCompile(`reply\+([a-z2-7]{20})@buildforpeople\.dev`)
+var replyAddr = regexp.MustCompile(`reply\+([a-z2-7]{20})@example\.com`)
 
 func header(t *testing.T, raw []byte) *Message {
 	t.Helper()
@@ -116,7 +116,7 @@ func header(t *testing.T, raw []byte) *Message {
 
 func TestCustomerMailIsForwardedWithAReplyAddress(t *testing.T) {
 	f := newFixture(t)
-	res, err := f.relay.Handle(context.Background(), "support@buildforpeople.dev", []byte(crlf(customerMail)))
+	res, err := f.relay.Handle(context.Background(), "support@example.com", []byte(crlf(customerMail)))
 	if err != nil || res != Forwarded {
 		t.Fatalf("got %v %v", res, err)
 	}
@@ -124,11 +124,11 @@ func TestCustomerMailIsForwardedWithAReplyAddress(t *testing.T) {
 		t.Fatalf("sent %d", len(f.sender.out))
 	}
 	s := f.sender.out[0]
-	if s.rcpt != "owner@gmail.example" || s.from != "support@buildforpeople.dev" {
+	if s.rcpt != "owner@gmail.example" || s.from != "support@example.com" {
 		t.Fatalf("envelope %s -> %s", s.from, s.rcpt)
 	}
 	m := header(t, s.raw)
-	if !strings.Contains(m.Header.Get("From"), "Jane Doe (jane@customer.example) via BuildForPeople Support") || !strings.Contains(m.Header.Get("From"), "<support@buildforpeople.dev>") {
+	if !strings.Contains(m.Header.Get("From"), "Jane Doe (jane@customer.example) via Example Support") || !strings.Contains(m.Header.Get("From"), "<support@example.com>") {
 		t.Fatalf("From %q", m.Header.Get("From"))
 	}
 	if !replyAddr.MatchString(m.Header.Get("Reply-To")) {
@@ -147,7 +147,7 @@ func TestCustomerMailIsForwardedWithAReplyAddress(t *testing.T) {
 
 func (f *fixture) forward(t *testing.T) string {
 	t.Helper()
-	if _, err := f.relay.Handle(context.Background(), "support@buildforpeople.dev", []byte(crlf(customerMail))); err != nil {
+	if _, err := f.relay.Handle(context.Background(), "support@example.com", []byte(crlf(customerMail))); err != nil {
 		t.Fatal(err)
 	}
 	return replyAddr.FindStringSubmatch(header(t, f.sender.out[len(f.sender.out)-1].raw).Header.Get("Reply-To"))[1]
@@ -155,7 +155,7 @@ func (f *fixture) forward(t *testing.T) string {
 
 func ownerReply(token string) string {
 	return crlf(`From: Owner Name <owner@gmail.example>
-To: Jane Doe <reply+` + token + `@buildforpeople.dev>
+To: Jane Doe <reply+` + token + `@example.com>
 Subject: Re: Question about GlassVGL
 Date: Mon, 30 Nov 2026 08:00:00 +0000
 Message-ID: <CAowner1@mail.gmail.example>
@@ -170,7 +170,7 @@ Content-Type: text/plain; charset=utf-8
 
 Yes, it runs on ESP32-S3.
 
-On Mon, Jane Doe via BuildForPeople Support <support@buildforpeople.dev> wrote:
+On Mon, Jane Doe via Example Support <support@example.com> wrote:
 > Hello, does it work on ESP32?
 --b1--
 `)
@@ -180,16 +180,16 @@ func TestOwnerReplyGoesOutAsSupportInTheSameThread(t *testing.T) {
 	f := newFixture(t)
 	token := f.forward(t)
 	raw := f.sign(t, ownerReply(token))
-	res, err := f.relay.Handle(context.Background(), "reply+"+token+"@buildforpeople.dev", raw)
+	res, err := f.relay.Handle(context.Background(), "reply+"+token+"@example.com", raw)
 	if err != nil || res != Replied {
 		t.Fatalf("got %v %v", res, err)
 	}
 	s := f.sender.out[len(f.sender.out)-1]
-	if s.rcpt != "jane@customer.example" || s.from != "support@buildforpeople.dev" {
+	if s.rcpt != "jane@customer.example" || s.from != "support@example.com" {
 		t.Fatalf("envelope %s -> %s", s.from, s.rcpt)
 	}
 	m := header(t, s.raw)
-	if got := m.Header.Get("From"); got != `"BuildForPeople Support" <support@buildforpeople.dev>` {
+	if got := m.Header.Get("From"); got != `"Example Support" <support@example.com>` {
 		t.Fatalf("From %q", got)
 	}
 	if m.Header.Get("In-Reply-To") != "<c1@customer.example>" || m.Header.Get("References") != "<c1@customer.example>" {
@@ -212,12 +212,12 @@ func TestOwnerReplyGoesOutAsSupportInTheSameThread(t *testing.T) {
 func TestCustomerFollowUpJoinsTheSameConversation(t *testing.T) {
 	f := newFixture(t)
 	token := f.forward(t)
-	if _, err := f.relay.Handle(context.Background(), "reply+"+token+"@buildforpeople.dev", f.sign(t, ownerReply(token))); err != nil {
+	if _, err := f.relay.Handle(context.Background(), "reply+"+token+"@example.com", f.sign(t, ownerReply(token))); err != nil {
 		t.Fatal(err)
 	}
 	outID := header(t, f.sender.out[len(f.sender.out)-1].raw).Header.Get("Message-Id")
 	follow := crlf(`From: Jane Doe <jane@customer.example>
-To: support@buildforpeople.dev
+To: support@example.com
 Subject: Re: Question about GlassVGL
 Date: Mon, 30 Nov 2026 09:00:00 +0000
 Message-ID: <c2@customer.example>
@@ -227,7 +227,7 @@ Content-Type: text/plain
 
 Thanks!
 `)
-	if _, err := f.relay.Handle(context.Background(), "support@buildforpeople.dev", []byte(follow)); err != nil {
+	if _, err := f.relay.Handle(context.Background(), "support@example.com", []byte(follow)); err != nil {
 		t.Fatal(err)
 	}
 	fwd := header(t, f.sender.out[len(f.sender.out)-1].raw)
@@ -238,7 +238,7 @@ Thanks!
 	second := strings.Replace(ownerReply(token), "Message-ID: <CAowner1@mail.gmail.example>", "Message-ID: <CAowner2@mail.gmail.example>", 1)
 	second = strings.Replace(second, "In-Reply-To: <c1@customer.example>", "In-Reply-To: <c2@customer.example>", 1)
 	second = strings.Replace(second, "References: <c1@customer.example>", "References: <c1@customer.example> <CAowner1@mail.gmail.example> <c2@customer.example>", 1)
-	if _, err := f.relay.Handle(context.Background(), "reply+"+token+"@buildforpeople.dev", f.sign(t, second)); err != nil {
+	if _, err := f.relay.Handle(context.Background(), "reply+"+token+"@example.com", f.sign(t, second)); err != nil {
 		t.Fatal(err)
 	}
 	m := header(t, f.sender.out[len(f.sender.out)-1].raw)
@@ -260,7 +260,7 @@ func TestRepliesThatAreNotProvablyFromTheOwnerAreRefused(t *testing.T) {
 	}
 	for name, raw := range cases {
 		n := len(f.sender.out)
-		_, err := f.relay.Handle(context.Background(), "reply+"+token+"@buildforpeople.dev", raw)
+		_, err := f.relay.Handle(context.Background(), "reply+"+token+"@example.com", raw)
 		var rej Rejected
 		if !errors.As(err, &rej) {
 			t.Errorf("%s: want rejection, got %v", name, err)
@@ -273,7 +273,7 @@ func TestRepliesThatAreNotProvablyFromTheOwnerAreRefused(t *testing.T) {
 
 func TestUnknownAddressesAndTokensAreRejected(t *testing.T) {
 	f := newFixture(t)
-	for _, rcpt := range []string{"sales@buildforpeople.dev", "support@other.example", "reply+aaaaaaaaaaaaaaaaaaaa@buildforpeople.dev"} {
+	for _, rcpt := range []string{"sales@example.com", "support@other.example", "reply+aaaaaaaaaaaaaaaaaaaa@example.com"} {
 		var rej Rejected
 		if _, err := f.relay.Handle(context.Background(), rcpt, []byte(crlf(customerMail))); !errors.As(err, &rej) {
 			t.Errorf("%s: want rejection, got %v", rcpt, err)
@@ -283,15 +283,15 @@ func TestUnknownAddressesAndTokensAreRejected(t *testing.T) {
 
 func TestMailFromOurOwnDomainIsDroppedAsALoop(t *testing.T) {
 	f := newFixture(t)
-	loop := strings.Replace(customerMail, "Jane Doe <jane@customer.example>", "Support <support@buildforpeople.dev>", 1)
-	res, err := f.relay.Handle(context.Background(), "support@buildforpeople.dev", []byte(crlf(loop)))
+	loop := strings.Replace(customerMail, "Jane Doe <jane@customer.example>", "Support <support@example.com>", 1)
+	res, err := f.relay.Handle(context.Background(), "support@example.com", []byte(crlf(loop)))
 	if err != nil || res != Dropped || len(f.sender.out) != 0 {
 		t.Fatalf("got %v %v, sent %d", res, err, len(f.sender.out))
 	}
 }
 
 func TestHeaderValuesCannotInjectHeaders(t *testing.T) {
-	alias, _ := mail.ParseAddress("Support <support@buildforpeople.dev>")
+	alias, _ := mail.ParseAddress("Support <support@example.com>")
 	out := Outgoing{From: alias, To: alias, Subject: "hi\r\nBcc: x@evil.example"}.Build(&Message{Body: []byte("x")})
 	if bytes.Contains(out, []byte("\r\nBcc:")) {
 		t.Fatalf("header injection: %q", out)
@@ -319,7 +319,7 @@ func TestAnAnswerWithUnknownIdsContinuesTheCustomersConversation(t *testing.T) {
 	f := newFixture(t)
 	token := f.forward(t)
 	mail := func(id, refs string) []byte {
-		h := "From: Jane Doe <jane@customer.example>\nTo: support@buildforpeople.dev\nSubject: Re: Question about GlassVGL\nMessage-ID: " + id + "\n"
+		h := "From: Jane Doe <jane@customer.example>\nTo: support@example.com\nSubject: Re: Question about GlassVGL\nMessage-ID: " + id + "\n"
 		if refs != "" {
 			h += "In-Reply-To: " + refs + "\nReferences: " + refs + "\n"
 		}
@@ -336,7 +336,7 @@ func TestAnAnswerWithUnknownIdsContinuesTheCustomersConversation(t *testing.T) {
 	}
 	for _, c := range cases {
 		name := c.name
-		if _, err := f.relay.Handle(context.Background(), "support@buildforpeople.dev", c.raw); err != nil {
+		if _, err := f.relay.Handle(context.Background(), "support@example.com", c.raw); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		got := replyAddr.FindStringSubmatch(header(t, f.sender.out[len(f.sender.out)-1].raw).Header.Get("Reply-To"))
