@@ -4,7 +4,7 @@ AliasZero carries your customers' mail and sends replies in your support address
 
 ## Reporting a vulnerability
 
-Please report privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**, or go straight to <https://github.com/AlveeeRahman/aliaszero2/security/advisories/new>. Don't open a public issue, pull request or discussion for anything that could be misused.
+Please report privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**, or go straight to <https://github.com/AlveeeRahman/AliasZero/security/advisories/new>. Don't open a public issue, pull request or discussion for anything that could be misused.
 
 Say what you found, which commit or release you looked at (`aliaszero version` prints it), and how to reproduce it. A small test that fails is the most useful thing you can send. You'll get an answer in the advisory thread, and the fix credits you there unless you'd rather not be named.
 

@@ -12,11 +12,11 @@ AliasZero lets you answer support mail from your personal mailbox while customer
 
 ## How mail moves
 
-<p align="center"><img src="images/workflow/reply-flow.png" width="900" alt="How a reply moves: a customer's mail goes from Cloudflare Email Routing and the Email Worker to AliasZero as an HMAC-signed HTTPS post, then through your SMTP provider over TLS to your mailbox. Your reply goes back through Cloudflare to AliasZero, which checks one From, aligned DKIM and the right conversation, removes your address and sends it from support@."></p>
+<p align="center"><img src="images/workflow/reply-flow.png" width="900" alt="How a reply moves, in two columns. Left, a customer writes in: the customer writes to support@, Cloudflare Email Routing and the Email Worker pass it on as a signed HTTPS post, AliasZero opens a conversation, and the mail reaches your mailbox over SMTP with TLS, from Jane via Support. Right, you press Reply: your mailbox signs the reply with DKIM, Cloudflare passes it on as a signed HTTPS post, AliasZero checks DKIM and removes your address, and the customer sees only support@."></p>
 
 ## Trust boundaries
 
-<p align="center"><img src="images/workflow/trust-boundaries.png" width="900" alt="Four trust zones: the untrusted internet, your Cloudflare account, your server running AliasZero with a sealed database, and your mail accounts. The checks at each crossing are spam checks and the DMARC result at Cloudflare, an HMAC signature, a clock window and Cloudflare-only addresses into the server, TLS 1.2 or later to the SMTP provider, and one From with aligned DKIM, the right conversation and a recent date for your reply."></p>
+<p align="center"><img src="images/workflow/trust-boundaries.png" width="900" alt="Trust boundaries, as four stacked zones. The internet, where the customer or anyone writes. Cloudflare, with Email Routing doing spam checks and DMARC, and the Email Worker posting to https only. Your server, where the AliasZero relay takes only HMAC-signed, recent posts from Cloudflare, checks headers, removes your address and keeps a sealed database. Your mail accounts, where the SMTP provider takes mail over TLS 1.2 or later and signs for your domain, and your mailbox uses two-step sign-in. Your reply goes back through Cloudflare and needs aligned DKIM and the right conversation."></p>
 
 The server runs on any Linux host. DNS and the mail edge are on Cloudflare.
 
@@ -74,4 +74,4 @@ AliasZero blocks only what a real mail app would never send. Anything that depen
 
 ## Settings that are yours
 
-Some defences live in your own accounts, so the code can't turn them on: the web server's Cloudflare-only rule, the Cloudflare TLS mode, Authenticated Origin Pulls and the Worker's fallback. [DEPLOY_CHECKLIST.md](DEPLOY_CHECKLIST.md) lists each with a safe default, a check and an undo.
+Some defences live in your own accounts, so the code can't turn them on. They are the web server's Cloudflare-only rule, the Cloudflare TLS mode, Authenticated Origin Pulls and the Worker's fallback. [DEPLOY_CHECKLIST.md](DEPLOY_CHECKLIST.md) lists each with a safe default, a check and an undo.

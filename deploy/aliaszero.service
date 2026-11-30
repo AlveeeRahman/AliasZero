@@ -3,7 +3,7 @@
 #          sudo systemctl enable --now aliaszero
 [Unit]
 Description=aliaszero support reply relay
-Documentation=https://github.com/AlveeeRahman/aliaszero2
+Documentation=https://github.com/AlveeeRahman/AliasZero
 After=network-online.target
 Wants=network-online.target
 
