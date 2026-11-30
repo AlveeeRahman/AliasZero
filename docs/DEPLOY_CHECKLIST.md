@@ -11,7 +11,7 @@ Facts about Cloudflare and Caddy were read on their own docs pages on 2026-11-30
 Pick the commit on `main` you want, then build exactly that one:
 
 ```
-git clone https://github.com/AlveeeRahman/AliasZero.git /opt/src/aliaszero
+git clone https://github.com/AlveeeRahman/aliaszero2.git /opt/src/aliaszero
 git -C /opt/src/aliaszero checkout --detach <full commit id>
 cd /opt/src/aliaszero && sudo ALIASZERO_COMMIT=<full commit id> ./deploy/install.sh --domain ... --alias ... --owners ...
 ```

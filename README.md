@@ -22,7 +22,7 @@ You need a domain on Cloudflare with Email Routing on, a Linux server with syste
 On the server, from a clean checkout:
 
 ```
-git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
+git clone https://github.com/AlveeeRahman/aliaszero2.git && cd aliaszero2
 sudo ./deploy/install.sh --domain example.com \
   --alias "Example Support <support@example.com>" \
   --owners "you@gmail.com, you@proton.me"
