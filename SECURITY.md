@@ -14,13 +14,15 @@
 - **TLS only.** The SMTP sender refuses to send without TLS 1.2 or later.
 - **Minimal, sealed storage.** No bodies or subjects are kept, and threads expire after `ALIASZERO_KEEP_DAYS`. Customer addresses, names and tokens are sealed with AES-256-GCM. Logs mask addresses and tokens.
 - **Limits.** At most `ALIASZERO_RATE_PER_HOUR` new messages per customer per hour (default 20) and `ALIASZERO_DAILY_SEND_LIMIT` sends per day (default 500). 0 turns either off.
+- **Optional PGP encryption.** With `ALIASZERO_PGP=on`, forwards to you are encrypted to your public key, and replies are encrypted to customers who publish a key through WKD. A key that can't be used, or a lookup that fails, only logs a warning, and the mail goes out plain as before. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
+- **Key lookups can't be turned against your network.** A WKD lookup uses https only, refuses any private, local or reserved address (checked on the address actually dialled, so DNS rebinding doesn't help), follows at most 3 redirects and only to https, and reads at most 256 KB within 5 seconds.
 - **The Worker never sends mail around the relay silently.** If the relay is down, busy or misconfigured, the copy that goes straight to `FALLBACK_TO` carries an `X-AliasZero-Fallback` header with the reason. `ALIASZERO_FALLBACK=off` refuses the mail instead. The Worker never follows a redirect.
 
 ## What AliasZero does not do
 
 - **It only removes your addresses from the body.** Your typed name, phone number, "Sent from my iPhone" and your provider's footer go to the customer as written. Set your mailbox signature to the one you want customers to see. Inside an encrypted part AliasZero can't remove anything, see [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 - **It does not hide that the customer wrote to you.** Your provider and Cloudflare see every message, as they do today.
-- **It does not encrypt mail end to end by itself.** The SMTP provider sees outgoing mail in clear unless you encrypt it in your mail app. Encrypted mail passes through unchanged. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
+- **Without PGP, mail is not encrypted end to end.** The SMTP provider then sees outgoing mail in clear unless you encrypt it in your mail app. With PGP on, the subject, From, To and date still stay readable, as in all PGP/MIME mail. Mail that is already encrypted passes through unchanged. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 - **It does not filter spam.** Cloudflare Email Routing's own checks run first. Everything that passes them is forwarded.
 - **It trusts your mailbox provider's DKIM.** If someone signs in to your Gmail, they can reply as support. Protect the owner mailboxes with two-step sign-in.
 - **It does not send Cc or Bcc.** A reply goes only to the customer of that thread.
@@ -29,4 +31,8 @@ The full threat model, with the attacks AliasZero plans for and the test behind 
 
 ## Reporting a problem
 
-Open a private security advisory on the repository, or write to the support address of the project. Please do not open a public issue for a security problem.
+Please report security problems privately, through GitHub's private vulnerability reporting: open the repository's **Security** tab and press **Report a vulnerability**. Don't open a public issue, pull request or discussion for a security problem.
+
+Say what you found, which commit you looked at, and how to reproduce it. A small test that fails is the most useful thing you can send. Only the latest commit on `main` gets fixes.
+
+The repository runs no hosted CI. Every check runs locally with `scripts/ci.sh`, including a gitleaks scan of the whole git history.

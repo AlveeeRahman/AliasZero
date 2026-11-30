@@ -1,0 +1,10 @@
+# Secret scan settings for gitleaks (https://github.com/gitleaks/gitleaks).
+# scripts/ci.sh runs it over the whole git history.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Published test vectors and dev values, not real secrets"
+paths = [
+  '''^internal/server/testdata/signature\.json$''',
+]

@@ -1,9 +1,18 @@
-# Add inside the existing buildforpeople.dev { } block in deploy/Caddyfile,
-# above the catch-all handle. Only the inbound endpoint is exposed, and the
-# cloudflare_only snippet already limits callers to Cloudflare, which is where
+# Add inside your site's block in the Caddyfile, above any catch-all handle.
+# Only the inbound endpoint is exposed, and only to Cloudflare, which is where
 # the Email Worker runs. /healthz stays on localhost.
-	@aliaszero path /aliaszero/inbound
-	handle @aliaszero {
+#
+# The address check sits inside the same handle as the proxy, and route keeps
+# the lines in the order written, so the check always runs before the proxy.
+# deploy/install.sh prints this block with Cloudflare's current ranges in place
+# of CLOUDFLARE_RANGES. They are listed at https://www.cloudflare.com/ips-v4/
+# and https://www.cloudflare.com/ips-v6/.
+@aliaszero path /aliaszero/inbound
+handle @aliaszero {
+	@not_cloudflare not remote_ip CLOUDFLARE_RANGES
+	route {
+		abort @not_cloudflare
 		rewrite * /inbound
 		reverse_proxy 127.0.0.1:8090
 	}
+}

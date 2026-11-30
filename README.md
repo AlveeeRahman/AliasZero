@@ -17,22 +17,20 @@ It is a small Go server plus a Cloudflare Email Worker. It runs on any VM you al
 
 ## Install
 
-You need a domain on Cloudflare with Email Routing on, a VM with a web server in front (Caddy here), and an SMTP provider that has verified your domain.
+You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy here), and an SMTP provider that has verified your domain. Resend's free plan works.
+
+On the server, from a clean checkout:
 
 ```
-cd aliaszero
-go build -trimpath -ldflags "-s -w" -o aliaszero ./cmd/aliaszero
-sudo install -m 0755 aliaszero /usr/local/bin/aliaszero
-sudo useradd --system --home /var/lib/aliaszero --shell /usr/sbin/nologin aliaszero
-sudo install -d -m 0750 -o root -g aliaszero /etc/aliaszero
-sudo install -m 0640 -o root -g aliaszero deploy/env.example /etc/aliaszero/env
-sudoedit /etc/aliaszero/env
-sudo -u aliaszero aliaszero doctor
-sudo install -m 0644 deploy/aliaszero.service /etc/systemd/system/aliaszero.service
-sudo systemctl daemon-reload && sudo systemctl enable --now aliaszero
+git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
+sudo ./deploy/install.sh --domain example.com \
+  --alias "Example Support <support@example.com>" \
+  --owners "you@gmail.com, you@proton.me"
 ```
 
-Then add `deploy/Caddyfile.snippet` to your site block, deploy `workers/inbound/worker.js` as an Email Worker, and point the Email Routing rules at it. [docs/SETUP.md](docs/SETUP.md) walks through every step, with the checks to run before you switch real mail over.
+It builds AliasZero, creates its own user, writes `/etc/aliaszero/env` with a new shared secret, asks for the SMTP password without showing it, starts the service and runs the doctor. Then it prints what is left for you: the Caddy block (with Cloudflare's address ranges filled in when it can read them), the Worker secret and the Email Routing rules. It never changes Cloudflare, DNS or your Caddyfile. Run it again later to update. It keeps your settings and database.
+
+Add `--pgp-key owner.asc` to have forwards encrypted to your PGP public key, and `--wkd` to encrypt replies to customers who publish a key. `./deploy/install.sh --help` lists every option. [docs/SETUP.md](docs/SETUP.md) walks through every step by hand, with the checks to run before you switch real mail over, and [docs/DEPLOY_CHECKLIST.md](docs/DEPLOY_CHECKLIST.md) lists the Cloudflare and Caddy settings to check.
 
 ## How it works
 
@@ -96,13 +94,14 @@ aliaszero threads                  list conversations, with customer addresses m
 aliaszero revoke ID                close a conversation, so its reply address stops working
 aliaszero reopen ID                open it again
 aliaszero revoke-customer ADDRESS  close every open conversation with one customer
+aliaszero wkd ADDRESS              show the PGP key an address publishes, if any
 aliaszero serve                    run the server (what systemd starts)
 aliaszero version                  print the version
 ```
 
 Commands that read settings take `--env FILE` (default `/etc/aliaszero/env`). Run them as the service user, `sudo -u aliaszero aliaszero threads`, so files stay owned by it. Variables set in the environment win over the file. The commands never make a new database: if they can't find the one the service uses, they say where they looked.
 
-There is no web dashboard on purpose. A dashboard would be one more login on the internet to protect. These commands run over SSH, which you already secure.
+There is no web dashboard on purpose. A dashboard would be one more login on the internet to protect, and it would sit next to the mail of every customer. These commands run over SSH, which you already secure with keys. The AliasZero server serves no web pages at all: only `POST /inbound` for the Worker and `GET /healthz` on localhost. The one web page in this repo is the contact form example in `examples/react-astryx`, built on Meta's Astryx design system and checked by `astryx doctor` in `scripts/ci.sh`.
 
 Every setting is an environment variable. `deploy/env.example` lists them all with their defaults.
 
@@ -119,6 +118,9 @@ Every setting is an environment variable. `deploy/env.example` lists them all wi
 | `ALIASZERO_REPLY_PREFIX` | Default `reply+`. |
 | `ALIASZERO_REQUIRE_DKIM` | Default `true`. Turn off only for testing. |
 | `ALIASZERO_KEEP_DAYS` | Default `180`. |
+| `ALIASZERO_PGP` | Default `off`. `on` turns on the two settings below. |
+| `ALIASZERO_PGP_OWNER_KEY` | Path to your PGP public key. Forwards are encrypted to it. |
+| `ALIASZERO_PGP_WKD` | Default `off`. `on` encrypts replies to customers who publish a key. |
 
 ## Uninstall
 
@@ -160,6 +162,8 @@ The tests sign real messages with a test DKIM key, so the owner check, tampering
 cmd/aliaszero/          serve, check, version
 internal/config/        environment settings
 internal/relay/         parsing, DKIM owner check, the forward and reply rules
+internal/pgp/           optional PGP/MIME encryption and the WKD key lookup
+internal/seal/          AES-256-GCM sealing of stored addresses
 internal/server/        signed HTTP endpoint for the Worker
 internal/smtpout/       TLS-only SMTP sender
 internal/store/         SQLite threads and message ids
@@ -170,7 +174,8 @@ clients/js/             TypeScript client for Node, edge runtimes and the browse
 clients/python/         Python client and Django app
 examples/               React (Astryx), Node and Django contact form examples
 scripts/ci.sh           the full local CI
-deploy/                 systemd unit, env example, Caddy snippet
+deploy/                 installer, systemd unit, env example, Caddy snippet
+deploy/buildforpeople/  the files for one real deployment, kept as an example
 docs/                   setup guide, threat model, encryption guide, audit report
 ```
 
@@ -178,11 +183,11 @@ docs/                   setup guide, threat model, encryption guide, audit repor
 
 - [docs/SETUP.md](docs/SETUP.md): the full setup on Cloudflare, Resend and a VM.
 - [docs/DEPLOY_CHECKLIST.md](docs/DEPLOY_CHECKLIST.md): the five settings left to you (pinned commit, Caddy rule order, Full strict TLS, Authenticated Origin Pulls, the Worker fallback), with safe defaults.
-- [WEBMASTER.md](WEBMASTER.md): the handover for whoever builds, tests and finishes the buildforpeople.dev setup, with a prompt for an agent.
-- [docs/SETUP_AGENT_PROMPT.md](docs/SETUP_AGENT_PROMPT.md): the same setup for buildforpeople.dev, written as a prompt for a browser agent, with a stop for the owner's yes before every change.
-- [SECURITY.md](SECURITY.md): what AliasZero protects and what it does not.
+- [deploy/buildforpeople/](deploy/buildforpeople/): how the project's own support address at buildforpeople.dev is deployed, as a worked example.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to build, check and send changes.
+- [SECURITY.md](SECURITY.md): what AliasZero protects, what it does not, and how to report a problem privately.
 - [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): the attacks AliasZero plans for, mapped to MITRE ATT&CK and D3FEND, with the test behind each defence and which checks block or only warn.
-- [docs/ENCRYPTION.md](docs/ENCRYPTION.md): optional encryption, with steps for Gmail, Proton Mail and Apple Mail.
+- [docs/ENCRYPTION.md](docs/ENCRYPTION.md): optional encryption, by AliasZero itself with PGP, or in Gmail, Proton Mail and Apple Mail.
 - [docs/security-audit/](docs/security-audit/): the security audit report and its findings.
 - [clients/README.md](clients/README.md): using AliasZero from JavaScript, React, Node, Python and Django.
 - Limits in this version: a reply goes only to the customer (Cc on your reply is dropped), your typed signature and your provider's footer stay in the body (your addresses are removed), and you cannot start a new conversation from the support address yet.

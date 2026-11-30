@@ -13,4 +13,4 @@ client = AliasZeroClient(
 client.submit_contact({"name": "Jane", "email": "jane@example.com", "message": "Hello"})
 ```
 
-See the repository's WEBMASTER.md and clients/README.md for Django setup and tests.
+See the repository's clients/README.md for Django setup and tests.

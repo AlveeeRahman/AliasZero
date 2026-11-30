@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# Install AliasZero on a Linux server with systemd, in one command, from a
+# clean checkout of this repository:
+#
+#   git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
+#   sudo ./deploy/install.sh --domain example.com \
+#     --alias "Example Support <support@example.com>" \
+#     --owners "you@gmail.com, you@proton.me"
+#
+# It builds the binary, creates the aliaszero user, writes /etc/aliaszero/env
+# with a new shared secret, installs and starts the systemd service, and runs
+# the doctor. It asks for the SMTP password without showing it, or reads it
+# from ALIASZERO_SMTP_PASSWORD. Secrets are never printed.
+#
+# A second run keeps /etc/aliaszero/env and the database and only rebuilds.
+# It never touches Cloudflare, DNS or your web server: it prints the Caddy
+# block and the Cloudflare steps that are left for you.
+#
+# Options:
+#   --domain D            the domain of the support address
+#   --alias "N <a@D>"     the support address as customers see it
+#   --owners "a, b"       the mailboxes you reply from
+#   --forward-to ADDR     where customer mail goes (default: the first owner)
+#   --smtp-host H         default smtp.resend.com
+#   --smtp-port P         465 or 587, default 465
+#   --smtp-user U         default resend
+#   --pgp-key FILE        your PGP public key: forwards are encrypted to it
+#   --wkd                 encrypt replies to customers who publish a key
+#
+# ALIASZERO_COMMIT=<full commit id> refuses to build unless the checkout is
+# at that commit. The commit that was built is always printed.
+set -euo pipefail
+
+die() { echo "install: $*" >&2; exit 1; }
+
+DOMAIN="" ALIAS="" OWNERS="" FORWARD="" PGP_KEY="" WKD=off
+SMTP_HOST=smtp.resend.com SMTP_PORT=465 SMTP_USER=resend
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --domain) DOMAIN=${2:?}; shift 2 ;;
+    --alias) ALIAS=${2:?}; shift 2 ;;
+    --owners) OWNERS=${2:?}; shift 2 ;;
+    --forward-to) FORWARD=${2:?}; shift 2 ;;
+    --smtp-host) SMTP_HOST=${2:?}; shift 2 ;;
+    --smtp-port) SMTP_PORT=${2:?}; shift 2 ;;
+    --smtp-user) SMTP_USER=${2:?}; shift 2 ;;
+    --pgp-key) PGP_KEY=${2:?}; shift 2 ;;
+    --wkd) WKD=on; shift ;;
+    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown option $1 (see --help)" ;;
+  esac
+done
+
+[ "$(id -u)" = 0 ] || die "run as root: sudo $0 ..."
+command -v systemctl >/dev/null || die "systemd is required"
+command -v go >/dev/null || die "Go is required (https://go.dev/dl/), the version in go.mod or newer"
+command -v git >/dev/null || die "git is required"
+
+SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$SRC"
+HEAD_ID=$(git rev-parse HEAD)
+if [ -n "${ALIASZERO_COMMIT:-}" ]; then
+  [[ "$ALIASZERO_COMMIT" =~ ^[0-9a-f]{40}$ ]] || die "ALIASZERO_COMMIT must be a full 40-character commit id"
+  [ "$HEAD_ID" = "$ALIASZERO_COMMIT" ] || die "the checkout is at $HEAD_ID, not ALIASZERO_COMMIT $ALIASZERO_COMMIT"
+fi
+[ -z "$(git status --porcelain)" ] || die "the checkout has local changes, install from a clean checkout"
+echo "building commit $HEAD_ID"
+
+# The binary is built in a private temporary directory, never a fixed /tmp path.
+TMPD=$(mktemp -d)
+trap 'rm -rf "$TMPD"' EXIT
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$TMPD/aliaszero" ./cmd/aliaszero >"$TMPD/build.log" 2>&1 \
+  || { tail -25 "$TMPD/build.log"; die "build failed"; }
+install -m 0755 -o root -g root "$TMPD/aliaszero" /usr/local/bin/aliaszero
+
+id aliaszero >/dev/null 2>&1 || useradd --system --home /var/lib/aliaszero --shell /usr/sbin/nologin aliaszero
+install -d -m 0750 -o root -g aliaszero /etc/aliaszero
+install -d -m 0750 -o aliaszero -g aliaszero /var/lib/aliaszero
+
+ENV=/etc/aliaszero/env
+# One KEY=value per line, read as plain text the way systemd reads it. A value
+# with a line break could add a setting of its own, so it stops the install.
+put() {
+  case "$2" in *$'\n'* | *$'\r'*) die "$1 must be on one line" ;; esac
+  printf '%s=%s\n' "$1" "$2"
+}
+if [ -f "$ENV" ]; then
+  echo "keeping $ENV"
+else
+  [ -n "$DOMAIN" ] && [ -n "$ALIAS" ] && [ -n "$OWNERS" ] || die "the first run needs --domain, --alias and --owners"
+  [[ "$SMTP_PORT" =~ ^(465|587)$ ]] || die "--smtp-port must be 465 or 587"
+  PASS=${ALIASZERO_SMTP_PASSWORD:-}
+  if [ -z "$PASS" ]; then
+    [ -t 0 ] || die "set ALIASZERO_SMTP_PASSWORD, or run in a terminal to type it"
+    read -rsp "SMTP password (for Resend, an API key with sending access): " PASS; echo
+    [ -n "$PASS" ] || die "the SMTP password is empty"
+  fi
+  umask 0027
+  {
+    # init writes a fresh secret and the domain, alias and owners lines.
+    /usr/local/bin/aliaszero init --domain "$DOMAIN" --alias "$ALIAS" --owners "$OWNERS" | grep -v '^ALIASZERO_SMTP_'
+    [ -z "$FORWARD" ] || put ALIASZERO_FORWARD_TO "$FORWARD"
+    put ALIASZERO_SMTP_HOST "$SMTP_HOST"
+    put ALIASZERO_SMTP_PORT "$SMTP_PORT"
+    put ALIASZERO_SMTP_USERNAME "$SMTP_USER"
+    put ALIASZERO_SMTP_PASSWORD "$PASS"
+  } >"$TMPD/env"
+  unset PASS
+  if [ -n "$PGP_KEY" ]; then
+    install -m 0640 -o root -g aliaszero "$PGP_KEY" /etc/aliaszero/owner.asc
+    { put ALIASZERO_PGP on; put ALIASZERO_PGP_OWNER_KEY /etc/aliaszero/owner.asc; } >>"$TMPD/env"
+  fi
+  if [ "$WKD" = on ]; then
+    grep -q '^ALIASZERO_PGP=on' "$TMPD/env" || put ALIASZERO_PGP on >>"$TMPD/env"
+    put ALIASZERO_PGP_WKD on >>"$TMPD/env"
+  fi
+  install -m 0640 -o root -g aliaszero "$TMPD/env" "$ENV"
+  echo "wrote $ENV (secret and SMTP password not shown)"
+fi
+
+# Settings errors stop here, before the service starts.
+runuser -u aliaszero -- /usr/local/bin/aliaszero check --env "$ENV" >/dev/null || die "the settings in $ENV need fixing, see above"
+install -m 0644 deploy/aliaszero.service /etc/systemd/system/aliaszero.service
+systemctl daemon-reload
+systemctl enable -q aliaszero
+systemctl restart aliaszero
+for _ in $(seq 1 20); do
+  curl -fsS http://127.0.0.1:8090/healthz >/dev/null 2>&1 && break
+  sleep 0.5
+done
+systemctl is-active -q aliaszero || { journalctl -u aliaszero -n 20 --no-pager; die "the service did not start"; }
+
+if ! runuser -u aliaszero -- /usr/local/bin/aliaszero doctor --env "$ENV"; then
+  systemctl stop aliaszero
+  die "the doctor found a FAIL line, so the service was stopped. Fix it and run this again."
+fi
+
+# The Caddy block, with Cloudflare's current address ranges filled in when
+# they can be read. Nothing is written to your Caddyfile.
+RANGES="<Cloudflare ranges from https://www.cloudflare.com/ips-v4/ and https://www.cloudflare.com/ips-v6/>"
+if v4=$(curl -fsS --max-time 10 https://www.cloudflare.com/ips-v4/ 2>/dev/null) && v6=$(curl -fsS --max-time 10 https://www.cloudflare.com/ips-v6/ 2>/dev/null); then
+  RANGES=$(printf '%s %s' "$v4" "$v6" | tr -s '[:space:]' ' ' | sed 's/ $//')
+fi
+cat <<EOF
+
+installed aliaszero $(/usr/local/bin/aliaszero version), commit $HEAD_ID
+
+Back up the database key now. Without it the database can't be read:
+  sudo cp /var/lib/aliaszero/aliaszero.key <somewhere safe>
+
+What is left is yours to do. Nothing below has been changed.
+
+1. In your site's block in the Caddyfile, above any catch-all handle:
+
+$(sed -n '/^@aliaszero/,$p' deploy/Caddyfile.snippet | sed "s|CLOUDFLARE_RANGES|$RANGES|")
+
+   Then: caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
+
+2. Deploy the Email Worker (workers/inbound) and give it the same secret:
+     sudo sed -n 's/^ALIASZERO_SECRET=//p' $ENV | npx wrangler secret put ALIASZERO_SECRET
+   Set ALIASZERO_ENDPOINT to https://<your domain>/aliaszero/inbound.
+
+3. In Cloudflare Email Routing, send the support address and reply+* to the
+   Worker. docs/SETUP.md has every step, and docs/DEPLOY_CHECKLIST.md the
+   settings to check before real mail goes through.
+EOF
