@@ -47,10 +47,12 @@ def text_path(text, size, font_file, tracking=0.0):
     return " ".join(parts), x, tt["OS/2"].sCapHeight * s
 
 
-MASK_PATH = ("M64 238 C120 214 196 208 256 222 C316 208 392 214 448 238 C452 282 430 318 392 320 "
-             "C344 322 300 300 256 276 C212 300 168 322 120 320 C82 318 60 282 64 238 Z")
-EYE_R = "M394 260 C372 246 334 246 308 262 C322 286 366 292 394 260 Z"
-EYE_L = "M118 260 C140 246 178 246 204 262 C190 286 146 292 118 260 Z"
+# Draft 3 geometry, moved up 11.34 units so the mask's bounding box is centred on the
+# envelope (both centred on 256, 256). Shape unchanged.
+MASK_PATH = "M64 226.66 C120 202.66 196 196.66 256 210.66 C316 196.66 392 202.66 448 226.66 C452 270.66 430 306.66 392 308.66 C344 310.66 300 288.66 256 264.66 C212 288.66 168 310.66 120 308.66 C82 306.66 60 270.66 64 226.66 Z"
+EYE_R = "M394 248.66 C372 234.66 334 234.66 308 250.66 C322 274.66 366 280.66 394 248.66 Z"
+EYE_L = "M118 248.66 C140 234.66 178 234.66 204 250.66 C190 274.66 146 280.66 118 248.66 Z"
+EYE_CY = 254.66
 
 
 def glyph(mode, small=False):
@@ -63,7 +65,7 @@ def glyph(mode, small=False):
     flap_w = 30 if small else 22
     eye = 1.4 if small else 1.0
 
-    def eyes(path, cx, cy=266):
+    def eyes(path, cx, cy=EYE_CY):
         if eye == 1.0:
             return f'<path d="{path}" fill="{c["cut"]}"/>'
         return (f'<path transform="translate({cx} {cy}) scale({eye}) translate({-cx} {-cy})" '
