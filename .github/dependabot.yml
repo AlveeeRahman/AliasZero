@@ -1,0 +1,30 @@
+# Dependabot proposes updates for the pinned GitHub Actions, the Go module,
+# the JavaScript packages and the Python packages. Every pull request it opens
+# still has to pass CI and review before it can merge. Dependabot jobs on
+# standard runners do not use Actions minutes.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directories:
+      - /clients/js
+      - /examples/node
+      - /examples/react-astryx
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directories:
+      - /clients/python
+      - /examples/django_site
+    schedule:
+      interval: weekly

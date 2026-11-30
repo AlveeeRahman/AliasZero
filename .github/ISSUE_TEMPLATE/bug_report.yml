@@ -1,0 +1,34 @@
+name: Bug report
+description: Something AliasZero does that it should not, or does not do that it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For anything that could be misused (a way around a check, a leak of a private address), do not open an issue. Report it privately through the Security tab instead, as SECURITY.md says.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `aliaszero version`.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Leave out real addresses, secrets and mail. Use example.com.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: aliaszero doctor output
+      description: Optional. Check it holds no address or secret before you paste it.
+      render: text

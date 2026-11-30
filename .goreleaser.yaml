@@ -1,0 +1,36 @@
+# GoReleaser settings for the release workflow (.github/workflows/release.yml).
+version: 2
+project_name: aliaszero
+
+builds:
+  - id: aliaszero
+    main: ./cmd/aliaszero
+    binary: aliaszero
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    goos: [linux]
+    goarch: [amd64, arm64]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats: [tar.gz]
+    files:
+      - LICENSE
+      - README.md
+      - SECURITY.md
+      - deploy/aliaszero.service
+      - deploy/env.example
+
+checksum:
+  name_template: SHA256SUMS
+  algorithm: sha256
+
+changelog:
+  disable: true
+
+release:
+  draft: false
