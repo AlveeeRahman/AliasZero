@@ -33,4 +33,5 @@ changelog:
   disable: true
 
 release:
+  name_template: "AliasZero {{ .Tag }}"
   draft: false

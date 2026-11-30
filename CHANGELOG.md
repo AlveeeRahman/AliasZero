@@ -1,8 +1,19 @@
 # Changelog
 
-Changes that matter to someone running AliasZero. The first tagged release will start this list with its version.
+Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
 ## Unreleased
+
+- The installer stamps the binary with the release it was built from, so `aliaszero version` shows it.
+- The README and CONTRIBUTING say which client paths are maintainer-tested, and how a client change is carried to the others.
+
+## 1.0.1 (2026-11-30)
+
+- Release binaries print their version with `aliaszero version`. The 1.0.0 binaries printed `dev`.
+
+## 1.0.0 (2026-11-30)
+
+First tagged release, in beta.
 
 - A signed owner reply is bound to its own conversation and must be recently dated, and each reply is sent once.
 - A reply with a second From header, a broken header line or repeated signed headers is refused.

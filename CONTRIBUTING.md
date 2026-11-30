@@ -28,6 +28,18 @@ scripts/ci.sh
 - **No secrets in the repository,** not even in tests. Use obviously fake values and add a test vector's path to `.gitleaks.toml` only when it is public by design.
 - **Dependencies** need a licence that fits MIT (MIT, BSD, Apache-2.0, ISC). No AGPL or GPL code.
 
+## Clients stay in step
+
+The Go client in `clients/go` is the reference, because it is the one the maintainer runs with real mail. The TypeScript client in `clients/js` and the Python client in `clients/python` must behave the same way. When you change one client, carry the change to the others in the same pull request:
+
+- [ ] The signature still matches `internal/server/testdata/signature.json` in Go, TypeScript and Python.
+- [ ] Field limits, email checks, header cleaning and the honeypot are the same in all three.
+- [ ] The handlers (Go `ContactHandler`, the JavaScript handler, the Django view) give the same JSON: `ok`, `status` and field `errors`.
+- [ ] Each client has a test for the change, and `scripts/ci.sh` passes.
+- [ ] `api/openapi.yaml` and `clients/README.md` describe the new behaviour.
+
+If you use the TypeScript or Python client in a real project, an issue that says how it went helps as much as code.
+
 ## Writing
 
 Docs and messages are for people who are not mail experts. Write short, plain sentences, lead with what the reader does, and say which steps are theirs.

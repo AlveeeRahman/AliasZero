@@ -20,7 +20,7 @@ AliasZero lets you answer support mail from your own mailbox while your customer
 
 It is a small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and sends through any SMTP provider on port 465 or 587, so it works where port 25 is blocked, as it is on most cloud providers. With Cloudflare Email Routing and the Resend free plan it costs nothing.
 
-Google's help page says Gmail stops supporting "Send as" for outside addresses from January 2027. AliasZero does the same job from any mail app, without that setting.
+[Google's help page](https://support.google.com/mail/answer/17101213) says Gmail stops supporting "Send as" for outside addresses from January 2027. AliasZero does the same job from any mail app, without that setting.
 
 Licence: MIT. It needs no account with us, no dashboard and no hosted service: you run it, and your mail stays between you, Cloudflare and your SMTP provider.
 
@@ -81,7 +81,7 @@ A reply goes out only when its From address is one of your mailboxes and it carr
 <details>
 <summary><b>"Why not just use Gmail's Send as?"</b></summary>
 
-Google's help page says Gmail stops supporting it for outside addresses from January 2027, and it only ever worked in Gmail. AliasZero works from any mail app, because it relies on the DKIM signature every major provider already adds.
+[Google's help page](https://support.google.com/mail/answer/17101213) says Gmail stops supporting it for outside addresses from January 2027, and it only ever worked in Gmail. AliasZero works from any mail app, because it relies on the DKIM signature every major provider already adds.
 
 </details>
 
@@ -210,6 +210,8 @@ The server takes one signed HTTP call, `POST /inbound`, described in [api/openap
 
 [clients/README.md](clients/README.md) shows each one, with the responses and errors.
 
+The Go client is the path the maintainer runs with real mail, because the site AliasZero was built for is written in Go. The TypeScript and Python clients pass the same signature test and the same CI run against the dev server, but nobody has run them in production yet. If you build with Node, React, Python or Django, try your client on a test address and [tell us how it went](https://github.com/AlveeeRahman/AliasZero/issues/new/choose).
+
 ### How every language gets the same result
 
 - **One contract.** Every client speaks the one HTTP call in `api/openapi.yaml`, and CI validates that file.
@@ -233,6 +235,13 @@ sudo ./deploy/install.sh --domain example.com \
 ```
 
 It builds AliasZero, creates its own user, writes `/etc/aliaszero/env` with a new shared secret, asks for the SMTP password without showing it, starts the service and runs the doctor. Then it prints what is left for you: the Caddy block, the Worker secret and the Email Routing rules. It never changes Cloudflare, DNS or your web server. Run it again later to update. It keeps your settings and database.
+
+The installer builds from `main` and stamps the binary with the release it was built from, so `aliaszero version` tells you what you run. Every release on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases/latest) is built from `main` and carries Linux amd64 and arm64 binaries, `SHA256SUMS` and signed build provenance. To check a download:
+
+```
+sha256sum -c --ignore-missing SHA256SUMS
+gh attestation verify aliaszero_1.0.1_linux_amd64.tar.gz -R AlveeeRahman/AliasZero
+```
 
 Add `--pgp-key owner.asc` to encrypt forwards to your PGP public key, and `--wkd` to encrypt replies to customers who publish a key. `./deploy/install.sh --help` lists every option.
 
@@ -320,7 +329,7 @@ No message bodies or subjects are stored. Quiet conversations are deleted once a
 
 ## Beta status and limits
 
-AliasZero is in beta. The relay, the Worker and every client pass the checks in `scripts/ci.sh`, but they have not yet run for many sites. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) and test on one address before you move `support@`.
+AliasZero is in beta. The relay, the Worker and every client pass the checks in `scripts/ci.sh`, but they have not yet run for many sites. Install from `main` or the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest), and test on one address before you move `support@`. The Go path is the one the maintainer checks with real mail. Reports from the TypeScript and Python clients are welcome.
 
 What this version does not do yet:
 

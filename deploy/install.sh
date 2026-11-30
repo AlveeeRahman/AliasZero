@@ -64,12 +64,14 @@ if [ -n "${ALIASZERO_COMMIT:-}" ]; then
   [ "$HEAD_ID" = "$ALIASZERO_COMMIT" ] || die "the checkout is at $HEAD_ID, not ALIASZERO_COMMIT $ALIASZERO_COMMIT"
 fi
 [ -z "$(git status --porcelain)" ] || die "the checkout has local changes, install from a clean checkout"
-echo "building commit $HEAD_ID"
+VERSION=$(git describe --tags --always 2>/dev/null || echo dev)
+VERSION=${VERSION#v}
+echo "building commit $HEAD_ID (version $VERSION)"
 
 # The binary is built in a private temporary directory, never a fixed /tmp path.
 TMPD=$(mktemp -d)
 trap 'rm -rf "$TMPD"' EXIT
-CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$TMPD/aliaszero" ./cmd/aliaszero >"$TMPD/build.log" 2>&1 \
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o "$TMPD/aliaszero" ./cmd/aliaszero >"$TMPD/build.log" 2>&1 \
   || { tail -25 "$TMPD/build.log"; die "build failed"; }
 install -m 0755 -o root -g root "$TMPD/aliaszero" /usr/local/bin/aliaszero
 
