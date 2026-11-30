@@ -27,7 +27,9 @@ def test_contact_form_is_forwarded_with_a_reply_address(dev):
     m = email.message_from_string(out[0]["raw"], policy=policy.default)
     assert m["Reply-To"].addresses[0].addr_spec.startswith("reply+")
     assert m["Reply-To"].addresses[0].domain == "example.com"
-    assert m["From"].addresses[0].display_name == "Jané Doe (jane@customer.example) via Example Support"
+    # The server folds a long name into two RFC 2047 words. Python 3.14 keeps
+    # the folding space as well as the encoded one, so compare words, not spaces.
+    assert m["From"].addresses[0].display_name.split() == "Jané Doe (jane@customer.example) via Example Support".split()
     assert str(m["Subject"]) == "Résumé ✓"
     assert m["Message-ID"] == r["message_id"]
     assert "Hello from Python" in m.get_content()

@@ -6,6 +6,30 @@ The usual job is a contact form. The browser posts the form to your own backend.
 
 **Never put `ALIASZERO_SECRET` or your SMTP key in browser code.** The server clients refuse to run in a browser.
 
+## Go
+
+`clients/go` is the Go module `github.com/AlveeeRahman/AliasZero/clients/go`, standard library only, for Go 1.22 or newer. The AliasZero server's own packages sit under `internal/`, so other Go programs can't import them. This module is the part a Go website imports.
+
+```
+go get github.com/AlveeeRahman/AliasZero/clients/go@main
+```
+
+```go
+import aliaszero "github.com/AlveeeRahman/AliasZero/clients/go"
+
+client, err := aliaszero.New(aliaszero.Config{
+	Endpoint:       "http://127.0.0.1:8090/inbound", // same host
+	Secret:         os.Getenv("ALIASZERO_SECRET"),
+	SupportAddress: "support@example.com",
+})
+if err != nil {
+	log.Fatal(err)
+}
+mux.Handle("/api/contact", client.ContactHandler(aliaszero.HandlerOptions{}))
+```
+
+Or call `client.SubmitContact(ctx, aliaszero.Contact{...}, aliaszero.SubmitOptions{})` from your own handler. Errors match with `errors.Is`: `aliaszero.ErrRejected`, `ErrAuth`, `ErrBadRequest` and `ErrTemporary`, and bad input comes back as `*aliaszero.ValidationError`. [go/examples/contactform](go/examples/contactform) is a small web server with a form, and [go/README.md](go/README.md) has the rest.
+
 ## JavaScript and TypeScript
 
 `clients/js` is `@aliaszero/client`, for Node 20.3 or newer, Bun, Deno and edge runtimes. It is not on npm. Install it by path: `npm install ../path/to/AliasZero/clients/js`, after `npm run build` there.
@@ -73,7 +97,7 @@ Or use `aliaszero.django.forms.ContactForm` in your own view and call `form.send
 
 ## Responses
 
-The JavaScript handler and the Django view answer the same way, so a form can post to either:
+The Go handler, the JavaScript handler and the Django view answer the same way, so a form can post to either:
 
 | HTTP | Body | Meaning |
 | --- | --- | --- |
@@ -84,13 +108,13 @@ The JavaScript handler and the Django view answer the same way, so a form can po
 
 ## Errors from the clients
 
-| Class | When |
+| Class (Go: `errors.Is` value) | When |
 | --- | --- |
-| `AliasZeroRejected` | HTTP 413 or 422. Don't retry |
-| `AliasZeroAuthError` | HTTP 401: wrong secret, or the clocks differ by more than five minutes |
-| `AliasZeroBadRequest` | HTTP 400 |
-| `AliasZeroTemporaryError` | Network error, timeout or 5xx. Safe to retry |
-| `AliasZeroValidationError` | The contact input failed the checks. Nothing was sent |
+| `AliasZeroRejected` (`ErrRejected`) | HTTP 413 or 422. Don't retry |
+| `AliasZeroAuthError` (`ErrAuth`) | HTTP 401: wrong secret, or the clocks differ by more than five minutes |
+| `AliasZeroBadRequest` (`ErrBadRequest`) | HTTP 400 |
+| `AliasZeroTemporaryError` (`ErrTemporary`) | Network error, timeout or 5xx. Safe to retry |
+| `AliasZeroValidationError` (`*ValidationError`) | The contact input failed the checks. Nothing was sent |
 
 ## Before a form goes live
 

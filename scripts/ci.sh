@@ -88,7 +88,7 @@ summary() {
   exit $((FAILED > 0))
 }
 
-gofmt_check() { local bad; bad=$(gofmt -l cmd internal); [ -z "$bad" ] || { echo "not gofmt-clean:"; echo "$bad"; return 1; }; }
+gofmt_check() { local bad; bad=$(gofmt -l cmd internal clients/go); [ -z "$bad" ] || { echo "not gofmt-clean:"; echo "$bad"; return 1; }; }
 in_dir() { local d="$1"; shift; (cd "$d" && "$@"); }
 
 # gitleaks over every commit, not only the files as they are now. Uses the
@@ -145,6 +145,11 @@ echo
 echo "=== [go] start dev server"
 if start_devserver; then RESULTS+=("PASS  [go] start dev server on $DEV_URL"); else RESULTS+=("FAIL  [go] start dev server"); FAILED=$((FAILED + 1)); fi
 export ALIASZERO_DEV_URL="$DEV_URL"
+
+# ---- Go client (its own module, standard library only)
+step go-client "go vet" in_dir clients/go go vet ./...
+step go-client "go test (+ dev server)" in_dir clients/go go test -count=1 -v ./...
+step go-client "go build example" in_dir clients/go go build -o "$WORK/contactform" ./examples/contactform
 
 # ---- TypeScript client (Node and jsdom browser tests)
 step js "npm ci" in_dir clients/js npm ci --no-audit --no-fund --ignore-scripts
