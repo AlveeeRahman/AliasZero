@@ -1,5 +1,5 @@
 // The request signature, shared with the Go server (internal/server.Sign) and
-// the Cloudflare Worker. It uses Web Crypto, which Node 20+, Bun, Deno, edge
+// the Cloudflare Worker. It uses Web Crypto, which Node 20.3+, Bun, Deno, edge
 // runtimes and browsers all provide as globalThis.crypto.subtle.
 
 const enc = new TextEncoder();
@@ -8,7 +8,7 @@ export type Body = string | Uint8Array | ArrayBuffer;
 
 function subtle(): SubtleCrypto {
   const s = globalThis.crypto?.subtle;
-  if (!s) throw new Error("AliasZero needs Web Crypto (globalThis.crypto.subtle). Use Node 20 or newer.");
+  if (!s) throw new Error("AliasZero needs Web Crypto (globalThis.crypto.subtle). Use Node 20.3 or newer.");
   return s;
 }
 

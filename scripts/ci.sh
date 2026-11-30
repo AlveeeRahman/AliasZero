@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Local CI for AliasZero. Runs every check that a GitHub workflow would run,
+# on this machine, and writes the full log to ci-logs/.
+#
+#   scripts/ci.sh            run everything
+#   CI_KEEP_GOING=0 ...      stop at the first failing step
+#
+# Needs: Go (go.mod's version, fetched with GOTOOLCHAIN=auto if older),
+# Node 20.3 or newer with npm (AbortSignal.any arrived in 20.3), Python 3.10 or newer, curl.
+# Nothing here talks to Resend, Cloudflare or the VM. The end to end tests
+# use cmd/aliaszero-devserver on 127.0.0.1 with a fake mail sender.
+
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+export GOTOOLCHAIN="${GOTOOLCHAIN:-auto}"
+KEEP_GOING="${CI_KEEP_GOING:-1}"
+PORT="${CI_DEV_PORT:-8199}"
+DEV_URL="http://127.0.0.1:$PORT"
+DEV_SECRET="aliaszero-dev-secret-do-not-use-in-production"
+
+mkdir -p ci-logs
+LOG="ci-logs/ci-$(date -u +%Y-%m-%d-%H%M%S)Z.log"
+WORK="$(mktemp -d)"
+DEV_PID=""
+cleanup() {
+  [ -n "$DEV_PID" ] && kill "$DEV_PID" 2>/dev/null
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+exec > >(tee "$LOG") 2>&1
+
+RESULTS=()
+FAILED=0
+
+# counts OUTPUT_FILE prints "passed failed" for the test runner output in the file.
+counts() {
+  local f="$1" p=0 x=0 m
+  if m=$(grep -E '^\s*Tests\s+' "$f" | tail -1) && [ -n "$m" ]; then          # vitest
+    p=$(grep -oE '[0-9]+ passed' <<<"$m" | grep -oE '[0-9]+' || echo 0)
+    x=$(grep -oE '[0-9]+ failed' <<<"$m" | grep -oE '[0-9]+' || echo 0)
+  elif grep -qE '^# pass [0-9]+' "$f"; then                                   # node --test
+    p=$(grep -E '^# pass [0-9]+' "$f" | tail -1 | grep -oE '[0-9]+')
+    x=$(grep -E '^# fail [0-9]+' "$f" | tail -1 | grep -oE '[0-9]+')
+  elif grep -qE '^(=+ )?[0-9]+ (passed|failed|errors?|skipped)\b.* in [0-9.]+s' "$f"; then  # pytest
+    m=$(grep -E '^(=+ )?[0-9]+ (passed|failed|errors?|skipped)\b.* in [0-9.]+s' "$f" | tail -1)
+    p=$(grep -oE '[0-9]+ passed' <<<"$m" | grep -oE '[0-9]+' || echo 0)
+    x=$(grep -oE '[0-9]+ (failed|errors?)' <<<"$m" | awk '{s+=$1} END {print s+0}')
+  elif grep -qE '^(--- PASS|--- FAIL)' "$f"; then                              # go test -v
+    p=$(grep -cE '^\s*--- PASS' "$f")
+    x=$(grep -cE '^\s*--- FAIL' "$f")
+  fi
+  echo "${p:-0} ${x:-0}"
+}
+
+# step PACKAGE NAME COMMAND... runs one step and records the result.
+step() {
+  local pkg="$1" name="$2"; shift 2
+  local out="$WORK/step.out" start end rc
+  echo
+  echo "=== [$pkg] $name"
+  echo "+ $*"
+  start=$(date +%s)
+  "$@" 2>&1 | tee "$out"
+  rc=${PIPESTATUS[0]}
+  end=$(date +%s)
+  read -r p x < <(counts "$out")
+  local tests=""
+  [ "$p" != "0" ] || [ "$x" != "0" ] && tests=" (tests: $p passed, $x failed)"
+  if [ $rc -eq 0 ]; then
+    RESULTS+=("PASS  [$pkg] $name$tests  $((end - start))s")
+  else
+    RESULTS+=("FAIL  [$pkg] $name$tests  exit $rc")
+    FAILED=$((FAILED + 1))
+    echo "!!! step failed with exit $rc"
+    [ "$KEEP_GOING" = "1" ] || summary
+  fi
+}
+
+summary() {
+  echo
+  echo "================ summary ================"
+  printf '%s\n' "${RESULTS[@]}" | sort -s -k1,1r
+  echo "steps: ${#RESULTS[@]}, failed: $FAILED"
+  echo "log: $LOG"
+  exit $((FAILED > 0))
+}
+
+gofmt_check() { local bad; bad=$(gofmt -l cmd internal); [ -z "$bad" ] || { echo "not gofmt-clean:"; echo "$bad"; return 1; }; }
+in_dir() { local d="$1"; shift; (cd "$d" && "$@"); }
+
+start_devserver() {
+  "$WORK/azdev" -listen "127.0.0.1:$PORT" -secret "$DEV_SECRET" >"$WORK/devserver.log" 2>&1 &
+  DEV_PID=$!
+  for _ in $(seq 1 50); do
+    curl -fsS "$DEV_URL/healthz" >/dev/null 2>&1 && { echo "dev server up on $DEV_URL"; return 0; }
+    sleep 0.1
+  done
+  cat "$WORK/devserver.log"
+  return 1
+}
+
+no_secret_in_bundle() {
+  local hits
+  hits=$(grep -rlE "X-AliasZero-Signature|$DEV_SECRET|AliasZeroClient|ALIASZERO_SECRET" examples/react-astryx/dist || true)
+  [ -z "$hits" ] || { echo "server-only code found in the browser bundle:"; echo "$hits"; return 1; }
+  echo "browser bundle holds no secret, signature header or server client"
+}
+
+echo "AliasZero local CI, $(date -u)"
+echo "commit: $(git rev-parse --short HEAD 2>/dev/null) on $(git branch --show-current 2>/dev/null)"
+echo "go: $(go version 2>&1)  node: $(node --version)  npm: $(npm --version)  python: $(python3 --version 2>&1)"
+
+# ---- Go server and Worker
+step go "gofmt" gofmt_check
+step go "go vet" go vet ./...
+step go "go test" go test -count=1 -v ./...
+step go "go build aliaszero" go build -o "$WORK/aliaszero" ./cmd/aliaszero
+step go "go build devserver" go build -o "$WORK/azdev" ./cmd/aliaszero-devserver
+step worker "node --test" in_dir workers/inbound node --test worker.test.mjs
+# Not a pipeline step: the dev server must keep running in this shell.
+echo
+echo "=== [go] start dev server"
+if start_devserver; then RESULTS+=("PASS  [go] start dev server on $DEV_URL"); else RESULTS+=("FAIL  [go] start dev server"); FAILED=$((FAILED + 1)); fi
+export ALIASZERO_DEV_URL="$DEV_URL"
+
+# ---- TypeScript client (Node and jsdom browser tests)
+step js "npm ci" in_dir clients/js npm ci --no-audit --no-fund
+step js "typecheck" in_dir clients/js npm run -s typecheck
+step js "build" in_dir clients/js npm run -s build
+step js "tests (node + jsdom + dev server)" in_dir clients/js npm test --silent
+
+# ---- Node and Express example
+step node-example "npm ci" in_dir examples/node npm ci --no-audit --no-fund
+step node-example "tests (node:http + Express + dev server)" in_dir examples/node npm test --silent
+
+# ---- React form on Astryx
+step react "npm ci" in_dir examples/react-astryx npm ci --no-audit --no-fund
+step react "tests (jsdom)" in_dir examples/react-astryx npm test --silent
+step react "typecheck + vite build" in_dir examples/react-astryx npm run -s build
+step react "astryx doctor --built" in_dir examples/react-astryx npx --no-install astryx doctor --built dist
+step react "no secret in browser bundle" no_secret_in_bundle
+
+# ---- Python client, Django app and Django example, in a clean venv
+VENV="$WORK/venv"
+step python "clean venv + install" bash -c "python3 -m venv '$VENV' && '$VENV/bin/pip' install -q --upgrade pip && '$VENV/bin/pip' install -q -e 'clients/python[django,test]' openapi-spec-validator && '$VENV/bin/pip' list --format=freeze | grep -iE '^(aliaszero|django|pytest|openapi-spec-validator)=='"
+step python "pytest clients/python" in_dir clients/python "$VENV/bin/python" -m pytest -q -p no:cacheprovider
+step django-example "manage.py check" in_dir examples/django_site "$VENV/bin/python" manage.py check
+step django-example "pytest examples/django_site" in_dir examples/django_site "$VENV/bin/python" -m pytest -q -p no:cacheprovider
+step openapi "validate api/openapi.yaml" "$VENV/bin/python" -c "
+from openapi_spec_validator import validate
+from openapi_spec_validator.readers import read_from_filename
+spec, _ = read_from_filename('api/openapi.yaml')
+validate(spec)
+print('api/openapi.yaml is a valid OpenAPI', spec['openapi'], 'document')"
+
+summary

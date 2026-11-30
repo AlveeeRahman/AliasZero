@@ -126,7 +126,7 @@ Remove the Caddy snippet and delete the Worker in the Cloudflare dashboard.
 - **Customer mail arrives without "via Support".** The Worker could not reach the server and used `FALLBACK_TO`. Check `journalctl -u aliaszero` and `curl http://127.0.0.1:8090/healthz`. Replies to such a copy go straight to the customer from your personal address, because the relay was not in the path.
 - **Mail lands in spam.** Check that your SMTP provider shows the domain as verified, and that the received header shows `dkim=pass header.d=yourdomain` and `dmarc=pass`.
 
-## What is checked on every push
+## What the checks cover
 
 ```
 gofmt -l .
@@ -134,6 +134,8 @@ go vet ./...
 go test ./...
 node --test workers/inbound/worker.test.mjs
 ```
+
+`scripts/ci.sh` runs these and the client package tests in one go, and keeps a log in `ci-logs/`. There is no hosted CI, so run it before you push.
 
 The tests sign real messages with a test DKIM key, so the owner check, tampering, header scrubbing and threading are exercised end to end with a fake SMTP sender. A shared signature vector keeps the Go server and the JavaScript Worker in step.
 
@@ -147,6 +149,12 @@ internal/server/        signed HTTP endpoint for the Worker
 internal/smtpout/       TLS-only SMTP sender
 internal/store/         SQLite threads and message ids
 workers/inbound/        Cloudflare Email Worker and its tests
+cmd/aliaszero-devserver/ local test server with a fake mail sender
+api/                    OpenAPI description of the HTTP endpoint
+clients/js/             TypeScript client for Node, edge runtimes and the browser
+clients/python/         Python client and Django app
+examples/               React (Astryx), Node and Django contact form examples
+scripts/ci.sh           the full local CI
 deploy/                 systemd unit, env example, Caddy snippet
 docs/                   setup guide, security notes
 ```
@@ -157,6 +165,7 @@ docs/                   setup guide, security notes
 - [WEBMASTER.md](WEBMASTER.md): the handover for whoever builds, tests and finishes the buildforpeople.dev setup, with a prompt for an agent.
 - [docs/SETUP_AGENT_PROMPT.md](docs/SETUP_AGENT_PROMPT.md): the same setup for buildforpeople.dev, written as a prompt for a browser agent, with a stop for the owner's yes before every change.
 - [SECURITY.md](SECURITY.md): what AliasZero protects and what it does not.
+- [clients/README.md](clients/README.md): using AliasZero from JavaScript, React, Node, Python and Django.
 - Limits in this version: a reply goes only to the customer (Cc on your reply is dropped), your signature and your provider's footer stay in the body, and you cannot start a new conversation from the support address yet.
 
 ## License
