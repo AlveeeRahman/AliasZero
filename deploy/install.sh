@@ -2,7 +2,7 @@
 # Install AliasZero on a Linux server with systemd, in one command, from a
 # clean checkout of this repository:
 #
-#   git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
+#   git clone https://github.com/AlveeeRahman/aliaszero2.git && cd aliaszero2
 #   sudo ./deploy/install.sh --domain example.com \
 #     --alias "Example Support <support@example.com>" \
 #     --owners "you@gmail.com, you@proton.me"
