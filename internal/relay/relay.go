@@ -421,6 +421,14 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 			return "", Rejected{"this reply was written to a different conversation"}
 		}
 	}
+	// An out-of-office or other automatic answer from the owner's mailbox
+	// would reach the customer as support, in the owner's own words, and two
+	// auto-responders could loop through the relay. RFC 3834 marks such mail
+	// with Auto-Submitted. It is dropped without a bounce, which would loop too.
+	if automatic(msg) {
+		r.log.Info("automatic reply from the owner not sent", "thread", redact.Token(token))
+		return Dropped, nil
+	}
 	// A signed reply is only good for a few days, so an old captured copy
 	// cannot be sent again once its Message-ID has been pruned.
 	if d, err := mail.ParseDate(msg.Header.Get("Date")); err != nil {
@@ -568,4 +576,16 @@ func reverse(s []string) []string {
 		out[len(s)-1-i] = v
 	}
 	return out
+}
+
+// automatic reports whether the message says it was sent by a program, with
+// an Auto-Submitted keyword other than "no" (RFC 3834 section 5).
+func automatic(msg *Message) bool {
+	for _, v := range msg.Header.Values("Auto-Submitted") {
+		kw, _, _ := strings.Cut(v, ";")
+		if kw = strings.ToLower(strings.TrimSpace(kw)); kw != "" && kw != "no" {
+			return true
+		}
+	}
+	return false
 }

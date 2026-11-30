@@ -33,11 +33,20 @@ type Handler interface {
 	Handle(ctx context.Context, rcpt string, raw []byte) (relay.Result, error)
 }
 
-// MaxUnverified is how many request bodies may be read at once before their
-// signature has been checked. The signature covers the body, so the body has
-// to be read first. This stops a flood of large unsigned posts from using up
-// memory.
-const MaxUnverified = 8
+// UnverifiedBytes is how many bytes of request bodies may be held at once
+// before their signature has been checked. The signature covers the body, so
+// the body has to be read first. The budget counts bytes as they arrive, so a
+// connection that sends nothing holds nothing: slow posts cannot keep signed
+// mail out, and only a real flood of data makes the server answer busy.
+const UnverifiedBytes = 8 * MaxMessage
+
+// BodyReadTime bounds how long one request body may take to arrive.
+const BodyReadTime = 30 * time.Second
+
+// chunk is how much of a body is read, and taken from the budget, at a time.
+const chunk = 32 << 10
+
+var errBusy = errors.New("busy")
 
 // maxSeen bounds the replay cache. Signatures older than the skew window
 // are dropped, so this only fills under a flood of valid signed requests.
@@ -50,17 +59,61 @@ type Server struct {
 	Log    *slog.Logger
 	Now    func() time.Time
 
-	once  sync.Once
-	slots chan struct{}
-	mu    sync.Mutex
-	seen  map[string]time.Time
+	once sync.Once
+	mu   sync.Mutex
+	seen map[string]time.Time
+	held int64 // bytes of unverified bodies in memory, under mu
 }
 
 func (s *Server) init() {
 	s.once.Do(func() {
-		s.slots = make(chan struct{}, MaxUnverified)
 		s.seen = make(map[string]time.Time)
 	})
+}
+
+func (s *Server) take(n int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.held+n > UnverifiedBytes {
+		return false
+	}
+	s.held += n
+	return true
+}
+
+func (s *Server) give(n int64) {
+	s.mu.Lock()
+	s.held -= n
+	s.mu.Unlock()
+}
+
+// readBody reads at most MaxMessage bytes, taking each chunk from the shared
+// budget before reading it. It returns the bytes taken, which the caller gives
+// back when the request ends.
+func (s *Server) readBody(w http.ResponseWriter, r *http.Request) ([]byte, int64, error) {
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(BodyReadTime))
+	body := http.MaxBytesReader(w, r.Body, MaxMessage)
+	var buf []byte
+	var taken int64
+	for {
+		if !s.take(chunk) {
+			return nil, taken, errBusy
+		}
+		taken += chunk
+		if cap(buf)-len(buf) < chunk {
+			grown := make([]byte, len(buf), 2*cap(buf)+chunk)
+			copy(grown, buf)
+			buf = grown
+		}
+		n, err := body.Read(buf[len(buf) : len(buf)+chunk])
+		buf = buf[:len(buf)+n]
+		if err == io.EOF {
+			return buf, taken, nil
+		}
+		if err != nil {
+			return nil, taken, err
+		}
+	}
 }
 
 // firstUse records a signature and reports whether it is new. A signed
@@ -134,17 +187,20 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		s.reply(w, http.StatusRequestEntityTooLarge, map[string]string{"reject": "message too large"})
 		return
 	}
-	select {
-	case s.slots <- struct{}{}:
-	default:
+	body, taken, err := s.readBody(w, r)
+	defer s.give(taken)
+	if errors.Is(err, errBusy) {
 		w.Header().Set("Retry-After", "30")
 		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxMessage))
-	<-s.slots
-	if err != nil {
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
 		s.reply(w, http.StatusRequestEntityTooLarge, map[string]string{"reject": "message too large"})
+		return
+	}
+	if err != nil {
+		s.reply(w, http.StatusBadRequest, map[string]string{"error": "body not received in time"})
 		return
 	}
 	want := Sign(s.Secret, ts, from, to, body)
