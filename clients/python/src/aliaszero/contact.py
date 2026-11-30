@@ -10,18 +10,23 @@ LIMITS = {"name": 100, "email": 254, "subject": 200, "message": 20000, "fields":
 
 _EMAIL = re.compile(r'^[^\s@<>()\[\]",;:\\]+@[^\s@<>()\[\]",;:\\]+\.[^\s@<>()\[\]",;:\\]+$')
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# Unicode line breaks the email package refuses in a header, and lone
+# surrogates, which cannot be encoded as UTF-8 at all.
+_ODD = re.compile("[\u0085\u2028\u2029\ud800-\udfff]")
 
 
 def clean_line(v: Any) -> str:
     """Trim a single-line value and remove line breaks and control characters."""
     s = "" if v is None else str(v)
     s = re.sub(r"[\r\n]+", " ", s)
+    s = _ODD.sub(" ", s)
     return _CONTROL.sub("", s).strip()
 
 
 def _clean_text(v: Any) -> str:
     s = "" if v is None else str(v)
     s = s.replace("\r\n", "\n").replace("\r", "\n")
+    s = re.sub("[\ud800-\udfff]", "", s)
     return _CONTROL.sub("", s).strip()
 
 

@@ -34,6 +34,13 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"owner on own domain": {"ALIASZERO_OWNERS", "me@buildforpeople.dev"},
 		"bad port":            {"ALIASZERO_SMTP_PORT", "smtp"},
 		"bad dkim switch":     {"ALIASZERO_REQUIRE_DKIM", "maybe"},
+		"forward to two":      {"ALIASZERO_FORWARD_TO", "a@x.example, b@y.example"},
+		"forward with name":   {"ALIASZERO_FORWARD_TO", "Me <me@x.example>"},
+		"forward loops":       {"ALIASZERO_FORWARD_TO", "inbox@buildforpeople.dev"},
+		"bad leak policy":     {"ALIASZERO_LEAK_POLICY", "sometimes"},
+		"bad sender notice":   {"ALIASZERO_SENDER_NOTICE", "maybe"},
+		"bad rate":            {"ALIASZERO_RATE_PER_HOUR", "-1"},
+		"bad daily limit":     {"ALIASZERO_DAILY_SEND_LIMIT", "lots"},
 	}
 	for name, kv := range cases {
 		m := base()
@@ -41,5 +48,17 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), kv[0]) {
 			t.Errorf("%s: error %v should name %s", name, err, kv[0])
 		}
+	}
+}
+
+func TestSecurityDefaults(t *testing.T) {
+	m := base()
+	m["ALIASZERO_DB_PATH"] = "/var/lib/aliaszero/aliaszero.db"
+	c, err := Load(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.LeakPolicy != "rewrite" || c.RatePerHour != 20 || c.DailySendLimit != 500 || c.DataKeyFile != "/var/lib/aliaszero/aliaszero.key" || !c.SenderNotice {
+		t.Fatalf("%+v", c)
 	}
 }

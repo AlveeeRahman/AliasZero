@@ -14,6 +14,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Banner } from "@astryxdesign/core/Banner";
+import { useAnnounce } from "@astryxdesign/core/hooks";
 import { useAliasZeroContact } from "../useAliasZeroContact";
 
 type Status = { type: "error"; message: string } | undefined;
@@ -25,11 +26,19 @@ export default function ContactFormPage({ endpoint = "/api/contact", fetcher }: 
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const { state, errors, error, submit, reset, isSending } = useAliasZeroContact(endpoint, { fetch: fetcher });
+  // The banners appear after a click, so screen readers would not read them
+  // on their own (WCAG 4.1.3 Status Messages). Astryx's live region says them.
+  // Field errors need nothing here: Astryx already puts them in a live region.
+  const announce = useAnnounce();
 
   const send = async () => {
-    if (await submit({ name, email, subject, message })) {
+    const r = await submit({ name, email, subject, message });
+    if (r.ok) {
       setSubject("");
       setMessage("");
+      announce("Thanks, your message is on its way. We reply to the email address you gave.");
+    } else if (r.error) {
+      announce(`Your message was not sent. ${r.error}`, "assertive");
     }
   };
 

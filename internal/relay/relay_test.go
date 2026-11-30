@@ -13,7 +13,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 	"github.com/emersion/go-msgauth/dkim"
 )
@@ -38,7 +40,12 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "r.db"))
+	dataKey, _ := seal.ParseKey(seal.NewKeyHex())
+	sl, err := seal.New(dataKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "r.db"), sl)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +73,7 @@ func newFixture(t *testing.T) *fixture {
 		RequireDKIM: true,
 		LookupTXT:   lookup,
 	}, st, snd, nil)
+	r.now = func() time.Time { return time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC) }
 	return &fixture{relay: r, sender: snd, key: key}
 }
 
@@ -120,7 +128,7 @@ func TestCustomerMailIsForwardedWithAReplyAddress(t *testing.T) {
 		t.Fatalf("envelope %s -> %s", s.from, s.rcpt)
 	}
 	m := header(t, s.raw)
-	if !strings.Contains(m.Header.Get("From"), "Jane Doe via BuildForPeople Support") || !strings.Contains(m.Header.Get("From"), "<support@buildforpeople.dev>") {
+	if !strings.Contains(m.Header.Get("From"), "Jane Doe (jane@customer.example) via BuildForPeople Support") || !strings.Contains(m.Header.Get("From"), "<support@buildforpeople.dev>") {
 		t.Fatalf("From %q", m.Header.Get("From"))
 	}
 	if !replyAddr.MatchString(m.Header.Get("Reply-To")) {

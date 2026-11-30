@@ -14,8 +14,10 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 )
 
@@ -31,12 +33,110 @@ type Handler interface {
 	Handle(ctx context.Context, rcpt string, raw []byte) (relay.Result, error)
 }
 
+// UnverifiedBytes is how many bytes of request bodies may be held at once
+// before their signature has been checked. The signature covers the body, so
+// the body has to be read first. The budget counts bytes as they arrive, so a
+// connection that sends nothing holds nothing: slow posts cannot keep signed
+// mail out, and only a real flood of data makes the server answer busy.
+const UnverifiedBytes = 8 * MaxMessage
+
+// BodyReadTime bounds how long one request body may take to arrive.
+const BodyReadTime = 30 * time.Second
+
+// chunk is how much of a body is read, and taken from the budget, at a time.
+const chunk = 32 << 10
+
+var errBusy = errors.New("busy")
+
+// maxSeen bounds the replay cache. Signatures older than the skew window
+// are dropped, so this only fills under a flood of valid signed requests.
+const maxSeen = 20000
+
 // Server serves /inbound and /healthz.
 type Server struct {
 	Secret []byte
 	Relay  Handler
 	Log    *slog.Logger
 	Now    func() time.Time
+
+	once sync.Once
+	mu   sync.Mutex
+	seen map[string]time.Time
+	held int64 // bytes of unverified bodies in memory, under mu
+}
+
+func (s *Server) init() {
+	s.once.Do(func() {
+		s.seen = make(map[string]time.Time)
+	})
+}
+
+func (s *Server) take(n int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.held+n > UnverifiedBytes {
+		return false
+	}
+	s.held += n
+	return true
+}
+
+func (s *Server) give(n int64) {
+	s.mu.Lock()
+	s.held -= n
+	s.mu.Unlock()
+}
+
+// readBody reads at most MaxMessage bytes, taking each chunk from the shared
+// budget before reading it. It returns the bytes taken, which the caller gives
+// back when the request ends.
+func (s *Server) readBody(w http.ResponseWriter, r *http.Request) ([]byte, int64, error) {
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(BodyReadTime))
+	body := http.MaxBytesReader(w, r.Body, MaxMessage)
+	var buf []byte
+	var taken int64
+	for {
+		if !s.take(chunk) {
+			return nil, taken, errBusy
+		}
+		taken += chunk
+		if cap(buf)-len(buf) < chunk {
+			grown := make([]byte, len(buf), 2*cap(buf)+chunk)
+			copy(grown, buf)
+			buf = grown
+		}
+		n, err := body.Read(buf[len(buf) : len(buf)+chunk])
+		buf = buf[:len(buf)+n]
+		if err == io.EOF {
+			return buf, taken, nil
+		}
+		if err != nil {
+			return nil, taken, err
+		}
+	}
+}
+
+// firstUse records a signature and reports whether it is new. A signed
+// request can only be replayed inside the skew window, so remembering
+// signatures for twice that window stops every replay.
+func (s *Server) firstUse(sig string, now time.Time) (fresh, full bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.seen[sig]; ok {
+		return false, false
+	}
+	if len(s.seen) >= maxSeen {
+		for k, t := range s.seen {
+			if now.Sub(t) > 2*MaxSkew {
+				delete(s.seen, k)
+			}
+		}
+		if len(s.seen) >= maxSeen {
+			return false, true
+		}
+	}
+	s.seen[sig] = now
+	return true, false
 }
 
 // Sign is the signature the Worker sends: HMAC-SHA256 over the timestamp,
@@ -63,6 +163,7 @@ func (s *Server) reply(w http.ResponseWriter, code int, v map[string]string) {
 }
 
 func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
+	s.init()
 	now := time.Now
 	if s.Now != nil {
 		now = s.Now
@@ -77,14 +178,46 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "stale request"})
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxMessage+1))
-	if err != nil {
+	got := r.Header.Get("X-AliasZero-Signature")
+	if len(got) != 64 {
+		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
+		return
+	}
+	if r.ContentLength > MaxMessage {
 		s.reply(w, http.StatusRequestEntityTooLarge, map[string]string{"reject": "message too large"})
 		return
 	}
+	body, taken, err := s.readBody(w, r)
+	defer s.give(taken)
+	if errors.Is(err, errBusy) {
+		w.Header().Set("Retry-After", "30")
+		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
+		return
+	}
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		s.reply(w, http.StatusRequestEntityTooLarge, map[string]string{"reject": "message too large"})
+		return
+	}
+	if err != nil {
+		s.reply(w, http.StatusBadRequest, map[string]string{"error": "body not received in time"})
+		return
+	}
 	want := Sign(s.Secret, ts, from, to, body)
-	if !hmac.Equal([]byte(want), []byte(r.Header.Get("X-AliasZero-Signature"))) {
+	if !hmac.Equal([]byte(want), []byte(got)) {
 		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
+		return
+	}
+	fresh, full := s.firstUse(got, now())
+	if full {
+		w.Header().Set("Retry-After", "60")
+		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
+		return
+	}
+	if !fresh {
+		// The same signed request again. The first one was already handled,
+		// so answer as if it worked and do nothing.
+		s.reply(w, http.StatusOK, map[string]string{"status": "duplicate"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
@@ -94,8 +227,11 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.As(err, &rej):
 		s.reply(w, http.StatusUnprocessableEntity, map[string]string{"reject": rej.Reason})
+	case errors.Is(err, relay.ErrQuota):
+		w.Header().Set("Retry-After", "3600")
+		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "sending limit reached"})
 	case err != nil:
-		s.Log.Error("inbound failed", "to", to, "err", err)
+		s.Log.Error("inbound failed", "to", redact.Email(to), "err", redact.Err(err))
 		s.reply(w, http.StatusBadGateway, map[string]string{"error": "temporary failure"})
 	default:
 		s.reply(w, http.StatusOK, map[string]string{"status": string(res)})

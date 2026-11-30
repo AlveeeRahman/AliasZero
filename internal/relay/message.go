@@ -20,6 +20,9 @@ import (
 type Message struct {
 	Header textproto.MIMEHeader
 	Body   []byte
+	// Incomplete means the header reader stopped at a broken line, so some
+	// header lines were not read. The DKIM check still reads all of them.
+	Incomplete bool
 }
 
 // ErrNoHeader means the input had no header block.
@@ -36,19 +39,21 @@ func Parse(raw []byte) (*Message, error) {
 	if err != nil && len(h) == 0 {
 		return nil, fmt.Errorf("read header: %w", err)
 	}
-	return &Message{Header: h, Body: raw[end+sep:]}, nil
+	return &Message{Header: h, Body: raw[end+sep:], Incomplete: err != nil}, nil
 }
 
+// headerEnd finds the blank line that ends the header, the same way the
+// header reader and the DKIM check do: a line that is empty once its CR is
+// trimmed. So LF CR LF ends the header too, and the body we relay starts
+// where the signed body starts.
 func headerEnd(raw []byte) (int, int) {
-	crlf := bytes.Index(raw, []byte("\r\n\r\n"))
-	lf := bytes.Index(raw, []byte("\n\n"))
-	switch {
-	case crlf >= 0 && (lf < 0 || crlf <= lf):
-		return crlf, 4
-	case lf >= 0:
-		return lf, 2
+	best, size := -1, 0
+	for _, sep := range []string{"\r\n\r\n", "\n\r\n", "\n\n"} {
+		if i := bytes.Index(raw, []byte(sep)); i >= 0 && (best < 0 || i < best) {
+			best, size = i, len(sep)
+		}
 	}
-	return -1, 0
+	return best, size
 }
 
 // MessageIDs returns the ids in a Message-ID, In-Reply-To or References value,

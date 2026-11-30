@@ -29,28 +29,46 @@ async function readBody(req: NodeReq, max: number): Promise<string> {
 export function createNodeContactHandler(opts: HandlerOptions): (req: NodeReq, res: ServerResponse) => Promise<void> {
   const handle = createContactHandler(opts);
   const max = opts.maxBodyBytes ?? 64 * 1024;
+  const send = (res: ServerResponse, status: number, error: string) =>
+    res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: false, error }));
   return async (req, res) => {
-    const proto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0] ?? "http";
-    const url = new URL(req.originalUrl ?? req.url ?? "/", `${proto}://${req.headers.host ?? "localhost"}`);
+    // A visitor controls these headers. A value that does not make a URL or a
+    // Request answers 400 instead of throwing out of the handler, which would
+    // stop a node:http server.
+    let url: URL;
     const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers)) {
-      if (v === undefined) continue;
-      headers.set(k, Array.isArray(v) ? v.join(", ") : v);
+    let method = req.method ?? "GET";
+    try {
+      const proto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim() === "https" ? "https" : "http";
+      url = new URL(req.originalUrl ?? req.url ?? "/", `${proto}://${req.headers.host ?? "localhost"}`);
+      for (const [k, v] of Object.entries(req.headers)) {
+        if (v === undefined) continue;
+        headers.set(k, Array.isArray(v) ? v.join(", ") : v);
+      }
+      method = new Request(url, { method }).method;
+    } catch {
+      send(res, 400, "bad request");
+      return;
     }
     let body: string | undefined;
-    const method = req.method ?? "GET";
     if (method === "POST") {
       try {
         body = await readBody(req, max);
       } catch {
-        res.writeHead(413, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: false, error: "request too large" }));
+        send(res, 413, "request too large");
         return;
       }
       // An Express body parser already decoded the form into an object, which readBody turned into JSON.
       if (req.body !== undefined && typeof req.body !== "string") headers.set("Content-Type", "application/json");
       headers.delete("content-length");
     }
-    const out = await handle(new Request(url, { method, headers, body }));
+    let out: Response;
+    try {
+      out = await handle(new Request(url, { method, headers, body }));
+    } catch {
+      send(res, 500, "Your message could not be sent right now. Please try again later.");
+      return;
+    }
     const outHeaders: Record<string, string> = {};
     out.headers.forEach((v, k) => (outHeaders[k] = v));
     res.writeHead(out.status, outHeaders).end(await out.text());

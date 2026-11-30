@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/mail"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,22 @@ type Config struct {
 	ReplyPrefix string
 	RequireDKIM bool
 	Keep        time.Duration
+
+	// DataKey is the 64-hex-character key that seals customer data in the
+	// database. When empty, the key is read from DataKeyFile, which is
+	// created on first start.
+	DataKey     string
+	DataKeyFile string
+	// LeakPolicy is rewrite, block or off. See internal/relay.
+	LeakPolicy string
+	// RatePerHour caps new messages from one customer address per hour.
+	RatePerHour int
+	// DailySendLimit caps everything the relay sends in 24 hours. 0 turns
+	// the cap off.
+	DailySendLimit int
+	// SenderNotice shows the customer's real address, and an Unverified
+	// label when Cloudflare's DMARC check failed, in the forward's From name.
+	SenderNotice bool
 
 	SMTPHost, SMTPPort, SMTPUsername, SMTPPassword string
 }
@@ -105,6 +122,40 @@ func Load(getenv func(string) string) (Config, error) {
 	c.ForwardTo = strings.ToLower(get("ALIASZERO_FORWARD_TO", ""))
 	if c.ForwardTo == "" && len(c.Owners) > 0 {
 		c.ForwardTo = c.Owners[0]
+	}
+	if v := get("ALIASZERO_FORWARD_TO", ""); v != "" {
+		a, err := mail.ParseAddress(v)
+		switch {
+		case err != nil || a.Name != "" || strings.ToLower(a.Address) != c.ForwardTo:
+			errs = append(errs, fmt.Errorf("ALIASZERO_FORWARD_TO must be one plain address such as you@proton.me, got %q", v))
+		case c.Domain != "" && strings.HasSuffix(c.ForwardTo, "@"+c.Domain):
+			errs = append(errs, fmt.Errorf("ALIASZERO_FORWARD_TO %q is on the relay's own domain, which would loop", v))
+		}
+	}
+	c.DataKey = get("ALIASZERO_DATA_KEY", "")
+	c.DataKeyFile = get("ALIASZERO_DATA_KEY_FILE", filepath.Join(filepath.Dir(c.DBPath), "aliaszero.key"))
+	c.LeakPolicy = strings.ToLower(get("ALIASZERO_LEAK_POLICY", "rewrite"))
+	switch c.LeakPolicy {
+	case "rewrite", "block", "off":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_LEAK_POLICY must be rewrite, block or off"))
+	}
+	if n, err := strconv.Atoi(get("ALIASZERO_RATE_PER_HOUR", "20")); err != nil || n < 0 {
+		errs = append(errs, errors.New("ALIASZERO_RATE_PER_HOUR must be a whole number, 0 turns it off"))
+	} else {
+		c.RatePerHour = n
+	}
+	if n, err := strconv.Atoi(get("ALIASZERO_DAILY_SEND_LIMIT", "500")); err != nil || n < 0 {
+		errs = append(errs, errors.New("ALIASZERO_DAILY_SEND_LIMIT must be a whole number, 0 turns it off"))
+	} else {
+		c.DailySendLimit = n
+	}
+	switch v := strings.ToLower(get("ALIASZERO_SENDER_NOTICE", "on")); v {
+	case "on", "true", "1", "yes":
+		c.SenderNotice = true
+	case "off", "false", "0", "no":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SENDER_NOTICE must be on or off"))
 	}
 	switch v := get("ALIASZERO_REQUIRE_DKIM", "true"); v {
 	case "true", "1", "yes":

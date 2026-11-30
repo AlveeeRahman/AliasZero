@@ -27,7 +27,7 @@ sudo useradd --system --home /var/lib/aliaszero --shell /usr/sbin/nologin aliasz
 sudo install -d -m 0750 -o root -g aliaszero /etc/aliaszero
 sudo install -m 0640 -o root -g aliaszero deploy/env.example /etc/aliaszero/env
 sudoedit /etc/aliaszero/env
-sudo sh -c 'set -a; . /etc/aliaszero/env; set +a; aliaszero check'
+sudo -u aliaszero aliaszero doctor
 sudo install -m 0644 deploy/aliaszero.service /etc/systemd/system/aliaszero.service
 sudo systemctl daemon-reload && sudo systemctl enable --now aliaszero
 ```
@@ -60,12 +60,17 @@ If the server is down, the Worker still forwards customer mail straight to `FALL
 
 ## First run
 
-`aliaszero check` loads the configuration and prints any problem by variable name. It exits 0 when the configuration is complete.
+`aliaszero doctor` reads `/etc/aliaszero/env` as plain `KEY=value` text, the way systemd does, and checks the settings, the file's permissions, the database key and the database. It then looks up your MX, DMARC, MTA-STS and TLS-RPT records. Settings problems are `FAIL` lines and exit 1. DNS results are only `WARN` lines, because they depend on outside servers and on steps you may not have done yet, and they never stop mail.
 
 ```
-set -a; . /etc/aliaszero/env; set +a
-aliaszero check
+sudo -u aliaszero aliaszero doctor
 curl -s http://127.0.0.1:8090/healthz
+```
+
+To start a settings file from scratch, `aliaszero init` prints one with a fresh shared secret:
+
+```
+aliaszero init --domain yourdomain --alias "Support <support@yourdomain>" --owners you@gmail.com > env
 ```
 
 Then send a test from a mailbox you control that is not one of your owner addresses, to `support@`. It should reach your inbox from "<test sender name> via <support name>". Reply to it from an owner mailbox. The test mailbox should get the answer from `support@`, in the same thread. [docs/SETUP.md](docs/SETUP.md) lists what to look for in the headers.
@@ -84,10 +89,20 @@ Logs carry the outcome, the token and sizes. They never contain an email address
 ## Command line
 
 ```
-aliaszero serve     run the server (what systemd starts)
-aliaszero check     load the configuration and report problems
-aliaszero version   print the version
+aliaszero init ...                 print a starting settings file
+aliaszero doctor                   check settings, key, database and DNS records
+aliaszero check                    show what the settings will do
+aliaszero threads                  list conversations, with customer addresses masked
+aliaszero revoke ID                close a conversation, so its reply address stops working
+aliaszero reopen ID                open it again
+aliaszero revoke-customer ADDRESS  close every open conversation with one customer
+aliaszero serve                    run the server (what systemd starts)
+aliaszero version                  print the version
 ```
+
+Commands that read settings take `--env FILE` (default `/etc/aliaszero/env`). Run them as the service user, `sudo -u aliaszero aliaszero threads`, so files stay owned by it. Variables set in the environment win over the file. The commands never make a new database: if they can't find the one the service uses, they say where they looked.
+
+There is no web dashboard on purpose. A dashboard would be one more login on the internet to protect. These commands run over SSH, which you already secure.
 
 Every setting is an environment variable. `deploy/env.example` lists them all with their defaults.
 
@@ -156,7 +171,7 @@ clients/python/         Python client and Django app
 examples/               React (Astryx), Node and Django contact form examples
 scripts/ci.sh           the full local CI
 deploy/                 systemd unit, env example, Caddy snippet
-docs/                   setup guide, security notes
+docs/                   setup guide, threat model, encryption guide, audit report
 ```
 
 ## More
@@ -165,8 +180,11 @@ docs/                   setup guide, security notes
 - [WEBMASTER.md](WEBMASTER.md): the handover for whoever builds, tests and finishes the buildforpeople.dev setup, with a prompt for an agent.
 - [docs/SETUP_AGENT_PROMPT.md](docs/SETUP_AGENT_PROMPT.md): the same setup for buildforpeople.dev, written as a prompt for a browser agent, with a stop for the owner's yes before every change.
 - [SECURITY.md](SECURITY.md): what AliasZero protects and what it does not.
+- [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): the attacks AliasZero plans for, mapped to MITRE ATT&CK and D3FEND, with the test behind each defence and which checks block or only warn.
+- [docs/ENCRYPTION.md](docs/ENCRYPTION.md): optional encryption, with steps for Gmail, Proton Mail and Apple Mail.
+- [docs/security-audit/](docs/security-audit/): the security audit report and its findings.
 - [clients/README.md](clients/README.md): using AliasZero from JavaScript, React, Node, Python and Django.
-- Limits in this version: a reply goes only to the customer (Cc on your reply is dropped), your signature and your provider's footer stay in the body, and you cannot start a new conversation from the support address yet.
+- Limits in this version: a reply goes only to the customer (Cc on your reply is dropped), your typed signature and your provider's footer stay in the body (your addresses are removed), and you cannot start a new conversation from the support address yet.
 
 ## License
 

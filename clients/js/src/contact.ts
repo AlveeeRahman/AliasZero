@@ -25,6 +25,7 @@ const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 export function cleanLine(v: unknown): string {
   return String(v ?? "")
     .replace(/[\r\n]+/g, " ")
+    .replace(/[\u0085\u2028\u2029]/g, " ")
     .replace(CONTROL, "")
     .trim();
 }

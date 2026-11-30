@@ -81,3 +81,28 @@ def test_contact_form_honeypot(dev):
     assert f.is_valid()
     assert f.send() == "ignored"
     assert dev() == []
+
+
+def test_unexpected_errors_never_show_the_debug_page():
+    with override_settings(DEBUG=True), mock.patch("aliaszero.AliasZeroClient.send", side_effect=RuntimeError("boom")):
+        r = post_json(FORM)
+    assert r.status_code == 500
+    assert r.json()["ok"] is False and "boom" not in r.content.decode()
+
+
+def test_a_lone_surrogate_or_unicode_line_break_is_cleaned_not_a_crash():
+    sent = {}
+
+    def fake_send(self, *a, **kw):
+        sent["ok"] = True
+        return {"status": "forwarded"}
+
+    with mock.patch("aliaszero.AliasZeroClient.send", fake_send):
+        r = post_json({**FORM, "name": "Jane\ud800", "subject": "Hi there"})
+    assert r.status_code in (200, 400), r.content
+    assert r.status_code == 400 or sent.get("ok")
+
+
+def test_a_non_numeric_content_length_is_400():
+    r = Client().post("/api/contact", data=json.dumps(FORM), content_type="application/json", CONTENT_LENGTH="abc")
+    assert r.status_code == 400

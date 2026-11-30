@@ -153,3 +153,15 @@ def test_submit_contact_validates_and_honours_the_honeypot():
     assert c.submit_contact({"name": "Bot", "email": "b@x.example", "message": "spam", "website": "http://spam"}) == {"status": "ignored"}
     assert seen == []
     assert c.health_url == "http://x/healthz"
+
+
+def test_plain_http_to_another_host_warns_but_still_works(caplog):
+    from aliaszero.client import plain_http_warning
+
+    assert plain_http_warning("http://127.0.0.1:8090/inbound") == ""
+    assert plain_http_warning("http://localhost/inbound") == ""
+    assert plain_http_warning("https://relay.example/inbound") == ""
+    with caplog.at_level("WARNING", logger="aliaszero"):
+        c = AliasZeroClient("http://relay.example/inbound", SECRET, opener=opener_for(200, {"status": "forwarded"}, []))
+    assert "plain http" in caplog.text
+    assert c.send("x", to="s@x.example") == "forwarded"

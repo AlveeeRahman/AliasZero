@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Callable, Mapping
 
@@ -47,6 +49,21 @@ class AliasZeroValidationError(AliasZeroError):
         self.errors = errors
 
 
+def plain_http_warning(endpoint: str) -> str:
+    """Explain the risk of http:// to a host other than this machine.
+
+    It only warns, because a private network between two containers can be fine.
+    """
+    u = urllib.parse.urlsplit(endpoint)
+    host = (u.hostname or "").strip("[]")
+    if u.scheme != "http" or host in ("localhost", "::1") or host.startswith("127."):
+        return ""
+    return (
+        f"AliasZero: {u.netloc} is reached over plain http, so the message travels unencrypted. "
+        "Use https:// unless this is a private network you control."
+    )
+
+
 class AliasZeroClient:
     """Signs and posts messages to AliasZero. Keep it on the server: it holds the secret."""
 
@@ -65,6 +82,9 @@ class AliasZeroClient:
             raise AliasZeroError("endpoint is required")
         if not secret or len(secret) < 32:
             raise AliasZeroError("secret must be at least 32 characters, the same rule the server uses")
+        warning = plain_http_warning(endpoint)
+        if warning:
+            logging.getLogger("aliaszero").warning(warning)
         self.endpoint = endpoint
         self._secret = secret
         self.support_address = support_address
