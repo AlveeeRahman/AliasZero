@@ -7,6 +7,7 @@ import {
   AliasZeroRejected,
   AliasZeroTemporaryError,
   AliasZeroValidationError,
+  plainHttpWarning,
   verifySignature,
 } from "../src/index.js";
 import { SECRET, fakeFetch } from "./helpers.js";
@@ -90,5 +91,14 @@ describe("AliasZeroClient", () => {
     const c = new AliasZeroClient({ endpoint, secret: SECRET, fetch: f });
     expect(await c.health()).toBe(true);
     expect(seen[0]!.url).toBe("http://127.0.0.1:1/healthz");
+  });
+});
+
+describe("plain http", () => {
+  it("warns for another host and stays quiet for this machine", () => {
+    expect(plainHttpWarning("http://127.0.0.1:8090/inbound")).toBe("");
+    expect(plainHttpWarning("http://[::1]:8090/inbound")).toBe("");
+    expect(plainHttpWarning("https://relay.example/inbound")).toBe("");
+    expect(plainHttpWarning("http://relay.example/inbound")).toMatch(/plain http/);
   });
 });

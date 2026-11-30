@@ -53,6 +53,23 @@ export interface SendOptions {
   signal?: AbortSignal;
 }
 
+/**
+ * plainHttpWarning explains the risk when the endpoint uses http:// to a host
+ * other than this machine, where anyone on the path can read the message. It
+ * only warns, because a private network between two containers can be fine.
+ */
+export function plainHttpWarning(endpoint: string): string {
+  let u: URL;
+  try {
+    u = new URL(endpoint);
+  } catch {
+    return "";
+  }
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  if (u.protocol !== "http:" || host === "localhost" || host === "::1" || host.startsWith("127.")) return "";
+  return `AliasZero: ${u.host} is reached over plain http, so the message travels unencrypted. Use https:// unless this is a private network you control.`;
+}
+
 export function inBrowser(): boolean {
   const g = globalThis as { window?: { document?: unknown } };
   return typeof g.window !== "undefined" && typeof g.window.document !== "undefined";
@@ -69,6 +86,8 @@ export class AliasZeroClient {
     }
     if (!opts.endpoint) throw new AliasZeroError("endpoint is required");
     if (!opts.secret || opts.secret.length < 32) throw new AliasZeroError("secret must be at least 32 characters, the same rule the server uses");
+    const warning = plainHttpWarning(opts.endpoint);
+    if (warning) console.warn(warning);
     this.opts = { timeoutMs: 30_000, ...opts };
   }
 
