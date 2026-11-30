@@ -12,13 +12,11 @@ AliasZero lets you answer support mail from your personal mailbox while customer
 
 ## How mail moves
 
-```
-customer ──SMTP──> Cloudflare Email Routing ──> Email Worker
-   Worker ──HTTPS + HMAC──> your web server ──> aliaszero ──> SQLite (sealed)
-   aliaszero ──SMTP over TLS──> SMTP provider ──> your inbox   (From: "Name (address) via Support")
-your reply ──> Cloudflare ──> Worker ──> aliaszero: one From, aligned DKIM, right conversation, recent date
-   aliaszero ──> SMTP provider ──> customer   (From: support@)
-```
+<p align="center"><img src="images/workflow/reply-flow.png" width="900" alt="How a reply moves: a customer's mail goes from Cloudflare Email Routing and the Email Worker to AliasZero as an HMAC-signed HTTPS post, then through your SMTP provider over TLS to your mailbox. Your reply goes back through Cloudflare to AliasZero, which checks one From, aligned DKIM and the right conversation, removes your address and sends it from support@."></p>
+
+## Trust boundaries
+
+<p align="center"><img src="images/workflow/trust-boundaries.png" width="900" alt="Four trust zones: the untrusted internet, your Cloudflare account, your server running AliasZero with a sealed database, and your mail accounts. The checks at each crossing are spam checks and the DMARC result at Cloudflare, an HMAC signature, a clock window and Cloudflare-only addresses into the server, TLS 1.2 or later to the SMTP provider, and one From with aligned DKIM, the right conversation and a recent date for your reply."></p>
 
 The server runs on any Linux host. DNS and the mail edge are on Cloudflare.
 

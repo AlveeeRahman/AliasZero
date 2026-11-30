@@ -100,18 +100,7 @@ Into one SQLite file on your own server, with addresses and names sealed. No mes
 
 ## How it works
 
-```
-customer ──> support@yourdomain ──> Cloudflare Email Routing ──> Email Worker
-                                                                     │ signed POST
-                                                                     v
-                         your inbox <── SMTP provider <── aliaszero server (SQLite)
-   From: "Jane via Support" <support@yourdomain>
-   Reply-To: reply+<token>@yourdomain
-
-you press Reply ──> reply+<token>@yourdomain ──> Email Routing ──> Email Worker ──> aliaszero
-                                                                                     │
-   customer <── SMTP provider <── From: support@yourdomain, same thread, no trace of you
-```
+<p align="center"><img src="docs/images/workflow/reply-flow.png" width="900" alt="How a reply moves. Top row: a customer writes to support@, Cloudflare Email Routing hands it to the Email Worker, the Worker sends an HMAC-signed HTTPS post to AliasZero, which opens a conversation, seals the customer's details and forwards the mail through your SMTP provider over TLS to your mailbox, from 'Jane via Support' with a reply-plus-token Reply-To. Bottom row: you press Reply, your mailbox signs it with DKIM and sends it to the reply address, Cloudflare posts it to AliasZero, which checks for one From, aligned DKIM and the right conversation, removes your address and sends it from support@ to the customer in the same thread."></p>
 
 1. A customer writes to `support@`. The Worker posts the raw message to AliasZero with an HMAC signature.
 2. AliasZero opens a conversation with a random reply token and forwards the mail to you, from your support address, with `Reply-To: reply+<token>@yourdomain`.
@@ -130,11 +119,15 @@ AliasZero is built around three promises: nobody else can send as support, your 
 - **Storage** is sealed with AES-256-GCM, and logs mask addresses and tokens.
 - **Supply chain**: every Action is pinned to a commit, Dependabot, CodeQL, Go fuzzing and the OpenSSF Scorecard run on the repository, and releases carry checksums and signed build provenance.
 
+<p align="center"><img src="docs/images/workflow/trust-boundaries.png" width="900" alt="Trust boundaries. Four zones from left to right: the internet, which is untrusted, where the customer or anyone writes; Cloudflare, your account, with Email Routing doing spam checks and the DMARC result and the Email Worker posting to https only; your server, where the AliasZero relay accepts only HMAC-signed, recent posts from Cloudflare, runs header and size checks, address scrubbing and per-customer limits, and keeps a database sealed with AES-256-GCM; and your mail accounts, where the SMTP provider takes mail over TLS 1.2 or later and your mailbox, protected by two-step sign-in, signs every reply with DKIM. Your reply comes back through Cloudflare and must have one From, aligned DKIM, the right conversation and a recent date."></p>
+
 The defences are mapped to MITRE ATT&CK and D3FEND (email spoofing, impersonation, adversary-in-the-middle, public-facing input, server-side request forgery, credentials in files, supply chain) in [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md). [SECURITY.md](SECURITY.md) says what AliasZero does and does not protect, and how to report a problem privately.
 
 ## Install
 
 You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and an SMTP provider that has verified your domain. Resend's free plan works.
+
+<p align="center"><img src="docs/images/workflow/install-deploy.png" width="900" alt="Install and deploy in eight steps. On the server: get the code, run install.sh, which builds AliasZero, makes its own user and secret and starts the service, run the doctor, where settings problems are FAIL lines and DNS results are WARN lines, and add the printed web server block that takes posts from Cloudflare's addresses only. In your Cloudflare dashboard: deploy the Email Worker with the shared secret, add one Email Routing rule for a test address, send a test and reply from your mailbox, then point the real support@ rule at the Worker."></p>
 
 On the server, from a clean checkout:
 
@@ -258,7 +251,7 @@ api/                      OpenAPI description of the HTTP endpoint
 clients/                  TypeScript and Python clients
 examples/                 React, Node and Django contact forms
 deploy/                   installer, systemd unit, settings example, Caddy block
-docs/                     setup, deploy checklist, encryption, security model
+docs/                     setup, deploy checklist, encryption, security model, diagrams
 logo/                     the logo, mark and social preview
 scripts/ci.sh             every check, in one script
 ```
