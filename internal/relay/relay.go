@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/mail"
+	"net/textproto"
 	"strings"
 	"time"
 
@@ -74,6 +75,28 @@ type Config struct {
 	// PlainSender turns off the sender notice: the forward's From then shows
 	// only the customer's name, as before. See senderName.
 	PlainSender bool
+	// PGP encrypts forwards and replies when set. Nil leaves mail as it is.
+	PGP Encryption
+}
+
+// Encryption encrypts relayed mail. Each method gets the content headers and
+// body of a message and returns the ones to send, with a short note on what
+// it did. An error means encryption was wanted and failed: the relay then
+// sends the message plain and logs why, so encryption never stops mail.
+type Encryption interface {
+	ForOwner(h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader, []byte, string, error)
+	ForCustomer(ctx context.Context, addr string, h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader, []byte, string, error)
+}
+
+// content keeps only the headers that describe a message's body.
+func content(h textproto.MIMEHeader) textproto.MIMEHeader {
+	out := textproto.MIMEHeader{}
+	for _, k := range append(contentHeaders, "Content-Disposition") {
+		if v := h.Values(k); len(v) > 0 {
+			out[k] = append([]string(nil), v...)
+		}
+	}
+	return out
 }
 
 // Relay handles inbound mail.
@@ -261,7 +284,19 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 			{"X-AliasZero-To", alias.Address},
 		},
 	}
-	if err := r.send.Send(ctx, alias.Address, r.cfg.ForwardTo, out.Build(msg)); err != nil {
+	src := msg
+	if r.cfg.PGP != nil {
+		h, b, note, err := r.cfg.PGP.ForOwner(content(msg.Header), msg.Body)
+		if err != nil {
+			r.log.Warn("forward not encrypted", "thread", redact.Token(token), "why", redact.Err(err))
+			h, b = content(msg.Header), msg.Body
+		}
+		if note != "off" {
+			out.Extra = append(out.Extra, [2]string{"X-AliasZero-PGP", note})
+		}
+		src = &Message{Header: h, Body: b}
+	}
+	if err := r.send.Send(ctx, alias.Address, r.cfg.ForwardTo, out.Build(src)); err != nil {
 		return "", fmt.Errorf("forward: %s", redact.Err(err))
 	}
 	r.sent(ctx)
@@ -511,7 +546,18 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 		InReplyTo:  inReplyTo,
 		References: refs,
 	}
-	if err := r.send.Send(ctx, alias.Address, t.CustomerAddr, out.Build(&Message{Header: msg.Header, Body: body})); err != nil {
+	reply := &Message{Header: msg.Header, Body: body}
+	if r.cfg.PGP != nil {
+		h, b, note, err := r.cfg.PGP.ForCustomer(ctx, t.CustomerAddr, content(msg.Header), body)
+		if err != nil {
+			// Only a warning: the reply still goes out, as plain mail.
+			r.log.Warn("reply not encrypted", "thread", redact.Token(token), "why", redact.Err(err))
+		} else if note != "off" {
+			r.log.Info("reply encryption", "thread", redact.Token(token), "result", note)
+			reply = &Message{Header: h, Body: b}
+		}
+	}
+	if err := r.send.Send(ctx, alias.Address, t.CustomerAddr, out.Build(reply)); err != nil {
 		return "", fmt.Errorf("send reply: %s", redact.Err(err))
 	}
 	r.sent(ctx)

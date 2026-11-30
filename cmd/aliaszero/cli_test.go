@@ -246,3 +246,48 @@ func TestDoctorFailsOnBadSettings(t *testing.T) {
 		t.Fatalf("missing settings should fail:\n%s", out.String())
 	}
 }
+
+func TestPGPIsOffByDefaultAndNeedsSomethingToDo(t *testing.T) {
+	dir := t.TempDir()
+	file, _ := config.ReadEnvFile(writeEnv(t, dir))
+	cfg, err := config.Load(func(k string) string { return file[k] })
+	if err != nil || cfg.PGP {
+		t.Fatalf("PGP should be off by default: %v %v", cfg.PGP, err)
+	}
+	if enc, err := pgpPolicy(cfg); enc != nil || err != nil {
+		t.Fatalf("no policy when off, got %v %v", enc, err)
+	}
+	file, _ = config.ReadEnvFile(writeEnv(t, dir, "ALIASZERO_PGP=on"))
+	if _, err := config.Load(func(k string) string { return file[k] }); err == nil || !strings.Contains(err.Error(), "ALIASZERO_PGP_OWNER_KEY") {
+		t.Fatalf("PGP on with nothing to do should say what is missing, got %v", err)
+	}
+	// The off switch wins over the other two settings.
+	file, _ = config.ReadEnvFile(writeEnv(t, dir, "ALIASZERO_PGP=off", "ALIASZERO_PGP_WKD=on", "ALIASZERO_PGP_OWNER_KEY=/nope.asc"))
+	cfg, err = config.Load(func(k string) string { return file[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if enc, _ := pgpPolicy(cfg); enc != nil {
+		t.Fatal("ALIASZERO_PGP=off must turn everything off")
+	}
+}
+
+func TestABadOwnerKeyStopsTheStartAndFailsTheDoctor(t *testing.T) {
+	dir := t.TempDir()
+	makeDB(t, dir)
+	keyFile := filepath.Join(dir, "owner.asc")
+	os.WriteFile(keyFile, []byte("not a key"), 0o644)
+	env := writeEnv(t, dir, "ALIASZERO_PGP=on", "ALIASZERO_PGP_OWNER_KEY="+keyFile)
+	file, _ := config.ReadEnvFile(env)
+	cfg, err := config.Load(func(k string) string { return file[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pgpPolicy(cfg); err == nil {
+		t.Fatal("an unusable owner key should stop the start")
+	}
+	var out bytes.Buffer
+	if !doctor([]string{"--env", env}, &out, quiet, fakeDNS{err: errors.New("no network")}) || !strings.Contains(out.String(), "FAIL owner PGP key") {
+		t.Fatalf("the doctor should fail on the key:\n%s", out.String())
+	}
+}

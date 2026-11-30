@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
+	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
@@ -217,6 +218,21 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		}
 	}
 
+	if cfg.PGP && cfg.PGPOwnerKey != "" {
+		k, err := pgp.LoadKeyFile(cfg.PGPOwnerKey, time.Now())
+		switch {
+		case err != nil:
+			say("FAIL", "owner PGP key %s: %v", cfg.PGPOwnerKey, err)
+		case !k.Expires(time.Now()).IsZero() && time.Until(k.Expires(time.Now())) < 30*24*time.Hour:
+			say("WARN", "owner PGP key %s runs out on %s. After that forwards go out plain until you renew it", k.Fingerprint(), k.Expires(time.Now()).Format("2006-01-02"))
+		default:
+			say("ok", "owner PGP key %s can encrypt", k.Fingerprint())
+		}
+	}
+	if cfg.PGP && cfg.PGPWKD {
+		say("ok", "replies are encrypted when the customer publishes a key, try: aliaszero wkd someone@example.org")
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	mx, err := lookup.MX(ctx, cfg.Domain)
@@ -341,4 +357,26 @@ ALIASZERO_DB_PATH=/var/lib/aliaszero/aliaszero.db
 # Then run: aliaszero doctor
 `, hex.EncodeToString(b), *domain, *alias, *owners)
 	return nil
+}
+
+// wkdLookup prints the key an address publishes through WKD, or why none
+// was found. It reports false when no usable key was found.
+func wkdLookup(addr string, out io.Writer, w *pgp.WKD) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	k, err := w.Lookup(ctx, addr)
+	switch {
+	case errors.Is(err, pgp.ErrNoKey):
+		fmt.Fprintf(out, "%s publishes no usable version 4 key, replies to it go out plain\n", addr)
+		return false
+	case err != nil:
+		fmt.Fprintf(out, "lookup for %s failed: %v. Replies to it go out plain\n", addr, err)
+		return false
+	}
+	exp := "no end date"
+	if e := k.Expires(time.Now()); !e.IsZero() {
+		exp = "runs out " + e.Format("2006-01-02")
+	}
+	fmt.Fprintf(out, "%s publishes key %s (%s), replies to it are encrypted\n", addr, k.Fingerprint(), exp)
+	return true
 }
