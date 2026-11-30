@@ -289,7 +289,10 @@ func (r *Relay) findThread(ctx context.Context, msg *Message) (string, error) {
 	return "", nil
 }
 
-// ownerReply sends the owner's reply to the customer as the support address.
+// singleHeaders may appear at most once in a message (RFC 5322 section 3.6).
+// Names are in the canonical form textproto uses.
+var singleHeaders = []string{"Sender", "Reply-To", "To", "Cc", "Bcc", "Date", "Message-Id", "In-Reply-To", "References", "Subject"}
+
 // MaxReplyAge is how old an owner's reply may be, by its Date header.
 const MaxReplyAge = 7 * 24 * time.Hour
 
@@ -311,6 +314,7 @@ func addressedTo(msg *Message, addr string) bool {
 	return false
 }
 
+// ownerReply sends the owner's reply to the customer as the support address.
 func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw []byte) (Result, error) {
 	t, err := r.store.Thread(ctx, token)
 	if errors.Is(err, store.ErrNotFound) {
@@ -319,13 +323,25 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if err != nil {
 		return "", err
 	}
-	// Exactly one From. DKIM signs the last From header while a mail app
-	// shows the first, so two From headers could pass the check with one
-	// address and claim another.
+	// DKIM verifies every header line and the bottom copy of each signed
+	// header, while these checks read what the header reader returned and
+	// the top copy. So the reply must read in full, with each of these
+	// headers at most once (RFC 5322 section 3.6 allows no more), and then
+	// both sides see the same values.
+	if msg.Incomplete {
+		r.log.Warn("reply with a broken header line refused", "thread", redact.Token(token))
+		return "", Rejected{"the reply has a broken header line"}
+	}
 	froms := msg.Header.Values("From")
-	if len(froms) != 1 || len(msg.Header.Values("Sender")) > 1 {
+	if len(froms) != 1 {
 		r.log.Warn("reply with several From headers refused", "thread", redact.Token(token))
 		return "", Rejected{"the reply must have exactly one From header"}
+	}
+	for _, k := range singleHeaders {
+		if len(msg.Header.Values(k)) > 1 {
+			r.log.Warn("reply with a repeated header refused", "thread", redact.Token(token), "header", k)
+			return "", Rejected{"the reply has more than one " + k + " header"}
+		}
 	}
 	from, err := mail.ParseAddress(froms[0])
 	if err != nil {

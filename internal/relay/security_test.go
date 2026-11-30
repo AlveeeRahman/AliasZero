@@ -260,3 +260,64 @@ func TestAnOldOrFutureDatedReplyIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// Go's header reader stops at a line with no colon and returns what it read
+// above it, while the DKIM check reads every line. A stranger could put the
+// owner's From above a broken line and their own signed headers below it.
+func TestABrokenHeaderLineCannotHideTheSignedHeaders(t *testing.T) {
+	f := newFixture(t)
+	token := f.forward(t)
+	stranger := strings.Replace(ownerReply(token), "From: Owner Name <owner@gmail.example>", "From: Mallory <mallory@gmail.example>", 1)
+	signed := f.sign(t, stranger)
+	top := "From: Owner Name <owner@gmail.example>\r\nTo: reply+" + token + "@buildforpeople.dev\r\nDate: Mon, 30 Nov 2026 09:00:00 +0000\r\nMessage-ID: <fresh@gmail.example>\r\nno colon here\r\n"
+	res, err := f.reply(t, token, append([]byte(top), signed...))
+	var rej Rejected
+	if !errors.As(err, &rej) || res != "" {
+		t.Fatalf("want rejection, got %v %v", res, err)
+	}
+	if len(f.sender.out) != 1 {
+		t.Fatalf("a message went out: %d sends", len(f.sender.out))
+	}
+}
+
+// DKIM verifies the bottom copy of each signed header. An extra To, Date or
+// Message-ID added on top of a captured reply must not steer the checks that
+// read the top copy.
+func TestExtraCopiesOfSignedHeadersAreRefused(t *testing.T) {
+	for _, extra := range []string{"To", "Date", "Message-ID", "Cc", "Subject", "In-Reply-To", "References", "Reply-To", "Sender"} {
+		f := newFixture(t)
+		token := f.forward(t)
+		raw := f.sign(t, ownerReply(token))
+		var line string
+		switch extra {
+		case "Date":
+			line = "Date: Mon, 30 Nov 2026 09:30:00 +0000"
+		case "Message-ID", "In-Reply-To", "References":
+			line = extra + ": <new@gmail.example>"
+		case "Subject":
+			line = "Subject: something else"
+		default:
+			line = extra + ": someone@else.example"
+		}
+		attack := raw
+		if extra == "Reply-To" || extra == "Sender" || extra == "Cc" {
+			// Once is fine for these, so add two copies.
+			attack = append([]byte(line+"\r\n"), raw...)
+		}
+		attack = append([]byte(line+"\r\n"), attack...)
+		_, err := f.reply(t, token, attack)
+		var rej Rejected
+		if !errors.As(err, &rej) || len(f.sender.out) != 1 {
+			t.Fatalf("%s: got %v, want a refusal and nothing sent", extra, err)
+		}
+	}
+}
+
+// The new checks leave a normal signed reply alone.
+func TestANormalReplyStillGoesOut(t *testing.T) {
+	f := newFixture(t)
+	token := f.forward(t)
+	if res, err := f.reply(t, token, f.sign(t, ownerReply(token))); err != nil || res != Replied {
+		t.Fatalf("got %v %v", res, err)
+	}
+}

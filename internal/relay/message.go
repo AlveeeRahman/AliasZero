@@ -20,6 +20,9 @@ import (
 type Message struct {
 	Header textproto.MIMEHeader
 	Body   []byte
+	// Incomplete means the header reader stopped at a broken line, so some
+	// header lines were not read. The DKIM check still reads all of them.
+	Incomplete bool
 }
 
 // ErrNoHeader means the input had no header block.
@@ -36,7 +39,7 @@ func Parse(raw []byte) (*Message, error) {
 	if err != nil && len(h) == 0 {
 		return nil, fmt.Errorf("read header: %w", err)
 	}
-	return &Message{Header: h, Body: raw[end+sep:]}, nil
+	return &Message{Header: h, Body: raw[end+sep:], Incomplete: err != nil}, nil
 }
 
 func headerEnd(raw []byte) (int, int) {
