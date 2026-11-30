@@ -8,6 +8,7 @@
 //	aliaszero revoke ID         close a conversation
 //	aliaszero reopen ID         open it again
 //	aliaszero revoke-customer ADDRESS
+//	aliaszero wkd ADDRESS       look up a customer's published PGP key
 //	aliaszero version
 package main
 
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
+	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
@@ -42,6 +44,7 @@ const usage = `usage: aliaszero COMMAND
   revoke ID                              close a conversation
   reopen ID                              open a closed conversation again
   revoke-customer ADDRESS                close every conversation with one customer
+  wkd ADDRESS                            look up the PGP key an address publishes
   serve                                  run the relay
   version
 
@@ -93,8 +96,17 @@ func main() {
 		} else {
 			fmt.Printf("database key: %s (made on first start if missing, back it up)\n", cfg.DataKeyFile)
 		}
+		fmt.Println(pgpSummary(cfg))
 		if !cfg.RequireDKIM {
 			fmt.Println("WARNING: ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
+		}
+	case "wkd":
+		if len(os.Args) != 3 {
+			fmt.Fprintln(os.Stderr, "usage: aliaszero wkd ADDRESS")
+			os.Exit(2)
+		}
+		if !wkdLookup(os.Args[2], os.Stdout, pgp.NewWKD()) {
+			os.Exit(1)
 		}
 	case "serve":
 		if err := serve(log); err != nil {
@@ -126,6 +138,41 @@ func dataKey(cfg config.Config, log *slog.Logger) ([]byte, error) {
 	return key, nil
 }
 
+// pgpPolicy builds the encryption the settings ask for, or nil when it is
+// off. An owner key that can't be used stops the start, so a setup mistake
+// shows up at once rather than as plain forwards.
+func pgpPolicy(cfg config.Config) (relay.Encryption, error) {
+	if !cfg.PGP {
+		return nil, nil
+	}
+	p := &pgp.Policy{}
+	if cfg.PGPOwnerKey != "" {
+		k, err := pgp.LoadKeyFile(cfg.PGPOwnerKey, time.Now())
+		if err != nil {
+			return nil, fmt.Errorf("ALIASZERO_PGP_OWNER_KEY %s: %w", cfg.PGPOwnerKey, err)
+		}
+		p.OwnerKey = k
+	}
+	if cfg.PGPWKD {
+		p.WKD = pgp.NewWKD()
+	}
+	return p, nil
+}
+
+func pgpSummary(cfg config.Config) string {
+	if !cfg.PGP {
+		return "PGP: off"
+	}
+	s := "PGP: on"
+	if cfg.PGPOwnerKey != "" {
+		s += ", forwards encrypted to the key in " + cfg.PGPOwnerKey
+	}
+	if cfg.PGPWKD {
+		s += ", replies encrypted when the customer publishes a key (WKD), plain otherwise"
+	}
+	return s
+}
+
 func serve(log *slog.Logger) error {
 	cfg, err := config.Load(nil)
 	if err != nil {
@@ -145,11 +192,15 @@ func serve(log *slog.Logger) error {
 	}
 	defer st.Close()
 
+	enc, err := pgpPolicy(cfg)
+	if err != nil {
+		return err
+	}
 	rl := relay.New(relay.Config{
 		Domain: cfg.Domain, Aliases: cfg.Aliases, Owners: cfg.Owners, ForwardTo: cfg.ForwardTo,
 		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
-		PlainSender: !cfg.SenderNotice,
+		PlainSender: !cfg.SenderNotice, PGP: enc,
 	}, st, smtpout.Relay{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword}, log)
 
 	srv := &http.Server{

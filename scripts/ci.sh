@@ -91,6 +91,14 @@ summary() {
 gofmt_check() { local bad; bad=$(gofmt -l cmd internal); [ -z "$bad" ] || { echo "not gofmt-clean:"; echo "$bad"; return 1; }; }
 in_dir() { local d="$1"; shift; (cd "$d" && "$@"); }
 
+# gitleaks over every commit, not only the files as they are now. Uses the
+# gitleaks on PATH, or builds the pinned version with Go.
+secret_scan() {
+  local gl=(gitleaks)
+  command -v gitleaks >/dev/null || gl=(go run github.com/zricethezav/gitleaks/v8@v8.30.1)
+  "${gl[@]}" git --no-banner --redact --config .gitleaks.toml .
+}
+
 start_devserver() {
   "$WORK/azdev" -listen "127.0.0.1:$PORT" -secret "$DEV_SECRET" >"$WORK/devserver.log" 2>&1 &
   DEV_PID=$!
@@ -120,6 +128,10 @@ licences_in_bundle() {
 echo "AliasZero local CI, $(date -u)"
 echo "commit: $(git rev-parse --short HEAD 2>/dev/null) on $(git branch --show-current 2>/dev/null)"
 echo "go: $(go version 2>&1)  node: $(node --version)  npm: $(npm --version)  python: $(python3 --version 2>&1)"
+
+# ---- Secrets and install scripts
+step repo "gitleaks over the git history" secret_scan
+step repo "install scripts parse" bash -c 'for f; do bash -n "$f" || exit 1; done; echo "$# scripts parse"' _ deploy/install.sh deploy/buildforpeople/install-vm.sh
 
 # ---- Go server and Worker
 step go "gofmt" gofmt_check

@@ -1,9 +1,9 @@
 # systemd unit for aliaszero.
-# Install: sudo cp deploy/aliaszero.service /etc/systemd/system/ && sudo systemctl daemon-reload
+# deploy/install.sh installs it. By hand: sudo cp deploy/aliaszero.service /etc/systemd/system/ && sudo systemctl daemon-reload
 #          sudo systemctl enable --now aliaszero
 [Unit]
 Description=aliaszero support reply relay
-Documentation=https://github.com/AlveeeRahman/personal-site/tree/feat/support-reply-relay/aliaszero
+Documentation=https://github.com/AlveeeRahman/AliasZero
 After=network-online.target
 Wants=network-online.target
 
@@ -25,7 +25,9 @@ WorkingDirectory=/var/lib/aliaszero
 UMask=0077
 
 # aliaszero needs: its state directory, outbound SMTP and DNS (for DKIM keys),
-# and a localhost listener.
+# outbound https only when ALIASZERO_PGP_WKD=on (WKD key lookups, which refuse
+# private and local addresses themselves), and a localhost listener.
+# /etc/aliaszero is read-only to the service, which is all the owner key needs.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

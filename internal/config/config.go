@@ -41,6 +41,15 @@ type Config struct {
 	// SenderNotice shows the customer's real address, and an Unverified
 	// label when Cloudflare's DMARC check failed, in the forward's From name.
 	SenderNotice bool
+	// PGP is the switch for all encryption. Off by default. With it off,
+	// PGPOwnerKey and PGPWKD do nothing.
+	PGP bool
+	// PGPOwnerKey is a file with the owner's public key. When set, forwards
+	// are encrypted to it.
+	PGPOwnerKey string
+	// PGPWKD looks up customers' keys in their Web Key Directory and
+	// encrypts replies to them. A failed lookup only warns.
+	PGPWKD bool
 
 	SMTPHost, SMTPPort, SMTPUsername, SMTPPassword string
 }
@@ -156,6 +165,25 @@ func Load(getenv func(string) string) (Config, error) {
 	case "off", "false", "0", "no":
 	default:
 		errs = append(errs, errors.New("ALIASZERO_SENDER_NOTICE must be on or off"))
+	}
+	onOff := func(k, def string) bool {
+		switch strings.ToLower(get(k, def)) {
+		case "on", "true", "1", "yes":
+			return true
+		case "off", "false", "0", "no":
+			return false
+		}
+		errs = append(errs, fmt.Errorf("%s must be on or off", k))
+		return false
+	}
+	c.PGP = onOff("ALIASZERO_PGP", "off")
+	c.PGPOwnerKey = get("ALIASZERO_PGP_OWNER_KEY", "")
+	c.PGPWKD = onOff("ALIASZERO_PGP_WKD", "off")
+	if c.PGP && c.PGPOwnerKey == "" && !c.PGPWKD {
+		errs = append(errs, errors.New("ALIASZERO_PGP=on needs ALIASZERO_PGP_OWNER_KEY, ALIASZERO_PGP_WKD=on, or both"))
+	}
+	if c.PGPOwnerKey != "" && !filepath.IsAbs(c.PGPOwnerKey) {
+		errs = append(errs, errors.New("ALIASZERO_PGP_OWNER_KEY must be a full path, for example /etc/aliaszero/owner.asc"))
 	}
 	switch v := get("ALIASZERO_REQUIRE_DKIM", "true"); v {
 	case "true", "1", "yes":

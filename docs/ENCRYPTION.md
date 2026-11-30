@@ -72,12 +72,38 @@ What AliasZero does with encrypted mail today:
 
 S/MIME works in new Outlook, classic Outlook and Outlook on the web for work or school accounts. Microsoft Purview Message Encryption sends Gmail and Yahoo recipients a wrapper mail that links to a portal, so the message itself does not reach the customer's inbox encrypted.
 
-## Planned, not built yet
+## Level 3: AliasZero encrypts for you with PGP (optional)
 
-These need claims that were not confirmed on 2026-11-30, or code that is not written, so none of it is in AliasZero yet:
+AliasZero can do the encryption itself, so you don't need a PGP mail app for the customer's side. It is off until you turn it on, and it only ever warns: if a key can't be used, the mail goes out plain, as it does today.
 
-- **A support key served by AliasZero.** Publishing the support address's public key through WKD and Autocrypt, so customers' apps can encrypt to it without asking. The libraries for this (ProtonMail go-crypto and gopenpgp, both permissive licences) fit the code, but WKD's current standing was not confirmed, so nothing was built on it.
-- **ARC.** Whether the big providers still rely on ARC headers was not confirmed, so AliasZero neither adds nor checks them.
+| Setting | What it does |
+|---|---|
+| `ALIASZERO_PGP=on` | The main switch. `off` (the default) turns everything below off. |
+| `ALIASZERO_PGP_OWNER_KEY=/etc/aliaszero/owner.asc` | Forwards to you are encrypted to this public key, so your mail provider stores only the encrypted copy. |
+| `ALIASZERO_PGP_WKD=on` | Before a reply goes out, AliasZero looks for a key the customer publishes through WKD (Web Key Directory). If it finds one, the reply is encrypted to it. If not, the reply goes out plain. |
+
+**To encrypt forwards to you:**
+
+1. Export your public key, never the private one: `gpg --export --armor you@proton.me > owner.asc`. In Proton Mail, the public key is under Settings > Encryption and keys.
+2. Copy it to the server: `sudo install -m 0640 -o root -g aliaszero owner.asc /etc/aliaszero/owner.asc`.
+3. Add `ALIASZERO_PGP=on` and `ALIASZERO_PGP_OWNER_KEY=/etc/aliaszero/owner.asc` to `/etc/aliaszero/env`, then `sudo systemctl restart aliaszero`.
+4. Run `sudo -u aliaszero aliaszero doctor`. It shows `ok owner PGP key ... can encrypt`, or what is wrong.
+
+Each forward then carries an `X-AliasZero-PGP` header that says whether it was encrypted and to which key. If your key has run out or was revoked, the forward arrives plain with the reason in that header, and the doctor warns 30 days before the end date.
+
+**To encrypt replies to customers who publish a key:** add `ALIASZERO_PGP=on` and `ALIASZERO_PGP_WKD=on`. Check a customer's address with `aliaszero wkd jane@example.org`.
+
+What to know:
+
+- **Only version 4 keys are used.** Every OpenPGP mail app reads them. A newer version 6 key is skipped, and that mail goes out plain.
+- **Subject, From, To and the date stay readable.** That is how all PGP/MIME mail works (RFC 3156), so servers can deliver and thread it.
+- **Your private address is still removed first.** AliasZero cleans a reply and then encrypts it.
+- **Mail that is already encrypted is passed through,** never wrapped twice.
+- **The lookup is careful.** It follows the WKD draft (revision 22, July 2026): the `openpgpkey.` host first, the domain itself only when that host doesn't exist, https only, redirects only to https. It refuses any private or local address, reads at most 256 KB, gives up after 5 seconds and keeps each answer for an hour. Of a published key it keeps only the user ID for the customer's exact address, as the draft requires.
+- **The lookup tells the customer's domain that someone looked up the address.** That domain already learns this when the reply arrives.
+- **The library is gopenpgp v3.5.2 (MIT) on ProtonMail go-crypto v1.5.2 (BSD-3),** the code Proton uses.
+
+Not built: AliasZero does not publish a key for the support address itself, and does not add or check ARC headers.
 
 ## Pages read
 
@@ -89,3 +115,4 @@ These need claims that were not confirmed on 2026-11-30, or code that is not wri
 - Apple: https://support.apple.com/en-us/102245 , https://support.apple.com/guide/mail/use-personal-certificates-mlhlp1179/mac , https://support.apple.com/guide/security/digital-signing-and-encryption-secd0da50a09/web
 - Microsoft: https://support.microsoft.com/en-us/outlook/mail/set-up-outlook-to-use-s-mime-encryption , https://learn.microsoft.com/en-us/purview/ome
 - Autocrypt: https://docs.autocrypt.org/level1.html
+- WKD draft, revision 22: https://www.ietf.org/archive/id/draft-koch-openpgp-webkey-service-22.html

@@ -8,19 +8,15 @@ Facts about Cloudflare and Caddy were read on their own docs pages on 2026-11-30
 
 **Safe default:** always build one exact commit, never "whatever the branch has now".
 
-The security fixes are on the AliasZero repo's `main` at `8921d533c9f03304fe32cd6aec6106b97c5a0a76`. The installer's default source is the older `feat/support-reply-relay` branch of personal-site, which does **not** have them. So build from a clean AliasZero checkout:
+Pick the commit on `main` you want, then build exactly that one:
 
 ```
 git clone https://github.com/AlveeeRahman/AliasZero.git /opt/src/aliaszero
-git -C /opt/src/aliaszero checkout --detach 8921d533c9f03304fe32cd6aec6106b97c5a0a76
-test "$(git -C /opt/src/aliaszero rev-parse HEAD)" = 8921d533c9f03304fe32cd6aec6106b97c5a0a76 && echo pinned
-ALIASZERO_SRC=/opt/src/aliaszero ALIASZERO_COMMIT=8921d533c9f03304fe32cd6aec6106b97c5a0a76 \
-  bash /opt/src/aliaszero/deploy/install-vm.sh 2>&1 | tail -20
+git -C /opt/src/aliaszero checkout --detach <full commit id>
+cd /opt/src/aliaszero && sudo ALIASZERO_COMMIT=<full commit id> ./deploy/install.sh --domain ... --alias ... --owners ...
 ```
 
-The repo is private, so the VM needs read access to it (a deploy key or a token). Whether your-vm has that today was not checked.
-
-**Check:** the `test` line prints `pinned`. The installer in 8921d53 doesn't check the commit of an `ALIASZERO_SRC` checkout itself. The version on `feat/security-ux` (not merged yet) does: it prints `building commit ...` and stops if the checkout is at another commit or has local changes. Then run `sudo aliaszero doctor`. It must show no `FAIL` lines. `WARN` lines about DNS don't stop mail.
+**Check:** the installer prints `building commit <id>` and stops if the checkout is at another commit or has local changes. It ends by running `aliaszero doctor`, and stops the service if the doctor shows a `FAIL` line. `WARN` lines about DNS don't stop mail.
 
 **Undo:** check out the commit you ran before and run the installer again. The database and `/etc/aliaszero/env` are kept between runs.
 
@@ -28,21 +24,23 @@ The repo is private, so the VM needs read access to it (a deploy key or a token)
 
 **Safe default:** the address check sits inside the same `handle` block as the proxy.
 
-Caddy sorts directives in a fixed order, and `handle` comes before `abort`, `error` and `respond`. So if your `cloudflare_only` snippet is a top-level `abort` or `respond` with a matcher, a request to `/aliaszero/inbound` can be proxied before that check ever runs. Put the check inside the block:
+Caddy sorts directives in a fixed order, and `handle` comes before `abort`, `error` and `respond`. So if your `cloudflare_only` snippet is a top-level `abort` or `respond` with a matcher, a request to `/aliaszero/inbound` can be proxied before that check ever runs. Put the check inside the block. `deploy/Caddyfile.snippet` already has it this way, and `deploy/install.sh` prints it with the current ranges:
 
 ```
 @aliaszero path /aliaszero/inbound
 handle @aliaszero {
 	@not_cloudflare not remote_ip <Cloudflare ranges from https://www.cloudflare.com/ips-v4/ and https://www.cloudflare.com/ips-v6/>
-	abort @not_cloudflare
-	rewrite * /inbound
-	reverse_proxy 127.0.0.1:8090
+	route {
+		abort @not_cloudflare
+		rewrite * /inbound
+		reverse_proxy 127.0.0.1:8090
+	}
 }
 ```
 
-Use the same Cloudflare address list your `cloudflare_only` snippet already has. Inside the block Caddy sorts the lines as `rewrite`, `abort`, `reverse_proxy`, so the check runs before the proxy. If you'd rather not rely on sorting, wrap the three lines in `route { }`, which keeps them in the order written.
+If your Caddyfile already has a `cloudflare_only` snippet, use the same address list. `route { }` keeps the three lines in the order written, so the check always runs before the proxy.
 
-**Check:** `caddy validate --config /etc/caddy/Caddyfile`, then reload. From any machine that isn't Cloudflare, `curl -i --resolve buildforpeople.dev:443:<your VM's own IP> https://buildforpeople.dev/aliaszero/inbound` should get no answer. Through Cloudflare, the Worker's test mail should still arrive.
+**Check:** `caddy validate --config /etc/caddy/Caddyfile`, then reload. From any machine that isn't Cloudflare, `curl -i --resolve <your domain>:443:<your VM's own IP> https://<your domain>/aliaszero/inbound` should get no answer. Through Cloudflare, the Worker's test mail should still arrive.
 
 **Undo:** restore the Caddyfile backup and reload.
 
@@ -50,7 +48,7 @@ Use the same Cloudflare address list your `cloudflare_only` snippet already has.
 
 **Safe default:** Full (strict).
 
-Full (strict) makes Cloudflare refuse your origin unless its certificate is unexpired, issued by a public CA or by Cloudflare's Origin CA, and names the hostname. Caddy's own certificate for buildforpeople.dev normally meets that.
+Full (strict) makes Cloudflare refuse your origin unless its certificate is unexpired, issued by a public CA or by Cloudflare's Origin CA, and names the hostname. Caddy's own certificate for your domain normally meets that.
 
 1. In the zone, open SSL/TLS > Overview and pick **Full (strict)**.
 2. Load the site and send a test mail to the test address from SETUP.md.
@@ -85,7 +83,7 @@ Full (strict) makes Cloudflare refuse your origin unless its certificate is unex
 
 **Safe default:** `ALIASES` set to your support addresses, and `ALIASZERO_FALLBACK = "forward"`.
 
-- **ALIASES.** With it set, only mail to those addresses can ever skip the relay and go to `FALLBACK_TO`. Leave it empty only if no catch-all rule routes other addresses to the Worker. For BuildForPeople: `ALIASES = "support@buildforpeople.dev"`.
+- **ALIASES.** With it set, only mail to those addresses can ever skip the relay and go to `FALLBACK_TO`. Leave it empty only if no catch-all rule routes other addresses to the Worker. For example: `ALIASES = "support@example.com"`.
 - **ALIASZERO_FALLBACK.** `forward` keeps customer mail flowing when the relay is down or busy. The copy goes to your private inbox with an `X-AliasZero-Fallback` header that says why. Don't reply to that copy, because the reply would come from your private address. `off` refuses the mail instead, so the sender's server retries or bounces it. Choose `off` only if keeping your address private matters more than losing mail during an outage. Owner replies are never forwarded either way.
 
 Set both in Worker > Settings > Variables and Secrets, or in `wrangler.toml` and `npx wrangler deploy`.
