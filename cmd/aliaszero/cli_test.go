@@ -1,0 +1,248 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/AlveeeRahman/AliasZero/internal/config"
+	"github.com/AlveeeRahman/AliasZero/internal/seal"
+	"github.com/AlveeeRahman/AliasZero/internal/store"
+)
+
+var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+// writeEnv writes a settings file whose database sits in dir.
+func writeEnv(t *testing.T, dir string, extra ...string) string {
+	t.Helper()
+	lines := append([]string{
+		"ALIASZERO_SECRET=" + strings.Repeat("a", 64),
+		"ALIASZERO_DOMAIN=example.com",
+		`ALIASZERO_ALIASES="Example Support <support@example.com>"`,
+		"ALIASZERO_OWNERS=owner@mail.example",
+		"ALIASZERO_SMTP_HOST=smtp.example.net",
+		"ALIASZERO_DB_PATH=" + filepath.Join(dir, "aliaszero.db"),
+	}, extra...)
+	p := filepath.Join(dir, "env")
+	if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// makeDB makes the database and key the way the service does on first start.
+func makeDB(t *testing.T, dir string, threads ...store.Thread) {
+	t.Helper()
+	key, _, err := seal.LoadOrCreateKeyFile(filepath.Join(dir, "aliaszero.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sl, _ := seal.New(key)
+	st, err := store.Open(filepath.Join(dir, "aliaszero.db"), sl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, th := range threads {
+		if err := st.CreateThread(context.Background(), th); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestInitPrintsASettingsFileTheServerAccepts(t *testing.T) {
+	var out bytes.Buffer
+	err := initEnv([]string{"--domain", "example.com", "--alias", "Example Support <support@example.com>", "--owners", "me@mail.example"}, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "env")
+	os.WriteFile(p, out.Bytes(), 0o640)
+	file, err := config.ReadEnvFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(func(k string) string { return file[k] })
+	if err != nil {
+		t.Fatalf("the printed file does not load: %v", err)
+	}
+	if len(cfg.Secret) != 64 || cfg.Aliases[0].Name != "Example Support" || cfg.DBPath != "/var/lib/aliaszero/aliaszero.db" {
+		t.Fatalf("unexpected settings: secret %d chars, alias %v, db %s", len(cfg.Secret), cfg.Aliases, cfg.DBPath)
+	}
+	var again bytes.Buffer
+	initEnv([]string{"--domain", "example.com", "--alias", "S <support@example.com>", "--owners", "me@mail.example"}, &again)
+	if bytes.Contains(again.Bytes(), []byte(cfg.Secret)) {
+		t.Fatal("two runs printed the same secret")
+	}
+}
+
+func TestInitRefusesALineBreakInAnAnswer(t *testing.T) {
+	err := initEnv([]string{"--domain", "example.com", "--alias", "S <support@example.com>\nALIASZERO_REQUIRE_DKIM=false", "--owners", "me@mail.example"}, io.Discard)
+	if err == nil {
+		t.Fatal("a line break could add a setting of its own")
+	}
+}
+
+func TestTheCommandsNeverMakeANewDatabase(t *testing.T) {
+	dir := t.TempDir()
+	env := writeEnv(t, dir)
+	err := manage("threads", []string{"--env", env}, io.Discard, quiet)
+	if !errors.Is(err, errNoDatabase) {
+		t.Fatalf("want a no-database error, got %v", err)
+	}
+	for _, f := range []string{"aliaszero.db", "aliaszero.key"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			t.Fatalf("%s was made", f)
+		}
+	}
+}
+
+func TestARelativeDatabasePathGetsAClearHint(t *testing.T) {
+	dir := t.TempDir()
+	env := writeEnv(t, dir, "ALIASZERO_DB_PATH=aliaszero.db")
+	err := manage("threads", []string{"--env", env}, io.Discard, quiet)
+	if err == nil || !strings.Contains(err.Error(), "ALIASZERO_DB_PATH=/var/lib/aliaszero/aliaszero.db") {
+		t.Fatalf("want a hint to set an absolute path, got %v", err)
+	}
+}
+
+func TestAMissingKeyIsNotReplacedWithANewOne(t *testing.T) {
+	dir := t.TempDir()
+	makeDB(t, dir)
+	os.Remove(filepath.Join(dir, "aliaszero.key"))
+	err := manage("threads", []string{"--env", writeEnv(t, dir)}, io.Discard, quiet)
+	if err == nil || !strings.Contains(err.Error(), "Restore it from your backup") {
+		t.Fatalf("want a restore message, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "aliaszero.key")); err == nil {
+		t.Fatal("a new key was made, which could never open the old database")
+	}
+}
+
+func TestThreadsRevokeAndReopen(t *testing.T) {
+	dir := t.TempDir()
+	makeDB(t, dir,
+		store.Thread{Token: "tok-one", Alias: "Example Support <support@example.com>", CustomerName: "Jane", CustomerAddr: "jane@customer.example"},
+		store.Thread{Token: "tok-two", Alias: "Example Support <support@example.com>", CustomerName: "Jane", CustomerAddr: "jane@customer.example"},
+	)
+	env := writeEnv(t, dir)
+
+	var out bytes.Buffer
+	if err := manage("threads", []string{"--env", env}, &out, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "jane@customer.example") || !strings.Contains(out.String(), "j***@customer.example") {
+		t.Fatalf("the customer address should be masked:\n%s", out.String())
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("want a header and two rows:\n%s", out.String())
+	}
+	id := strings.Fields(lines[1])[0]
+
+	out.Reset()
+	if err := manage("revoke", []string{"--env", env, id}, &out, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "closed "+id) {
+		t.Fatalf("revoke said: %s", out.String())
+	}
+	out.Reset()
+	manage("threads", []string{"--env", env}, &out, quiet)
+	if !strings.Contains(out.String(), id+"  revoked") {
+		t.Fatalf("the conversation should show as revoked:\n%s", out.String())
+	}
+	if err := manage("reopen", []string{"--env", env, id}, io.Discard, quiet); err != nil {
+		t.Fatal(err)
+	}
+
+	out.Reset()
+	if err := manage("revoke-customer", []string{"--env", env, "Jane@Customer.example"}, &out, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "closed 2 open conversation(s)") {
+		t.Fatalf("revoke-customer said: %s", out.String())
+	}
+
+	if err := manage("revoke", []string{"--env", env, "ffffff"}, io.Discard, quiet); err == nil || !strings.Contains(err.Error(), "aliaszero threads") {
+		t.Fatalf("an unknown id should point to aliaszero threads, got %v", err)
+	}
+	if err := manage("revoke", []string{"--env", env}, io.Discard, quiet); err == nil || !strings.Contains(err.Error(), "usage") {
+		t.Fatalf("a missing id should print usage, got %v", err)
+	}
+}
+
+type fakeDNS struct {
+	mx  []string
+	txt map[string][]string
+	err error
+}
+
+func (f fakeDNS) MX(context.Context, string) ([]string, error) { return f.mx, f.err }
+func (f fakeDNS) TXT(_ context.Context, name string) ([]string, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.txt[name], nil
+}
+
+func TestDoctorOnlyWarnsWhenDNSCannotBeReached(t *testing.T) {
+	dir := t.TempDir()
+	makeDB(t, dir)
+	var out bytes.Buffer
+	if doctor([]string{"--env", writeEnv(t, dir)}, &out, quiet, fakeDNS{err: errors.New("no network")}) {
+		t.Fatalf("DNS trouble should not fail the doctor:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "WARN could not look up MX") || !strings.Contains(out.String(), "ok   database opens") {
+		t.Fatalf("unexpected doctor output:\n%s", out.String())
+	}
+}
+
+func TestDoctorPassesAFinishedSetup(t *testing.T) {
+	dir := t.TempDir()
+	makeDB(t, dir)
+	dns := fakeDNS{
+		mx: []string{"route1.mx.cloudflare.net."},
+		txt: map[string][]string{
+			"_dmarc.example.com":     {"v=DMARC1; p=reject; rua=mailto:d@example.com"},
+			"_mta-sts.example.com":   {"v=STSv1; id=1"},
+			"_smtp._tls.example.com": {"v=TLSRPTv1; rua=mailto:t@example.com"},
+		},
+	}
+	var out bytes.Buffer
+	if doctor([]string{"--env", writeEnv(t, dir)}, &out, quiet, dns) || strings.Contains(out.String(), "\nWARN ") {
+		t.Fatalf("a finished setup should be all ok:\n%s", out.String())
+	}
+}
+
+func TestDoctorFailsOnAWorldReadableSettingsFile(t *testing.T) {
+	dir := t.TempDir()
+	env := writeEnv(t, dir)
+	os.Chmod(env, 0o644)
+	var out bytes.Buffer
+	if !doctor([]string{"--env", env}, &out, quiet, fakeDNS{err: errors.New("no network")}) {
+		t.Fatalf("a world-readable secret should fail:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "chmod 640") {
+		t.Fatalf("the fix should be named:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "no database at") {
+		t.Fatalf("a missing database on a new install is not a failure:\n%s", out.String())
+	}
+}
+
+func TestDoctorFailsOnBadSettings(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "env")
+	os.WriteFile(p, []byte("ALIASZERO_DOMAIN=example.com\n"), 0o640)
+	var out bytes.Buffer
+	if !doctor([]string{"--env", p}, &out, quiet, fakeDNS{}) || !strings.Contains(out.String(), "FAIL settings") {
+		t.Fatalf("missing settings should fail:\n%s", out.String())
+	}
+}

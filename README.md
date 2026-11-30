@@ -27,7 +27,7 @@ sudo useradd --system --home /var/lib/aliaszero --shell /usr/sbin/nologin aliasz
 sudo install -d -m 0750 -o root -g aliaszero /etc/aliaszero
 sudo install -m 0640 -o root -g aliaszero deploy/env.example /etc/aliaszero/env
 sudoedit /etc/aliaszero/env
-sudo sh -c 'set -a; . /etc/aliaszero/env; set +a; aliaszero check'
+sudo -u aliaszero aliaszero doctor
 sudo install -m 0644 deploy/aliaszero.service /etc/systemd/system/aliaszero.service
 sudo systemctl daemon-reload && sudo systemctl enable --now aliaszero
 ```
@@ -60,12 +60,17 @@ If the server is down, the Worker still forwards customer mail straight to `FALL
 
 ## First run
 
-`aliaszero check` loads the configuration and prints any problem by variable name. It exits 0 when the configuration is complete.
+`aliaszero doctor` reads `/etc/aliaszero/env` as plain `KEY=value` text, the way systemd does, and checks the settings, the file's permissions, the database key and the database. It then looks up your MX, DMARC, MTA-STS and TLS-RPT records. Settings problems are `FAIL` lines and exit 1. DNS results are only `WARN` lines, because they depend on outside servers and on steps you may not have done yet, and they never stop mail.
 
 ```
-set -a; . /etc/aliaszero/env; set +a
-aliaszero check
+sudo -u aliaszero aliaszero doctor
 curl -s http://127.0.0.1:8090/healthz
+```
+
+To start a settings file from scratch, `aliaszero init` prints one with a fresh shared secret:
+
+```
+aliaszero init --domain yourdomain --alias "Support <support@yourdomain>" --owners you@gmail.com > env
 ```
 
 Then send a test from a mailbox you control that is not one of your owner addresses, to `support@`. It should reach your inbox from "<test sender name> via <support name>". Reply to it from an owner mailbox. The test mailbox should get the answer from `support@`, in the same thread. [docs/SETUP.md](docs/SETUP.md) lists what to look for in the headers.
@@ -84,10 +89,20 @@ Logs carry the outcome, the token and sizes. They never contain an email address
 ## Command line
 
 ```
-aliaszero serve     run the server (what systemd starts)
-aliaszero check     load the configuration and report problems
-aliaszero version   print the version
+aliaszero init ...                 print a starting settings file
+aliaszero doctor                   check settings, key, database and DNS records
+aliaszero check                    show what the settings will do
+aliaszero threads                  list conversations, with customer addresses masked
+aliaszero revoke ID                close a conversation, so its reply address stops working
+aliaszero reopen ID                open it again
+aliaszero revoke-customer ADDRESS  close every open conversation with one customer
+aliaszero serve                    run the server (what systemd starts)
+aliaszero version                  print the version
 ```
+
+Commands that read settings take `--env FILE` (default `/etc/aliaszero/env`). Run them as the service user, `sudo -u aliaszero aliaszero threads`, so files stay owned by it. Variables set in the environment win over the file. The commands never make a new database: if they can't find the one the service uses, they say where they looked.
+
+There is no web dashboard on purpose. A dashboard would be one more login on the internet to protect. These commands run over SSH, which you already secure.
 
 Every setting is an environment variable. `deploy/env.example` lists them all with their defaults.
 

@@ -46,7 +46,7 @@ Follow [Install](../README.md#install). In `/etc/aliaszero/env`:
 
 To build one exact commit instead of the latest on the branch, run the installer with `ALIASZERO_COMMIT=<full 40-character commit id>`. It checks that the commit is on the branch.
 
-Then `aliaszero check`, start the service and `curl -s http://127.0.0.1:8090/healthz`. It answers `ok`.
+Then `sudo -u aliaszero aliaszero doctor`, start the service and `curl -s http://127.0.0.1:8090/healthz`. It answers `ok`.
 
 ## 3. Expose the endpoint
 

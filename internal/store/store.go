@@ -28,7 +28,7 @@ const (
 // Thread is one conversation between a customer and a support address.
 type Thread struct {
 	Token        string // the reply token, only known to the server
-	ID           string // short public id for the dashboard and the CLI
+	ID           string // short public id shown by aliaszero threads
 	Alias        string // the support address, as a full "Name <addr>" value
 	CustomerName string
 	CustomerAddr string

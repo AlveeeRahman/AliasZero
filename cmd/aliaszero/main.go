@@ -1,7 +1,13 @@
 // Command aliaszero runs the reply-as-support relay.
 //
-//	aliaszero serve     run the HTTP inbound endpoint
-//	aliaszero check     load the config and print what it would do
+//	aliaszero serve             run the HTTP inbound endpoint
+//	aliaszero check             load the config and print what it would do
+//	aliaszero doctor            check settings, key, database and DNS records
+//	aliaszero init              print a starting settings file
+//	aliaszero threads           list conversations
+//	aliaszero revoke ID         close a conversation
+//	aliaszero reopen ID         open it again
+//	aliaszero revoke-customer ADDRESS
 //	aliaszero version
 package main
 
@@ -10,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -26,17 +33,51 @@ import (
 
 var version = "dev"
 
+const usage = `usage: aliaszero COMMAND
+
+  init --domain D --alias A --owners O   print a starting settings file
+  doctor                                 check settings, key, database and DNS
+  check                                  show what the settings will do
+  threads                                list conversations
+  revoke ID                              close a conversation
+  reopen ID                              open a closed conversation again
+  revoke-customer ADDRESS                close every conversation with one customer
+  serve                                  run the relay
+  version
+
+Commands that read settings take --env FILE (default /etc/aliaszero/env).
+Run them as the service user: sudo -u aliaszero aliaszero doctor
+`
+
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: aliaszero serve | check | version")
+		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	switch os.Args[1] {
 	case "version":
 		fmt.Println(version)
+	case "init":
+		if err := initEnv(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	case "doctor":
+		if doctor(os.Args[2:], os.Stdout, log, netLookup{net.DefaultResolver}) {
+			os.Exit(1)
+		}
+	case "threads", "revoke", "reopen", "revoke-customer":
+		if err := manage(os.Args[1], os.Args[2:], os.Stdout, log); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "check":
-		cfg, err := config.Load(nil)
+		env, _, err := flags("check", os.Args[2:])
+		if err != nil {
+			os.Exit(2)
+		}
+		cfg, err := loadConfig(env)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -60,8 +101,11 @@ func main() {
 			log.Error("aliaszero stopped", "err", err)
 			os.Exit(1)
 		}
+	case "help", "-h", "--help":
+		fmt.Print(usage)
 	default:
 		fmt.Fprintln(os.Stderr, "unknown command", os.Args[1])
+		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
 }

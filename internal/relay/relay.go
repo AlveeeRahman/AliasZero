@@ -439,7 +439,7 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	}
 	if t.Status != store.StatusOpen {
 		r.log.Info("reply to a closed conversation refused", "thread", redact.Token(token))
-		return "", Rejected{"this conversation was closed in AliasZero, reopen it with aliaszero reopen or the dashboard to answer"}
+		return "", Rejected{"this conversation was closed in AliasZero, reopen it with aliaszero reopen to answer"}
 	}
 	// A reply the relay has seen before, for example a replayed or retried
 	// delivery, is not sent twice. With no Message-ID the hash of the whole

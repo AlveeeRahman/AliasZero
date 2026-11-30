@@ -1,0 +1,344 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/config"
+	"github.com/AlveeeRahman/AliasZero/internal/redact"
+	"github.com/AlveeeRahman/AliasZero/internal/seal"
+	"github.com/AlveeeRahman/AliasZero/internal/store"
+)
+
+// DefaultEnvFile is read when it exists. Variables set in the environment
+// win over the file.
+const DefaultEnvFile = "/etc/aliaszero/env"
+
+// loadConfig reads the settings from the environment, and from envFile when
+// it can be read.
+func loadConfig(envFile string) (config.Config, error) {
+	if envFile == "" {
+		return config.Load(nil)
+	}
+	file, err := config.ReadEnvFile(envFile)
+	if errors.Is(err, os.ErrNotExist) && envFile == DefaultEnvFile {
+		return config.Load(nil)
+	}
+	if err != nil {
+		return config.Config{}, err
+	}
+	return config.Load(config.WithFile(file))
+}
+
+// flags parses "--env FILE" and returns the remaining arguments.
+func flags(name string, args []string) (string, []string, error) {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	env := fs.String("env", DefaultEnvFile, "settings file, read as KEY=value lines")
+	if err := fs.Parse(args); err != nil {
+		return "", nil, err
+	}
+	return *env, fs.Args(), nil
+}
+
+// openStore opens the database the service already made. It never makes a
+// new database or key: a typo in the path, or running from the wrong
+// directory, would otherwise start an empty database that the service never
+// reads. As root it refuses when the database belongs to another user, because
+// SQLite would leave root-owned files next to it that the service then cannot
+// write.
+func openStore(cfg config.Config, log *slog.Logger) (*store.Store, error) {
+	fi, err := os.Stat(cfg.DBPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			hint := "the service makes it on first start"
+			if !filepath.IsAbs(cfg.DBPath) {
+				hint = "the path is relative to this directory. Set ALIASZERO_DB_PATH=/var/lib/aliaszero/aliaszero.db in the settings file"
+			}
+			return nil, fmt.Errorf("no database at %s yet, %s: %w", cfg.DBPath, hint, errNoDatabase)
+		}
+		return nil, err
+	}
+	if os.Geteuid() == 0 {
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Uid != 0 {
+			return nil, errors.New("run this as the service user, for example: sudo -u aliaszero aliaszero " + strings.Join(os.Args[1:], " "))
+		}
+	}
+	if cfg.DataKey == "" {
+		if _, err := os.Stat(cfg.DataKeyFile); err != nil {
+			return nil, fmt.Errorf("database key %s: %w. Restore it from your backup, without it the database cannot be read", cfg.DataKeyFile, err)
+		}
+	}
+	key, err := dataKey(cfg, log)
+	if err != nil {
+		return nil, err
+	}
+	sl, err := seal.New(key)
+	if err != nil {
+		return nil, err
+	}
+	return store.Open(cfg.DBPath, sl)
+}
+
+var errNoDatabase = errors.New("no database")
+
+// manage runs the commands that read or change conversations.
+func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
+	env, rest, err := flags(cmd, args)
+	if err != nil {
+		return err
+	}
+	cfg, err := loadConfig(env)
+	if err != nil {
+		return err
+	}
+	st, err := openStore(cfg, log)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	ctx := context.Background()
+
+	switch cmd {
+	case "threads":
+		list, err := st.List(ctx, 200)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(out, "no conversations yet")
+			return nil
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tSTATUS\tCUSTOMER\tSUPPORT ADDRESS\tMESSAGES\tLAST MESSAGE")
+		for _, t := range list {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\n", shortID(t.ID), t.Status, redact.Email(t.CustomerAddr), t.Alias, t.Messages, t.UpdatedAt.Local().Format("2006-01-02 15:04"))
+		}
+		return tw.Flush()
+	case "revoke", "reopen":
+		if len(rest) != 1 {
+			return fmt.Errorf("usage: aliaszero %s <conversation id from aliaszero threads>", cmd)
+		}
+		status := store.StatusRevoked
+		if cmd == "reopen" {
+			status = store.StatusOpen
+		}
+		t, err := st.SetStatus(ctx, rest[0], status)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return fmt.Errorf("no conversation starts with %s, see aliaszero threads", rest[0])
+		case errors.Is(err, store.ErrAmbiguous):
+			return fmt.Errorf("more than one conversation starts with %s, give more characters", rest[0])
+		case err != nil:
+			return err
+		}
+		if status == store.StatusRevoked {
+			fmt.Fprintf(out, "closed %s with %s. Its reply address no longer works, and new mail from them starts a fresh conversation.\n", shortID(t.ID), redact.Email(t.CustomerAddr))
+		} else {
+			fmt.Fprintf(out, "reopened %s with %s. Replies work again.\n", shortID(t.ID), redact.Email(t.CustomerAddr))
+		}
+		return nil
+	case "revoke-customer":
+		if len(rest) != 1 || !strings.Contains(rest[0], "@") {
+			return errors.New("usage: aliaszero revoke-customer <customer address>")
+		}
+		n, err := st.RevokeCustomer(ctx, rest[0])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "closed %d open conversation(s) with %s\n", n, redact.Email(rest[0]))
+		return nil
+	}
+	return fmt.Errorf("unknown command %s", cmd)
+}
+
+func shortID(id string) string {
+	if len(id) > 10 {
+		return id[:10]
+	}
+	return id
+}
+
+// doctor checks the settings, the key and the database, then looks up the
+// domain's mail records. Problems with the first three fail. The DNS lookups
+// only warn, because they depend on outside servers and on setup steps that
+// may not be done yet.
+func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (failed bool) {
+	say := func(level, msg string, a ...any) {
+		fmt.Fprintf(out, "%-4s %s\n", level, fmt.Sprintf(msg, a...))
+		if level == "FAIL" {
+			failed = true
+		}
+	}
+	env, _, err := flags("doctor", args)
+	if err != nil {
+		say("FAIL", "%v", err)
+		return
+	}
+	cfg, err := loadConfig(env)
+	if err != nil {
+		say("FAIL", "settings: %v", err)
+		return
+	}
+	say("ok", "settings load, %d support address(es), %d owner mailbox(es)", len(cfg.Aliases), len(cfg.Owners))
+	if !cfg.RequireDKIM {
+		say("WARN", "ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
+	}
+	if len(cfg.Secret) < 32 {
+		say("FAIL", "ALIASZERO_SECRET is shorter than 32 characters, the Worker refuses it")
+	}
+	if fi, err := os.Stat(env); err == nil && fi.Mode().Perm()&0o007 != 0 {
+		say("FAIL", "%s can be read by every user (mode %v), run: chmod 640 %s", env, fi.Mode().Perm(), env)
+	}
+	st, err := openStore(cfg, log)
+	if errors.Is(err, errNoDatabase) && filepath.IsAbs(cfg.DBPath) {
+		say("ok", "no database at %s yet, the service makes it and its key on first start", cfg.DBPath)
+	} else if err != nil {
+		say("FAIL", "database: %v", err)
+	} else {
+		list, err := st.List(context.Background(), 1)
+		st.Close()
+		if err != nil {
+			say("FAIL", "database: %v", err)
+		} else {
+			say("ok", "database opens with its key (%s)", plural(len(list) > 0, "has conversations", "empty so far"))
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	mx, err := lookup.MX(ctx, cfg.Domain)
+	switch {
+	case err != nil:
+		say("WARN", "could not look up MX for %s: %v", cfg.Domain, err)
+	case !anySuffix(mx, ".mx.cloudflare.net."):
+		say("WARN", "MX for %s does not point to Cloudflare Email Routing, so mail will not reach the Worker", cfg.Domain)
+	default:
+		say("ok", "MX for %s points to Cloudflare Email Routing", cfg.Domain)
+	}
+	if p, err := txtStarting(ctx, lookup, "_dmarc."+cfg.Domain, "v=DMARC1"); err != nil || p == "" {
+		say("WARN", "no DMARC record at _dmarc.%s, add one with p=none first, see docs/SETUP.md", cfg.Domain)
+	} else if !strings.Contains(strings.ReplaceAll(p, " ", ""), "p=reject") {
+		say("WARN", "DMARC for %s is not p=reject yet. Once reports pass, tighten it so nobody else can send as your domain", cfg.Domain)
+	} else {
+		say("ok", "DMARC for %s is p=reject", cfg.Domain)
+	}
+	if p, _ := txtStarting(ctx, lookup, "_mta-sts."+cfg.Domain, "v=STSv1"); p == "" {
+		say("WARN", "no MTA-STS record, senders may fall back to plain SMTP, see docs/ENCRYPTION.md")
+	} else {
+		say("ok", "MTA-STS record found")
+	}
+	if p, _ := txtStarting(ctx, lookup, "_smtp._tls."+cfg.Domain, "v=TLSRPTv1"); p == "" {
+		say("WARN", "no TLS-RPT record at _smtp._tls.%s, you will not hear about TLS failures", cfg.Domain)
+	} else {
+		say("ok", "TLS-RPT record found")
+	}
+	if failed {
+		fmt.Fprintln(out, "Fix the FAIL lines before starting the service. WARN lines do not stop mail.")
+	} else {
+		fmt.Fprintln(out, "No blocking problems. WARN lines do not stop mail.")
+	}
+	return failed
+}
+
+type dnsLookup interface {
+	MX(ctx context.Context, name string) ([]string, error)
+	TXT(ctx context.Context, name string) ([]string, error)
+}
+
+type netLookup struct{ r *net.Resolver }
+
+func (n netLookup) MX(ctx context.Context, name string) ([]string, error) {
+	mx, err := n.r.LookupMX(ctx, name)
+	var hosts []string
+	for _, m := range mx {
+		hosts = append(hosts, strings.ToLower(m.Host))
+	}
+	return hosts, err
+}
+
+func (n netLookup) TXT(ctx context.Context, name string) ([]string, error) {
+	return n.r.LookupTXT(ctx, name)
+}
+
+func txtStarting(ctx context.Context, l dnsLookup, name, prefix string) (string, error) {
+	recs, err := l.TXT(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	for _, r := range recs {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(r)), strings.ToLower(prefix)) {
+			return r, nil
+		}
+	}
+	return "", nil
+}
+
+func anySuffix(hosts []string, suffix string) bool {
+	for _, h := range hosts {
+		if strings.HasSuffix(h, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func plural(ok bool, yes, no string) string {
+	if ok {
+		return yes
+	}
+	return no
+}
+
+// initEnv prints a starting settings file with a fresh shared secret, filled
+// in from the answers given as flags. It never writes a file itself.
+func initEnv(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	domain := fs.String("domain", "", "your domain, for example buildforpeople.dev")
+	alias := fs.String("alias", "", `the support address as customers see it, for example "BuildForPeople Support <support@buildforpeople.dev>"`)
+	owners := fs.String("owners", "", "the mailboxes you reply from, separated by commas")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *domain == "" || *alias == "" || *owners == "" {
+		return errors.New(`usage: aliaszero init --domain yourdomain --alias "Support <support@yourdomain>" --owners you@gmail.com,you@proton.me > env`)
+	}
+	for _, v := range []string{*domain, *alias, *owners} {
+		if strings.ContainsAny(v, "\r\n") {
+			return errors.New("values cannot contain line breaks")
+		}
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, `# AliasZero settings. Save as /etc/aliaszero/env, owner root:aliaszero, mode 0640.
+# Give the same ALIASZERO_SECRET to the Email Worker:
+#   npx wrangler secret put ALIASZERO_SECRET
+ALIASZERO_SECRET=%s
+ALIASZERO_DOMAIN=%s
+ALIASZERO_ALIASES=%s
+ALIASZERO_OWNERS=%s
+# Outgoing SMTP. For Resend: smtp.resend.com, 465, resend, and an API key.
+ALIASZERO_SMTP_HOST=smtp.resend.com
+ALIASZERO_SMTP_PORT=465
+ALIASZERO_SMTP_USERNAME=resend
+ALIASZERO_SMTP_PASSWORD=
+ALIASZERO_DB_PATH=/var/lib/aliaszero/aliaszero.db
+# Everything else has a safe default. deploy/env.example lists them all.
+# Then run: aliaszero doctor
+`, hex.EncodeToString(b), *domain, *alias, *owners)
+	return nil
+}

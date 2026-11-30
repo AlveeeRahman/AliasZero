@@ -21,7 +21,7 @@ func Email(addr string) string {
 }
 
 // Token shows the first four characters of a reply token, enough to match a
-// log line with the dashboard and far too few to use.
+// log line with aliaszero threads and far too few to use.
 func Token(token string) string {
 	if len(token) <= 4 {
 		return "****"
