@@ -128,7 +128,7 @@ func TestCustomerMailIsForwardedWithAReplyAddress(t *testing.T) {
 		t.Fatalf("envelope %s -> %s", s.from, s.rcpt)
 	}
 	m := header(t, s.raw)
-	if !strings.Contains(m.Header.Get("From"), "Jane Doe via BuildForPeople Support") || !strings.Contains(m.Header.Get("From"), "<support@buildforpeople.dev>") {
+	if !strings.Contains(m.Header.Get("From"), "Jane Doe (jane@customer.example) via BuildForPeople Support") || !strings.Contains(m.Header.Get("From"), "<support@buildforpeople.dev>") {
 		t.Fatalf("From %q", m.Header.Get("From"))
 	}
 	if !replyAddr.MatchString(m.Header.Get("Reply-To")) {

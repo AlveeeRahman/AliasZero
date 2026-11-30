@@ -105,6 +105,7 @@ func serve(log *slog.Logger) error {
 		Domain: cfg.Domain, Aliases: cfg.Aliases, Owners: cfg.Owners, ForwardTo: cfg.ForwardTo,
 		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
+		PlainSender: !cfg.SenderNotice,
 	}, st, smtpout.Relay{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword}, log)
 
 	srv := &http.Server{

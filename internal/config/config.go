@@ -38,6 +38,9 @@ type Config struct {
 	// DailySendLimit caps everything the relay sends in 24 hours. 0 turns
 	// the cap off.
 	DailySendLimit int
+	// SenderNotice shows the customer's real address, and an Unverified
+	// label when Cloudflare's DMARC check failed, in the forward's From name.
+	SenderNotice bool
 
 	SMTPHost, SMTPPort, SMTPUsername, SMTPPassword string
 }
@@ -146,6 +149,13 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, errors.New("ALIASZERO_DAILY_SEND_LIMIT must be a whole number, 0 turns it off"))
 	} else {
 		c.DailySendLimit = n
+	}
+	switch v := strings.ToLower(get("ALIASZERO_SENDER_NOTICE", "on")); v {
+	case "on", "true", "1", "yes":
+		c.SenderNotice = true
+	case "off", "false", "0", "no":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SENDER_NOTICE must be on or off"))
 	}
 	switch v := get("ALIASZERO_REQUIRE_DKIM", "true"); v {
 	case "true", "1", "yes":

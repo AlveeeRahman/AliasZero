@@ -71,6 +71,9 @@ type Config struct {
 	// DailySendLimit caps all messages the relay sends in 24 hours, as a
 	// brake on abuse and on provider bills. Zero means no cap.
 	DailySendLimit int
+	// PlainSender turns off the sender notice: the forward's From then shows
+	// only the customer's name, as before. See senderName.
+	PlainSender bool
 }
 
 // Relay handles inbound mail.
@@ -245,7 +248,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 	// owner's mail app threads it, and the owner's reply refers to ids the
 	// customer knows.
 	out := Outgoing{
-		From:       &mail.Address{Name: DisplayName(from) + " via " + aliasName(alias), Address: alias.Address},
+		From:       &mail.Address{Name: r.senderName(from, customer, msg) + " via " + aliasName(alias), Address: alias.Address},
 		To:         &mail.Address{Address: r.cfg.ForwardTo},
 		ReplyTo:    &mail.Address{Name: DisplayName(customer), Address: r.replyAddress(token)},
 		Subject:    msg.Header.Get("Subject"),
@@ -264,6 +267,58 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 	r.sent(ctx)
 	r.log.Info("forwarded", "thread", redact.Token(token), "alias", alias.Address)
 	return Forwarded, nil
+}
+
+// senderName is the name the owner sees on a forwarded message. A display
+// name can say anything, so it shows the real address too, and the reply
+// address when it differs. When Cloudflare's own check says the sender's
+// domain did not pass DMARC, it starts with "Unverified:". This only warns:
+// the mail is still forwarded.
+func (r *Relay) senderName(from, customer *mail.Address, msg *Message) string {
+	if r.cfg.PlainSender {
+		return DisplayName(from)
+	}
+	name := DisplayName(from)
+	if !strings.EqualFold(name, from.Address) {
+		name += " (" + from.Address + ")"
+	}
+	if !strings.EqualFold(customer.Address, from.Address) {
+		name += ", replies go to " + customer.Address
+	}
+	if dmarcFailed(msg) {
+		name = "Unverified: " + name
+	}
+	return name
+}
+
+// cloudflareAuthServ is the authserv-id Cloudflare Email Routing puts on the
+// Authentication-Results header it adds.
+const cloudflareAuthServ = "mx.cloudflare.net"
+
+// dmarcFailed reads the topmost Authentication-Results header, which is the
+// one the receiving server added last. Lower ones may come from the sender
+// and are not trusted. It reports true only when that header is Cloudflare's
+// and gives a DMARC result other than pass. A missing header, another
+// server's header or no DMARC result reports false, so nothing is labelled.
+func dmarcFailed(msg *Message) bool {
+	vals := msg.Header.Values("Authentication-Results")
+	if len(vals) == 0 {
+		return false
+	}
+	parts := strings.Split(strings.ToLower(vals[0]), ";")
+	id := strings.Fields(parts[0])
+	if len(id) == 0 || id[0] != cloudflareAuthServ {
+		return false
+	}
+	for _, p := range parts[1:] {
+		p = strings.TrimSpace(p)
+		if v, ok := strings.CutPrefix(p, "dmarc="); ok {
+			if f := strings.FieldsFunc(v, func(c rune) bool { return c == ' ' || c == '\t' || c == '(' }); len(f) > 0 {
+				return f[0] != "pass"
+			}
+		}
+	}
+	return false
 }
 
 func aliasName(a *mail.Address) string {
