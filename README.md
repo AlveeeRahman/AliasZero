@@ -187,12 +187,11 @@ The defences are mapped to MITRE ATT&CK and D3FEND (email spoofing, impersonatio
 
 The [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/AliasZero) grades how safely a project is built and kept. It runs on every push to `main`, and the badge at the top shows the latest score.
 
-The first public score was 6.7 out of 10. Dangerous workflows, token permissions, pinned dependencies, binary artifacts, fuzzing, vulnerabilities, dependency updates, licence and security policy all scored 10. The checks still at 0 need a project history or a setting rather than code:
+The first public score was 6.7 out of 10, and it is 7.3 now. Dangerous workflows, token permissions, pinned dependencies, binary artifacts, fuzzing, vulnerabilities, dependency updates, licence, security policy and signed releases score 10. Branch protection scores 3 from the ruleset on `main`, which blocks force pushes and deleting the branch. The checks still at 0 need a project history rather than code:
 
 - **Maintained:** scored only after the repository is 90 days old.
 - **Code review** and **CI tests:** counted on reviewed pull requests, so they rise as changes go through pull requests.
-- **Branch protection:** a ruleset on `main`.
-- **Signed releases:** scored once the first release is tagged.
+- **CII best practices:** scored once the project holds an OpenSSF Best Practices badge.
 
 ## Works with your stack
 
@@ -321,7 +320,7 @@ No message bodies or subjects are stored. Quiet conversations are deleted once a
 
 ## Beta status and limits
 
-AliasZero is in beta. The relay, the Worker and every client pass the checks in `scripts/ci.sh`, but they have not yet run for many sites. Until the first tagged release, install from `main` and test on one address before you move `support@`.
+AliasZero is in beta. The relay, the Worker and every client pass the checks in `scripts/ci.sh`, but they have not yet run for many sites. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) and test on one address before you move `support@`.
 
 What this version does not do yet:
 
