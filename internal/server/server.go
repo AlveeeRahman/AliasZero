@@ -14,8 +14,10 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 )
 
@@ -31,12 +33,57 @@ type Handler interface {
 	Handle(ctx context.Context, rcpt string, raw []byte) (relay.Result, error)
 }
 
+// MaxUnverified is how many request bodies may be read at once before their
+// signature has been checked. The signature covers the body, so the body has
+// to be read first. This stops a flood of large unsigned posts from using up
+// memory.
+const MaxUnverified = 8
+
+// maxSeen bounds the replay cache. Signatures older than the skew window
+// are dropped, so this only fills under a flood of valid signed requests.
+const maxSeen = 20000
+
 // Server serves /inbound and /healthz.
 type Server struct {
 	Secret []byte
 	Relay  Handler
 	Log    *slog.Logger
 	Now    func() time.Time
+
+	once  sync.Once
+	slots chan struct{}
+	mu    sync.Mutex
+	seen  map[string]time.Time
+}
+
+func (s *Server) init() {
+	s.once.Do(func() {
+		s.slots = make(chan struct{}, MaxUnverified)
+		s.seen = make(map[string]time.Time)
+	})
+}
+
+// firstUse records a signature and reports whether it is new. A signed
+// request can only be replayed inside the skew window, so remembering
+// signatures for twice that window stops every replay.
+func (s *Server) firstUse(sig string, now time.Time) (fresh, full bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.seen[sig]; ok {
+		return false, false
+	}
+	if len(s.seen) >= maxSeen {
+		for k, t := range s.seen {
+			if now.Sub(t) > 2*MaxSkew {
+				delete(s.seen, k)
+			}
+		}
+		if len(s.seen) >= maxSeen {
+			return false, true
+		}
+	}
+	s.seen[sig] = now
+	return true, false
 }
 
 // Sign is the signature the Worker sends: HMAC-SHA256 over the timestamp,
@@ -63,6 +110,7 @@ func (s *Server) reply(w http.ResponseWriter, code int, v map[string]string) {
 }
 
 func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
+	s.init()
 	now := time.Now
 	if s.Now != nil {
 		now = s.Now
@@ -77,14 +125,43 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "stale request"})
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxMessage+1))
+	got := r.Header.Get("X-AliasZero-Signature")
+	if len(got) != 64 {
+		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
+		return
+	}
+	if r.ContentLength > MaxMessage {
+		s.reply(w, http.StatusRequestEntityTooLarge, map[string]string{"reject": "message too large"})
+		return
+	}
+	select {
+	case s.slots <- struct{}{}:
+	default:
+		w.Header().Set("Retry-After", "30")
+		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxMessage))
+	<-s.slots
 	if err != nil {
 		s.reply(w, http.StatusRequestEntityTooLarge, map[string]string{"reject": "message too large"})
 		return
 	}
 	want := Sign(s.Secret, ts, from, to, body)
-	if !hmac.Equal([]byte(want), []byte(r.Header.Get("X-AliasZero-Signature"))) {
+	if !hmac.Equal([]byte(want), []byte(got)) {
 		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
+		return
+	}
+	fresh, full := s.firstUse(got, now())
+	if full {
+		w.Header().Set("Retry-After", "60")
+		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
+		return
+	}
+	if !fresh {
+		// The same signed request again. The first one was already handled,
+		// so answer as if it worked and do nothing.
+		s.reply(w, http.StatusOK, map[string]string{"status": "duplicate"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
@@ -94,8 +171,11 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.As(err, &rej):
 		s.reply(w, http.StatusUnprocessableEntity, map[string]string{"reject": rej.Reason})
+	case errors.Is(err, relay.ErrQuota):
+		w.Header().Set("Retry-After", "3600")
+		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "sending limit reached"})
 	case err != nil:
-		s.Log.Error("inbound failed", "to", to, "err", err)
+		s.Log.Error("inbound failed", "to", redact.Email(to), "err", redact.Err(err))
 		s.reply(w, http.StatusBadGateway, map[string]string{"error": "temporary failure"})
 	default:
 		s.reply(w, http.StatusOK, map[string]string{"status": string(res)})

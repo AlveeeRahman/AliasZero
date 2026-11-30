@@ -18,6 +18,7 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
+	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
@@ -45,6 +46,15 @@ func main() {
 		}
 		fmt.Printf("owners allowed to reply: %v (DKIM check %v)\n", cfg.Owners, cfg.RequireDKIM)
 		fmt.Printf("outgoing SMTP: %s:%s, conversations kept %v after the last message\n", cfg.SMTPHost, cfg.SMTPPort, cfg.Keep)
+		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d sent per day (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit)
+		if cfg.DataKey != "" {
+			fmt.Println("database key: from ALIASZERO_DATA_KEY")
+		} else {
+			fmt.Printf("database key: %s (made on first start if missing, back it up)\n", cfg.DataKeyFile)
+		}
+		if !cfg.RequireDKIM {
+			fmt.Println("WARNING: ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
+		}
 	case "serve":
 		if err := serve(log); err != nil {
 			log.Error("aliaszero stopped", "err", err)
@@ -56,12 +66,36 @@ func main() {
 	}
 }
 
+// dataKey returns the database key from the environment, or from the key
+// file, making the file on first start.
+func dataKey(cfg config.Config, log *slog.Logger) ([]byte, error) {
+	if cfg.DataKey != "" {
+		return seal.ParseKey(cfg.DataKey)
+	}
+	key, created, err := seal.LoadOrCreateKeyFile(cfg.DataKeyFile)
+	if err != nil {
+		return nil, fmt.Errorf("database key %s: %w", cfg.DataKeyFile, err)
+	}
+	if created {
+		log.Warn("made a new database key, back it up, without it the database cannot be read", "file", cfg.DataKeyFile)
+	}
+	return key, nil
+}
+
 func serve(log *slog.Logger) error {
 	cfg, err := config.Load(nil)
 	if err != nil {
 		return err
 	}
-	st, err := store.Open(cfg.DBPath)
+	key, err := dataKey(cfg, log)
+	if err != nil {
+		return err
+	}
+	sl, err := seal.New(key)
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(cfg.DBPath, sl)
 	if err != nil {
 		return err
 	}
@@ -70,6 +104,7 @@ func serve(log *slog.Logger) error {
 	rl := relay.New(relay.Config{
 		Domain: cfg.Domain, Aliases: cfg.Aliases, Owners: cfg.Owners, ForwardTo: cfg.ForwardTo,
 		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM,
+		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 	}, st, smtpout.Relay{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword}, log)
 
 	srv := &http.Server{

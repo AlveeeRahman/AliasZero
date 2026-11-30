@@ -11,3 +11,6 @@ compatibility_date = "2026-11-01"
 ALIASZERO_URL = "https://buildforpeople.dev/aliaszero/inbound"
 FALLBACK_TO = "you@proton.me"
 REPLY_PREFIX = "reply+"
+# "forward" sends customer mail to FALLBACK_TO when the relay is down, marked
+# with an X-AliasZero-Fallback header. "off" refuses it so nothing skips the relay.
+ALIASZERO_FALLBACK = "forward"

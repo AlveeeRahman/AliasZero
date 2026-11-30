@@ -85,3 +85,63 @@ func TestSignatureVectorSharedWithTheWorker(t *testing.T) {
 		t.Fatalf("signature %s, vector %s", got, v["signature"])
 	}
 }
+
+func TestAReplayedSignedRequestIsHandledOnce(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	good := func(ts, body string) string {
+		return Sign(secret, ts, "jane@customer.example", "support@buildforpeople.dev", []byte(body))
+	}
+	now := time.Unix(1_800_000_000, 0)
+	fr := &fakeRelay{}
+	s := &Server{Secret: secret, Relay: fr, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	for i := 0; i < 3; i++ {
+		res := post(t, s, now, good, "From: a@b.example\r\n\r\nhi")
+		if res.StatusCode != 200 {
+			t.Fatalf("try %d: status %d", i, res.StatusCode)
+		}
+	}
+	if fr.calls != 1 {
+		t.Fatalf("relay ran %d times for one signed request, want 1", fr.calls)
+	}
+}
+
+func TestTheDailyLimitAsksTheWorkerToTryLater(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	good := func(ts, body string) string {
+		return Sign(secret, ts, "jane@customer.example", "support@buildforpeople.dev", []byte(body))
+	}
+	now := time.Unix(1_800_000_000, 0)
+	s := &Server{Secret: secret, Relay: &fakeRelay{err: relay.ErrQuota}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	res := post(t, s, now, good, "From: a@b.example\r\n\r\nhi")
+	if res.StatusCode != 503 || res.Header.Get("Retry-After") == "" {
+		t.Fatalf("status %d retry-after %q, want 503 with Retry-After", res.StatusCode, res.Header.Get("Retry-After"))
+	}
+}
+
+func TestOversizeAndMalformedRequestsAreRefusedBeforeTheBodyIsRead(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	fr := &fakeRelay{}
+	s := &Server{Secret: []byte("0123456789abcdef0123456789abcdef"), Relay: fr, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	tsv := strconv.FormatInt(now.Unix(), 10)
+
+	req := httptest.NewRequest("POST", "/inbound", strings.NewReader("x"))
+	req.ContentLength = MaxMessage + 1
+	req.Header.Set("X-AliasZero-Timestamp", tsv)
+	req.Header.Set("X-AliasZero-To", "support@buildforpeople.dev")
+	req.Header.Set("X-AliasZero-Signature", strings.Repeat("a", 64))
+	w := httptest.NewRecorder()
+	s.Routes().ServeHTTP(w, req)
+	if w.Code != 413 {
+		t.Fatalf("oversize: status %d, want 413", w.Code)
+	}
+
+	req = httptest.NewRequest("POST", "/inbound", strings.NewReader("x"))
+	req.Header.Set("X-AliasZero-Timestamp", tsv)
+	req.Header.Set("X-AliasZero-To", "support@buildforpeople.dev")
+	req.Header.Set("X-AliasZero-Signature", "short")
+	w = httptest.NewRecorder()
+	s.Routes().ServeHTTP(w, req)
+	if w.Code != 401 || fr.calls != 0 {
+		t.Fatalf("short signature: status %d calls %d", w.Code, fr.calls)
+	}
+}
