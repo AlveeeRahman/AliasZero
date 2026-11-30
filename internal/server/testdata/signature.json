@@ -1,0 +1,8 @@
+{
+  "body": "From: jane@customer.example\r\nSubject: hi\r\n\r\nhello\r\n",
+  "from": "jane@customer.example",
+  "secret": "0123456789abcdef0123456789abcdef",
+  "signature": "e88ad1001eee02f70151631ebba611e904e2603ae59ab13c995dd57b430e4cac",
+  "to": "support@buildforpeople.dev",
+  "ts": "1800000000"
+}

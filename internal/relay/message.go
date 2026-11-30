@@ -1,0 +1,191 @@
+package relay
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"mime"
+	"net/mail"
+	"net/textproto"
+	"strings"
+	"time"
+)
+
+// Message is a raw email split into its top-level header and its body. The
+// body is kept byte for byte, so multipart structure and attachments pass
+// through untouched. Only the top-level header is ever rewritten.
+type Message struct {
+	Header textproto.MIMEHeader
+	Body   []byte
+}
+
+// ErrNoHeader means the input had no header block.
+var ErrNoHeader = errors.New("message has no header")
+
+// Parse splits a raw RFC 5322 message.
+func Parse(raw []byte) (*Message, error) {
+	end, sep := headerEnd(raw)
+	if end < 0 {
+		return nil, ErrNoHeader
+	}
+	r := textproto.NewReader(bufio.NewReader(bytes.NewReader(raw[:end+sep])))
+	h, err := r.ReadMIMEHeader()
+	if err != nil && len(h) == 0 {
+		return nil, fmt.Errorf("read header: %w", err)
+	}
+	return &Message{Header: h, Body: raw[end+sep:]}, nil
+}
+
+func headerEnd(raw []byte) (int, int) {
+	crlf := bytes.Index(raw, []byte("\r\n\r\n"))
+	lf := bytes.Index(raw, []byte("\n\n"))
+	switch {
+	case crlf >= 0 && (lf < 0 || crlf <= lf):
+		return crlf, 4
+	case lf >= 0:
+		return lf, 2
+	}
+	return -1, 0
+}
+
+// MessageIDs returns the ids in a Message-ID, In-Reply-To or References value,
+// each with its angle brackets.
+func MessageIDs(v string) []string {
+	var ids []string
+	for {
+		i := strings.IndexByte(v, '<')
+		if i < 0 {
+			return ids
+		}
+		j := strings.IndexByte(v[i:], '>')
+		if j < 0 {
+			return ids
+		}
+		id := v[i : i+j+1]
+		if len(id) > 2 && !strings.ContainsAny(id, " \t") {
+			ids = append(ids, id)
+		}
+		v = v[i+j+1:]
+	}
+}
+
+// NewMessageID makes an id under domain.
+func NewMessageID(domain string) string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return "<" + hex.EncodeToString(b) + "@" + domain + ">"
+}
+
+// contentHeaders are the only top-level headers copied from an incoming
+// message into one we send. Everything else, including Received, DKIM and
+// the sender's own addresses, is dropped.
+var contentHeaders = []string{"Mime-Version", "Content-Type", "Content-Transfer-Encoding", "Content-Language"}
+
+// Outgoing is the header of a message we send. Body comes from the message
+// being relayed.
+type Outgoing struct {
+	From       *mail.Address
+	To         *mail.Address
+	ReplyTo    *mail.Address
+	Subject    string // as found in the source header, possibly RFC 2047 encoded
+	Date       time.Time
+	MessageID  string
+	InReplyTo  string
+	References []string
+	Extra      [][2]string // extra headers, such as X-AliasZero-From
+}
+
+// Build writes the outgoing message: our header, then the content headers
+// and body of src.
+func (o Outgoing) Build(src *Message) []byte {
+	var b bytes.Buffer
+	put := func(k, v string) {
+		if v == "" {
+			return
+		}
+		b.WriteString(fold(k + ": " + clean(v)))
+		b.WriteString("\r\n")
+	}
+	put("From", formatAddress(o.From))
+	put("To", formatAddress(o.To))
+	if o.ReplyTo != nil {
+		put("Reply-To", formatAddress(o.ReplyTo))
+	}
+	put("Subject", o.Subject)
+	put("Date", o.Date.Format(time.RFC1123Z))
+	put("Message-ID", o.MessageID)
+	put("In-Reply-To", o.InReplyTo)
+	put("References", strings.Join(o.References, " "))
+	for _, kv := range o.Extra {
+		put(kv[0], kv[1])
+	}
+	copied := false
+	for _, k := range contentHeaders {
+		for _, v := range src.Header.Values(k) {
+			put(k, v)
+			copied = true
+		}
+	}
+	if !copied {
+		put("Mime-Version", "1.0")
+		put("Content-Type", "text/plain; charset=utf-8")
+	}
+	b.WriteString("\r\n")
+	b.Write(src.Body)
+	return b.Bytes()
+}
+
+// formatAddress encodes a non-ASCII display name, unlike mail.Address.String
+// it keeps plain ASCII names unquoted when they are safe.
+func formatAddress(a *mail.Address) string {
+	if a == nil {
+		return ""
+	}
+	if a.Name == "" {
+		return "<" + a.Address + ">"
+	}
+	return a.String()
+}
+
+// clean removes line breaks so a value cannot start a new header.
+func clean(v string) string {
+	return strings.NewReplacer("\r", " ", "\n", " ").Replace(v)
+}
+
+// fold breaks a header line at spaces so no line passes 78 characters where
+// it can be helped. RFC 5322 allows 998, so a long word is left whole.
+func fold(line string) string {
+	if len(line) <= 78 {
+		return line
+	}
+	var b strings.Builder
+	n := 0
+	for i, w := range strings.Split(line, " ") {
+		if i > 0 {
+			if n+1+len(w) > 78 {
+				b.WriteString("\r\n ")
+				n = 1
+			} else {
+				b.WriteByte(' ')
+				n++
+			}
+		}
+		b.WriteString(w)
+		n += len(w)
+	}
+	return b.String()
+}
+
+// DisplayName decodes an RFC 2047 name for showing in another header.
+func DisplayName(a *mail.Address) string {
+	if a.Name == "" {
+		return a.Address
+	}
+	if dec, err := new(mime.WordDecoder).DecodeHeader(a.Name); err == nil {
+		return dec
+	}
+	return a.Name
+}

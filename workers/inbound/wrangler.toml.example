@@ -1,0 +1,13 @@
+# Copy to wrangler.toml, then:
+#   npx wrangler deploy
+#   npx wrangler secret put ALIASZERO_SECRET
+# Or paste worker.js into a new Worker in the Cloudflare dashboard and set the
+# same variables under Settings > Variables and Secrets.
+name = "aliaszero-inbound"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+ALIASZERO_URL = "https://buildforpeople.dev/aliaszero/inbound"
+FALLBACK_TO = "you@proton.me"
+REPLY_PREFIX = "reply+"

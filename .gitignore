@@ -1,0 +1,7 @@
+/aliaszero
+*.db
+*.db-wal
+*.db-shm
+wrangler.toml
+.wrangler/
+node_modules/

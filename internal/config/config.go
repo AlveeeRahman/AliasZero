@@ -1,0 +1,122 @@
+// Package config reads aliaszero settings from environment variables, the same
+// way buildforpeople.dev does (an EnvironmentFile for systemd).
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/mail"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config is everything aliaszero needs.
+type Config struct {
+	Listen      string
+	DBPath      string
+	Secret      string
+	Domain      string
+	Aliases     []*mail.Address
+	Owners      []string
+	ForwardTo   string
+	ReplyPrefix string
+	RequireDKIM bool
+	Keep        time.Duration
+
+	SMTPHost, SMTPPort, SMTPUsername, SMTPPassword string
+}
+
+// Load reads the environment. getenv is os.Getenv outside tests.
+func Load(getenv func(string) string) (Config, error) {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	get := func(k, def string) string {
+		if v := strings.TrimSpace(getenv(k)); v != "" {
+			return v
+		}
+		return def
+	}
+	var errs []error
+	c := Config{
+		Listen:       get("ALIASZERO_LISTEN", "127.0.0.1:8090"),
+		DBPath:       get("ALIASZERO_DB_PATH", "aliaszero.db"),
+		Secret:       get("ALIASZERO_SECRET", ""),
+		Domain:       strings.ToLower(get("ALIASZERO_DOMAIN", "")),
+		ReplyPrefix:  strings.ToLower(get("ALIASZERO_REPLY_PREFIX", "reply+")),
+		SMTPHost:     get("ALIASZERO_SMTP_HOST", ""),
+		SMTPPort:     get("ALIASZERO_SMTP_PORT", "587"),
+		SMTPUsername: get("ALIASZERO_SMTP_USERNAME", ""),
+		SMTPPassword: get("ALIASZERO_SMTP_PASSWORD", ""),
+	}
+	if len(c.Secret) < 32 {
+		errs = append(errs, errors.New("ALIASZERO_SECRET must be at least 32 characters (openssl rand -hex 32)"))
+	}
+	if c.Domain == "" {
+		errs = append(errs, errors.New("ALIASZERO_DOMAIN must be set, for example buildforpeople.dev"))
+	}
+	if c.SMTPHost == "" {
+		errs = append(errs, errors.New("ALIASZERO_SMTP_HOST must be set, for example smtp.resend.com"))
+	}
+	if p, err := strconv.Atoi(c.SMTPPort); err != nil || p <= 0 || p > 65535 {
+		errs = append(errs, errors.New("ALIASZERO_SMTP_PORT must be a port number such as 587 or 465"))
+	}
+	if c.ReplyPrefix == "" || strings.ContainsAny(c.ReplyPrefix, "@ ") {
+		errs = append(errs, errors.New("ALIASZERO_REPLY_PREFIX must be a local-part prefix such as reply+"))
+	}
+	for _, v := range strings.Split(get("ALIASZERO_ALIASES", ""), ";") {
+		if v = strings.TrimSpace(v); v == "" {
+			continue
+		}
+		a, err := mail.ParseAddress(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q: %w", v, err))
+			continue
+		}
+		if !strings.HasSuffix(strings.ToLower(a.Address), "@"+c.Domain) {
+			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q is not on %s", a.Address, c.Domain))
+		}
+		if strings.HasPrefix(strings.ToLower(a.Address), c.ReplyPrefix) {
+			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q starts with the reply prefix", a.Address))
+		}
+		c.Aliases = append(c.Aliases, a)
+	}
+	if len(c.Aliases) == 0 {
+		errs = append(errs, errors.New(`ALIASZERO_ALIASES must list at least one address, for example "Support <support@example.com>"`))
+	}
+	for _, v := range strings.Split(get("ALIASZERO_OWNERS", ""), ",") {
+		if v = strings.ToLower(strings.TrimSpace(v)); v == "" {
+			continue
+		}
+		if _, err := mail.ParseAddress(v); err != nil {
+			errs = append(errs, fmt.Errorf("ALIASZERO_OWNERS entry %q: %w", v, err))
+			continue
+		}
+		if c.Domain != "" && strings.HasSuffix(v, "@"+c.Domain) {
+			errs = append(errs, fmt.Errorf("ALIASZERO_OWNERS entry %q is on the relay's own domain, which would loop", v))
+		}
+		c.Owners = append(c.Owners, v)
+	}
+	if len(c.Owners) == 0 {
+		errs = append(errs, errors.New("ALIASZERO_OWNERS must list the personal mailboxes allowed to reply"))
+	}
+	c.ForwardTo = strings.ToLower(get("ALIASZERO_FORWARD_TO", ""))
+	if c.ForwardTo == "" && len(c.Owners) > 0 {
+		c.ForwardTo = c.Owners[0]
+	}
+	switch v := get("ALIASZERO_REQUIRE_DKIM", "true"); v {
+	case "true", "1", "yes":
+		c.RequireDKIM = true
+	case "false", "0", "no":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_REQUIRE_DKIM must be true or false"))
+	}
+	days, err := strconv.Atoi(get("ALIASZERO_KEEP_DAYS", "180"))
+	if err != nil || days < 1 {
+		errs = append(errs, errors.New("ALIASZERO_KEEP_DAYS must be a whole number of days"))
+	}
+	c.Keep = time.Duration(days) * 24 * time.Hour
+	return c, errors.Join(errs...)
+}
