@@ -1,6 +1,6 @@
 {
   "name": "@aliaszero/client",
-  "version": "0.1.0",
+  "version": "1.5.0",
   "description": "Client for the AliasZero inbound API, for Node.js, Bun, Deno, edge runtimes and the browser",
   "license": "MIT",
   "private": true,
