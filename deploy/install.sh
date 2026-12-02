@@ -162,7 +162,8 @@ $(sed -n '/^@aliaszero/,$p' deploy/Caddyfile.snippet | sed "s|CLOUDFLARE_RANGES|
      sudo sed -n 's/^ALIASZERO_SECRET=//p' $ENV | npx wrangler secret put ALIASZERO_SECRET
    Set ALIASZERO_URL to https://<your domain>/aliaszero/inbound.
 
-3. In Cloudflare Email Routing, send the support address and reply+* to the
-   Worker. docs/SETUP.md has every step, and docs/DEPLOY_CHECKLIST.md the
+3. In Cloudflare Email Routing, send the support address to the Worker, turn
+   on Subaddressing and add a reply@ rule to the Worker, so reply+<token>@
+   matches it. docs/SETUP.md has every step, and docs/DEPLOY_CHECKLIST.md the
    settings to check before real mail goes through.
 EOF

@@ -2,11 +2,16 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
-## Unreleased
+## 1.5.0 (2026-12-02)
 
+AliasZero is live. This release is the build that carries buildforpeople.dev's `support@` mail. The full loop was tested there with real mail: a customer wrote from iCloud Mail to `support@`, AliasZero forwarded it to the owner's Proton inbox with a `reply+` address, and the owner's reply reached the customer from `support@buildforpeople.dev` in the same thread. The reply passed DKIM, SPF and DMARC for the domain, and no owner address showed in its headers.
+
+- Out of beta. The README, the Pages site and the status badge say live, and the beta section is now "Status and limits".
+- The Go, TypeScript and Python clients move from 0.1.0 to 1.5.0 with the server, so every part of a release carries the same number.
 - The installer stamps the binary with the release it was built from, so `aliaszero version` shows it.
 - The README and CONTRIBUTING say which client paths are maintainer-tested, and how a client change is carried to the others.
-- Two doc fixes: the installer's closing notes name the Worker setting `ALIASZERO_URL` (they said `ALIASZERO_ENDPOINT`), and the README and setup guide quote the real refusal a stranger's reply gets, "this address only accepts replies from the mailbox owner".
+- Fixes found while setting up the live install: the installer's closing notes name the Worker setting `ALIASZERO_URL` (they said `ALIASZERO_ENDPOINT`), and say that reply addresses reach the Worker through Subaddressing and a `reply@` rule (they said `reply+*`, while the setup guide and the live install use Subaddressing with a `reply@` rule). The README and setup guide quote the real refusal a stranger's reply gets, "this address only accepts replies from the mailbox owner".
+- New troubleshooting notes from the live install: a Cloudflare rate-limit rule on every POST also counts the Worker's posts, some SMTP providers (Resend among them) replace the Message-ID while threading still works through `In-Reply-To` and `References`, and the doctor's DMARC, MTA-STS and TLS-RPT warnings on a new install are expected. Provider footers, Proton's among them, stay in the body until you turn them off in the provider.
 
 ## 1.0.1 (2026-11-30)
 

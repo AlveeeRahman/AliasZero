@@ -6,7 +6,8 @@
 </p>
 
 <p align="center">
-<img src="https://img.shields.io/badge/status-beta-orange.svg" alt="Status: beta">
+<img src="https://img.shields.io/badge/status-live-brightgreen.svg" alt="Status: live">
+<a href="https://github.com/AlveeeRahman/AliasZero/releases/latest"><img src="https://img.shields.io/github/v/release/AlveeeRahman/AliasZero?label=release" alt="Latest release"></a>
 <a href="https://github.com/AlveeeRahman/AliasZero/actions/workflows/ci.yml"><img src="https://github.com/AlveeeRahman/AliasZero/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 <a href="https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/AliasZero"><img src="https://api.scorecard.dev/projects/github.com/AlveeeRahman/AliasZero/badge" alt="OpenSSF Scorecard"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
@@ -25,7 +26,7 @@ It is a small Go server and a Cloudflare Email Worker. It runs on any Linux host
 Licence: MIT. It needs no account with us, no dashboard and no hosted service: you run it, and your mail stays between you, Cloudflare and your SMTP provider.
 
 > [!NOTE]
-> AliasZero is in beta. Every check in `scripts/ci.sh` passes, but it has not yet carried mail for many sites. Point a test address at it first, keep `support@` going straight to your inbox until a test reply comes back right, and [open an issue](https://github.com/AlveeeRahman/AliasZero/issues) when something looks off.
+> AliasZero 1.5 is live. It carries the support mail for [buildforpeople.dev](https://buildforpeople.dev): a customer writes from iCloud Mail to `support@`, the mail reaches the owner's Proton inbox, and the owner's reply comes back to the customer from `support@buildforpeople.dev` in the same thread. When you set it up on your own domain, send one test mail through it before you move `support@`, and [open an issue](https://github.com/AlveeeRahman/AliasZero/issues) when something looks off.
 
 <details>
 <summary><b>Stats for nerds</b> (how a reply is trusted)</summary>
@@ -60,7 +61,7 @@ A reply goes out only when its From address is one of your mailboxes and it carr
 <li><a href="#command-line">Command line</a></li>
 <li><a href="#what-it-keeps">What it keeps</a></li>
 <li><a href="#if-something-looks-wrong">If something looks wrong</a></li>
-<li><a href="#beta-status-and-limits">Beta status and limits</a></li>
+<li><a href="#status-and-limits">Status and limits</a></li>
 <li><a href="#repository-layout">Repository layout</a></li>
 <li><a href="#credits-and-licence">Credits and licence</a></li>
 </ol>
@@ -326,15 +327,20 @@ No message bodies or subjects are stored. Quiet conversations are deleted once a
 - **The customer's answer started a new thread on your side.** Their mail app sent no threading headers. The mail still reaches you.
 - **Customer mail arrives with an `X-AliasZero-Fallback` header.** The Worker couldn't reach the server. Check `journalctl -u aliaszero` and the health check. Don't reply to that copy, because the reply would come from your private address.
 - **Mail lands in spam.** Check that your SMTP provider shows the domain as verified, and that the received headers show `dkim=pass` and `dmarc=pass` for your domain.
+- **Customer mail arrives marked `X-AliasZero-Fallback` only when many arrive at once.** A Cloudflare rate-limit rule that matches every POST also counts the Worker's posts to `/aliaszero/inbound`. Leave the inbound path out of that rule, as step 3 of [docs/SETUP.md](docs/SETUP.md#3-expose-the-endpoint) shows.
+- **The Message-ID on the customer's copy is not the one AliasZero set.** Some SMTP providers, Resend among them, put in their own. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
+- **`aliaszero doctor` warns about DMARC, MTA-STS or TLS-RPT on a new install.** These are DNS warnings and never stop mail. Tighten them after the first week, as [docs/SETUP.md](docs/SETUP.md#7-tighten-dmarc-and-transport) says.
 
-## Beta status and limits
+## Status and limits
 
-AliasZero is in beta. The relay, the Worker and every client pass the checks in `scripts/ci.sh`, but they have not yet run for many sites. Install from `main` or the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest), and test on one address before you move `support@`. The Go path is the one the maintainer checks with real mail. Reports from the TypeScript and Python clients are welcome.
+AliasZero is live and stable from 1.5. The server, the Email Worker and the Go client run in production for buildforpeople.dev's `support@`, and the whole loop was tested there with real mail: customer to `support@`, forward to the owner's inbox with a `reply+` address, and the owner's reply back to the customer from `support@` in the same thread, with `dkim=pass`, `spf=pass` and `dmarc=pass` for the domain and no owner address in the headers. The relay, the Worker and every client also pass the checks in `scripts/ci.sh`. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) or `main`, and send one test mail before you move `support@`.
+
+The Go path is the one the maintainer checks with real mail. The TypeScript and Python clients pass the same tests against the dev server, and reports from people who run them with real mail are welcome.
 
 What this version does not do yet:
 
 - A reply goes only to the customer. Cc on your reply is dropped.
-- Your typed signature and your provider's footer stay in the body. Your addresses are removed.
+- Your typed signature and your provider's footer stay in the body. Your addresses are removed. Proton's own footer line, for one, stays until you turn it off in Proton's settings.
 - You can't start a new conversation from the support address yet.
 
 ## Repository layout
