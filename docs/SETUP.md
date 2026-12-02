@@ -93,7 +93,7 @@ Now, from a mailbox you control that is not one of your owners:
 3. Reply from an owner mailbox.
 4. The test mailbox should get the reply from the support address, in the same thread. In its original, check `dkim=pass header.d=yourdomain`, `spf=pass`, `dmarc=pass`, and that no header names your personal address.
 5. Reply again from the test mailbox. It should join the same thread in your inbox.
-6. Send a message to the `reply+` address from the test mailbox itself. It should bounce with "sender is not an owner".
+6. Send a message to the `reply+` address from the test mailbox itself. It should bounce with "this address only accepts replies from the mailbox owner".
 
 `journalctl -u aliaszero` shows one line per message with the outcome and the token, and no addresses.
 

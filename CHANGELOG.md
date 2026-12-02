@@ -6,6 +6,7 @@ Changes that matter to someone running AliasZero. Every release is built from `m
 
 - The installer stamps the binary with the release it was built from, so `aliaszero version` shows it.
 - The README and CONTRIBUTING say which client paths are maintainer-tested, and how a client change is carried to the others.
+- Two doc fixes: the installer's closing notes name the Worker setting `ALIASZERO_URL` (they said `ALIASZERO_ENDPOINT`), and the README and setup guide quote the real refusal a stranger's reply gets, "this address only accepts replies from the mailbox owner".
 
 ## 1.0.1 (2026-11-30)
 

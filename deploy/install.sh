@@ -160,7 +160,7 @@ $(sed -n '/^@aliaszero/,$p' deploy/Caddyfile.snippet | sed "s|CLOUDFLARE_RANGES|
 
 2. Deploy the Email Worker (workers/inbound) and give it the same secret:
      sudo sed -n 's/^ALIASZERO_SECRET=//p' $ENV | npx wrangler secret put ALIASZERO_SECRET
-   Set ALIASZERO_ENDPOINT to https://<your domain>/aliaszero/inbound.
+   Set ALIASZERO_URL to https://<your domain>/aliaszero/inbound.
 
 3. In Cloudflare Email Routing, send the support address and reply+* to the
    Worker. docs/SETUP.md has every step, and docs/DEPLOY_CHECKLIST.md the
