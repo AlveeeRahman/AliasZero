@@ -4,7 +4,7 @@ Changes that matter to someone running AliasZero. Every release is built from `m
 
 ## 1.5.0 (2026-12-02)
 
-AliasZero is live. This release is the build that carries buildforpeople.dev's `support@` mail. The full loop was tested there with real mail: a customer wrote from iCloud Mail to `support@`, AliasZero forwarded it to the owner's Proton inbox with a `reply+` address, and the owner's reply reached the customer from `support@buildforpeople.dev` in the same thread. The reply passed DKIM, SPF and DMARC for the domain, and no owner address showed in its headers.
+AliasZero is live. This release is the build that carries buildforpeople.dev's `support@` mail. The full loop was tested there with real mail: a customer wrote from iCloud Mail to `support@`, AliasZero forwarded it to the owner's Proton inbox with a `reply+` address, and the owner's reply reached the customer from `support@buildforpeople.dev` in the same thread. On a test thread, the relayed reply's headers showed DKIM, SPF and DMARC passing for the domain and no owner address.
 
 - Out of beta. The README, the Pages site and the status badge say live, and the beta section is now "Status and limits".
 - The Go, TypeScript and Python clients move from 0.1.0 to 1.5.0 with the server, so every part of a release carries the same number.
