@@ -3,24 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AliasZero: answer support mail from your own mailbox</title>
-<meta name="description" content="AliasZero lets you answer support mail from Gmail, Proton, Outlook or iCloud while customers only ever see your support address. A small Go server and a Cloudflare Email Worker. MIT licence.">
+<title>AliasZero: reply as support@yourdomain for free, from your own inbox</title>
+<meta name="description" content="Email-forwarding services charge a monthly plan before you can reply from support@yourdomain. AliasZero does it free: support mail reaches your Gmail, Proton, Outlook or iCloud inbox and your replies go out from support@. Open source, MIT.">
 <link rel="canonical" href="https://alveeerahman.github.io/AliasZero/">
 <link rel="icon" href="assets/favicon.ico" sizes="any">
 <link rel="icon" href="assets/aliaszero-mark-light.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="AliasZero">
-<meta property="og:description" content="Answer support mail from your own mailbox. Customers only ever see support@yourdomain.">
+<meta property="og:description" content="Reply as support@yourdomain from your own inbox, without paying an email-forwarding service for it.">
 <meta property="og:url" content="https://alveeerahman.github.io/AliasZero/">
 <meta property="og:image" content="https://alveeerahman.github.io/AliasZero/assets/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="AliasZero">
-<meta name="twitter:description" content="Answer support mail from your own mailbox. Customers only ever see support@yourdomain.">
+<meta name="twitter:description" content="Reply as support@yourdomain from your own inbox, without paying an email-forwarding service for it.">
 <meta name="twitter:image" content="https://alveeerahman.github.io/AliasZero/assets/social-preview.png">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@graph":[
-{"@type":"SoftwareSourceCode","name":"AliasZero","codeRepository":"https://github.com/AlveeeRahman/AliasZero","programmingLanguage":["Go","JavaScript"],"license":"https://opensource.org/licenses/MIT","description":"A relay that lets you answer support mail from your own mailbox while customers only see your support address."},
+{"@type":"SoftwareSourceCode","name":"AliasZero","codeRepository":"https://github.com/AlveeeRahman/AliasZero","programmingLanguage":["Go","JavaScript"],"license":"https://opensource.org/licenses/MIT","description":"A free, open source alternative to paid email-forwarding plans: support mail reaches your own inbox and your replies go out from support@yourdomain."},
 {"@type":"SoftwareApplication","name":"AliasZero","applicationCategory":"CommunicationApplication","operatingSystem":"Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://alveeerahman.github.io/AliasZero/"},
 {"@type":"FAQPage","mainEntity":[
 {"@type":"Question","name":"Why not just use Gmail's Send as?","acceptedAnswer":{"@type":"Answer","text":"Google's help page says Gmail stops supporting it for outside addresses from January 2027, and it only ever worked in Gmail. AliasZero works from any mail app, because it relies on the DKIM signature every major provider already adds."}},
@@ -90,8 +90,9 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
     <source media="(prefers-color-scheme: light)" srcset="assets/aliaszero-logo-light.svg">
     <img src="assets/aliaszero-logo-dark.svg" alt="AliasZero logo: an envelope wearing a blue mask">
   </picture>
-  <h1>Answer support mail from your own mailbox</h1>
-  <p class="tag">Mail to support@yourdomain reaches your Gmail, Proton, Outlook or iCloud inbox. You press Reply as usual, and the customer gets the answer from support@, in the same thread. Your personal address never reaches them.</p>
+  <h1>Reply as support@yourdomain without paying for it</h1>
+  <p class="tag">Email-forwarding services forward support mail to your inbox for free, then charge every month before you can reply from support@. Gmail's Send as was the free way around that, and Google is ending it for outside addresses in January 2027.</p>
+  <p class="tag">AliasZero does both halves for free, as open source you run yourself. Mail to support@yourdomain reaches your Gmail, Proton, Outlook or iCloud inbox. You press Reply as usual, and the customer gets the answer from support@, in the same thread. Your personal address never reaches them.</p>
   <p class="tag"><b>Live since 1.5.</b> Tested end to end with Azure, Go and Cloudflare. It carries the support mail for <a href="https://buildforpeople.dev">buildforpeople.dev</a>. Send one test mail through it before you move support@, and <a href="https://github.com/AlveeeRahman/AliasZero/issues">open an issue</a> when something looks off.</p>
   <div class="ctas">
     <a class="cta primary" href="#install">Install</a>
