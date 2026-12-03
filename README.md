@@ -26,7 +26,7 @@ It is a small Go server and a Cloudflare Email Worker. It runs on any Linux host
 Licence: MIT. It needs no account with us, no dashboard and no hosted service: you run it, and your mail stays between you, Cloudflare and your SMTP provider.
 
 > [!NOTE]
-> AliasZero 1.5 is live. It carries the support mail for [buildforpeople.dev](https://buildforpeople.dev): a customer writes from iCloud Mail to `support@`, the mail reaches the owner's Proton inbox, and the owner's reply comes back to the customer from `support@buildforpeople.dev` in the same thread. When you set it up on your own domain, send one test mail through it before you move `support@`, and [open an issue](https://github.com/AlveeeRahman/AliasZero/issues) when something looks off.
+> AliasZero 1.5 is live, and it has been tested end to end with Azure, Go and Cloudflare. It carries the support mail for [buildforpeople.dev](https://buildforpeople.dev): a customer writes from iCloud Mail to `support@`, the mail reaches the owner's Proton inbox, and the owner's reply comes back to the customer from `support@buildforpeople.dev` in the same thread. When you set it up on your own domain, send one test mail through it before you move `support@`, and [open an issue](https://github.com/AlveeeRahman/AliasZero/issues) when something looks off.
 
 <details>
 <summary><b>Stats for nerds</b> (how a reply is trusted)</summary>
@@ -446,7 +446,7 @@ No message bodies or subjects are stored. Quiet conversations are deleted once a
 
 ## Status and limits
 
-AliasZero is live and stable from 1.5. The server and the Email Worker run in production for buildforpeople.dev's `support@`, and the mail loop was tested there with real mail: customer to `support@`, forward to the owner's inbox with a `reply+` address, and the owner's reply back to the customer from `support@` in the same thread. On a test thread, the relayed reply's headers showed `dkim=pass`, `spf=pass` and `dmarc=pass` for the domain and no owner address. The site's contact-form copies go through the Go client, which is connected there and tested against the dev server. The relay, the Worker and every client also pass the checks in `scripts/ci.sh`. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) or `main`, and send one test mail before you move `support@`.
+AliasZero is live and stable from 1.5, and it has been tested end to end with Azure, Go and Cloudflare. The server and the Email Worker run in production for buildforpeople.dev's `support@`, and the mail loop was tested there with real mail: customer to `support@`, forward to the owner's inbox with a `reply+` address, and the owner's reply back to the customer from `support@` in the same thread. On a test thread, the relayed reply's headers showed `dkim=pass`, `spf=pass` and `dmarc=pass` for the domain and no owner address. The site's contact-form copies go through the Go client, which is connected there and tested against the dev server. The relay, the Worker and every client also pass the checks in `scripts/ci.sh`. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) or `main`, and send one test mail before you move `support@`.
 
 The Go path is the one the maintainer checks with real mail. The TypeScript and Python clients pass the same tests against the dev server, and reports from people who run them with real mail are welcome.
 
