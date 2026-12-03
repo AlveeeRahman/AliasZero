@@ -38,9 +38,11 @@ A reply goes out only when its From address is one of your mailboxes and it carr
 ## Contents
 
 <ol type="I">
+<li><a href="#why-aliaszero">Why AliasZero</a></li>
 <li><a href="#what-you-get">What you get</a></li>
 <li><a href="#things-people-ask">Things people ask</a></li>
 <li><a href="#how-it-works">How it works</a></li>
+<li><a href="#the-maths-behind-it">The maths behind it</a></li>
 <li><a href="#security-features">Security features</a>
 <ol type="A">
 <li><a href="#openssf-scorecard">OpenSSF Scorecard</a></li>
@@ -65,6 +67,17 @@ A reply goes out only when its From address is one of your mailboxes and it carr
 <li><a href="#repository-layout">Repository layout</a></li>
 <li><a href="#credits-and-licence">Credits and licence</a></li>
 </ol>
+
+## Why AliasZero
+
+If you run a small product, you want customers to write to `support@yourdomain` and get answers from that address. You also want to answer from the inbox you already use every day. Forwarding `support@` to your mailbox looks like enough, but a plain forward breaks in four places:
+
+1. **The reply comes from you.** Your mail app sends from your personal address, so the customer learns it. Gmail's "Send as" covers this only inside Gmail, and Google is ending it for outside addresses (see [Things people ask](#things-people-ask)).
+2. **Anyone could pose as support.** Once replies go through a relay, the relay has to know that a reply is really yours. A From header proves nothing, because anyone can type any From.
+3. **Your address hides in the details.** Received lines, Message-IDs, the quoted "you wrote" line and your signature can all name your mailbox even when the From is right.
+4. **The thread falls apart.** Mail apps group a conversation by Message-ID. If the relay drops those ids, every answer lands as a new mail. If it passes them through, your provider's ids, which carry its domain, reach the customer.
+
+Hosted helpdesks get around this by moving your support into their own inbox, on their servers. AliasZero keeps your inbox and keeps the data on your server, and it answers each of the four with a check you can read in the code. A DKIM signature tied to your domain proves a reply is yours. The outgoing message is rebuilt from scratch. A per-conversation map rewrites the threading ids. The conversation table is sealed, so a copied database shows nothing. [The maths behind it](#the-maths-behind-it) writes each of these down exactly.
 
 ## What you get
 
@@ -138,6 +151,106 @@ Into one SQLite file on your own server, with addresses and names sealed. No mes
 4. AliasZero checks that the reply came from one of your mailboxes, with a valid DKIM signature from that mailbox's own domain.
 5. It builds a new message from your support address to the customer, threaded onto the messages the customer already has. The body and attachments go through untouched.
 6. The SMTP provider signs it for your domain and sends it. The customer's next message joins the same thread.
+
+## The maths behind it
+
+Each formula below is what the code computes, with the file that computes it. Some notation first. $\Vert$ joins two byte strings end to end. $\text{hex}$, $\text{b32}$ and $\text{b64}$ write bytes as text. $R_n$ is $n$ fresh bits from the operating system's random source (Go's `crypto/rand`). $\langle\text{LF}\rangle$ is a newline.
+
+### 1. The reply token
+
+`internal/relay/relay.go`
+
+Each conversation gets its own reply address, $\texttt{reply+}t\texttt{@yourdomain}$, with
+
+$$t = \text{b32}_{\text{lower}}\big(R_{104}\big)\big[1..20\big]$$
+
+The server draws 13 random bytes, which is 104 bits. Base32 spends 5 bits per letter, so the first 20 letters keep exactly $20 \times 5 = 100$ bits. The letters are lower case because some mail systems change the case of the part before the `@`.
+
+The token is how a reply finds its customer, so two conversations must never share one. With $N$ conversations, the birthday bound gives the chance that any two tokens are equal as
+
+$$P_{\text{same}} \le \binom{N}{2} \cdot 2^{-100} < \frac{N^2}{2^{101}}$$
+
+For a million conversations that is below $4 \times 10^{-19}$. Guessing a token gains a stranger nothing either, because a reply also has to pass the check in part 3.
+
+### 2. The Worker's signature
+
+`workers/inbound/worker.js` and `internal/server/server.go`
+
+The Cloudflare Worker posts every message to the server with this signature:
+
+$$\sigma = \text{HMAC-SHA256}\Big(K,\ ts \Vert \langle\text{LF}\rangle \Vert f \Vert \langle\text{LF}\rangle \Vert r \Vert \langle\text{LF}\rangle \Vert \text{hex}\big(\text{SHA-256}(B)\big)\Big)$$
+
+$K$ is the shared secret `ALIASZERO_SECRET` (32 characters or more), $ts$ is the Unix time in seconds, $f$ and $r$ are the envelope sender and recipient, and $B$ is the raw message. The server accepts the post only when all three of these hold:
+
+$$\big|t_{\text{now}} - ts\big| \le 300\ \text{s}, \qquad \sigma = \sigma_{\text{expected}}, \qquad \sigma \notin S$$
+
+The HMAC ties the body, the sender and the recipient together, so changing any byte of them changes $\sigma$, and without $K$ nobody can make a valid one. The comparison uses `hmac.Equal`, which takes the same time no matter how many characters match, so timing tells an attacker nothing. The 300 second window makes an old captured post useless. $S$ is the set of signatures seen recently, and it closes the window itself. A signature stays in $S$ at least until it is 600 seconds old, twice the window, so a copy replayed inside the window is already in $S$ and is refused. $S$ holds at most 20,000 signatures. When it is full of fresh ones, the server answers "busy" rather than forget one early, and the Worker falls back as it does when the server is down.
+
+### 3. Proving a reply is yours
+
+`internal/relay/auth.go` and `internal/relay/relay.go`
+
+A reply from mailbox $m$, whose From domain is $d_F$, goes out only when
+
+$$m \in O \ \wedge\ \exists\, v :\ \text{valid}(v)\ \wedge\ \texttt{from} \in h(v)\ \wedge\ \text{aligned}(d_v, d_F)$$
+
+$O$ is your list of owner mailboxes (`ALIASZERO_OWNERS`). $v$ runs over the DKIM signatures on the message, $h(v)$ is the list of headers that $v$ signs, and $d_v$ is its signing domain. Alignment follows DMARC's relaxed rule:
+
+$$\text{aligned}(a, b) \iff a = b\ \ \vee\ \ \big(\text{the shorter of } a, b \text{ contains a dot}\ \wedge\ \text{the longer ends in "." followed by the shorter}\big)$$
+
+So `mail.example.com` aligns with `example.com`, and `com` aligns with nothing. A DKIM signature is made with a private key that only your mail provider holds, and checked against the public key it publishes in DNS for $d_v$. A stranger can copy your From address but can't make a valid signature for your domain, so $\text{valid}(v)$ fails for them. This check is on by default (`ALIASZERO_REQUIRE_DKIM=true`).
+
+Three more rules stop a signed reply from being used twice or in the wrong place:
+
+- **Right conversation.** When $\texttt{to} \in h(v)$, this conversation's reply address must appear in To or Cc. A reply must also hold exactly one From and no repeated Sender, Reply-To, To, Cc, Bcc, Date, Message-ID, In-Reply-To, References or Subject.
+- **Recent.** $-24\ \text{h} \le t_{\text{now}} - t_{\text{Date}} \le 7\ \text{d}$, read from the reply's Date header.
+- **Once only.** The dedupe key is $k = \text{Message-ID}$, or $k = \texttt{sha256:} \Vert \text{hex}\big(\text{SHA-256}(\text{raw message})\big)$ when the reply has none. A reply whose $k$ is already stored for this conversation is not sent again, and one stored under another conversation is refused.
+
+### 4. Threading without your ids
+
+`internal/relay/relay.go` and `internal/relay/message.go`
+
+Every reply AliasZero sends to a customer gets a fresh id, $\langle \text{hex}(R_{128}) \texttt{@yourdomain} \rangle$, so your provider's ids never leave. The store keeps a map $\mu$ from each id it has seen to the id the customer got, filed under the conversation's token $t$. When your reply lists ids $m_1, \dots, m_k$ in References and In-Reply-To, the customer's copy carries
+
+$$\text{References}' = \big(\, \mu(m_i)\ :\ \text{token}(m_i) = t \,\big)$$
+
+in the same order, with repeats removed. Ids from other conversations, and ids the customer never saw, are dropped. In-Reply-To becomes $\mu$ of the id you answered, or the last id this conversation sent when that one is unknown. The customer's mail app sees only ids it has already seen, so the answer joins the thread.
+
+### 5. Sealing the database
+
+`internal/seal/seal.go` and `internal/store/store.go`
+
+One 32 byte master key $M$, kept in a file that only the server's user can read, gives two keys through HKDF ([RFC 5869](https://www.rfc-editor.org/rfc/rfc5869)) with SHA-256. No salt is passed, which HKDF treats as 32 zero bytes:
+
+$$K_{\text{enc}} = \text{HKDF}\big(M,\ \text{"aliaszero column encryption v1"}\big), \qquad K_{\text{idx}} = \text{HKDF}\big(M,\ \text{"aliaszero blind index v1"}\big)$$
+
+The two labels give two independent 32 byte keys, so the encryption key and the index key are never the same. Reply tokens, customer names, customer addresses and outward Message-IDs are each stored as
+
+$$\texttt{az1:} \Vert\ \text{b64}\Big(n \Vert \text{AES-256-GCM}_{K_{\text{enc}}}\big(n,\ p,\ ad\big)\Big), \qquad n = R_{96}$$
+
+$p$ is the value and $ad$ names its row and column, for example `thread:<row id>:customer_addr`. GCM checks $ad$ when it decrypts without storing it, so a value copied into another row or column fails to open.
+
+The server still has to find a conversation by its token or by a customer's address without decrypting every row. Those columns also get a blind index:
+
+$$I(\kappa, v) = \text{hex}\Big(\text{HMAC-SHA256}\big(K_{\text{idx}},\ \kappa \Vert \texttt{0x00} \Vert v\big)\Big)$$
+
+$\kappa$ names the kind of value, such as `token`, so the same text in two columns never gives the same index. Someone with only the database file sees random-looking strings, and testing a guess needs $K_{\text{idx}}$. Someone with the running server and its key can read everything, as the server itself must.
+
+Because $n$ is random, two seals could in theory draw the same nonce. NIST [SP 800-38D](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf), section 8.3, keeps that risk negligible by capping random-nonce GCM at $2^{32}$ encryptions per key. Even at 10,000 sealed values a day, $2^{32}$ is more than a thousand years away.
+
+### 6. Limits
+
+`internal/relay/relay.go`, `internal/config/config.go` and `internal/store/store.go`
+
+A new message from customer $c$ is accepted while
+
+$$\#\{\text{messages from } c \text{ in the last hour}\} < r$$
+
+counted by the blind index of $c$'s address, with $r = 20$ by default (`ALIASZERO_RATE_PER_HOUR`). The relay sends only while
+
+$$\#\{\text{messages sent in the last 24 h}\} < D$$
+
+with $D = 500$ by default (`ALIASZERO_DAILY_SEND_LIMIT`), and a conversation with no activity for 180 days (`ALIASZERO_KEEP_DAYS`) is deleted. Setting $r$ or $D$ to 0 turns that limit off.
 
 ## Security features
 
