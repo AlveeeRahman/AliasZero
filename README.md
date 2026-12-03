@@ -479,3 +479,7 @@ scripts/ci.sh             every check, in one script
 AliasZero is released under the MIT licence (see [LICENSE](LICENSE)). It builds on go-msgauth for DKIM, GopenPGP for PGP and modernc.org/sqlite, each under its own licence, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The React example uses Meta's Astryx design system and the Figtree font, whose licences ship with its build.
 
 Two projects were studied for ideas only, and no code was taken from either. From Mailpile came the aim of making encryption easy and optional, which is how PGP works here (see [docs/ENCRYPTION.md](docs/ENCRYPTION.md)). QTGate was looked at for private transport and turned out not to fit a mail relay, so nothing from it is used.
+
+More about what it does and why: [AliasZero](https://buildforpeople.dev/p/aliaszero) on BuildForPeople.
+
+Made by [Mr Pirate](https://buildforpeople.dev).
