@@ -165,3 +165,12 @@ def test_plain_http_to_another_host_warns_but_still_works(caplog):
         c = AliasZeroClient("http://relay.example/inbound", SECRET, opener=opener_for(200, {"status": "forwarded"}, []))
     assert "plain http" in caplog.text
     assert c.send("x", to="s@x.example") == "forwarded"
+
+
+def test_start_address_matches_the_go_client():
+    from aliaszero import start_address
+
+    assert start_address("reply+", "example.com", "Jane <Jane.Doe@Example.org>") == "reply+new.jane.doe=example.org@example.com"
+    assert start_address("reply+", "example.com", "d.eschenlohr@anesda-nord.de") == "reply+new.d.eschenlohr=anesda-nord.de@example.com"
+    assert start_address("reply+", "example.com", "not an address") == ""
+    assert start_address("reply+", "example.com", "") == ""
