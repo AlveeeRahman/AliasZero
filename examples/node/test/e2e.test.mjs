@@ -31,7 +31,10 @@ for (const [name, make] of [["node:http", () => makeServer(env)], ["express", ()
       assert.deepEqual(r, { ok: true, status: "forwarded" });
       const out = await (await fetch(`${base}/_dev/outbox`)).json();
       assert.equal(out.length, 1);
-      assert.match(out[0].raw, /Reply-To: .*reply\+[a-z2-7]{20}@example\.com/);
+      // A long header is folded onto a second line, so unfold before matching.
+      const head = out[0].raw.replace(/\r\n[ \t]+/g, " ");
+      assert.match(head, /Reply-To: .*reply\+[a-z2-7]{20}@example\.com/);
+      assert.match(head, /From: .*reply\+[a-z2-7]{20}@example\.com/);
     });
 
     test("an HTML form post works too", async () => {
