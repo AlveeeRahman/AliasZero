@@ -108,3 +108,21 @@ func (c Contact) Errors() map[string]string {
 	}
 	return e
 }
+
+// StartAddress is the address the owner writes to, from the personal mailbox,
+// to send a message to customer from the support address, for someone who has
+// no conversation yet or who wrote to the personal mailbox directly:
+// prefix + "new." + local + "=" + domain + "@" + supportDomain, for example
+// reply+new.jane=example.org@example.com. It is "" when customer is not a
+// plain address. The server checks the owner's signature before sending.
+func StartAddress(prefix, supportDomain, customer string) string {
+	addr := strings.ToLower(CleanLine(customer))
+	if i := strings.LastIndexByte(addr, '<'); i >= 0 && strings.HasSuffix(addr, ">") {
+		addr = addr[i+1 : len(addr)-1]
+	}
+	if !emailRe.MatchString(addr) || strings.ContainsAny(prefix+supportDomain, "@ ") || supportDomain == "" {
+		return ""
+	}
+	local, dom, _ := strings.Cut(addr, "@")
+	return strings.ToLower(prefix) + "new." + local + "=" + dom + "@" + strings.ToLower(supportDomain)
+}

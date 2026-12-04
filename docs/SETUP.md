@@ -72,7 +72,7 @@ Set these variables on the Worker:
 | `ALIASZERO_SECRET` | secret | the same value as on the server |
 | `FALLBACK_TO` | text | your inbox, already a verified destination in Email Routing |
 | `REPLY_PREFIX` | text | `reply+` |
-| `ALIASZERO_FALLBACK` | text | `forward` (default) or `off` |
+| `ALIASZERO_FALLBACK` | text | `retry` (default), `off` or `forward-unsafe` |
 | `ALIASES` | text | optional, for example `support@yourdomain`. Only these addresses can fall back to `FALLBACK_TO` |
 
 When the relay is down or busy, `forward` still delivers customer mail to `FALLBACK_TO` with an `X-AliasZero-Fallback` header that says why. Replying to that copy would come from your personal address, so wait for the relay or write from the support address. `off` refuses the mail instead and the sender's server retries later. Set `ALIASES` if you use a catch-all rule, so random addresses never fall back to your inbox.

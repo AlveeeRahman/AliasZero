@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import worker, { sign, isReplyAddress, configProblem, fallbackAllowed } from "./worker.js";
+import worker, { sign, isReplyAddress, configProblem, fallbackAllowed, fallbackMode, RetryLater } from "./worker.js";
 
 const vector = JSON.parse(readFileSync(new URL("../../internal/server/testdata/signature.json", import.meta.url)));
 
@@ -32,7 +32,9 @@ function fakeMessage(to) {
   return m;
 }
 
-const env = { ALIASZERO_URL: "https://relay.test/inbound", ALIASZERO_SECRET: "s".repeat(32), FALLBACK_TO: "owner@proton.example" };
+const base = { ALIASZERO_URL: "https://relay.test/inbound", ALIASZERO_SECRET: "s".repeat(32), FALLBACK_TO: "owner@proton.example" };
+// The old raw forward, kept only as an explicit choice.
+const env = { ...base, ALIASZERO_FALLBACK: "forward-unsafe" };
 
 test("a refusal from the server becomes an SMTP rejection", async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ reject: "unknown recipient" }), { status: 422 });
@@ -106,4 +108,28 @@ test("with ALIASES set, only listed support addresses fall back", async () => {
   assert.equal(other.forwardedTo, null);
   assert.match(other.rejected, /Temporary/);
   assert.equal(fallbackAllowed("random@example.com", env), true);
+});
+
+test("by default nothing goes around the relay: the sender is told to retry", async () => {
+  globalThis.fetch = async () => { throw new Error("connection refused"); };
+  for (const mode of [undefined, "forward", "retry", "Forward"]) {
+    for (const to of ["support@example.com", "reply+abcdefghijklmnopqrst@example.com"]) {
+      const m = fakeMessage(to);
+      await assert.rejects(worker.email(m, { ...base, ALIASZERO_FALLBACK: mode }), RetryLater);
+      assert.equal(m.forwardedTo, null, `${mode} ${to}`);
+      assert.equal(m.rejected, null, `${mode} ${to}`);
+    }
+  }
+  assert.equal(fallbackMode({}), "retry");
+  assert.equal(fallbackAllowed("support@example.com", base), false);
+});
+
+test("a wrong secret or a settings problem is retried, never forwarded raw, by default", async () => {
+  globalThis.fetch = async () => new Response("{}", { status: 401 });
+  const m = fakeMessage("support@example.com");
+  await assert.rejects(worker.email(m, base), RetryLater);
+  assert.equal(m.forwardedTo, null);
+  const n = fakeMessage("support@example.com");
+  await assert.rejects(worker.email(n, { ...base, ALIASZERO_URL: "http://relay.test/inbound" }), RetryLater);
+  assert.equal(n.forwardedTo, null);
 });

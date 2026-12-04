@@ -2,6 +2,15 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
+## 1.6.0 (2026-12-04)
+
+Your own mailbox address can no longer reach a customer by way of the support address.
+
+- A forward's From is now the conversation's `reply+` address, the same as its Reply-To. Some mail apps answer to From rather than Reply-To, so plain Reply now goes back through AliasZero in either case. The forward still shows the customer's name and address in the display name.
+- Start addresses. Write to `reply+new.jane=customer.example@example.com` from your own mailbox and AliasZero sends your message to `jane@customer.example` from the support address, with the same owner checks as a reply (your mailbox, DKIM, date window, daily cap). Use it to write first, or to move someone who mailed your own address over to the support address. Their answer comes back with a `reply+` address. The Go, TypeScript and Python clients have a `StartAddress` helper.
+- New [docs/REPLY-ROUTING.md](docs/REPLY-ROUTING.md) on both routes, the 4 December leak on the live install and how to check routing, and [AGENTS.md](AGENTS.md) with the rules for AI agents.
+- The Email Worker no longer forwards raw mail around the relay by default. When the server can't take a message, the Worker tells the sender's server to retry later, so nothing arrives in your inbox without a `reply+` address. `ALIASZERO_FALLBACK=retry` is the new default, and the old setting `forward` now means retry too. The old raw forward is still there as `forward-unsafe`, for those who would rather get the mail late than have it held.
+
 ## 1.5.0 (2026-12-02)
 
 AliasZero is live. This release is the build that carries buildforpeople.dev's `support@` mail. The full loop was tested there with real mail: a customer wrote from iCloud Mail to `support@`, AliasZero forwarded it to the owner's Proton inbox with a `reply+` address, and the owner's reply reached the customer from `support@buildforpeople.dev` in the same thread. On a test thread, the relayed reply's headers showed DKIM, SPF and DMARC passing for the domain and no owner address.

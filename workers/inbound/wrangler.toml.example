@@ -11,9 +11,12 @@ compatibility_date = "2026-11-01"
 ALIASZERO_URL = "https://example.com/aliaszero/inbound"
 FALLBACK_TO = "you@proton.me"
 REPLY_PREFIX = "reply+"
-# "forward" sends customer mail to FALLBACK_TO when the relay is down, marked
-# with an X-AliasZero-Fallback header. "off" refuses it so nothing skips the relay.
-ALIASZERO_FALLBACK = "forward"
+# "retry" (default) answers with a temporary SMTP error when the relay is down,
+# so the sender's server delivers the mail again later and it still goes
+# through the relay. "off" refuses it for good. "forward-unsafe" forwards a raw
+# copy to FALLBACK_TO: that copy keeps the customer's From and Reply-To, so
+# pressing Reply on it answers from your own address. "forward" means "retry".
+ALIASZERO_FALLBACK = "retry"
 # Optional. When set, only mail to these support addresses can fall back to
 # FALLBACK_TO. Leave empty to allow every non-reply address routed here.
 ALIASES = ""

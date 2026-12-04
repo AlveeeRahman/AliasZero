@@ -11,9 +11,16 @@
 //                    owner's Proton address. If the server cannot be reached,
 //                    customer mail goes here directly so nothing is lost.
 //   REPLY_PREFIX     "reply+" unless the server uses another prefix
-//   ALIASZERO_FALLBACK "forward" (default) sends customer mail to FALLBACK_TO
-//                    when the server is down. "off" refuses it instead, so
-//                    no mail ever skips the relay.
+//   ALIASZERO_FALLBACK what happens when the server can't take a message.
+//                    "retry" (the default) answers with a temporary SMTP
+//                    error, so the sending server tries again later and the
+//                    mail still goes through the relay. "forward" is read as
+//                    "retry" since 1.6.0: a raw forward keeps the customer's
+//                    From and Reply-To (Cloudflare's forward() can only add
+//                    X- headers), so pressing Reply on it answered the
+//                    customer from the owner's own address.
+//                    "forward-unsafe" keeps that old raw forward to
+//                    FALLBACK_TO. "off" refuses the mail for good.
 //   ALIASES          optional, comma separated support addresses. When set,
 //                    only mail to one of them is ever sent to FALLBACK_TO,
 //                    even if Email Routing sends other addresses here.
@@ -60,15 +67,30 @@ export function configProblem(env) {
 // fallbackAllowed says whether mail to this address may go straight to
 // FALLBACK_TO. Owner replies never do, and with ALIASES set only the listed
 // support addresses do.
+export function fallbackMode(env) {
+  const v = String(env.ALIASZERO_FALLBACK || "retry").trim().toLowerCase();
+  if (v === "off" || v === "forward-unsafe") return v;
+  return "retry";
+}
+
 export function fallbackAllowed(to, env) {
-  if (String(env.ALIASZERO_FALLBACK || "forward").toLowerCase() === "off") return false;
+  if (fallbackMode(env) !== "forward-unsafe") return false;
   if (!env.FALLBACK_TO || isReplyAddress(to, env.REPLY_PREFIX)) return false;
   const list = String(env.ALIASES || "").split(",").map((a) => a.trim().toLowerCase()).filter(Boolean);
   return list.length === 0 || list.includes(String(to).toLowerCase());
 }
 
+// RetryLater is thrown so Email Routing answers with a temporary SMTP error
+// and the sending server delivers the message again later.
+export class RetryLater extends Error {}
+
 async function fallback(message, env, why) {
   console.log("aliaszero fallback", why);
+  if (fallbackMode(env) === "retry") {
+    // No copy goes around the relay, so nothing can be answered from the
+    // owner's own address. The sender's server keeps the mail and retries.
+    throw new RetryLater("aliaszero relay unavailable, try again later: " + why);
+  }
   if (fallbackAllowed(message.to, env)) {
     const h = new Headers();
     h.set("X-AliasZero-Fallback", why + ". This copy skipped the relay, so do not reply to it from your personal address.");

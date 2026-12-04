@@ -81,10 +81,10 @@ Full (strict) makes Cloudflare refuse your origin unless its certificate is unex
 
 ## 5. The Worker's ALIASES and fallback
 
-**Safe default:** `ALIASES` set to your support addresses, and `ALIASZERO_FALLBACK = "forward"`.
+**Safe default:** `ALIASES` set to your support addresses, and `ALIASZERO_FALLBACK = "retry"`.
 
 - **ALIASES.** With it set, only mail to those addresses can ever skip the relay and go to `FALLBACK_TO`. Leave it empty only if no catch-all rule routes other addresses to the Worker. For example: `ALIASES = "support@example.com"`.
-- **ALIASZERO_FALLBACK.** `forward` keeps customer mail flowing when the relay is down or busy. The copy goes to your private inbox with an `X-AliasZero-Fallback` header that says why. Don't reply to that copy, because the reply would come from your private address. `off` refuses the mail instead, so the sender's server retries or bounces it. Choose `off` only if keeping your address private matters more than losing mail during an outage. Owner replies are never forwarded either way.
+- **ALIASZERO_FALLBACK.** `retry` (the default, and what `forward` now means) tells the sender's server to try again later when the relay is down or busy, so mail arrives late through the relay instead of raw in your inbox. `off` refuses the mail with a permanent error. `forward-unsafe` keeps the old raw forward to your private inbox with an `X-AliasZero-Fallback` header. Don't reply to such a copy, because the reply would come from your private address. Owner replies are never forwarded in any mode.
 
 Set both in Worker > Settings > Variables and Secrets, or in `wrangler.toml` and `npx wrangler deploy`.
 

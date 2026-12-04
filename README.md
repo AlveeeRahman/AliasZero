@@ -148,11 +148,13 @@ Into one SQLite file on your own server, with addresses and names sealed. No mes
 <p align="center"><img src="docs/images/workflow/reply-flow.png" width="900" alt="How a reply moves, in two columns. Left, a customer writes in: the customer writes to support@, Cloudflare Email Routing and the Email Worker pass it on as a signed HTTPS post, AliasZero opens a conversation, and the mail reaches your mailbox over SMTP with TLS, from Jane via Support. Right, you press Reply: your mailbox signs the reply with DKIM, Cloudflare passes it on as a signed HTTPS post, AliasZero checks DKIM and removes your address, and the customer sees only support@."></p>
 
 1. A customer writes to `support@`. The Worker posts the raw message to AliasZero with an HMAC signature.
-2. AliasZero opens a conversation with a random reply token and forwards the mail to you, from your support address, with `Reply-To: reply+<token>@yourdomain`.
+2. AliasZero opens a conversation with a random reply token and forwards the mail to you From and Reply-To `reply+<token>@yourdomain`, with the customer's name and address in the display name.
 3. You reply. Your provider sends it to the reply address, so Cloudflare hands it back to the Worker.
 4. AliasZero checks that the reply came from one of your mailboxes, with a valid DKIM signature from that mailbox's own domain.
 5. It builds a new message from your support address to the customer, threaded onto the messages the customer already has. The body and attachments go through untouched.
 6. The SMTP provider signs it for your domain and sends it. The customer's next message joins the same thread.
+
+To write first, or to answer someone who wrote to your own mailbox, send a new mail to their start address, `reply+new.jane=customer.example@yourdomain`. [docs/REPLY-ROUTING.md](docs/REPLY-ROUTING.md) explains both routes, the leak they close and how to check routing. [AGENTS.md](AGENTS.md) has the same rules for AI agents that draft or send mail for you.
 
 ## The maths behind it
 
@@ -276,7 +278,7 @@ AliasZero makes three promises. Nobody else can send as support, your private ad
 **Every hop is checked** (`internal/server`, `workers/inbound`, `internal/smtpout`)
 
 - The Worker signs each post with HMAC-SHA256 over a timestamp, the envelope and a hash of the body. The server accepts it only within 5 minutes and remembers each signature, so a captured post can't be sent again.
-- The Worker posts only to an `https` URL with a secret of 32 characters or more. If the server can't be reached, its fallback copy is marked `X-AliasZero-Fallback`, and `ALIASZERO_FALLBACK=off` refuses instead.
+- The Worker posts only to an `https` URL with a secret of 32 characters or more. If the server can't be reached, the Worker tells the sender's server to retry later (`ALIASZERO_FALLBACK=retry`, the default), so no copy reaches your inbox without a `reply+` address. `off` refuses the mail, and `forward-unsafe` keeps the old raw forward, marked `X-AliasZero-Fallback`.
 - Outgoing SMTP needs TLS 1.2 or later. Oversize or malformed posts are refused before the body is read.
 - Per-customer hourly limits and a daily send cap stop floods.
 
@@ -456,7 +458,7 @@ What this version does not do yet:
 
 - A reply goes only to the customer. Cc on your reply is dropped.
 - Your typed signature and your provider's footer stay in the body. Your addresses are removed. Proton's own footer line, for one, stays until you turn it off in Proton's settings.
-- You can't start a new conversation from the support address yet.
+- A start address (`reply+new.name=example.org@` your domain) starts a conversation from the support address, but someone who keeps mailing your own address directly reaches you there, and a reply from your mailbox app to that mail still goes out from your own address.
 
 ## Repository layout
 
@@ -469,7 +471,8 @@ api/                      OpenAPI description of the HTTP endpoint
 clients/                  Go, TypeScript and Python clients
 examples/                 React, Node and Django contact forms (the Go one is in clients/go/examples)
 deploy/                   installer, systemd unit, settings example, Caddy block
-docs/                     setup, deploy checklist, encryption, security model, diagrams
+docs/                     setup, deploy checklist, reply routing, encryption, security model, diagrams
+AGENTS.md                 rules for AI agents that send mail or change the code
 logo/                     the logo, mark and social preview
 scripts/ci.sh             every check, in one script
 ```
