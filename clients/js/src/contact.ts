@@ -77,3 +77,21 @@ export function validateContact(c: ContactInput): ContactErrors {
 export type ContactResponse =
   | { ok: true; status: "forwarded" | "replied" | "dropped" | "ignored" }
   | { ok: false; errors?: ContactErrors; error?: string };
+
+const START_EMAIL = /^[^\s@<>()\[\]",;:\\]+@[^\s@<>()\[\]",;:\\]+\.[^\s@<>()\[\]",;:\\]+$/;
+
+/**
+ * The address the owner writes to, from the personal mailbox, to send a
+ * message to `customer` from the support address: prefix + "new." + local +
+ * "=" + domain + "@" + supportDomain, for example
+ * reply+new.jane=example.org@example.com. Empty when `customer` is not a
+ * plain address. Matches StartAddress in the Go client.
+ */
+export function startAddress(prefix: string, supportDomain: string, customer: string): string {
+  let addr = cleanLine(customer).toLowerCase();
+  const i = addr.lastIndexOf("<");
+  if (i >= 0 && addr.endsWith(">")) addr = addr.slice(i + 1, -1);
+  if (!START_EMAIL.test(addr) || /[@ ]/.test(prefix + supportDomain) || !supportDomain) return "";
+  const at = addr.indexOf("@");
+  return `${prefix.toLowerCase()}new.${addr.slice(0, at)}=${addr.slice(at + 1)}@${supportDomain.toLowerCase()}`;
+}
