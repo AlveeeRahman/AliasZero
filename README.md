@@ -1,3 +1,5 @@
+**[AliasZero on BuildForPeople](https://buildforpeople.dev/p/aliaszero)** is the main page for this project: what it does, who it is for and how to get it.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="logo/aliaszero-logo-dark.svg">
