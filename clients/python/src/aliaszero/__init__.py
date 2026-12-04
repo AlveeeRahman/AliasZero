@@ -9,11 +9,12 @@ from .client import (
     AliasZeroTemporaryError,
     AliasZeroValidationError,
 )
-from .contact import LIMITS, Contact, clean_line
+from .contact import LIMITS, Contact, clean_line, start_address
 from .message import BuiltMessage, build_contact_message
 from .signature import sign, verify_signature
 
 __all__ = [
+    "start_address",
     "AliasZeroAuthError",
     "AliasZeroBadRequest",
     "AliasZeroClient",

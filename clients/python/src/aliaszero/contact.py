@@ -75,3 +75,19 @@ class Contact:
         ):
             e["fields"] = "Too many or too long extra fields."
         return e
+
+
+def start_address(prefix: str, support_domain: str, customer: str) -> str:
+    """The address the owner writes to, from the personal mailbox, to send a
+    message to ``customer`` from the support address: prefix + "new." + local
+    + "=" + domain + "@" + support_domain, for example
+    reply+new.jane=example.org@example.com. Empty when ``customer`` is not a
+    plain address. Matches StartAddress in the Go client."""
+    addr = clean_line(customer).lower()
+    i = addr.rfind("<")
+    if i >= 0 and addr.endswith(">"):
+        addr = addr[i + 1 : -1]
+    if not _EMAIL.match(addr) or "@" in prefix + support_domain or " " in prefix + support_domain or not support_domain:
+        return ""
+    local, _, dom = addr.partition("@")
+    return f"{prefix.lower()}new.{local}={dom}@{support_domain.lower()}"
