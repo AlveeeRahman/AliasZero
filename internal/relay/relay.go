@@ -170,6 +170,9 @@ func (r *Relay) Handle(ctx context.Context, rcpt string, raw []byte) (Result, er
 		return "", Rejected{"malformed message"}
 	}
 	if token, ok := strings.CutPrefix(local, strings.ToLower(r.cfg.ReplyPrefix)); ok {
+		if spec, ok := strings.CutPrefix(token, StartMarker); ok {
+			return r.ownerStart(ctx, rcpt, spec, msg, raw)
+		}
 		return r.ownerReply(ctx, token, msg, raw)
 	}
 	for _, a := range r.cfg.Aliases {
@@ -270,10 +273,15 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 	// The forward keeps the customer's Message-ID and references, so the
 	// owner's mail app threads it, and the owner's reply refers to ids the
 	// customer knows.
+	// From and Reply-To are both the conversation's reply address, like a
+	// reverse alias: Reply, Reply all and a mail app that ignores Reply-To
+	// all answer the relay, never the customer directly. The display name
+	// says the answer goes through the support address.
+	shown := r.senderName(from, customer, msg) + " via " + aliasName(alias)
 	out := Outgoing{
-		From:       &mail.Address{Name: r.senderName(from, customer, msg) + " via " + aliasName(alias), Address: alias.Address},
+		From:       &mail.Address{Name: shown, Address: r.replyAddress(token)},
 		To:         &mail.Address{Address: r.cfg.ForwardTo},
-		ReplyTo:    &mail.Address{Name: DisplayName(customer), Address: r.replyAddress(token)},
+		ReplyTo:    &mail.Address{Name: shown, Address: r.replyAddress(token)},
 		Subject:    msg.Header.Get("Subject"),
 		Date:       date,
 		MessageID:  msgID,
@@ -413,64 +421,10 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if err != nil {
 		return "", err
 	}
-	// DKIM verifies every header line and the bottom copy of each signed
-	// header, while these checks read what the header reader returned and
-	// the top copy. So the reply must read in full, with each of these
-	// headers at most once (RFC 5322 section 3.6 allows no more), and then
-	// both sides see the same values.
-	if msg.Incomplete {
-		r.log.Warn("reply with a broken header line refused", "thread", redact.Token(token))
-		return "", Rejected{"the reply has a broken header line"}
-	}
-	froms := msg.Header.Values("From")
-	if len(froms) != 1 {
-		r.log.Warn("reply with several From headers refused", "thread", redact.Token(token))
-		return "", Rejected{"the reply must have exactly one From header"}
-	}
-	for _, k := range singleHeaders {
-		if len(msg.Header.Values(k)) > 1 {
-			r.log.Warn("reply with a repeated header refused", "thread", redact.Token(token), "header", k)
-			return "", Rejected{"the reply has more than one " + k + " header"}
-		}
-	}
-	from, err := mail.ParseAddress(froms[0])
-	if err != nil {
-		return "", Rejected{"no valid From address"}
-	}
-	if !r.isOwner(from.Address) {
-		r.log.Warn("reply from a stranger refused", "thread", redact.Token(token))
-		return "", Rejected{"this address only accepts replies from the mailbox owner"}
-	}
-	if r.cfg.RequireDKIM {
-		_, fromDomain, _ := strings.Cut(from.Address, "@")
-		signed, err := verifyOwner(raw, fromDomain, r.cfg.LookupTXT)
-		if err != nil {
-			r.log.Warn("reply failed sender check", "thread", redact.Token(token), "err", redact.Err(err))
-			return "", Rejected{"the reply could not be verified as coming from the mailbox owner"}
-		}
-		// A signed reply could be captured and sent to another conversation's
-		// address. When the owner's provider signed To and Cc, they must name
-		// this conversation's reply address.
-		if signs(signed, "to") && !addressedTo(msg, r.replyAddress(token)) {
-			r.log.Warn("signed reply addressed to another conversation refused", "thread", redact.Token(token))
-			return "", Rejected{"this reply was written to a different conversation"}
-		}
-	}
-	// An out-of-office or other automatic answer from the owner's mailbox
-	// would reach the customer as support, in the owner's own words, and two
-	// auto-responders could loop through the relay. RFC 3834 marks such mail
-	// with Auto-Submitted. It is dropped without a bounce, which would loop too.
-	if automatic(msg) {
-		r.log.Info("automatic reply from the owner not sent", "thread", redact.Token(token))
+	if err := r.checkOwnerMail(msg, raw, r.replyAddress(token), redact.Token(token)); errors.Is(err, errAutomatic) {
 		return Dropped, nil
-	}
-	// A signed reply is only good for a few days, so an old captured copy
-	// cannot be sent again once its Message-ID has been pruned.
-	if d, err := mail.ParseDate(msg.Header.Get("Date")); err != nil {
-		return "", Rejected{"the reply has no valid Date header"}
-	} else if age := r.now().Sub(d); age > MaxReplyAge || age < -24*time.Hour {
-		r.log.Warn("reply with an out-of-range date refused", "thread", redact.Token(token))
-		return "", Rejected{"the reply is too old or dated in the future, write it again"}
+	} else if err != nil {
+		return "", err
 	}
 	if t.Status != store.StatusOpen {
 		r.log.Info("reply to a closed conversation refused", "thread", redact.Token(token))
@@ -567,6 +521,76 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	_ = r.store.Touch(ctx, token)
 	r.log.Info("replied", "thread", redact.Token(token), "alias", alias.Address)
 	return Replied, nil
+}
+
+// errAutomatic marks an automatic answer from the owner's mailbox, which is
+// dropped without a bounce.
+var errAutomatic = errors.New("automatic reply")
+
+// checkOwnerMail checks that a message for one of the reply addresses was
+// written by the mailbox owner, signed by the owner's provider for rcpt, and
+// is fresh. logID names the conversation in the log.
+func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) error {
+	// DKIM verifies every header line and the bottom copy of each signed
+	// header, while these checks read what the header reader returned and
+	// the top copy. So the reply must read in full, with each of these
+	// headers at most once (RFC 5322 section 3.6 allows no more), and then
+	// both sides see the same values.
+	if msg.Incomplete {
+		r.log.Warn("reply with a broken header line refused", "thread", logID)
+		return Rejected{"the reply has a broken header line"}
+	}
+	froms := msg.Header.Values("From")
+	if len(froms) != 1 {
+		r.log.Warn("reply with several From headers refused", "thread", logID)
+		return Rejected{"the reply must have exactly one From header"}
+	}
+	for _, k := range singleHeaders {
+		if len(msg.Header.Values(k)) > 1 {
+			r.log.Warn("reply with a repeated header refused", "thread", logID, "header", k)
+			return Rejected{"the reply has more than one " + k + " header"}
+		}
+	}
+	from, err := mail.ParseAddress(froms[0])
+	if err != nil {
+		return Rejected{"no valid From address"}
+	}
+	if !r.isOwner(from.Address) {
+		r.log.Warn("reply from a stranger refused", "thread", logID)
+		return Rejected{"this address only accepts replies from the mailbox owner"}
+	}
+	if r.cfg.RequireDKIM {
+		_, fromDomain, _ := strings.Cut(from.Address, "@")
+		signed, err := verifyOwner(raw, fromDomain, r.cfg.LookupTXT)
+		if err != nil {
+			r.log.Warn("reply failed sender check", "thread", logID, "err", redact.Err(err))
+			return Rejected{"the reply could not be verified as coming from the mailbox owner"}
+		}
+		// A signed reply could be captured and sent to another conversation's
+		// address. When the owner's provider signed To and Cc, they must name
+		// this conversation's reply address.
+		if signs(signed, "to") && !addressedTo(msg, rcpt) {
+			r.log.Warn("signed reply addressed to another conversation refused", "thread", logID)
+			return Rejected{"this reply was written to a different conversation"}
+		}
+	}
+	// An out-of-office or other automatic answer from the owner's mailbox
+	// would reach the customer as support, in the owner's own words, and two
+	// auto-responders could loop through the relay. RFC 3834 marks such mail
+	// with Auto-Submitted. It is dropped without a bounce, which would loop too.
+	if automatic(msg) {
+		r.log.Info("automatic reply from the owner not sent", "thread", logID)
+		return errAutomatic
+	}
+	// A signed reply is only good for a few days, so an old captured copy
+	// cannot be sent again once its Message-ID has been pruned.
+	if d, err := mail.ParseDate(msg.Header.Get("Date")); err != nil {
+		return Rejected{"the reply has no valid Date header"}
+	} else if age := r.now().Sub(d); age > MaxReplyAge || age < -24*time.Hour {
+		r.log.Warn("reply with an out-of-range date refused", "thread", logID)
+		return Rejected{"the reply is too old or dated in the future, write it again"}
+	}
+	return nil
 }
 
 // scrubLeaks applies the leak policy to the reply's body: the owner's own

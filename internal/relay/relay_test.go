@@ -128,11 +128,21 @@ func TestCustomerMailIsForwardedWithAReplyAddress(t *testing.T) {
 		t.Fatalf("envelope %s -> %s", s.from, s.rcpt)
 	}
 	m := header(t, s.raw)
-	if !strings.Contains(m.Header.Get("From"), "Jane Doe (jane@customer.example) via Example Support") || !strings.Contains(m.Header.Get("From"), "<support@example.com>") {
-		t.Fatalf("From %q", m.Header.Get("From"))
+	// From and Reply-To are both the conversation's reply address, so any
+	// way of answering (Reply, Reply all, a client that ignores Reply-To)
+	// goes back through the relay and never straight to the customer.
+	for _, h := range []string{"From", "Reply-To"} {
+		v := m.Header.Get(h)
+		if !strings.Contains(v, "Jane Doe (jane@customer.example) via Example Support") || !replyAddr.MatchString(v) {
+			t.Fatalf("%s %q", h, v)
+		}
+		a, err := mail.ParseAddress(v)
+		if err != nil || !replyAddr.MatchString(a.Address) {
+			t.Fatalf("%s does not send answers to the relay: %q", h, v)
+		}
 	}
-	if !replyAddr.MatchString(m.Header.Get("Reply-To")) {
-		t.Fatalf("Reply-To %q", m.Header.Get("Reply-To"))
+	if replyAddr.FindString(m.Header.Get("From")) != replyAddr.FindString(m.Header.Get("Reply-To")) {
+		t.Fatalf("From and Reply-To name different conversations")
 	}
 	if m.Header.Get("Message-Id") != "<c1@customer.example>" {
 		t.Fatalf("Message-ID %q", m.Header.Get("Message-Id"))
