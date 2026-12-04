@@ -321,3 +321,17 @@ func TestAgainstTheDevServer(t *testing.T) {
 		t.Fatalf("unknown support address: got %v, want ErrRejected", err)
 	}
 }
+
+func TestStartAddressMatchesTheOtherClients(t *testing.T) {
+	cases := map[string]string{
+		"Jane <Jane.Doe@Example.org>": "reply+new.jane.doe=example.org@example.com",
+		"d.eschenlohr@anesda-nord.de": "reply+new.d.eschenlohr=anesda-nord.de@example.com",
+		"not an address":              "",
+		"":                            "",
+	}
+	for in, want := range cases {
+		if got := StartAddress("reply+", "example.com", in); got != want {
+			t.Errorf("StartAddress(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
