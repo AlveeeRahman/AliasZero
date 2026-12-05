@@ -19,12 +19,14 @@ import (
 type fakeRelay struct {
 	err   error
 	calls int
-	from  string // the envelope sender of the last call
+	from  string    // the envelope sender of the last call
+	until time.Time // the deadline of the last call's context
 }
 
-func (f *fakeRelay) Handle(_ context.Context, from, _ string, _ []byte) (relay.Result, error) {
+func (f *fakeRelay) Handle(ctx context.Context, from, _ string, _ []byte) (relay.Result, error) {
 	f.calls++
 	f.from = from
+	f.until, _ = ctx.Deadline()
 	return relay.Forwarded, f.err
 }
 
@@ -146,6 +148,22 @@ func TestTheEnvelopeSenderReachesTheRelay(t *testing.T) {
 	s := &Server{Secret: secret, Relay: fr, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
 	if res := post(t, s, now, good, "From: a@b.example\r\n\r\nhi"); res.StatusCode != 200 || fr.from != "jane@customer.example" {
 		t.Fatalf("status %d, envelope sender %q", res.StatusCode, fr.from)
+	}
+}
+
+// The relay gets more time than one SMTP step, so a slow provider answer
+// after the end of DATA is not cut off by the request's timeout.
+func TestTheRelayHasTimeForASlowSend(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	good := func(ts, body string) string {
+		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
+	}
+	now := time.Now()
+	fr := &fakeRelay{}
+	s := &Server{Secret: secret, Relay: fr, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	post(t, s, now, good, "From: a@b.example\r\n\r\nhi")
+	if left := time.Until(fr.until); left < 6*time.Minute {
+		t.Fatalf("the relay got %v for one message, want more than one SMTP step", left.Round(time.Second))
 	}
 }
 

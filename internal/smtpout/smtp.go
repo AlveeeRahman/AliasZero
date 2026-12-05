@@ -10,13 +10,28 @@ import (
 	"fmt"
 	"net"
 	"net/smtp"
+	"strings"
 	"time"
 )
 
 // Relay is one SMTP account. Username empty means no authentication.
 type Relay struct {
 	Host, Port, Username, Password string
+	// HelloName is the name sent in EHLO, normally the relay's own domain
+	// (ALIASZERO_DOMAIN). Empty uses the domain of the sender address.
+	HelloName string
 }
+
+// Each SMTP command gets its own deadline, so one slow step can't hang a
+// send and a big message is not cut short by a deadline for the whole
+// transaction. Sending the message and waiting for the provider's answer
+// after the end of DATA get a long one: the provider may scan the mail
+// before it answers (RFC 5321 section 4.5.3.2 allows 10 minutes). A
+// deadline of the caller's context still applies when it is sooner.
+var (
+	commandTimeout = time.Minute
+	dataTimeout    = 5 * time.Minute
+)
 
 // Send delivers raw, an already built message, to rcpt.
 func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
@@ -33,16 +48,37 @@ func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 	if err != nil {
 		return fmt.Errorf("smtp dial: %w", err)
 	}
-	if dl, ok := ctx.Deadline(); ok {
+	// deadline sets the time the next step may take. A TLS connection made
+	// by StartTLS reads and writes through conn, so it follows too.
+	deadline := func(d time.Duration) {
+		dl := time.Now().Add(d)
+		if c, ok := ctx.Deadline(); ok && c.Before(dl) {
+			dl = c
+		}
 		_ = conn.SetDeadline(dl)
 	}
+	deadline(commandTimeout)
 	c, err := smtp.NewClient(conn, r.Host)
 	if err != nil {
 		conn.Close()
 		return fmt.Errorf("smtp greeting: %w", err)
 	}
 	defer c.Close()
+	// net/smtp greets with "localhost" unless told otherwise. RFC 5321
+	// section 4.1.4 asks for the client's own name.
+	name := r.HelloName
+	if name == "" {
+		if _, d, ok := strings.Cut(from, "@"); ok && d != "" {
+			name = d
+		}
+	}
+	if name != "" {
+		if err := c.Hello(name); err != nil {
+			return fmt.Errorf("smtp hello: %w", err)
+		}
+	}
 	if r.Port != "465" {
+		deadline(commandTimeout)
 		if ok, _ := c.Extension("STARTTLS"); !ok {
 			return errors.New("smtp server does not offer STARTTLS")
 		}
@@ -51,26 +87,32 @@ func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 		}
 	}
 	if r.Username != "" {
+		deadline(commandTimeout)
 		if err := c.Auth(smtp.PlainAuth("", r.Username, r.Password, r.Host)); err != nil {
 			return fmt.Errorf("smtp auth: %w", err)
 		}
 	}
+	deadline(commandTimeout)
 	if err := c.Mail(from); err != nil {
 		return fmt.Errorf("smtp mail from: %w", err)
 	}
+	deadline(commandTimeout)
 	if err := c.Rcpt(rcpt); err != nil {
 		return fmt.Errorf("smtp rcpt: %w", err)
 	}
+	deadline(commandTimeout)
 	w, err := c.Data()
 	if err != nil {
 		return fmt.Errorf("smtp data: %w", err)
 	}
+	deadline(dataTimeout)
 	if _, err := w.Write(CanonicalLines(raw)); err != nil {
 		return fmt.Errorf("smtp write: %w", err)
 	}
 	if err := w.Close(); err != nil {
 		return fmt.Errorf("smtp send: %w", err)
 	}
+	deadline(commandTimeout)
 	return c.Quit()
 }
 

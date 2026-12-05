@@ -45,6 +45,12 @@ const UnverifiedBytes = 8 * MaxMessage
 // BodyReadTime bounds how long one request body may take to arrive.
 const BodyReadTime = 30 * time.Second
 
+// RelayTime bounds how long the relay may take with one message. It is
+// longer than any one SMTP step, and it does not end when the Worker hangs
+// up: a send that is under way finishes and is recorded, so the Worker's
+// retry is seen as a duplicate instead of being sent twice or cut off.
+const RelayTime = 10 * time.Minute
+
 // chunk is how much of a body is read, and taken from the budget, at a time.
 const chunk = 32 << 10
 
@@ -229,7 +235,7 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		s.reply(w, http.StatusOK, map[string]string{"status": "duplicate"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), RelayTime)
 	defer cancel()
 	res, err := s.Relay.Handle(ctx, from, to, body)
 	var rej relay.Rejected
