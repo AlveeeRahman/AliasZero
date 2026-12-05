@@ -14,7 +14,7 @@ from .contact import Contact
 from .message import build_contact_message
 from .signature import Body, _bytes, sign
 
-HANDLED = ("forwarded", "replied", "dropped")
+HANDLED = ("forwarded", "replied", "dropped", "duplicate")
 
 
 class AliasZeroError(Exception):
@@ -97,7 +97,7 @@ class AliasZeroClient:
         return f"AliasZeroClient(endpoint={self.endpoint!r}, support_address={self.support_address!r})"
 
     def send(self, raw: Body, *, to: str, envelope_from: str = "") -> str:
-        """Post one raw message, signed. Returns "forwarded", "replied" or "dropped"."""
+        """Post one raw message, signed. Returns "forwarded", "replied", "dropped", or "duplicate" when the same signed post was already handled."""
         body = _bytes(raw)
         ts = str(int(self._clock()))
         req = urllib.request.Request(

@@ -75,7 +75,7 @@ export function validateContact(c: ContactInput): ContactErrors {
 
 /** The JSON your backend's contact endpoint answers with. */
 export type ContactResponse =
-  | { ok: true; status: "forwarded" | "replied" | "dropped" | "ignored" }
+  | { ok: true; status: "forwarded" | "replied" | "dropped" | "duplicate" | "ignored" }
   | { ok: false; errors?: ContactErrors; error?: string };
 
 const START_EMAIL = /^[^\s@<>()\[\]",;:\\]+@[^\s@<>()\[\]",;:\\]+\.[^\s@<>()\[\]",;:\\]+$/;

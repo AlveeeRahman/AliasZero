@@ -53,9 +53,9 @@ test("customer mail falls back to the owner when the server is down", async () =
 test("an owner reply is deferred, not lost, when the server is down", async () => {
   globalThis.fetch = async () => new Response("", { status: 502 });
   const m = fakeMessage("reply+abcdefghijklmnopqrst@example.com");
-  await worker.email(m, env);
+  await assert.rejects(worker.email(m, env), RetryLater);
   assert.equal(m.forwardedTo, null);
-  assert.match(m.rejected, /Temporary/);
+  assert.equal(m.rejected, null);
 });
 
 test("the Worker never posts to plain http or with a short secret", async () => {
@@ -84,7 +84,9 @@ test("ALIASZERO_FALLBACK=off keeps all mail inside the relay", async () => {
   const m = fakeMessage("support@example.com");
   await worker.email(m, { ...env, ALIASZERO_FALLBACK: "off" });
   assert.equal(m.forwardedTo, null);
-  assert.match(m.rejected, /Temporary/);
+  // setReject is permanent, so the text must not promise a retry.
+  assert.match(m.rejected, /not delivered/);
+  assert.doesNotMatch(m.rejected, /later|again/i);
 });
 
 test("a redirect is not followed and is flagged on the fallback copy", async () => {
@@ -104,9 +106,9 @@ test("with ALIASES set, only listed support addresses fall back", async () => {
   await worker.email(ok, listed);
   assert.equal(ok.forwardedTo, "owner@proton.example");
   const other = fakeMessage("random@example.com");
-  await worker.email(other, listed);
+  await assert.rejects(worker.email(other, listed), RetryLater);
   assert.equal(other.forwardedTo, null);
-  assert.match(other.rejected, /Temporary/);
+  assert.equal(other.rejected, null);
   assert.equal(fallbackAllowed("random@example.com", env), true);
 });
 

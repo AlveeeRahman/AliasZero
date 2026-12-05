@@ -382,3 +382,20 @@ func TestAFailedForwardIsSentWhenTheMailIsDeliveredAgain(t *testing.T) {
 		t.Fatalf("a third delivery after a forward must be dropped as a duplicate: %v %v", res, err)
 	}
 }
+
+func TestAQuotedLocalPartCannotReachTheEnvelope(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	evil := strings.Replace(customerMail, "MIME-Version", "Reply-To: \"victim@other.example> ORCPT=rfc822;x\"@customer.example\nMIME-Version", 1)
+	if res, err := f.relay.Handle(ctx, "support@example.com", []byte(crlf(evil))); err != nil || res != Forwarded {
+		t.Fatalf("mail with an odd Reply-To still reaches the owner: %v %v", res, err)
+	}
+	threads, _ := f.relay.store.List(ctx, 10)
+	if len(threads) != 1 || threads[0].CustomerAddr != "jane@customer.example" {
+		t.Fatalf("answers must go to the From address, got %+v", threads)
+	}
+	bad := strings.Replace(customerMail, "From: Jane Doe <jane@customer.example>", "From: \"victim@other.example> ORCPT=x\"@customer.example", 1)
+	if _, err := f.relay.Handle(ctx, "support@example.com", []byte(crlf(bad))); !errors.As(err, new(Rejected)) {
+		t.Fatalf("a From address with a quoted local part must be refused, got %v", err)
+	}
+}

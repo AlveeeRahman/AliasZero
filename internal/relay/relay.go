@@ -183,6 +183,14 @@ func (r *Relay) Handle(ctx context.Context, rcpt string, raw []byte) (Result, er
 	return "", Rejected{"unknown recipient"}
 }
 
+// plainAddress reports whether an address is safe to use as an SMTP envelope
+// recipient. Go unquotes a quoted local part, so "a> ORCPT=x"@b.example comes
+// back as a> ORCPT=x@b.example, which net/smtp would write into RCPT TO as is
+// and so send the reply to an address nobody sees in the thread.
+func plainAddress(addr string) bool {
+	return strings.Count(addr, "@") == 1 && !strings.ContainsAny(addr, "<>\"\\ \t\r\n,;:()[]")
+}
+
 func (r *Relay) isOurs(addr string) bool {
 	addr = strings.ToLower(addr)
 	return strings.HasSuffix(addr, "@"+strings.ToLower(r.cfg.Domain))
@@ -191,7 +199,7 @@ func (r *Relay) isOurs(addr string) bool {
 // customerMail forwards a customer's message to the owner.
 func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Message) (Result, error) {
 	from, err := mail.ParseAddress(msg.Header.Get("From"))
-	if err != nil {
+	if err != nil || !plainAddress(from.Address) {
 		return "", Rejected{"no valid From address"}
 	}
 	// Mail from our own domain is a loop: the forward or a reply came back.
@@ -201,7 +209,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 	}
 	// Answers go to Reply-To when the customer set one.
 	customer := from
-	if rt, err := mail.ParseAddress(msg.Header.Get("Reply-To")); err == nil && !r.isOurs(rt.Address) {
+	if rt, err := mail.ParseAddress(msg.Header.Get("Reply-To")); err == nil && plainAddress(rt.Address) && !r.isOurs(rt.Address) {
 		customer = rt
 	}
 
@@ -377,10 +385,18 @@ func aliasName(a *mail.Address) string {
 	return a.Address
 }
 
+// maxThreadIDs caps how many ids findThread looks up. Each lookup costs an
+// HMAC and a query, and a customer can send a References header with hundreds
+// of thousands of ids. A real thread's newest ids come first, so 100 is plenty.
+const maxThreadIDs = 100
+
 // findThread looks for a known id among In-Reply-To and References, newest
 // first.
 func (r *Relay) findThread(ctx context.Context, msg *Message) (string, error) {
 	ids := append(MessageIDs(msg.Header.Get("In-Reply-To")), reverse(MessageIDs(msg.Header.Get("References")))...)
+	if len(ids) > maxThreadIDs {
+		ids = ids[:maxThreadIDs]
+	}
 	for _, id := range ids {
 		token, _, err := r.store.Lookup(ctx, id)
 		if err == nil {

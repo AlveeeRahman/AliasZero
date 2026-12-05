@@ -35,9 +35,10 @@ type Handler interface {
 
 // UnverifiedBytes is how many bytes of request bodies may be held at once
 // before their signature has been checked. The signature covers the body, so
-// the body has to be read first. The budget counts bytes as they arrive, so a
-// connection that sends nothing holds nothing: slow posts cannot keep signed
-// mail out, and only a real flood of data makes the server answer busy.
+// the body has to be read first. The budget counts the buffer memory each
+// body really uses, so a connection that sends little holds a small buffer:
+// slow posts cannot keep signed mail out, and only a real flood of data makes
+// the server answer busy.
 const UnverifiedBytes = 8 * MaxMessage
 
 // BodyReadTime bounds how long one request body may take to arrive.
@@ -87,21 +88,25 @@ func (s *Server) give(n int64) {
 	s.mu.Unlock()
 }
 
-// readBody reads at most MaxMessage bytes, taking each chunk from the shared
-// budget before reading it. It returns the bytes taken, which the caller gives
-// back when the request ends.
+// readBody reads at most MaxMessage bytes. It takes memory from the shared
+// budget only when the buffer grows, so the budget holds what is really in
+// memory. Charging a chunk for every Read let a sender that trickles one byte
+// at a time hold far more of the budget than it sent. It returns the bytes
+// taken, which the caller gives back when the request ends.
 func (s *Server) readBody(w http.ResponseWriter, r *http.Request) ([]byte, int64, error) {
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(BodyReadTime))
 	body := http.MaxBytesReader(w, r.Body, MaxMessage)
 	var buf []byte
 	var taken int64
 	for {
-		if !s.take(chunk) {
-			return nil, taken, errBusy
-		}
-		taken += chunk
 		if cap(buf)-len(buf) < chunk {
-			grown := make([]byte, len(buf), 2*cap(buf)+chunk)
+			size := min(2*cap(buf)+chunk, MaxMessage+chunk)
+			grow := int64(size - cap(buf))
+			if !s.take(grow) {
+				return nil, taken, errBusy
+			}
+			taken += grow
+			grown := make([]byte, len(buf), size)
 			copy(grown, buf)
 			buf = grown
 		}
@@ -200,7 +205,10 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.reply(w, http.StatusBadRequest, map[string]string{"error": "body not received in time"})
+		// A slow link is not a bad message. The Worker refuses mail for good
+		// on any 4xx but 429, so answer with a status that makes it retry.
+		w.Header().Set("Retry-After", "60")
+		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "body not received in time"})
 		return
 	}
 	want := Sign(s.Secret, ts, from, to, body)

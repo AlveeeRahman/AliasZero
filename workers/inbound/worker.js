@@ -97,7 +97,14 @@ async function fallback(message, env, why) {
     await message.forward(env.FALLBACK_TO, h);
     return;
   }
-  message.setReject("Temporary problem delivering this message, please send it again later");
+  if (fallbackMode(env) === "forward-unsafe") {
+    // Owner replies and unlisted addresses never skip the relay, so they wait
+    // at the sender's server instead of bouncing.
+    throw new RetryLater("aliaszero relay unavailable, try again later: " + why);
+  }
+  // off: setReject is a permanent 5xx error, so the sender gets a bounce and
+  // does not retry. The text must not promise a retry.
+  message.setReject("The support relay could not take this message, it was not delivered");
 }
 
 export default {
@@ -145,9 +152,8 @@ export default {
       return;
     }
 
-    // The server is down or busy. Customer mail still reaches the owner,
-    // marked as a fallback copy. An owner reply cannot go out without the
-    // server, so it bounces back to the owner with a note to send it again.
+    // The server is down or busy. fallback() decides by ALIASZERO_FALLBACK:
+    // retry later (default), a marked raw copy (forward-unsafe), or a bounce (off).
     return fallback(message, env, "the relay is unreachable or busy (" + (res ? res.status : "no response") + ")");
   },
 };

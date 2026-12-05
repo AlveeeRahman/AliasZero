@@ -108,6 +108,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: The relay is busy, or the body did not arrive within 30 seconds. Try again later, after the Retry-After header's seconds.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 components:
   schemas:
     Handled:
@@ -116,11 +121,12 @@ components:
       properties:
         status:
           type: string
-          enum: [forwarded, replied, dropped]
+          enum: [forwarded, replied, dropped, duplicate]
           description: |
             forwarded: a customer's mail went to the owner.
             replied: the owner's reply went to the customer.
-            dropped: a mail loop was stopped.
+            dropped: a mail loop was stopped, or the same mail was already forwarded.
+            duplicate: the same signed request was already handled.
     Reject:
       type: object
       required: [reject]
