@@ -49,7 +49,7 @@ func TestAnUnsignedCcCannotAimACapturedOwnerMailAtAStartAddress(t *testing.T) {
 	signed := signWith(t, f, ownerMailToSomeoneElse(), []string{"From", "To", "Subject", "Date", "Message-ID"})
 	victim := StartAddress("reply+", "example.com", "victim@victim.example")
 	forged := append([]byte("Cc: <"+victim+">\r\n"), signed...)
-	_, err := f.relay.Handle(context.Background(), victim, forged)
+	_, err := f.relay.Handle(context.Background(), envFrom, victim, forged)
 	var rej Rejected
 	if !errors.As(err, &rej) || len(f.sender.out) != 0 {
 		t.Fatalf("want a refusal and nothing sent, got %v with %d sends", err, len(f.sender.out))
@@ -62,13 +62,13 @@ func TestASignatureThatDoesNotCoverToIsRefused(t *testing.T) {
 	f := newFixture(t)
 	victim := StartAddress("reply+", "example.com", "victim@victim.example")
 	raw := strings.Replace(ownerMailToSomeoneElse(), "To: Mallory <mallory@attacker.example>", "To: <"+victim+">", 1)
-	_, err := f.relay.Handle(context.Background(), victim, signWith(t, f, raw, []string{"From", "Subject", "Date", "Message-ID"}))
+	_, err := f.relay.Handle(context.Background(), envFrom, victim, signWith(t, f, raw, []string{"From", "Subject", "Date", "Message-ID"}))
 	var rej Rejected
 	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "to header") {
 		t.Fatalf("want a refusal about To, got %v", err)
 	}
 	// The same with a captured mail the owner sent to someone else.
-	_, err = f.relay.Handle(context.Background(), "reply+new.victim=elsewhere.example@example.com",
+	_, err = f.relay.Handle(context.Background(), envFrom, "reply+new.victim=elsewhere.example@example.com",
 		signWith(t, f, ownerMailToSomeoneElse(), []string{"From", "Subject", "Date", "Message-ID"}))
 	if !errors.As(err, &rej) || len(f.sender.out) != 0 {
 		t.Fatalf("want a refusal and nothing sent, got %v with %d sends", err, len(f.sender.out))
@@ -116,14 +116,14 @@ func TestAStartAddressInASignedCcIsAccepted(t *testing.T) {
 
 	f := newFixture(t)
 	signed := signWith(t, f, raw, []string{"From", "To", "Cc", "Subject", "Date", "Message-ID"})
-	if res, err := f.relay.Handle(context.Background(), to, signed); err != nil || res != Replied {
+	if res, err := f.relay.Handle(context.Background(), envFrom, to, signed); err != nil || res != Replied {
 		t.Fatalf("signed Cc: got %v %v", res, err)
 	}
 
 	g := newFixture(t)
 	unsigned := signWith(t, g, raw, []string{"From", "To", "Subject", "Date", "Message-ID"})
 	var rej Rejected
-	if _, err := g.relay.Handle(context.Background(), to, unsigned); !errors.As(err, &rej) || len(g.sender.out) != 0 {
+	if _, err := g.relay.Handle(context.Background(), envFrom, to, unsigned); !errors.As(err, &rej) || len(g.sender.out) != 0 {
 		t.Fatalf("unsigned Cc: want a refusal, got %v", err)
 	}
 }

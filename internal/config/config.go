@@ -36,8 +36,9 @@ type Config struct {
 	LeakPolicy string
 	// RatePerHour caps new messages from one customer address per hour.
 	RatePerHour int
-	// DailySendLimit caps everything the relay sends in 24 hours. 0 turns
-	// the cap off.
+	// DailySendLimit caps what the relay sends in 24 hours: forwards of
+	// customer mail and the owner's replies and starts each get a count of
+	// this size. 0 turns the cap off.
 	DailySendLimit int
 	// SenderNotice shows the customer's real address, and an Unverified
 	// label when Cloudflare's DMARC check failed, in the forward's From name.

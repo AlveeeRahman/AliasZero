@@ -20,7 +20,7 @@ Say what you found, which commit or release you looked at (`aliaszero version` p
 - **Only the Worker can post mail.** Each post carries an HMAC-SHA256 signature over a timestamp, the envelope and the body. Old or repeated posts are refused, and the web server takes the post only from Cloudflare's addresses.
 - **TLS on every hop.** The Worker posts only to https and never follows a redirect. The SMTP sender refuses to send without TLS 1.2 or later.
 - **Minimal, sealed storage.** No message bodies or subjects are kept, and conversations expire. Customer addresses, names and tokens are sealed with AES-256-GCM. Logs mask addresses and tokens.
-- **Limits.** A per-customer hourly limit and a daily send cap keep abuse and bills down. Both can be changed or turned off.
+- **Limits.** A per-customer hourly limit and a daily send cap keep abuse and bills down. The daily cap counts forwards of customer mail and your own replies separately, so strangers can't use up your ability to answer. Both can be changed or turned off.
 - **Optional PGP encryption.** Forwards can be encrypted to your public key, and replies to customers who publish a key through WKD. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 - **Key lookups can't be turned against your network.** A WKD lookup uses https only and refuses private, local and reserved addresses, checked on the address actually dialled.
 - **The Worker never sends mail around the relay silently.** If the relay is down or misconfigured, the copy that goes straight to your inbox says why in an `X-AliasZero-Fallback` header. `ALIASZERO_FALLBACK=off` refuses the mail instead.

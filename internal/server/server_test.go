@@ -19,10 +19,12 @@ import (
 type fakeRelay struct {
 	err   error
 	calls int
+	from  string // the envelope sender of the last call
 }
 
-func (f *fakeRelay) Handle(context.Context, string, []byte) (relay.Result, error) {
+func (f *fakeRelay) Handle(_ context.Context, from, _ string, _ []byte) (relay.Result, error) {
 	f.calls++
+	f.from = from
 	return relay.Forwarded, f.err
 }
 
@@ -115,6 +117,35 @@ func TestTheDailyLimitAsksTheWorkerToTryLater(t *testing.T) {
 	res := post(t, s, now, good, "From: a@b.example\r\n\r\nhi")
 	if res.StatusCode != 503 || res.Header.Get("Retry-After") == "" {
 		t.Fatalf("status %d retry-after %q, want 503 with Retry-After", res.StatusCode, res.Header.Get("Retry-After"))
+	}
+}
+
+// One sender's hourly limit is temporary: 429 makes the Worker ask the
+// sending server to try again later instead of bouncing the mail.
+func TestTheHourlyLimitAsksTheWorkerToTryLater(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	good := func(ts, body string) string {
+		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
+	}
+	now := time.Unix(1_800_000_000, 0)
+	s := &Server{Secret: secret, Relay: &fakeRelay{err: relay.ErrBusy}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	res := post(t, s, now, good, "From: a@b.example\r\n\r\nhi")
+	if res.StatusCode != 429 {
+		t.Fatalf("status %d, want 429", res.StatusCode)
+	}
+}
+
+// The relay needs the envelope sender to tell bounces from customer mail.
+func TestTheEnvelopeSenderReachesTheRelay(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	good := func(ts, body string) string {
+		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
+	}
+	now := time.Unix(1_800_000_000, 0)
+	fr := &fakeRelay{}
+	s := &Server{Secret: secret, Relay: fr, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	if res := post(t, s, now, good, "From: a@b.example\r\n\r\nhi"); res.StatusCode != 200 || fr.from != "jane@customer.example" {
+		t.Fatalf("status %d, envelope sender %q", res.StatusCode, fr.from)
 	}
 }
 

@@ -99,10 +99,15 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Reject" }
         "422":
-          description: The relay refused the message for good, for example an unknown recipient or a reply that is not from an owner.
+          description: The relay refused the message for good, for example an unknown recipient, a reply that is not from an owner, or a permanent refusal from the SMTP provider.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Reject" }
+        "429":
+          description: One sender sent more than the hourly limit. Temporary. Try again later, after the Retry-After header's seconds.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "502":
           description: A temporary failure, such as the SMTP provider being down. Try again later.
           content:

@@ -8,7 +8,7 @@ import (
 
 func forwardedFrom(t *testing.T, f *fixture, raw string) string {
 	t.Helper()
-	res, err := f.relay.Handle(context.Background(), "support@example.com", []byte(crlf(raw)))
+	res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(crlf(raw)))
 	if err != nil || res != Forwarded {
 		t.Fatalf("got %v %v", res, err)
 	}

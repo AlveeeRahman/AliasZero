@@ -250,11 +250,15 @@ A new message from customer $c$ is accepted while
 
 $$\#\{\text{messages from } c \text{ in the last hour}\} < r$$
 
-counted by the blind index of $c$'s address, with $r = 20$ by default (`ALIASZERO_RATE_PER_HOUR`). The relay sends only while
+counted by the blind index of $c$'s address, with $r = 20$ by default (`ALIASZERO_RATE_PER_HOUR`). The relay forwards customer mail only while
 
-$$\#\{\text{messages sent in the last 24 h}\} < D$$
+$$\#\{\text{forwards in the last 24 h}\} < D$$
 
-with $D = 500$ by default (`ALIASZERO_DAILY_SEND_LIMIT`), and a conversation with no activity for 180 days (`ALIASZERO_KEEP_DAYS`) is deleted. Setting $r$ or $D$ to 0 turns that limit off.
+and sends your replies and start mails only while
+
+$$\#\{\text{replies and starts in the last 24 h}\} < D$$
+
+with $D = 500$ by default (`ALIASZERO_DAILY_SEND_LIMIT`). The two counts are kept apart, so strangers writing to the support address can't use up your ability to answer. A conversation with no activity for 180 days (`ALIASZERO_KEEP_DAYS`) is deleted. Setting $r$ or $D$ to 0 turns that limit off.
 
 ## Security features
 

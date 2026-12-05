@@ -28,9 +28,10 @@ const MaxMessage = 25 << 20
 // MaxSkew is how far the signed timestamp may be from the server clock.
 const MaxSkew = 5 * time.Minute
 
-// Handler is the inbound hook.
+// Handler is the inbound hook. from and rcpt are the envelope sender and
+// recipient, both covered by the Worker's signature.
 type Handler interface {
-	Handle(ctx context.Context, rcpt string, raw []byte) (relay.Result, error)
+	Handle(ctx context.Context, from, rcpt string, raw []byte) (relay.Result, error)
 }
 
 // UnverifiedBytes is how many bytes of request bodies may be held at once
@@ -230,7 +231,7 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	res, err := s.Relay.Handle(ctx, to, body)
+	res, err := s.Relay.Handle(ctx, from, to, body)
 	var rej relay.Rejected
 	switch {
 	case errors.As(err, &rej):
@@ -238,6 +239,11 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, relay.ErrQuota):
 		w.Header().Set("Retry-After", "3600")
 		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "sending limit reached"})
+	case errors.Is(err, relay.ErrBusy):
+		// One sender's hourly limit: temporary, so the Worker asks the
+		// sending server to try again later.
+		w.Header().Set("Retry-After", "3600")
+		s.reply(w, http.StatusTooManyRequests, map[string]string{"error": "too many messages from this sender"})
 	case err != nil:
 		s.Log.Error("inbound failed", "to", redact.Email(to), "err", redact.Err(err))
 		s.reply(w, http.StatusBadGateway, map[string]string{"error": "temporary failure"})

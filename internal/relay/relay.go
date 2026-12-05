@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"mime"
 	"net/mail"
 	"net/textproto"
 	"strings"
@@ -40,9 +41,14 @@ type Rejected struct{ Reason string }
 func (r Rejected) Error() string { return "rejected: " + r.Reason }
 
 // ErrQuota means the relay's own sending cap for the day is reached. The
-// server answers 503, so the Worker forwards customer mail straight to the
-// owner instead of losing it.
+// server answers 503, so the Worker asks the sending server to try again
+// later.
 var ErrQuota = errors.New("daily sending limit reached")
+
+// ErrBusy means one customer sent too many messages this hour. It is
+// temporary: the server answers 429, so the Worker asks the sending server
+// to try again later and the mail is not lost.
+var ErrBusy = errors.New("too many messages from this address, try again later")
 
 // Result says what the relay did with a message.
 type Result string
@@ -70,8 +76,11 @@ type Config struct {
 	// RatePerHour caps new messages from one customer address per hour.
 	// Zero means no cap.
 	RatePerHour int
-	// DailySendLimit caps all messages the relay sends in 24 hours, as a
-	// brake on abuse and on provider bills. Zero means no cap.
+	// DailySendLimit caps the messages the relay sends in 24 hours, as a
+	// brake on abuse and on provider bills. Forwards of customer mail and
+	// the owner's replies and starts each have their own count of this
+	// size, so strangers can't use up the owner's ability to answer. Zero
+	// means no cap.
 	DailySendLimit int
 	// PlainSender turns off the sender notice: the forward's From then shows
 	// only the customer's name, as before. See senderName.
@@ -133,34 +142,80 @@ func (r *Relay) replyAddress(token string) string {
 
 // Event kinds counted in the store.
 const (
-	eventInbound = "inbound" // a customer's message, keyed by customer
-	eventSent    = "sent"    // anything the relay sent
+	eventInbound   = "inbound"    // a customer's message that was forwarded, keyed by customer
+	eventSent      = "sent"       // a forward of customer mail to the owner
+	eventOwnerSent = "owner-sent" // an owner's reply or start that went to a customer
 )
 
-// underDailyLimit reports whether one more send fits in the daily cap.
-func (r *Relay) underDailyLimit(ctx context.Context) error {
+// underDailyLimit reports whether one more send of this kind (eventSent or
+// eventOwnerSent) fits in the daily cap.
+func (r *Relay) underDailyLimit(ctx context.Context, kind string) error {
 	if r.cfg.DailySendLimit <= 0 {
 		return nil
 	}
-	n, err := r.store.CountEvents(ctx, eventSent, "", r.now().Add(-24*time.Hour))
+	n, err := r.store.CountEvents(ctx, kind, "", r.now().Add(-24*time.Hour))
 	if err != nil {
 		return err
 	}
 	if n >= r.cfg.DailySendLimit {
-		r.log.Warn("daily sending limit reached", "limit", r.cfg.DailySendLimit)
+		r.log.Warn("daily sending limit reached", "kind", kind, "limit", r.cfg.DailySendLimit)
 		return ErrQuota
 	}
 	return nil
 }
 
-func (r *Relay) sent(ctx context.Context) {
-	if err := r.store.AddEvent(ctx, eventSent, ""); err != nil {
+func (r *Relay) sent(ctx context.Context, kind string) {
+	if err := r.store.AddEvent(ctx, kind, ""); err != nil {
 		r.log.Error("count send", "err", redact.Err(err))
 	}
 }
 
-// Handle processes one message that arrived for envelope recipient rcpt.
-func (r *Relay) Handle(ctx context.Context, rcpt string, raw []byte) (Result, error) {
+// sendFailed turns a failed send into the error Handle returns. A permanent
+// refusal from the SMTP provider (a 5xx reply) becomes Rejected with the
+// provider's reason, so the sender gets a bounce instead of retrying for
+// days. Anything else stays temporary. toOwner is set for the bounce of an
+// owner's reply or start, which may carry the provider's text with
+// addresses masked. A customer's bounce carries only the status codes,
+// because the provider's text could name the owner's mailbox.
+func sendFailed(what string, err error, toOwner bool) error {
+	var te *textproto.Error
+	if errors.As(err, &te) && te.Code >= 500 {
+		reason := fmt.Sprintf("the mail provider refused the message: %d", te.Code)
+		if toOwner {
+			reason += " " + redact.Text(te.Msg)
+		} else if f := strings.Fields(te.Msg); len(f) > 0 && enhancedStatus(f[0]) {
+			reason += " " + f[0]
+		}
+		return Rejected{reason}
+	}
+	return fmt.Errorf("%s: %s", what, redact.Err(err))
+}
+
+// enhancedStatus reports whether s looks like an RFC 3463 status code such
+// as 5.1.1.
+func enhancedStatus(s string) bool {
+	p := strings.Split(s, ".")
+	if len(p) != 3 {
+		return false
+	}
+	for _, x := range p {
+		if x == "" || len(x) > 3 || strings.Trim(x, "0123456789") != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// rawKey is the dedupe key of a message without a Message-ID.
+func rawKey(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// Handle processes one message that arrived from envelope sender from for
+// envelope recipient rcpt. The server has checked both against the Worker's
+// signature.
+func (r *Relay) Handle(ctx context.Context, from, rcpt string, raw []byte) (Result, error) {
 	rcpt = strings.ToLower(strings.TrimSpace(rcpt))
 	local, domain, ok := strings.Cut(rcpt, "@")
 	if !ok || domain != strings.ToLower(r.cfg.Domain) {
@@ -178,7 +233,7 @@ func (r *Relay) Handle(ctx context.Context, rcpt string, raw []byte) (Result, er
 	}
 	for _, a := range r.cfg.Aliases {
 		if strings.EqualFold(a.Address, rcpt) {
-			return r.customerMail(ctx, a, msg)
+			return r.customerMail(ctx, a, from, msg, raw)
 		}
 	}
 	return "", Rejected{"unknown recipient"}
@@ -197,11 +252,29 @@ func (r *Relay) isOurs(addr string) bool {
 	return strings.HasSuffix(addr, "@"+strings.ToLower(r.cfg.Domain))
 }
 
-// customerMail forwards a customer's message to the owner.
-func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Message) (Result, error) {
+// customerMail forwards a customer's message to the owner. envFrom is the
+// envelope sender.
+func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom string, msg *Message, raw []byte) (Result, error) {
+	// A bounce or a read receipt, for example when a forward to the owner
+	// failed, comes back to the support address. Forwarded with our own
+	// sender, its bounce would come back again, so it is dropped without a
+	// bounce (RFC 5321 section 4.5.5). Other automatic mail is forwarded:
+	// real support mail must never be lost.
+	if e := strings.TrimSpace(envFrom); e == "" || e == "<>" {
+		r.log.Info("mail with an empty envelope sender dropped", "alias", alias.Address)
+		return Dropped, nil
+	}
+	if deliveryReport(msg) {
+		r.log.Info("delivery or read report dropped", "alias", alias.Address)
+		return Dropped, nil
+	}
 	from, err := mail.ParseAddress(msg.Header.Get("From"))
 	if err != nil || !plainAddress(from.Address) {
 		return "", Rejected{"no valid From address"}
+	}
+	if local, _, _ := strings.Cut(strings.ToLower(from.Address), "@"); local == "mailer-daemon" || local == "postmaster" {
+		r.log.Info("mail from a mailer daemon dropped", "alias", alias.Address)
+		return Dropped, nil
 	}
 	// Mail from our own domain is a loop: the forward or a reply came back.
 	if r.isOurs(from.Address) {
@@ -214,10 +287,14 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 		customer = rt
 	}
 
+	// A message without a Message-ID is known again by the hash of the
+	// whole message, as the owner paths do.
 	msgID := firstID(msg.Header.Get("Message-Id"))
-	if msgID == "" {
-		msgID = NewMessageID(r.cfg.Domain)
-	} else if _, _, err := r.store.Lookup(ctx, msgID); err == nil {
+	dedupe := msgID
+	if dedupe == "" {
+		dedupe = rawKey(raw)
+	}
+	if _, _, err := r.store.Lookup(ctx, dedupe); err == nil {
 		// The same message again, for example a retried delivery. It was
 		// forwarded the first time.
 		r.log.Info("duplicate delivery ignored", "alias", alias.Address)
@@ -225,21 +302,23 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return "", err
 	}
+	if msgID == "" {
+		msgID = NewMessageID(r.cfg.Domain)
+	}
+	// The hourly limit is temporary, and only forwarded messages count, so
+	// retries of one message during an outage never use it up.
+	customerKey := r.store.CustomerKey(customer.Address)
 	if r.cfg.RatePerHour > 0 {
-		key := r.store.CustomerKey(customer.Address)
-		n, err := r.store.CountEvents(ctx, eventInbound, key, r.now().Add(-time.Hour))
+		n, err := r.store.CountEvents(ctx, eventInbound, customerKey, r.now().Add(-time.Hour))
 		if err != nil {
 			return "", err
 		}
 		if n >= r.cfg.RatePerHour {
 			r.log.Warn("customer over hourly limit", "customer", redact.Email(customer.Address), "limit", r.cfg.RatePerHour)
-			return "", Rejected{"too many messages from this address, please try again in an hour"}
-		}
-		if err := r.store.AddEvent(ctx, eventInbound, key); err != nil {
-			return "", err
+			return "", ErrBusy
 		}
 	}
-	if err := r.underDailyLimit(ctx); err != nil {
+	if err := r.underDailyLimit(ctx, eventSent); err != nil {
 		return "", err
 	}
 	token, err := r.findThread(ctx, msg)
@@ -305,9 +384,14 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 		src = &Message{Header: h, Body: b}
 	}
 	if err := r.send.Send(ctx, alias.Address, r.cfg.ForwardTo, out.Build(src)); err != nil {
-		return "", fmt.Errorf("forward: %s", redact.Err(err))
+		return "", sendFailed("forward", err, false)
 	}
-	r.sent(ctx)
+	r.sent(ctx, eventSent)
+	if r.cfg.RatePerHour > 0 {
+		if err := r.store.AddEvent(ctx, eventInbound, customerKey); err != nil {
+			r.log.Error("count customer message", "err", redact.Err(err))
+		}
+	}
 	// The thread and the message are recorded only after the forward went out.
 	// Recorded before, a failed send made the retried delivery look like a
 	// duplicate, so the customer's mail was answered 200 and never forwarded.
@@ -319,7 +403,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 			return "", fmt.Errorf("create thread: %w", err)
 		}
 	}
-	if err := r.store.AddMessage(ctx, token, msgID, msgID); err != nil {
+	// Recorded under the dedupe key, with the id the owner sees as the
+	// outward id, so both find this message.
+	if err := r.store.AddMessage(ctx, token, dedupe, msgID); err != nil {
 		r.log.Error("forward sent but not recorded", "thread", redact.Token(token), "err", redact.Err(err))
 	}
 	_ = r.store.Touch(ctx, token)
@@ -464,8 +550,7 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	ownerID := firstID(msg.Header.Get("Message-Id"))
 	dedupe := ownerID
 	if dedupe == "" {
-		sum := sha256.Sum256(raw)
-		dedupe = "sha256:" + hex.EncodeToString(sum[:])
+		dedupe = rawKey(raw)
 	}
 	if tok, _, err := r.store.Lookup(ctx, dedupe); err == nil {
 		if tok == token {
@@ -476,7 +561,7 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return "", err
 	}
-	if err := r.underDailyLimit(ctx); err != nil {
+	if err := r.underDailyLimit(ctx, eventOwnerSent); err != nil {
 		return "", err
 	}
 	alias, err := mail.ParseAddress(t.Alias)
@@ -540,9 +625,9 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 		}
 	}
 	if err := r.send.Send(ctx, alias.Address, t.CustomerAddr, out.Build(reply)); err != nil {
-		return "", fmt.Errorf("send reply: %s", redact.Err(err))
+		return "", sendFailed("send reply", err, true)
 	}
-	r.sent(ctx)
+	r.sent(ctx, eventOwnerSent)
 	if err := r.store.AddMessage(ctx, token, ownerID, outID); err != nil {
 		r.log.Error("reply sent but not recorded", "thread", redact.Token(token), "err", redact.Err(err))
 	}
@@ -619,7 +704,8 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) err
 	// An out-of-office or other automatic answer from the owner's mailbox
 	// would reach the customer as support, in the owner's own words, and two
 	// auto-responders could loop through the relay. RFC 3834 marks such mail
-	// with Auto-Submitted. It is dropped without a bounce, which would loop too.
+	// with Auto-Submitted, and older responders with Precedence or
+	// X-Autoreply. It is dropped without a bounce, which would loop too.
 	if automatic(msg) {
 		r.log.Info("automatic reply from the owner not sent", "thread", logID)
 		return errAutomatic
@@ -714,14 +800,42 @@ func reverse(s []string) []string {
 	return out
 }
 
-// automatic reports whether the message says it was sent by a program, with
-// an Auto-Submitted keyword other than "no" (RFC 3834 section 5).
+// automatic reports whether the message says it was sent by a program: an
+// Auto-Submitted keyword other than "no" (RFC 3834 section 5), Precedence
+// bulk, junk or list (RFC 3834 section 3.1.8), or an X-Autoreply or
+// X-Autorespond header.
 func automatic(msg *Message) bool {
 	for _, v := range msg.Header.Values("Auto-Submitted") {
 		kw, _, _ := strings.Cut(v, ";")
 		if kw = strings.ToLower(strings.TrimSpace(kw)); kw != "" && kw != "no" {
 			return true
 		}
+	}
+	for _, v := range msg.Header.Values("Precedence") {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "bulk", "junk", "list":
+			return true
+		}
+	}
+	for _, k := range []string{"X-Autoreply", "X-Autorespond"} {
+		if strings.TrimSpace(msg.Header.Get(k)) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// deliveryReport reports whether the message is a delivery status
+// notification or a read receipt: multipart/report with report-type
+// delivery-status or disposition-notification (RFC 6522).
+func deliveryReport(msg *Message) bool {
+	mt, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil || mt != "multipart/report" {
+		return false
+	}
+	switch strings.ToLower(params["report-type"]) {
+	case "delivery-status", "disposition-notification":
+		return true
 	}
 	return false
 }

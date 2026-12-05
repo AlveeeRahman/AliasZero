@@ -96,6 +96,9 @@ func (f *fixture) sign(t *testing.T, raw string) []byte {
 	return b.Bytes()
 }
 
+// envFrom is the envelope sender the tests post with.
+const envFrom = "bounces@sender.example"
+
 func crlf(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
 
 const customerMail = `From: Jane Doe <jane@customer.example>
@@ -122,7 +125,7 @@ func header(t *testing.T, raw []byte) *Message {
 
 func TestCustomerMailIsForwardedWithAReplyAddress(t *testing.T) {
 	f := newFixture(t)
-	res, err := f.relay.Handle(context.Background(), "support@example.com", []byte(crlf(customerMail)))
+	res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(crlf(customerMail)))
 	if err != nil || res != Forwarded {
 		t.Fatalf("got %v %v", res, err)
 	}
@@ -163,7 +166,7 @@ func TestCustomerMailIsForwardedWithAReplyAddress(t *testing.T) {
 
 func (f *fixture) forward(t *testing.T) string {
 	t.Helper()
-	if _, err := f.relay.Handle(context.Background(), "support@example.com", []byte(crlf(customerMail))); err != nil {
+	if _, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(crlf(customerMail))); err != nil {
 		t.Fatal(err)
 	}
 	return replyAddr.FindStringSubmatch(header(t, f.sender.out[len(f.sender.out)-1].raw).Header.Get("Reply-To"))[1]
@@ -196,7 +199,7 @@ func TestOwnerReplyGoesOutAsSupportInTheSameThread(t *testing.T) {
 	f := newFixture(t)
 	token := f.forward(t)
 	raw := f.sign(t, ownerReply(token))
-	res, err := f.relay.Handle(context.Background(), "reply+"+token+"@example.com", raw)
+	res, err := f.relay.Handle(context.Background(), envFrom, "reply+"+token+"@example.com", raw)
 	if err != nil || res != Replied {
 		t.Fatalf("got %v %v", res, err)
 	}
@@ -228,7 +231,7 @@ func TestOwnerReplyGoesOutAsSupportInTheSameThread(t *testing.T) {
 func TestCustomerFollowUpJoinsTheSameConversation(t *testing.T) {
 	f := newFixture(t)
 	token := f.forward(t)
-	if _, err := f.relay.Handle(context.Background(), "reply+"+token+"@example.com", f.sign(t, ownerReply(token))); err != nil {
+	if _, err := f.relay.Handle(context.Background(), envFrom, "reply+"+token+"@example.com", f.sign(t, ownerReply(token))); err != nil {
 		t.Fatal(err)
 	}
 	outID := header(t, f.sender.out[len(f.sender.out)-1].raw).Header.Get("Message-Id")
@@ -243,7 +246,7 @@ Content-Type: text/plain
 
 Thanks!
 `)
-	if _, err := f.relay.Handle(context.Background(), "support@example.com", []byte(follow)); err != nil {
+	if _, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(follow)); err != nil {
 		t.Fatal(err)
 	}
 	fwd := header(t, f.sender.out[len(f.sender.out)-1].raw)
@@ -254,7 +257,7 @@ Thanks!
 	second := strings.Replace(ownerReply(token), "Message-ID: <CAowner1@mail.gmail.example>", "Message-ID: <CAowner2@mail.gmail.example>", 1)
 	second = strings.Replace(second, "In-Reply-To: <c1@customer.example>", "In-Reply-To: <c2@customer.example>", 1)
 	second = strings.Replace(second, "References: <c1@customer.example>", "References: <c1@customer.example> <CAowner1@mail.gmail.example> <c2@customer.example>", 1)
-	if _, err := f.relay.Handle(context.Background(), "reply+"+token+"@example.com", f.sign(t, second)); err != nil {
+	if _, err := f.relay.Handle(context.Background(), envFrom, "reply+"+token+"@example.com", f.sign(t, second)); err != nil {
 		t.Fatal(err)
 	}
 	m := header(t, f.sender.out[len(f.sender.out)-1].raw)
@@ -276,7 +279,7 @@ func TestRepliesThatAreNotProvablyFromTheOwnerAreRefused(t *testing.T) {
 	}
 	for name, raw := range cases {
 		n := len(f.sender.out)
-		_, err := f.relay.Handle(context.Background(), "reply+"+token+"@example.com", raw)
+		_, err := f.relay.Handle(context.Background(), envFrom, "reply+"+token+"@example.com", raw)
 		var rej Rejected
 		if !errors.As(err, &rej) {
 			t.Errorf("%s: want rejection, got %v", name, err)
@@ -291,7 +294,7 @@ func TestUnknownAddressesAndTokensAreRejected(t *testing.T) {
 	f := newFixture(t)
 	for _, rcpt := range []string{"sales@example.com", "support@other.example", "reply+aaaaaaaaaaaaaaaaaaaa@example.com"} {
 		var rej Rejected
-		if _, err := f.relay.Handle(context.Background(), rcpt, []byte(crlf(customerMail))); !errors.As(err, &rej) {
+		if _, err := f.relay.Handle(context.Background(), envFrom, rcpt, []byte(crlf(customerMail))); !errors.As(err, &rej) {
 			t.Errorf("%s: want rejection, got %v", rcpt, err)
 		}
 	}
@@ -300,7 +303,7 @@ func TestUnknownAddressesAndTokensAreRejected(t *testing.T) {
 func TestMailFromOurOwnDomainIsDroppedAsALoop(t *testing.T) {
 	f := newFixture(t)
 	loop := strings.Replace(customerMail, "Jane Doe <jane@customer.example>", "Support <support@example.com>", 1)
-	res, err := f.relay.Handle(context.Background(), "support@example.com", []byte(crlf(loop)))
+	res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(crlf(loop)))
 	if err != nil || res != Dropped || len(f.sender.out) != 0 {
 		t.Fatalf("got %v %v, sent %d", res, err, len(f.sender.out))
 	}
@@ -352,7 +355,7 @@ func TestAnAnswerWithUnknownIdsContinuesTheCustomersConversation(t *testing.T) {
 	}
 	for _, c := range cases {
 		name := c.name
-		if _, err := f.relay.Handle(context.Background(), "support@example.com", c.raw); err != nil {
+		if _, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", c.raw); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		got := replyAddr.FindStringSubmatch(header(t, f.sender.out[len(f.sender.out)-1].raw).Header.Get("Reply-To"))
@@ -366,11 +369,11 @@ func TestAFailedForwardIsSentWhenTheMailIsDeliveredAgain(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	f.sender.err = errors.New("smtp down")
-	if _, err := f.relay.Handle(ctx, "support@example.com", []byte(crlf(customerMail))); err == nil {
+	if _, err := f.relay.Handle(ctx, envFrom, "support@example.com", []byte(crlf(customerMail))); err == nil {
 		t.Fatal("a failed send must return an error so the mail is delivered again")
 	}
 	f.sender.err = nil
-	res, err := f.relay.Handle(ctx, "support@example.com", []byte(crlf(customerMail)))
+	res, err := f.relay.Handle(ctx, envFrom, "support@example.com", []byte(crlf(customerMail)))
 	if err != nil || res != Forwarded || len(f.sender.out) != 1 {
 		t.Fatalf("the retried delivery was not forwarded: %v %v, %d sent", res, err, len(f.sender.out))
 	}
@@ -378,7 +381,7 @@ func TestAFailedForwardIsSentWhenTheMailIsDeliveredAgain(t *testing.T) {
 	if err != nil || len(threads) != 1 {
 		t.Fatalf("want one thread, got %d (%v)", len(threads), err)
 	}
-	if res, err := f.relay.Handle(ctx, "support@example.com", []byte(crlf(customerMail))); err != nil || res != Dropped || len(f.sender.out) != 1 {
+	if res, err := f.relay.Handle(ctx, envFrom, "support@example.com", []byte(crlf(customerMail))); err != nil || res != Dropped || len(f.sender.out) != 1 {
 		t.Fatalf("a third delivery after a forward must be dropped as a duplicate: %v %v", res, err)
 	}
 }
@@ -387,7 +390,7 @@ func TestAQuotedLocalPartCannotReachTheEnvelope(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	evil := strings.Replace(customerMail, "MIME-Version", "Reply-To: \"victim@other.example> ORCPT=rfc822;x\"@customer.example\nMIME-Version", 1)
-	if res, err := f.relay.Handle(ctx, "support@example.com", []byte(crlf(evil))); err != nil || res != Forwarded {
+	if res, err := f.relay.Handle(ctx, envFrom, "support@example.com", []byte(crlf(evil))); err != nil || res != Forwarded {
 		t.Fatalf("mail with an odd Reply-To still reaches the owner: %v %v", res, err)
 	}
 	threads, _ := f.relay.store.List(ctx, 10)
@@ -395,7 +398,7 @@ func TestAQuotedLocalPartCannotReachTheEnvelope(t *testing.T) {
 		t.Fatalf("answers must go to the From address, got %+v", threads)
 	}
 	bad := strings.Replace(customerMail, "From: Jane Doe <jane@customer.example>", "From: \"victim@other.example> ORCPT=x\"@customer.example", 1)
-	if _, err := f.relay.Handle(ctx, "support@example.com", []byte(crlf(bad))); !errors.As(err, new(Rejected)) {
+	if _, err := f.relay.Handle(ctx, envFrom, "support@example.com", []byte(crlf(bad))); !errors.As(err, new(Rejected)) {
 		t.Fatalf("a From address with a quoted local part must be refused, got %v", err)
 	}
 }
