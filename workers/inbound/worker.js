@@ -8,8 +8,9 @@
 //   ALIASZERO_URL      https://example.com/aliaszero/inbound
 //   ALIASZERO_SECRET   the same value as ALIASZERO_SECRET on the server (secret)
 //   FALLBACK_TO      a verified Email Routing destination, for example the
-//                    owner's Proton address. If the server cannot be reached,
-//                    customer mail goes here directly so nothing is lost.
+//                    owner's Proton address. Used only with
+//                    ALIASZERO_FALLBACK=forward-unsafe: then, if the server
+//                    cannot take a message, customer mail goes here directly.
 //   REPLY_PREFIX     "reply+" unless the server uses another prefix
 //   ALIASZERO_FALLBACK what happens when the server can't take a message.
 //                    "retry" (the default) answers with a temporary SMTP

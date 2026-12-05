@@ -248,9 +248,9 @@ Because $n$ is random, two seals could in theory draw the same nonce. NIST [SP 8
 
 A new message from customer $c$ is accepted while
 
-$$\#\{\text{messages from } c \text{ in the last hour}\} < r$$
+$$\#\{\text{messages from } c \text{ forwarded in the last hour}\} < r$$
 
-counted by the blind index of $c$'s address, with $r = 20$ by default (`ALIASZERO_RATE_PER_HOUR`). The relay forwards customer mail only while
+counted by the blind index of $c$'s address, with $r = 20$ by default (`ALIASZERO_RATE_PER_HOUR`). Only forwarded messages count, so retries of one message during an outage don't use the limit up. A message over the limit is answered 429, and the sender's server tries again later. The relay forwards customer mail only while
 
 $$\#\{\text{forwards in the last 24 h}\} < D$$
 
@@ -270,7 +270,7 @@ AliasZero makes three promises. Nobody else can send as support, your private ad
 
 - A reply goes out only when its From is one of your owner mailboxes and it carries a valid DKIM signature from that mailbox's own domain.
 - It must have exactly one From and no repeated signed headers, so a second From can't ride on someone else's signature.
-- When your provider signs the To header, the reply must be addressed to this conversation's reply address, so a signed copy can't be moved to another conversation.
+- Your provider's DKIM signature must cover the To header, and the reply or start address must be in that signed To, or in Cc when the signature covers Cc. A signed copy can't be moved to another conversation or start address by adding an unsigned To or Cc.
 - A reply older than 7 days or dated more than a day ahead is refused, and a reply already sent is never sent twice.
 - Only the `Authentication-Results` header that Cloudflare adds (`mx.cloudflare.net`) is read. Any copy the sender wrote in is ignored.
 
@@ -446,7 +446,8 @@ No message bodies or subjects are stored. Quiet conversations are deleted once a
 ## If something looks wrong
 
 - **The reply bounced with "this address only accepts replies from the mailbox owner".** The From address of your reply is not in `ALIASZERO_OWNERS`. Add it, or reply from that mailbox.
-- **The reply bounced with "no valid DKIM signature".** Your provider did not sign the reply for its own domain, or something changed the message after signing. Gmail, Proton, iCloud and Outlook.com all sign by default.
+- **The reply bounced with "the reply could not be verified as coming from the mailbox owner".** Your provider did not sign the reply for its own domain, or something changed the message after signing. Gmail, Proton, iCloud and Outlook.com all sign by default.
+- **The reply bounced with "does not cover its To header" or "is not in its signed To or Cc header".** Your provider's signature must cover To, and the `reply+` or start address must be in To, or in a Cc the provider signed. Put the address in To and send again.
 - **The customer's answer started a new thread on your side.** Their mail app sent no threading headers. The mail still reaches you.
 - **Customer mail arrives with an `X-AliasZero-Fallback` header.** The Worker couldn't reach the server. Check `journalctl -u aliaszero` and the health check. Don't reply to that copy, because the reply would come from your private address.
 - **Mail lands in spam.** Check that your SMTP provider shows the domain as verified, and that the received headers show `dkim=pass` and `dmarc=pass` for your domain.

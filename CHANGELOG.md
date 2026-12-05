@@ -2,6 +2,24 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
+## Unreleased
+
+A captured mail of yours can no longer be sent on as support, and no customer mail is lost to a limit or a retry.
+
+- Your provider's DKIM signature must now cover the To header, and the `reply+` or start address must be in that signed To, or in Cc when the signature covers Cc. Before, someone holding a signed mail you sent them could add an unsigned Cc with a start address and have the relay send your mail from `support@` to anyone. A signature that didn't cover To skipped the check entirely. A reply with a Cc to someone else still goes out.
+- A signature whose `t=` time is older than 7 days is refused, like an old Date. A signature without `t=` is still accepted.
+- A reply may carry Mime-Version, Content-Type and Content-Transfer-Encoding only once, so an unsigned copy added on top is never sent to the customer. At most 5 DKIM signatures are checked, and mail with more is refused.
+- Bounces and read receipts that reach the support address are dropped without a bounce of their own, so a failed forward can no longer loop. Other automatic customer mail is still forwarded.
+- A permanent refusal (5xx) from your SMTP provider now bounces to the sender instead of being retried for days. The customer's bounce carries only the status codes, never the provider's text, which could name your mailbox.
+- The per-customer hourly limit is now temporary: the server answers 429 and the sender's server tries again later. It counts only forwarded messages, so retries during an outage no longer use it up.
+- Customer mail without a Message-ID is no longer forwarded twice when it is delivered again.
+- One mail of yours to two start addresses now reaches both people. Before, the second was dropped without a bounce.
+- Forwards and your own replies and starts have separate daily counts, each up to `ALIASZERO_DAILY_SEND_LIMIT`, so strangers can't use up your ability to answer.
+- Out-of-office replies marked with `Precedence: bulk`, `junk` or `list`, `X-Autoreply` or `X-Autorespond` are no longer sent to customers.
+- Start mails keep only threading ids the customer can know. Ids from your mail provider are dropped also when your mailbox is on a domain of your own hosted by a big provider.
+- The SMTP client greets with your domain instead of `localhost`, gives each command its own deadline and waits up to five minutes for the provider's answer after the message. The server no longer cuts a slow send short after 60 seconds.
+- No header line the relay writes is longer than 998 characters.
+
 ## 1.6.0 (2026-12-05)
 
 Your own mailbox address can no longer reach a customer by way of the support address.

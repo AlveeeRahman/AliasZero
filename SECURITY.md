@@ -11,7 +11,7 @@ Say what you found, which commit or release you looked at (`aliaszero version` p
 ## What AliasZero does
 
 - **Only your mailboxes can send as support.** A message to a reply address goes out only when its From address is in `ALIASZERO_OWNERS` and it carries a valid DKIM signature whose domain matches that From address. A forged From fails the DKIM check, and so does a message changed after your provider signed it.
-- **A signed reply can't be reused.** It has to be addressed to its own conversation, be recently dated, and is sent only once.
+- **A signed reply can't be reused.** Your provider's DKIM signature must cover the To header, and the reply or start address the mail arrived at must be in that signed To, or in Cc when the signature covers Cc. An address in an unsigned header doesn't count. The reply must also be recently dated, and it is sent only once.
 - **Reply addresses can't be guessed.** Each conversation gets a random token of 100 bits, and a token works only for its own customer.
 - **Your address doesn't leak through headers.** The message sent to the customer is rebuilt from scratch. Only the MIME headers of your reply are kept, and every header that could name you is dropped. Threading ids are mapped to ids the customer has already seen.
 - **Your address doesn't leak through the body either.** By default your owner addresses are replaced with the support address in quotes and signatures (`ALIASZERO_LEAK_POLICY`).
@@ -39,14 +39,15 @@ A check that depends on an outside service (DNS, WKD, DMARC results) only warns.
 ## Known limits
 
 - The Cloudflare-only rule, the TLS mode and Authenticated Origin Pulls are settings in your own Cloudflare account and web server. The code can't set them. [docs/DEPLOY_CHECKLIST.md](docs/DEPLOY_CHECKLIST.md) lists them with safe defaults.
-- When the relay is down, the default fallback forwards customer mail straight to your inbox so nothing is lost. A reply to that copy would come from your private address.
+- When the relay is down, the Worker by default (`ALIASZERO_FALLBACK=retry`, since 1.6.0) tells the sender's server to try again later, so customer mail arrives late but through the relay. Only `forward-unsafe` sends customer mail straight to your inbox, and a reply to that copy would come from your private address.
+- A reply is accepted only when your provider's DKIM signature covers the To header. A provider that doesn't sign To can't be used to reply.
 - AliasZero runs as one process with one SQLite file. It is built for a small support desk, not for high volume.
 
 ## Hardening
 
 - Protect every owner mailbox with two-step sign-in, because DKIM from that mailbox is what lets a reply out.
 - Turn on PGP for forwards if your mailbox provider shouldn't read customer mail in clear.
-- Set `ALIASZERO_FALLBACK=off` if keeping your address private matters more than losing mail during an outage.
+- Keep `ALIASZERO_FALLBACK=retry`, the default. Don't use `forward-unsafe` if keeping your address private matters, because its copies arrive without a `reply+` address. `off` bounces customer mail during an outage instead of holding it.
 - Back up the database key. Without it the database can't be read.
 
 ## Supply chain
