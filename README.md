@@ -359,7 +359,7 @@ The installer builds from `main` and stamps the binary with the release it was b
 
 ```
 sha256sum -c --ignore-missing SHA256SUMS
-gh attestation verify aliaszero_1.5.0_linux_amd64.tar.gz -R AlveeeRahman/AliasZero
+gh attestation verify aliaszero_1.6.0_linux_amd64.tar.gz -R AlveeeRahman/AliasZero
 ```
 
 Add `--pgp-key owner.asc` to encrypt forwards to your PGP public key, and `--wkd` to encrypt replies to customers who publish a key. `./deploy/install.sh --help` lists every option.
