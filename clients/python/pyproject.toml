@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aliaszero"
-version = "1.5.0"
+version = "1.6.0"
 description = "Client for the AliasZero inbound API, with a Django app for contact forms"
 readme = "README.md"
 license = "MIT"

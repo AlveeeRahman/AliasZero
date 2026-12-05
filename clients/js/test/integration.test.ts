@@ -53,6 +53,15 @@ run("against the AliasZero dev server", () => {
     expect(await client().send(raw, { to: "support@example.com" })).toEqual({ status: "dropped" });
   });
 
+  it("answers a repeated signed post as a duplicate", async () => {
+    const at = Date.now();
+    const c = new AliasZeroClient({ endpoint: `${base}/inbound`, secret: SECRET, supportAddress: "support@example.com", now: () => at });
+    const raw = "From: Bob <bob@customer.example>\r\nTo: support@example.com\r\nSubject: twice\r\nMessage-ID: <twice-1@customer.example>\r\n\r\nbody\r\n";
+    expect(await c.send(raw, { to: "support@example.com", from: "bob@customer.example" })).toEqual({ status: "forwarded" });
+    expect(await c.send(raw, { to: "support@example.com", from: "bob@customer.example" })).toEqual({ status: "duplicate" });
+    expect(await outbox()).toHaveLength(1);
+  });
+
   it("rejects an unknown recipient for good", async () => {
     await expect(client().submitContact({ name: "a", email: "a@b.example", message: "m" }, { to: "nobody@example.com" })).rejects.toBeInstanceOf(AliasZeroRejected);
   });
@@ -66,4 +75,12 @@ run("against the AliasZero dev server", () => {
     const c = new AliasZeroClient({ endpoint: `${base}/inbound`, secret: SECRET, supportAddress: "support@example.com", now: () => Date.now() - 10 * 60_000 });
     await expect(c.submitContact({ name: "a", email: "a@b.example", message: "m" })).rejects.toBeInstanceOf(AliasZeroAuthError);
   });
+
+  for (const sender of ["李@例え.jp", "jöse@exämple.com"]) {
+    it(`accepts the non-Latin sender address ${sender}`, async () => {
+      const raw = `From: ${sender}\r\nSubject: hi\r\n\r\nhello\r\n`;
+      expect(await client().send(raw, { to: "support@example.com", from: sender })).toEqual({ status: "forwarded" });
+      expect(await outbox()).toHaveLength(1);
+    });
+  }
 });

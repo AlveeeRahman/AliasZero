@@ -75,7 +75,7 @@ Set these variables on the Worker:
 | `ALIASZERO_FALLBACK` | text | `retry` (default), `off` or `forward-unsafe` |
 | `ALIASES` | text | optional, for example `support@yourdomain`. Only these addresses can fall back to `FALLBACK_TO` |
 
-When the relay is down or busy, `forward` still delivers customer mail to `FALLBACK_TO` with an `X-AliasZero-Fallback` header that says why. Replying to that copy would come from your personal address, so wait for the relay or write from the support address. `off` refuses the mail instead and the sender's server retries later. Set `ALIASES` if you use a catch-all rule, so random addresses never fall back to your inbox.
+When the relay is down or busy, `retry` (the default) answers with a temporary SMTP error, so the sender's server keeps the mail and delivers it again later, still through the relay. `forward-unsafe` delivers customer mail straight to `FALLBACK_TO` with an `X-AliasZero-Fallback` header that says why. Owner replies and addresses not in `ALIASES` still wait at the sender, as with `retry`. Replying to that copy would come from your personal address, so wait for the relay or write from the support address. `off` refuses the mail for good: the sender gets a bounce and does not retry. Any other value, including the old `forward`, means `retry`. Set `ALIASES` if you use a catch-all rule, so random addresses never fall back to your inbox.
 
 ## 5. Test with an address that is not live
 

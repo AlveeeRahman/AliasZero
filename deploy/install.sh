@@ -53,6 +53,11 @@ done
 
 [ "$(id -u)" = 0 ] || die "run as root: sudo $0 ..."
 command -v systemctl >/dev/null || die "systemd is required"
+# sudo resets PATH, so Go installed the go.dev way in /usr/local/go/bin is
+# not found by name. Look there before giving up.
+if ! command -v go >/dev/null && [ -x /usr/local/go/bin/go ]; then
+  PATH=/usr/local/go/bin:$PATH
+fi
 command -v go >/dev/null || die "Go is required (https://go.dev/dl/), the version in go.mod or newer"
 command -v git >/dev/null || die "git is required"
 
@@ -64,7 +69,8 @@ if [ -n "${ALIASZERO_COMMIT:-}" ]; then
   [ "$HEAD_ID" = "$ALIASZERO_COMMIT" ] || die "the checkout is at $HEAD_ID, not ALIASZERO_COMMIT $ALIASZERO_COMMIT"
 fi
 [ -z "$(git status --porcelain)" ] || die "the checkout has local changes, install from a clean checkout"
-VERSION=$(git describe --tags --always 2>/dev/null || echo dev)
+# Only release tags (v1.2.3), not module tags such as clients/go/v1.5.0.
+VERSION=$(git describe --tags --match 'v[0-9]*' --always 2>/dev/null || echo dev)
 VERSION=${VERSION#v}
 echo "building commit $HEAD_ID (version $VERSION)"
 
@@ -72,7 +78,12 @@ echo "building commit $HEAD_ID (version $VERSION)"
 TMPD=$(mktemp -d)
 trap 'rm -rf "$TMPD"' EXIT
 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o "$TMPD/aliaszero" ./cmd/aliaszero >"$TMPD/build.log" 2>&1 \
-  || { tail -25 "$TMPD/build.log"; die "build failed"; }
+  || {
+    tail -25 "$TMPD/build.log"
+    grep -q 'GOTOOLCHAIN=local' "$TMPD/build.log" \
+      && die "this Go is older than go.mod needs and is set not to download a newer one. Install Go from https://go.dev/dl/ or run with GOTOOLCHAIN=auto"
+    die "build failed"
+  }
 install -m 0755 -o root -g root "$TMPD/aliaszero" /usr/local/bin/aliaszero
 
 id aliaszero >/dev/null 2>&1 || useradd --system --home /var/lib/aliaszero --shell /usr/sbin/nologin aliaszero
@@ -158,9 +169,12 @@ $(sed -n '/^@aliaszero/,$p' deploy/Caddyfile.snippet | sed "s|CLOUDFLARE_RANGES|
 
    Then: caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
 
-2. Deploy the Email Worker (workers/inbound) and give it the same secret:
+2. Deploy the Email Worker and give it the same secret. From this checkout:
+     cd $SRC/workers/inbound && cp wrangler.toml.example wrangler.toml
+   Set ALIASZERO_URL in wrangler.toml to https://<your domain>/aliaszero/inbound,
+   then:
+     npx wrangler deploy
      sudo sed -n 's/^ALIASZERO_SECRET=//p' $ENV | npx wrangler secret put ALIASZERO_SECRET
-   Set ALIASZERO_URL to https://<your domain>/aliaszero/inbound.
 
 3. In Cloudflare Email Routing, send the support address to the Worker, turn
    on Subaddressing and add a reply@ rule to the Worker, so reply+<token>@

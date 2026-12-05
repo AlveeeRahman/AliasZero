@@ -197,7 +197,7 @@ func serve(log *slog.Logger) error {
 		return err
 	}
 	rl := relay.New(relay.Config{
-		Domain: cfg.Domain, Aliases: cfg.Aliases, Owners: cfg.Owners, ForwardTo: cfg.ForwardTo,
+		Domain: cfg.Domain, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
 		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc,

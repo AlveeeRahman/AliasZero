@@ -53,9 +53,9 @@ test("customer mail falls back to the owner when the server is down", async () =
 test("an owner reply is deferred, not lost, when the server is down", async () => {
   globalThis.fetch = async () => new Response("", { status: 502 });
   const m = fakeMessage("reply+abcdefghijklmnopqrst@example.com");
-  await worker.email(m, env);
+  await assert.rejects(worker.email(m, env), RetryLater);
   assert.equal(m.forwardedTo, null);
-  assert.match(m.rejected, /Temporary/);
+  assert.equal(m.rejected, null);
 });
 
 test("the Worker never posts to plain http or with a short secret", async () => {
@@ -84,7 +84,9 @@ test("ALIASZERO_FALLBACK=off keeps all mail inside the relay", async () => {
   const m = fakeMessage("support@example.com");
   await worker.email(m, { ...env, ALIASZERO_FALLBACK: "off" });
   assert.equal(m.forwardedTo, null);
-  assert.match(m.rejected, /Temporary/);
+  // setReject is permanent, so the text must not promise a retry.
+  assert.match(m.rejected, /not delivered/);
+  assert.doesNotMatch(m.rejected, /later|again/i);
 });
 
 test("a redirect is not followed and is flagged on the fallback copy", async () => {
@@ -104,9 +106,9 @@ test("with ALIASES set, only listed support addresses fall back", async () => {
   await worker.email(ok, listed);
   assert.equal(ok.forwardedTo, "owner@proton.example");
   const other = fakeMessage("random@example.com");
-  await worker.email(other, listed);
+  await assert.rejects(worker.email(other, listed), RetryLater);
   assert.equal(other.forwardedTo, null);
-  assert.match(other.rejected, /Temporary/);
+  assert.equal(other.rejected, null);
   assert.equal(fallbackAllowed("random@example.com", env), true);
 });
 
@@ -132,4 +134,22 @@ test("a wrong secret or a settings problem is retried, never forwarded raw, by d
   const n = fakeMessage("support@example.com");
   await assert.rejects(worker.email(n, { ...base, ALIASZERO_URL: "http://relay.test/inbound" }), RetryLater);
   assert.equal(n.forwardedTo, null);
+});
+
+test("a non-Latin sender address is posted as UTF-8 bytes and signed as text", async () => {
+  let seen = null;
+  globalThis.fetch = async (url, init) => {
+    seen = { headers: new Headers(init.headers), body: init.body };
+    return new Response(JSON.stringify({ status: "forwarded" }), { status: 200 });
+  };
+  const m = fakeMessage("support@example.com");
+  m.from = "李@例え.jp";
+  await worker.email(m, base);
+  assert.equal(m.rejected, null);
+  // The server reads the header bytes as UTF-8, as Go's net/http does.
+  const asText = (v) => new TextDecoder().decode(Uint8Array.from(v, (c) => c.charCodeAt(0)));
+  const from = asText(seen.headers.get("X-AliasZero-From"));
+  assert.equal(from, "李@例え.jp");
+  const ts = seen.headers.get("X-AliasZero-Timestamp");
+  assert.equal(seen.headers.get("X-AliasZero-Signature"), await sign(base.ALIASZERO_SECRET, ts, from, "support@example.com", seen.body));
 });

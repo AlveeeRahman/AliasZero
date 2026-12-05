@@ -3,9 +3,9 @@
 
 import { buildContactMessage } from "./message.js";
 import { normalizeContact, validateContact, type ContactErrors, type ContactInput } from "./contact.js";
-import { sign, toBytes, type Body } from "./signature.js";
+import { headerValue, sign, toBytes, type Body } from "./signature.js";
 
-export type HandledStatus = "forwarded" | "replied" | "dropped";
+export type HandledStatus = "forwarded" | "replied" | "dropped" | "duplicate";
 
 /** Base class for every error the client throws. */
 export class AliasZeroError extends Error {
@@ -112,8 +112,8 @@ export class AliasZeroClient {
           "Content-Type": "message/rfc822",
           "User-Agent": "aliaszero-js/0.1",
           "X-AliasZero-Timestamp": ts,
-          "X-AliasZero-From": from,
-          "X-AliasZero-To": o.to,
+          "X-AliasZero-From": headerValue(from),
+          "X-AliasZero-To": headerValue(o.to),
           "X-AliasZero-Signature": sig,
         },
         body: body as BodyInit,
@@ -129,7 +129,7 @@ export class AliasZeroClient {
     } catch {
       // A proxy in the way may answer with HTML. The status code still decides.
     }
-    if (res.ok && (data.status === "forwarded" || data.status === "replied" || data.status === "dropped")) {
+    if (res.ok && (data.status === "forwarded" || data.status === "replied" || data.status === "dropped" || data.status === "duplicate")) {
       return { status: data.status };
     }
     const why = data.reject ?? data.error ?? `HTTP ${res.status}`;

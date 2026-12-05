@@ -21,6 +21,7 @@ type Config struct {
 	Domain      string
 	Aliases     []*mail.Address
 	Owners      []string
+	OwnerNames  []string
 	ForwardTo   string
 	ReplyPrefix string
 	RequireDKIM bool
@@ -143,6 +144,11 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	c.DataKey = get("ALIASZERO_DATA_KEY", "")
 	c.DataKeyFile = get("ALIASZERO_DATA_KEY_FILE", filepath.Join(filepath.Dir(c.DBPath), "aliaszero.key"))
+	for _, v := range strings.Split(get("ALIASZERO_OWNER_NAMES", ""), ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			c.OwnerNames = append(c.OwnerNames, v)
+		}
+	}
 	c.LeakPolicy = strings.ToLower(get("ALIASZERO_LEAK_POLICY", "rewrite"))
 	switch c.LeakPolicy {
 	case "rewrite", "block", "off":

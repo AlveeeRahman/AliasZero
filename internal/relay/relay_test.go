@@ -25,9 +25,15 @@ type sent struct {
 	raw        []byte
 }
 
-type fakeSender struct{ out []sent }
+type fakeSender struct {
+	out []sent
+	err error // when set, Send fails with it and sends nothing
+}
 
 func (f *fakeSender) Send(_ context.Context, from, rcpt string, raw []byte) error {
+	if f.err != nil {
+		return f.err
+	}
 	f.out = append(f.out, sent{from, rcpt, append([]byte(nil), raw...)})
 	return nil
 }
@@ -353,5 +359,43 @@ func TestAnAnswerWithUnknownIdsContinuesTheCustomersConversation(t *testing.T) {
 		if got == nil || (got[1] == token) != c.same {
 			t.Errorf("%s: token %v, first %s, want same=%v", name, got, token, c.same)
 		}
+	}
+}
+
+func TestAFailedForwardIsSentWhenTheMailIsDeliveredAgain(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.sender.err = errors.New("smtp down")
+	if _, err := f.relay.Handle(ctx, "support@example.com", []byte(crlf(customerMail))); err == nil {
+		t.Fatal("a failed send must return an error so the mail is delivered again")
+	}
+	f.sender.err = nil
+	res, err := f.relay.Handle(ctx, "support@example.com", []byte(crlf(customerMail)))
+	if err != nil || res != Forwarded || len(f.sender.out) != 1 {
+		t.Fatalf("the retried delivery was not forwarded: %v %v, %d sent", res, err, len(f.sender.out))
+	}
+	threads, err := f.relay.store.List(ctx, 10)
+	if err != nil || len(threads) != 1 {
+		t.Fatalf("want one thread, got %d (%v)", len(threads), err)
+	}
+	if res, err := f.relay.Handle(ctx, "support@example.com", []byte(crlf(customerMail))); err != nil || res != Dropped || len(f.sender.out) != 1 {
+		t.Fatalf("a third delivery after a forward must be dropped as a duplicate: %v %v", res, err)
+	}
+}
+
+func TestAQuotedLocalPartCannotReachTheEnvelope(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	evil := strings.Replace(customerMail, "MIME-Version", "Reply-To: \"victim@other.example> ORCPT=rfc822;x\"@customer.example\nMIME-Version", 1)
+	if res, err := f.relay.Handle(ctx, "support@example.com", []byte(crlf(evil))); err != nil || res != Forwarded {
+		t.Fatalf("mail with an odd Reply-To still reaches the owner: %v %v", res, err)
+	}
+	threads, _ := f.relay.store.List(ctx, 10)
+	if len(threads) != 1 || threads[0].CustomerAddr != "jane@customer.example" {
+		t.Fatalf("answers must go to the From address, got %+v", threads)
+	}
+	bad := strings.Replace(customerMail, "From: Jane Doe <jane@customer.example>", "From: \"victim@other.example> ORCPT=x\"@customer.example", 1)
+	if _, err := f.relay.Handle(ctx, "support@example.com", []byte(crlf(bad))); !errors.As(err, new(Rejected)) {
+		t.Fatalf("a From address with a quoted local part must be refused, got %v", err)
 	}
 }

@@ -66,6 +66,8 @@ AliasZero blocks only what a real mail app would never send. Anything that depen
 | Reply bound to its conversation and recently dated | blocks | always on |
 | Worker signature and clock window | blocks | always on |
 | Your address in your reply text | rewrites by default | `ALIASZERO_LEAK_POLICY` (rewrite, block, off) |
+| Your name in quote lines, contact cards and calendar files | rewrites by default | `ALIASZERO_LEAK_POLICY`, `ALIASZERO_OWNER_NAMES` |
+| Your address inside a signed reply or its S/MIME certificate | blocks, the bounce says which | always on |
 | Per-customer hourly limit and daily send cap | asks the sender to retry later | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` |
 | Sender address and DMARC label on forwards | warns | `ALIASZERO_SENDER_NOTICE` |
 | Worker fallback when the relay is down | tells the sender to retry (raw forward only with `forward-unsafe`) | `ALIASZERO_FALLBACK`, `ALIASES` |

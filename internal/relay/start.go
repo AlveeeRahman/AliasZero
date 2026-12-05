@@ -127,7 +127,7 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 		}
 	}
 
-	body, err := r.scrubLeaks(msg, alias.Address, r.replyAddress(token))
+	body, err := r.scrubLeaks(msg, alias, r.replyAddress(token))
 	if err != nil {
 		return "", err
 	}

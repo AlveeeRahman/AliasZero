@@ -129,6 +129,12 @@ def test_client_maps_status_codes(status, payload, cls):
     assert e.value.http_status == status
 
 
+def test_a_repeated_post_counts_as_handled():
+    # The server answers "duplicate" when the same signed post comes again.
+    c = AliasZeroClient("http://x/inbound", SECRET, opener=opener_for(200, {"status": "duplicate"}))
+    assert c.send("x", to="support@example.com") == "duplicate"
+
+
 def test_network_failure_is_temporary():
     def down(req, timeout=None):
         raise urllib.error.URLError("refused")

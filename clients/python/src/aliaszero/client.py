@@ -14,7 +14,7 @@ from .contact import Contact
 from .message import build_contact_message
 from .signature import Body, _bytes, sign
 
-HANDLED = ("forwarded", "replied", "dropped")
+HANDLED = ("forwarded", "replied", "dropped", "duplicate")
 
 
 class AliasZeroError(Exception):
@@ -47,6 +47,13 @@ class AliasZeroValidationError(AliasZeroError):
     def __init__(self, errors: dict[str, str]):
         super().__init__("contact input is not valid")
         self.errors = errors
+
+
+def _header(value: str) -> str:
+    """Carry a UTF-8 address in an HTTP header. urllib only sends latin-1, so
+    each UTF-8 byte goes in as one character. The server reads the raw bytes
+    back as UTF-8, and the signature covers the original text."""
+    return value.encode("utf-8").decode("latin-1")
 
 
 def plain_http_warning(endpoint: str) -> str:
@@ -97,7 +104,7 @@ class AliasZeroClient:
         return f"AliasZeroClient(endpoint={self.endpoint!r}, support_address={self.support_address!r})"
 
     def send(self, raw: Body, *, to: str, envelope_from: str = "") -> str:
-        """Post one raw message, signed. Returns "forwarded", "replied" or "dropped"."""
+        """Post one raw message, signed. Returns "forwarded", "replied", "dropped", or "duplicate" when the same signed post was already handled."""
         body = _bytes(raw)
         ts = str(int(self._clock()))
         req = urllib.request.Request(
@@ -108,8 +115,8 @@ class AliasZeroClient:
                 "Content-Type": "message/rfc822",
                 "User-Agent": "aliaszero-python/0.1",
                 "X-AliasZero-Timestamp": ts,
-                "X-AliasZero-From": envelope_from,
-                "X-AliasZero-To": to,
+                "X-AliasZero-From": _header(envelope_from),
+                "X-AliasZero-To": _header(to),
                 "X-AliasZero-Signature": sign(self._secret, ts, envelope_from, to, body),
             },
         )

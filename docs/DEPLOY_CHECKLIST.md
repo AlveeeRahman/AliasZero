@@ -88,7 +88,7 @@ Full (strict) makes Cloudflare refuse your origin unless its certificate is unex
 
 Set both in Worker > Settings > Variables and Secrets, or in `wrangler.toml` and `npx wrangler deploy`.
 
-**Check:** send a test mail to the test address while the relay runs, then once with the service stopped (`sudo systemctl stop aliaszero`). The second copy arrives with the fallback header (with `forward`) or is refused (with `off`). Start the service again.
+**Check:** send a test mail to the test address while the relay runs, then once with the service stopped (`sudo systemctl stop aliaszero`). With `retry` the second copy waits at the sender and arrives through the relay once you start the service again. With `forward-unsafe` it arrives with the fallback header, and with `off` it bounces. Start the service again.
 
 **Undo:** change the variable back and deploy.
 
