@@ -107,6 +107,15 @@ async function fallback(message, env, why) {
   message.setReject("The support relay could not take this message, it was not delivered");
 }
 
+// fetch only takes header characters up to U+00FF, so a UTF-8 address goes
+// in one byte per character. The server reads the bytes back as UTF-8, and
+// the signature covers the original text.
+export function headerValue(s) {
+  let out = "";
+  for (const b of new TextEncoder().encode(s)) out += String.fromCharCode(b);
+  return out;
+}
+
 export default {
   async email(message, env) {
     const problem = configProblem(env);
@@ -124,8 +133,8 @@ export default {
           "Content-Type": "message/rfc822",
           "User-Agent": "aliaszero-worker/1",
           "X-AliasZero-Timestamp": ts,
-          "X-AliasZero-From": message.from,
-          "X-AliasZero-To": message.to,
+          "X-AliasZero-From": headerValue(message.from),
+          "X-AliasZero-To": headerValue(message.to),
           "X-AliasZero-Signature": sig,
         },
         body,

@@ -273,7 +273,8 @@ AliasZero makes three promises. Nobody else can send as support, your private ad
 **Your address stays private** (`internal/relay`)
 
 - The message a customer gets is rebuilt from scratch. Only the MIME headers survive, and threading ids are mapped to ids the customer has already seen.
-- Your owner addresses are replaced with the support address in quotes and signatures. `ALIASZERO_LEAK_POLICY=block` refuses such a reply instead.
+- Your owner addresses are replaced with the support address in quotes and signatures, and your name in quote lines with the support name. This also covers attached contact cards, calendar files and attached emails. `ALIASZERO_LEAK_POLICY=block` refuses such a reply instead.
+- A signed reply (PGP or S/MIME) can't be changed, so it goes out as it is unless its signed text names your private address or puts your name in a quote line, or its S/MIME certificate names your private address. Then it is refused with a bounce that says which.
 
 **Every hop is checked** (`internal/server`, `workers/inbound`, `internal/smtpout`)
 
@@ -392,6 +393,7 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD` | The outgoing SMTP provider. TLS is required. |
 | `ALIASZERO_KEEP_DAYS` | How long a quiet conversation is kept. Default `180`. |
 | `ALIASZERO_LEAK_POLICY` | Your address in reply text: `rewrite` (default), `block` or `off`. |
+| `ALIASZERO_OWNER_NAMES` | Extra names your mail apps put in quote lines, separated by `,`. The name in your reply's From is always covered. |
 | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` | Per-customer and daily limits. Default `20` and `500`, `0` is off. |
 | `ALIASZERO_SENDER_NOTICE` | Show the sender's real address on forwards. Default `on`. |
 | `ALIASZERO_PGP`, `_PGP_OWNER_KEY`, `_PGP_WKD` | Optional PGP. Off by default. |

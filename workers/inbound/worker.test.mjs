@@ -135,3 +135,21 @@ test("a wrong secret or a settings problem is retried, never forwarded raw, by d
   await assert.rejects(worker.email(n, { ...base, ALIASZERO_URL: "http://relay.test/inbound" }), RetryLater);
   assert.equal(n.forwardedTo, null);
 });
+
+test("a non-Latin sender address is posted as UTF-8 bytes and signed as text", async () => {
+  let seen = null;
+  globalThis.fetch = async (url, init) => {
+    seen = { headers: new Headers(init.headers), body: init.body };
+    return new Response(JSON.stringify({ status: "forwarded" }), { status: 200 });
+  };
+  const m = fakeMessage("support@example.com");
+  m.from = "李@例え.jp";
+  await worker.email(m, base);
+  assert.equal(m.rejected, null);
+  // The server reads the header bytes as UTF-8, as Go's net/http does.
+  const asText = (v) => new TextDecoder().decode(Uint8Array.from(v, (c) => c.charCodeAt(0)));
+  const from = asText(seen.headers.get("X-AliasZero-From"));
+  assert.equal(from, "李@例え.jp");
+  const ts = seen.headers.get("X-AliasZero-Timestamp");
+  assert.equal(seen.headers.get("X-AliasZero-Signature"), await sign(base.ALIASZERO_SECRET, ts, from, "support@example.com", seen.body));
+});

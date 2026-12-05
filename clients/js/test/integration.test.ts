@@ -75,4 +75,12 @@ run("against the AliasZero dev server", () => {
     const c = new AliasZeroClient({ endpoint: `${base}/inbound`, secret: SECRET, supportAddress: "support@example.com", now: () => Date.now() - 10 * 60_000 });
     await expect(c.submitContact({ name: "a", email: "a@b.example", message: "m" })).rejects.toBeInstanceOf(AliasZeroAuthError);
   });
+
+  for (const sender of ["李@例え.jp", "jöse@exämple.com"]) {
+    it(`accepts the non-Latin sender address ${sender}`, async () => {
+      const raw = `From: ${sender}\r\nSubject: hi\r\n\r\nhello\r\n`;
+      expect(await client().send(raw, { to: "support@example.com", from: sender })).toEqual({ status: "forwarded" });
+      expect(await outbox()).toHaveLength(1);
+    });
+  }
 });

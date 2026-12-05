@@ -63,3 +63,15 @@ function timingSafeEqual(a: string, b: string): boolean {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+
+/**
+ * headerValue carries a UTF-8 address in an HTTP header. fetch only takes
+ * characters up to U+00FF, so each UTF-8 byte goes in as one character. The
+ * server reads the raw bytes back as UTF-8, and the signature covers the
+ * original text.
+ */
+export function headerValue(s: string): string {
+  let out = "";
+  for (const b of enc.encode(s)) out += String.fromCharCode(b);
+  return out;
+}

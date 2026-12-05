@@ -49,6 +49,13 @@ class AliasZeroValidationError(AliasZeroError):
         self.errors = errors
 
 
+def _header(value: str) -> str:
+    """Carry a UTF-8 address in an HTTP header. urllib only sends latin-1, so
+    each UTF-8 byte goes in as one character. The server reads the raw bytes
+    back as UTF-8, and the signature covers the original text."""
+    return value.encode("utf-8").decode("latin-1")
+
+
 def plain_http_warning(endpoint: str) -> str:
     """Explain the risk of http:// to a host other than this machine.
 
@@ -108,8 +115,8 @@ class AliasZeroClient:
                 "Content-Type": "message/rfc822",
                 "User-Agent": "aliaszero-python/0.1",
                 "X-AliasZero-Timestamp": ts,
-                "X-AliasZero-From": envelope_from,
-                "X-AliasZero-To": to,
+                "X-AliasZero-From": _header(envelope_from),
+                "X-AliasZero-To": _header(to),
                 "X-AliasZero-Signature": sign(self._secret, ts, envelope_from, to, body),
             },
         )

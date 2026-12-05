@@ -3,7 +3,7 @@
 
 import { buildContactMessage } from "./message.js";
 import { normalizeContact, validateContact, type ContactErrors, type ContactInput } from "./contact.js";
-import { sign, toBytes, type Body } from "./signature.js";
+import { headerValue, sign, toBytes, type Body } from "./signature.js";
 
 export type HandledStatus = "forwarded" | "replied" | "dropped" | "duplicate";
 
@@ -112,8 +112,8 @@ export class AliasZeroClient {
           "Content-Type": "message/rfc822",
           "User-Agent": "aliaszero-js/0.1",
           "X-AliasZero-Timestamp": ts,
-          "X-AliasZero-From": from,
-          "X-AliasZero-To": o.to,
+          "X-AliasZero-From": headerValue(from),
+          "X-AliasZero-To": headerValue(o.to),
           "X-AliasZero-Signature": sig,
         },
         body: body as BodyInit,

@@ -45,3 +45,10 @@ def test_wrong_secret_and_stale_clock_are_refused(dev):
         client(secret="z" * 40).submit_contact({"name": "a", "email": "a@b.example", "message": "m"})
     with pytest.raises(AliasZeroAuthError):
         client(clock=lambda: time.time() - 600).submit_contact({"name": "a", "email": "a@b.example", "message": "m"})
+
+
+@pytest.mark.parametrize("sender", ["李@例え.jp", "jöse@exämple.com"])
+def test_a_non_latin_sender_address_is_accepted(dev, sender):
+    raw = f"From: {sender}\r\nSubject: hi\r\n\r\nhello\r\n".encode("utf-8")
+    assert client().send(raw, to="support@example.com", envelope_from=sender) == "forwarded"
+    assert len(dev()) == 1

@@ -58,6 +58,7 @@ type Config struct {
 	Domain      string          // domain of the support addresses and reply addresses
 	Aliases     []*mail.Address // support addresses, for example "Example Support <support@example.com>"
 	Owners      []string        // owner mailboxes allowed to reply, lower case
+	OwnerNames  []string        // extra names of the owner to rewrite in quote lines
 	ForwardTo   string          // where customer mail goes, normally Owners[0]
 	ReplyPrefix string          // local part prefix of reply addresses, for example "reply+"
 	RequireDKIM bool            // check the owner's DKIM signature (keep on outside tests)
@@ -509,7 +510,7 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if ownerID == "" {
 		ownerID = dedupe
 	}
-	body, err := r.scrubLeaks(msg, alias.Address, r.replyAddress(token))
+	body, err := r.scrubLeaks(msg, alias, r.replyAddress(token))
 	if err != nil {
 		return "", err
 	}
@@ -616,33 +617,57 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) err
 }
 
 // scrubLeaks applies the leak policy to the reply's body: the owner's own
-// addresses, and this domain's reply addresses, become the support address.
-func (r *Relay) scrubLeaks(msg *Message, aliasAddr, replyAddr string) ([]byte, error) {
+// addresses, and this domain's reply addresses, become the support address,
+// and the owner's display name in a quote line becomes the support name.
+func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr string) ([]byte, error) {
 	if r.cfg.LeakPolicy == LeakOff {
 		return msg.Body, nil
 	}
-	private := append([]string{replyAddr}, r.cfg.Owners...)
+	owners := append([]string{}, r.cfg.Owners...)
 	if r.cfg.ForwardTo != "" {
-		private = append(private, r.cfg.ForwardTo)
+		owners = append(owners, r.cfg.ForwardTo)
 	}
-	s := newScrubber(private, aliasAddr)
+	s := newScrubber(append([]string{replyAddr}, owners...), alias.Address)
 	if s == nil {
 		return msg.Body, nil
 	}
+	// The reply address may stay in a signed part. It only reaches the relay,
+	// which takes mail there from the owner's own mailbox alone.
+	s.signedOnly(owners)
+	s.withNames(append(ownerNames(msg), r.cfg.OwnerNames...), aliasName(alias))
 	body, err := s.Scrub(msg.Header, msg.Body)
-	if errors.Is(err, errSignedLeak) {
+	if errors.Is(err, errSignedLeak) || errors.Is(err, errSignedCert) {
 		return nil, Rejected{err.Error()}
 	}
 	if err != nil {
 		return nil, err
 	}
 	if s.found && r.cfg.LeakPolicy == LeakBlock {
-		return nil, Rejected{"the reply names your private address in its text, remove it from the quote or signature and send again"}
+		return nil, Rejected{"the reply names your private address in its text, or your name in a quote line, remove it from the quote or signature and send again"}
 	}
 	if s.found {
 		r.log.Info("private address removed from reply text")
 	}
 	return body, nil
+}
+
+// ownerNames are the display names the owner's own mail app puts on this
+// reply. The same app writes them into quote lines such as
+// "On Monday, Name <address> wrote:".
+func ownerNames(msg *Message) []string {
+	var names []string
+	for _, k := range []string{"From", "Sender", "Reply-To"} {
+		list, err := mail.ParseAddressList(msg.Header.Get(k))
+		if err != nil {
+			continue
+		}
+		for _, a := range list {
+			if a.Name != "" {
+				names = append(names, DisplayName(a))
+			}
+		}
+	}
+	return names
 }
 
 func (r *Relay) isOwner(addr string) bool {
