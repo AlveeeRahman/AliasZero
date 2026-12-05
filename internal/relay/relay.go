@@ -27,6 +27,7 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
+	"github.com/emersion/go-msgauth/dkim"
 )
 
 // Sender delivers a built message. smtpout.Relay implements it.
@@ -681,22 +682,23 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) err
 		}
 		// A signed mail could be captured and sent to another reply or start
 		// address, with an unsigned To or Cc added on top. So the signature
-		// must cover To, Date and Message-ID, and the address the mail
-		// arrived at must be in a header the signature covers: To always, Cc
-		// only when the signature lists it.
-		for _, k := range []string{"to", "date", "message-id"} {
-			if !signs(v.HeaderKeys, k) {
-				r.log.Warn("reply signature does not cover a needed header", "thread", logID, "header", k)
-				return Rejected{"the reply's DKIM signature does not cover its " + k + " header, so it can't be tied to this address"}
-			}
+		// must cover To, and the address the mail arrived at must be in a
+		// header the signature covers: To always, Cc only when the
+		// signature lists it. Date and Message-ID are checked when present
+		// but not required in the signature, so no provider's real replies
+		// are refused.
+		if !signs(v.HeaderKeys, "to") {
+			r.log.Warn("reply signature does not cover To", "thread", logID)
+			return Rejected{"the reply's DKIM signature does not cover its To header, so it can't be tied to this address"}
 		}
 		if !addressedTo(msg, rcpt, signs(v.HeaderKeys, "cc")) {
 			r.log.Warn("signed reply not addressed to this address refused", "thread", logID)
 			return Rejected{"the address this mail was sent to is not in its signed To or Cc header"}
 		}
 		// The signature's own time, when it has one, must be as fresh as the
-		// Date header.
-		if !v.Time.IsZero() && r.now().Sub(v.Time) > MaxReplyAge {
+		// Date header. A signature without t= is legal (RFC 6376 section
+		// 3.5) and skips this check.
+		if signatureTooOld(v, r.now()) {
 			r.log.Warn("reply with an old signature refused", "thread", logID)
 			return Rejected{"the reply is too old or dated in the future, write it again"}
 		}
@@ -719,6 +721,12 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) err
 		return Rejected{"the reply is too old or dated in the future, write it again"}
 	}
 	return nil
+}
+
+// signatureTooOld reports whether a DKIM signature's t= tag is older than
+// MaxReplyAge. A signature without t= is not judged by age.
+func signatureTooOld(v *dkim.Verification, now time.Time) bool {
+	return !v.Time.IsZero() && now.Sub(v.Time) > MaxReplyAge
 }
 
 // scrubLeaks applies the leak policy to the reply's body: the owner's own

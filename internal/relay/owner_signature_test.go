@@ -64,7 +64,7 @@ func TestASignatureThatDoesNotCoverToIsRefused(t *testing.T) {
 	raw := strings.Replace(ownerMailToSomeoneElse(), "To: Mallory <mallory@attacker.example>", "To: <"+victim+">", 1)
 	_, err := f.relay.Handle(context.Background(), envFrom, victim, signWith(t, f, raw, []string{"From", "Subject", "Date", "Message-ID"}))
 	var rej Rejected
-	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "to header") {
+	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "To header") {
 		t.Fatalf("want a refusal about To, got %v", err)
 	}
 	// The same with a captured mail the owner sent to someone else.
@@ -75,19 +75,18 @@ func TestASignatureThatDoesNotCoverToIsRefused(t *testing.T) {
 	}
 }
 
-// Without a signed Date and Message-ID, a copy of a signed reply could be
-// given a new date and id and sent again and again.
-func TestASignatureWithoutDateOrMessageIDIsRefused(t *testing.T) {
+// Some providers may not sign Date or Message-ID. Their real replies must
+// still go out, so only To is required in the signature.
+func TestASignatureWithoutDateOrMessageIDIsAccepted(t *testing.T) {
 	for _, keys := range [][]string{
 		{"From", "To", "Subject", "Message-ID"},
 		{"From", "To", "Subject", "Date"},
+		{"From", "To"},
 	} {
 		f := newFixture(t)
 		token := f.forward(t)
-		_, err := f.reply(t, token, signWith(t, f, ownerReply(token), keys))
-		var rej Rejected
-		if !errors.As(err, &rej) || len(f.sender.out) != 1 {
-			t.Fatalf("%v: want a refusal and nothing sent, got %v", keys, err)
+		if res, err := f.reply(t, token, signWith(t, f, ownerReply(token), keys)); err != nil || res != Replied {
+			t.Fatalf("%v: got %v %v", keys, res, err)
 		}
 	}
 }
@@ -166,5 +165,54 @@ func TestManyDKIMSignaturesCauseFewLookups(t *testing.T) {
 	}
 	if lookups > 5 {
 		t.Fatalf("one message caused %d DNS lookups", lookups)
+	}
+}
+
+// A signature without t= is legal (RFC 6376 section 3.5) and is not refused
+// for its age. One with an old t= is.
+func TestASignatureWithoutATimeTagIsNotRefusedForItsAge(t *testing.T) {
+	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	if signatureTooOld(&dkim.Verification{}, now) {
+		t.Fatal("a signature without t= was refused for its age")
+	}
+	if !signatureTooOld(&dkim.Verification{Time: now.Add(-8 * 24 * time.Hour)}, now) {
+		t.Fatal("an eight day old signature was accepted")
+	}
+	if signatureTooOld(&dkim.Verification{Time: now.Add(-time.Hour)}, now) {
+		t.Fatal("an hour old signature was refused")
+	}
+}
+
+// An owner reply with a Cc to a third person still goes out, whether the
+// provider signed the Cc or not: the reply address is in the signed To.
+func TestAnOwnerReplyWithACcToSomeoneElseStillGoesOut(t *testing.T) {
+	for _, keys := range [][]string{
+		{"From", "To", "Cc", "Subject", "Date", "Message-ID"},
+		{"From", "To", "Subject", "Date", "Message-ID"},
+	} {
+		f := newFixture(t)
+		token := f.forward(t)
+		raw := strings.Replace(ownerReply(token), "Subject:", "Cc: Colleague <colleague@other.example>\r\nSubject:", 1)
+		if res, err := f.reply(t, token, signWith(t, f, raw, keys)); err != nil || res != Replied {
+			t.Fatalf("%v: got %v %v", keys, res, err)
+		}
+	}
+}
+
+// Customer mail is not owner-checked. A mail someone forwarded to support@,
+// or one where support@ is in no header at all, is forwarded as usual.
+func TestForwardedCustomerMailIsStillForwarded(t *testing.T) {
+	cases := map[string]string{
+		"forwarded to support": strings.NewReplacer(
+			"Subject: Question about GlassVGL", "Subject: Fwd: Question about GlassVGL",
+			"To: support@example.com", "To: Support <support@example.com>\r\nCc: Someone <someone@else.example>",
+		).Replace(crlf(customerMail)),
+		"support only in the envelope": strings.Replace(crlf(customerMail), "To: support@example.com", "To: Team <team@customer.example>", 1),
+	}
+	for name, raw := range cases {
+		f := newFixture(t)
+		if res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(raw)); err != nil || res != Forwarded {
+			t.Fatalf("%s: got %v %v", name, res, err)
+		}
 	}
 }
