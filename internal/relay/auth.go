@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -19,14 +20,22 @@ func VerifyOwner(raw []byte, fromDomain string, lookup LookupTXT) error {
 	return err
 }
 
-// verifyOwner also returns the header names the aligned signature covers,
-// so the caller can tell which headers the owner's provider vouched for.
-func verifyOwner(raw []byte, fromDomain string, lookup LookupTXT) ([]string, error) {
-	opts := &dkim.VerifyOptions{}
+// maxSignatures is how many DKIM signatures one message may carry. Each one
+// costs a DNS query, and a real reply has one or two. Mail with more is
+// refused.
+const maxSignatures = 5
+
+// verifyOwner also returns the aligned signature, so the caller can tell
+// which headers the owner's provider vouched for and when it signed.
+func verifyOwner(raw []byte, fromDomain string, lookup LookupTXT) (*dkim.Verification, error) {
+	opts := &dkim.VerifyOptions{MaxVerifications: maxSignatures}
 	if lookup != nil {
 		opts.LookupTXT = lookup
 	}
 	vs, err := dkim.VerifyWithOptions(bytes.NewReader(raw), opts)
+	if errors.Is(err, dkim.ErrTooManySignatures) {
+		return nil, fmt.Errorf("dkim: more than %d signatures", maxSignatures)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("dkim: %w", err)
 	}
@@ -44,7 +53,7 @@ func verifyOwner(raw []byte, fromDomain string, lookup LookupTXT) ([]string, err
 			continue
 		}
 		if aligned(v.Domain, fromDomain) {
-			return v.HeaderKeys, nil
+			return v, nil
 		}
 		seen = append(seen, v.Domain+" (not aligned)")
 	}

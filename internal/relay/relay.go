@@ -412,14 +412,19 @@ func (r *Relay) findThread(ctx context.Context, msg *Message) (string, error) {
 
 // singleHeaders may appear at most once in a message (RFC 5322 section 3.6).
 // Names are in the canonical form textproto uses.
-var singleHeaders = []string{"Sender", "Reply-To", "To", "Cc", "Bcc", "Date", "Message-Id", "In-Reply-To", "References", "Subject"}
+var singleHeaders = []string{"Sender", "Reply-To", "To", "Cc", "Bcc", "Date", "Message-Id", "In-Reply-To", "References", "Subject",
+	"Mime-Version", "Content-Type", "Content-Transfer-Encoding"}
 
 // MaxReplyAge is how old an owner's reply may be, by its Date header.
 const MaxReplyAge = 7 * 24 * time.Hour
 
-// addressedTo reports whether To or Cc names addr.
-func addressedTo(msg *Message, addr string) bool {
-	for _, h := range []string{"To", "Cc"} {
+// addressedTo reports whether To, or Cc when withCc is set, names addr.
+func addressedTo(msg *Message, addr string, withCc bool) bool {
+	headers := []string{"To"}
+	if withCc {
+		headers = append(headers, "Cc")
+	}
+	for _, h := range headers {
 		for _, v := range msg.Header.Values(h) {
 			list, err := mail.ParseAddressList(v)
 			if err != nil {
@@ -584,17 +589,31 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) err
 	}
 	if r.cfg.RequireDKIM {
 		_, fromDomain, _ := strings.Cut(from.Address, "@")
-		signed, err := verifyOwner(raw, fromDomain, r.cfg.LookupTXT)
+		v, err := verifyOwner(raw, fromDomain, r.cfg.LookupTXT)
 		if err != nil {
 			r.log.Warn("reply failed sender check", "thread", logID, "err", redact.Err(err))
 			return Rejected{"the reply could not be verified as coming from the mailbox owner"}
 		}
-		// A signed reply could be captured and sent to another conversation's
-		// address. When the owner's provider signed To and Cc, they must name
-		// this conversation's reply address.
-		if signs(signed, "to") && !addressedTo(msg, rcpt) {
-			r.log.Warn("signed reply addressed to another conversation refused", "thread", logID)
-			return Rejected{"this reply was written to a different conversation"}
+		// A signed mail could be captured and sent to another reply or start
+		// address, with an unsigned To or Cc added on top. So the signature
+		// must cover To, Date and Message-ID, and the address the mail
+		// arrived at must be in a header the signature covers: To always, Cc
+		// only when the signature lists it.
+		for _, k := range []string{"to", "date", "message-id"} {
+			if !signs(v.HeaderKeys, k) {
+				r.log.Warn("reply signature does not cover a needed header", "thread", logID, "header", k)
+				return Rejected{"the reply's DKIM signature does not cover its " + k + " header, so it can't be tied to this address"}
+			}
+		}
+		if !addressedTo(msg, rcpt, signs(v.HeaderKeys, "cc")) {
+			r.log.Warn("signed reply not addressed to this address refused", "thread", logID)
+			return Rejected{"the address this mail was sent to is not in its signed To or Cc header"}
+		}
+		// The signature's own time, when it has one, must be as fresh as the
+		// Date header.
+		if !v.Time.IsZero() && r.now().Sub(v.Time) > MaxReplyAge {
+			r.log.Warn("reply with an old signature refused", "thread", logID)
+			return Rejected{"the reply is too old or dated in the future, write it again"}
 		}
 	}
 	// An out-of-office or other automatic answer from the owner's mailbox
