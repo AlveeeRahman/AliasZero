@@ -252,19 +252,10 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 		}
 		token = t
 	}
-	if token == "" {
+	newThread := token == ""
+	if newThread {
 		token = newToken()
-		err := r.store.CreateThread(ctx, store.Thread{
-			Token: token, Alias: alias.String(), CustomerName: DisplayName(customer), CustomerAddr: strings.ToLower(customer.Address),
-		})
-		if err != nil {
-			return "", fmt.Errorf("create thread: %w", err)
-		}
 	}
-	if err := r.store.AddMessage(ctx, token, msgID, msgID); err != nil {
-		return "", fmt.Errorf("add message: %w", err)
-	}
-	_ = r.store.Touch(ctx, token)
 
 	date, err := mail.ParseDate(msg.Header.Get("Date"))
 	if err != nil {
@@ -308,6 +299,21 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, msg *Mess
 		return "", fmt.Errorf("forward: %s", redact.Err(err))
 	}
 	r.sent(ctx)
+	// The thread and the message are recorded only after the forward went out.
+	// Recorded before, a failed send made the retried delivery look like a
+	// duplicate, so the customer's mail was answered 200 and never forwarded.
+	if newThread {
+		err := r.store.CreateThread(ctx, store.Thread{
+			Token: token, Alias: alias.String(), CustomerName: DisplayName(customer), CustomerAddr: strings.ToLower(customer.Address),
+		})
+		if err != nil {
+			return "", fmt.Errorf("create thread: %w", err)
+		}
+	}
+	if err := r.store.AddMessage(ctx, token, msgID, msgID); err != nil {
+		r.log.Error("forward sent but not recorded", "thread", redact.Token(token), "err", redact.Err(err))
+	}
+	_ = r.store.Touch(ctx, token)
 	r.log.Info("forwarded", "thread", redact.Token(token), "alias", alias.Address)
 	return Forwarded, nil
 }
