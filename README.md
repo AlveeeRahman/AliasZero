@@ -118,7 +118,7 @@ Not through the headers. The outgoing message is rebuilt, and every header that 
 <details>
 <summary><b>"What happens when my server is down?"</b></summary>
 
-Customer mail still reaches you, straight from the Worker, with a header that says the relay was skipped. A reply sent while it is down bounces back to you so you can send it again. If privacy matters more than uptime, one setting makes the Worker refuse instead, so the sender's server retries later.
+By default the Worker tells the sender's server to try again later, for customer mail and your replies alike, so mail arrives late but always through the relay. With `ALIASZERO_FALLBACK=off` the Worker bounces the mail for good instead. Only `forward-unsafe` sends customer mail straight to your inbox, marked with a header, and a reply to that copy would come from your private address.
 
 </details>
 
@@ -206,7 +206,7 @@ So `mail.example.com` aligns with `example.com`, and `com` aligns with nothing. 
 
 Three more rules stop a signed reply from being used twice or in the wrong place:
 
-- **Right conversation.** When $\texttt{to} \in h(v)$, this conversation's reply address must appear in To or Cc. A reply must also hold exactly one From and no repeated Sender, Reply-To, To, Cc, Bcc, Date, Message-ID, In-Reply-To, References or Subject.
+- **Right conversation.** $\texttt{date}, \texttt{message-id}, \texttt{to} \in h(v)$, every To and Cc header in the reply is covered by $v$ (counted the way DKIM counts repeated names), and this conversation's reply address must appear in To or Cc. A reply must also hold exactly one From and no repeated Sender, Reply-To, To, Cc, Bcc, Date, Message-ID, In-Reply-To, References or Subject. Gmail and Proton sign To and Cc, iCloud signs To but not Cc (so an iCloud reply with a Cc is refused), and Outlook.com and Microsoft 365 never sign To. Their replies are refused unless you set `ALIASZERO_ALLOW_UNSIGNED_TO=1`: then $\texttt{to} \in h(v)$ and the To and Cc coverage are not required, and anyone holding a recent signed mail of yours can send it to one of your reply or start addresses while its Date is inside the 7 day window. A missing `t=` tag is fine; when there is one, it must be no older than 7 days too.
 - **Recent.** $-24\ \text{h} \le t_{\text{now}} - t_{\text{Date}} \le 7\ \text{d}$, read from the reply's Date header.
 - **Once only.** The dedupe key is $k = \text{Message-ID}$, or $k = \texttt{sha256:} \Vert \text{hex}\big(\text{SHA-256}(\text{raw message})\big)$ when the reply has none. A reply whose $k$ is already stored for this conversation is not sent again, and one stored under another conversation is refused.
 
@@ -270,7 +270,7 @@ AliasZero makes three promises. Nobody else can send as support, your private ad
 
 - A reply goes out only when its From is one of your owner mailboxes and it carries a valid DKIM signature from that mailbox's own domain.
 - It must have exactly one From and no repeated signed headers, so a second From can't ride on someone else's signature.
-- Your provider's DKIM signature must cover the To header, and the reply or start address must be in that signed To, or in Cc when the signature covers Cc. A signed copy can't be moved to another conversation or start address by adding an unsigned To or Cc.
+- Your provider's DKIM signature must cover Date, Message-ID, To and every Cc in the reply, and the reply or start address must be in To or Cc. A signed copy can't be moved to another conversation or start address by adding an unsigned To or Cc. Outlook.com and Microsoft 365 don't sign To, so their replies need `ALIASZERO_ALLOW_UNSIGNED_TO=1`, which gives up this protection (see the reply rules above).
 - A reply older than 7 days or dated more than a day ahead is refused, and a reply already sent is never sent twice.
 - Only the `Authentication-Results` header that Cloudflare adds (`mx.cloudflare.net`) is read. Any copy the sender wrote in is ignored.
 
@@ -401,6 +401,7 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_OWNER_NAMES` | Extra names your mail apps put in quote lines, separated by `,`. The name in your reply's From is always covered. |
 | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` | Per-customer and daily limits. Default `20` and `500`, `0` is off. |
 | `ALIASZERO_SENDER_NOTICE` | Show the sender's real address on forwards. Default `on`. |
+| `ALIASZERO_ALLOW_UNSIGNED_TO` | `1` accepts replies from providers that don't sign the To header (Outlook.com, Microsoft 365), with the replay risk in SECURITY.md. Default `0`. |
 | `ALIASZERO_PGP`, `_PGP_OWNER_KEY`, `_PGP_WKD` | Optional PGP. Off by default. |
 
 ### Uninstall
@@ -448,7 +449,9 @@ No message bodies or subjects are stored. Quiet conversations are deleted once a
 
 - **The reply bounced with "this address only accepts replies from the mailbox owner".** Either the From address of your reply is not in `ALIASZERO_OWNERS`, or your provider did not sign the reply for its own domain, or something changed the message after signing. The bounce is the same for both, so a stranger can't use it to test a guess of your address. The server log says which: `reply from a stranger refused` or `reply failed sender check`. Add the address to `ALIASZERO_OWNERS`, or reply from that mailbox. Gmail, Proton, iCloud and Outlook.com all sign by default.
 - **The reply bounced with "is PGP signed", "an attachment the relay can't check" or "could not be read".** AliasZero can't rewrite an OpenPGP signature, Outlook's `winmail.dat` or an attached public key, and it doesn't send a part it can't decode unchecked. Send the reply again without signing, without that attachment, or as plain mail.
-- **The reply bounced with "does not cover its To header" or "is not in its signed To or Cc header".** Your provider's signature must cover To, and the `reply+` or start address must be in To, or in a Cc the provider signed. Put the address in To and send again.
+- **The reply bounced with "does not sign the To header".** Your provider is Outlook.com or Microsoft 365, or another that doesn't sign To. Reply from a Gmail, Proton or iCloud mailbox, or set `ALIASZERO_ALLOW_UNSIGNED_TO=1` and accept the risk in the reply rules above.
+- **The reply bounced with "a Cc header that your provider's DKIM signature does not cover" or "is not in its signed To or Cc header".** iCloud doesn't sign Cc. Put everyone in To, with the `reply+` or start address there too, and send again.
+- **The reply bounced with "does not cover its Date and Message-ID headers".** Your provider's signature leaves out headers that stop a signed mail from being sent again. Reply from another mailbox.
 - **The customer's answer started a new thread on your side.** Their mail app sent no threading headers. The mail still reaches you.
 - **Customer mail arrives with an `X-AliasZero-Fallback` header.** The Worker couldn't reach the server. Check `journalctl -u aliaszero` and the health check. Don't reply to that copy, because the reply would come from your private address.
 - **Mail lands in spam.** Check that your SMTP provider shows the domain as verified, and that the received headers show `dkim=pass` and `dmarc=pass` for your domain.

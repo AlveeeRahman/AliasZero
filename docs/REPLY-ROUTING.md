@@ -43,7 +43,7 @@ You write a new mail in your own mailbox, To `reply+new.jane=customer.example@ex
 
 1. Cloudflare hands it to the Worker like any `reply+` mail. The `reply@` rule with Subaddressing already matches it, so nothing changes in Cloudflare or DNS.
 2. AliasZero reads the customer's address from the part after `new.`. The last `=` stands for the `@`, because a domain never contains one.
-3. It runs the same owner checks as a reply: the mail must come from one of your mailboxes, carry a valid DKIM signature from that mailbox's domain that covers To, name the start address in that signed To (or in Cc when the signature covers Cc), and be recently dated. It counts toward the daily limit for your replies and starts, which is kept apart from the count of forwards.
+3. It runs the same owner checks as a reply: the mail must come from one of your mailboxes, carry a valid DKIM signature from that mailbox's domain that covers Date, Message-ID, To and every Cc, name the start address in To or Cc, and be recently dated. It counts toward the daily limit for your replies and starts, which is kept apart from the count of forwards.
 4. It joins the customer's open conversation, or opens one, and sends your mail to the customer from `support@example.com`. Your addresses are removed from the body. The threading headers keep only ids this conversation already has, as the customer saw them, and ids made under the customer's own domain. Ids made by your mail provider are dropped.
 5. The customer's answer comes back to `support@` and reaches you with a `reply+` address, so from then on you press Reply.
 

@@ -34,6 +34,7 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"owner on own domain": {"ALIASZERO_OWNERS", "me@example.com"},
 		"bad port":            {"ALIASZERO_SMTP_PORT", "smtp"},
 		"bad dkim switch":     {"ALIASZERO_REQUIRE_DKIM", "maybe"},
+		"bad unsigned to":     {"ALIASZERO_ALLOW_UNSIGNED_TO", "maybe"},
 		"forward to two":      {"ALIASZERO_FORWARD_TO", "a@x.example, b@y.example"},
 		"forward with name":   {"ALIASZERO_FORWARD_TO", "Me <me@x.example>"},
 		"forward loops":       {"ALIASZERO_FORWARD_TO", "inbox@example.com"},
@@ -60,5 +61,19 @@ func TestSecurityDefaults(t *testing.T) {
 	}
 	if c.LeakPolicy != "rewrite" || c.RatePerHour != 20 || c.DailySendLimit != 500 || c.DataKeyFile != "/var/lib/aliaszero/aliaszero.key" || !c.SenderNotice {
 		t.Fatalf("%+v", c)
+	}
+}
+
+// Replies whose signature leaves out To are refused unless the owner turns
+// ALIASZERO_ALLOW_UNSIGNED_TO on.
+func TestUnsignedToIsOffUnlessTurnedOn(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || c.AllowUnsignedTo {
+		t.Fatalf("default: %v %v", err, c.AllowUnsignedTo)
+	}
+	m := base()
+	m["ALIASZERO_ALLOW_UNSIGNED_TO"] = "1"
+	if c, err = Load(env(m)); err != nil || !c.AllowUnsignedTo {
+		t.Fatalf("on: %v %v", err, c.AllowUnsignedTo)
 	}
 }

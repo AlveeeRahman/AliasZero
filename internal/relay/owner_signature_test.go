@@ -3,8 +3,13 @@ package relay
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -75,9 +80,10 @@ func TestASignatureThatDoesNotCoverToIsRefused(t *testing.T) {
 	}
 }
 
-// Some providers may not sign Date or Message-ID. Their real replies must
-// still go out, so only To is required in the signature.
-func TestASignatureWithoutDateOrMessageIDIsAccepted(t *testing.T) {
+// The Date window is what stops a signed mail from being sent again, so a
+// signature that leaves out Date or Message-ID is refused. Gmail, Proton,
+// iCloud and Outlook all sign both.
+func TestASignatureWithoutDateOrMessageIDIsRefused(t *testing.T) {
 	for _, keys := range [][]string{
 		{"From", "To", "Subject", "Message-ID"},
 		{"From", "To", "Subject", "Date"},
@@ -85,8 +91,10 @@ func TestASignatureWithoutDateOrMessageIDIsAccepted(t *testing.T) {
 	} {
 		f := newFixture(t)
 		token := f.forward(t)
-		if res, err := f.reply(t, token, signWith(t, f, ownerReply(token), keys)); err != nil || res != Replied {
-			t.Fatalf("%v: got %v %v", keys, res, err)
+		_, err := f.reply(t, token, signWith(t, f, ownerReply(token), keys))
+		var rej Rejected
+		if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "Date and Message-ID") || len(f.sender.out) != 1 {
+			t.Fatalf("%v: want a refusal and nothing sent, got %v", keys, err)
 		}
 	}
 }
@@ -183,19 +191,23 @@ func TestASignatureWithoutATimeTagIsNotRefusedForItsAge(t *testing.T) {
 	}
 }
 
-// An owner reply with a Cc to a third person still goes out, whether the
-// provider signed the Cc or not: the reply address is in the signed To.
+// An owner reply with a Cc to a third person goes out when the provider
+// signed the Cc. An unsigned Cc could have been added by anyone, so it is
+// refused with a bounce that says what to do.
 func TestAnOwnerReplyWithACcToSomeoneElseStillGoesOut(t *testing.T) {
-	for _, keys := range [][]string{
-		{"From", "To", "Cc", "Subject", "Date", "Message-ID"},
-		{"From", "To", "Subject", "Date", "Message-ID"},
-	} {
-		f := newFixture(t)
-		token := f.forward(t)
-		raw := strings.Replace(ownerReply(token), "Subject:", "Cc: Colleague <colleague@other.example>\r\nSubject:", 1)
-		if res, err := f.reply(t, token, signWith(t, f, raw, keys)); err != nil || res != Replied {
-			t.Fatalf("%v: got %v %v", keys, res, err)
-		}
+	f := newFixture(t)
+	token := f.forward(t)
+	raw := strings.Replace(ownerReply(token), "Subject:", "Cc: Colleague <colleague@other.example>\r\nSubject:", 1)
+	if res, err := f.reply(t, token, signWith(t, f, raw, []string{"From", "To", "Cc", "Subject", "Date", "Message-ID"})); err != nil || res != Replied {
+		t.Fatalf("signed Cc: got %v %v", res, err)
+	}
+	g := newFixture(t)
+	token = g.forward(t)
+	raw = strings.Replace(ownerReply(token), "Subject:", "Cc: Colleague <colleague@other.example>\r\nSubject:", 1)
+	_, err := g.reply(t, token, signWith(t, g, raw, []string{"From", "To", "Subject", "Date", "Message-ID"}))
+	var rej Rejected
+	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "Cc header") || len(g.sender.out) != 1 {
+		t.Fatalf("unsigned Cc: want a refusal and nothing sent, got %v", err)
 	}
 }
 
@@ -214,5 +226,146 @@ func TestForwardedCustomerMailIsStillForwarded(t *testing.T) {
 		if res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(raw)); err != nil || res != Forwarded {
 			t.Fatalf("%s: got %v %v", name, res, err)
 		}
+	}
+}
+
+// signNoTime signs raw like a provider that writes no t= tag, which
+// go-msgauth's signer always adds: rsa-sha256, relaxed/relaxed, over keys,
+// picking repeated names from the bottom up and skipping names that are
+// listed but absent, as RFC 6376 section 5.4.2 allows.
+func signNoTime(t *testing.T, f *fixture, raw string, keys []string) []byte {
+	t.Helper()
+	end := strings.Index(raw, "\r\n\r\n")
+	head, body := raw[:end+2], raw[end+4:]
+	ws := regexp.MustCompile(`[ \t]+`)
+	// Relaxed body: squeeze spaces, drop trailing space and empty lines.
+	lines := strings.Split(body, "\r\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(ws.ReplaceAllString(l, " "), " ")
+	}
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	cb := ""
+	if len(lines) > 0 {
+		cb = strings.Join(lines, "\r\n") + "\r\n"
+	}
+	bh := sha256.Sum256([]byte(cb))
+	relaxed := func(field string) string {
+		k, v, _ := strings.Cut(field, ":")
+		v = strings.ReplaceAll(v, "\r\n", "")
+		return strings.ToLower(strings.TrimSpace(k)) + ":" + strings.TrimSpace(ws.ReplaceAllString(v, " "))
+	}
+	var fields []string
+	for _, l := range strings.SplitAfter(head, "\r\n") {
+		if l == "" {
+			continue
+		}
+		if (l[0] == ' ' || l[0] == '\t') && len(fields) > 0 {
+			fields[len(fields)-1] += l
+		} else {
+			fields = append(fields, l)
+		}
+	}
+	used := map[int]bool{}
+	var hashed strings.Builder
+	for _, k := range keys {
+		for i := len(fields) - 1; i >= 0; i-- {
+			name, _, _ := strings.Cut(fields[i], ":")
+			if !used[i] && strings.EqualFold(strings.TrimSpace(name), k) {
+				used[i] = true
+				hashed.WriteString(relaxed(fields[i]) + "\r\n")
+				break
+			}
+		}
+	}
+	sig := "DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=gmail.example; s=s1; h=" +
+		strings.Join(keys, ":") + "; bh=" + base64.StdEncoding.EncodeToString(bh[:]) + "; b="
+	hashed.WriteString(relaxed(sig))
+	sum := sha256.Sum256([]byte(hashed.String()))
+	b, err := f.key.Sign(rand.Reader, sum[:], crypto.SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []byte(sig + base64.StdEncoding.EncodeToString(b) + "\r\n" + raw)
+}
+
+// Header lists taken from real provider signatures, none with t=.
+var (
+	gmailKeys   = strings.Split("message-id:content-transfer-encoding:mime-version:user-agent:date:subject:to:from:from:to:cc:subject:date:message-id:reply-to", ":")
+	protonKeys  = strings.Split("Date:To:From:Subject:Message-ID:Feedback-ID:From:To:Cc:Date:Subject:Reply-To:Feedback-ID:Message-ID:BIMI-Selector", ":")
+	icloudKeys  = strings.Split("Content-Type:Mime-Version:Subject:From:Date:Message-Id:To:x-icloud-hme", ":")
+	outlookKeys = strings.Split("From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-SenderADCheck", ":")
+)
+
+// A test signature without t= verifies and has no time.
+func TestTheTestSignerWritesNoTimeTag(t *testing.T) {
+	f := newFixture(t)
+	token := f.forward(t)
+	signed := signNoTime(t, f, ownerReply(token), gmailKeys)
+	v, err := verifyOwner(signed, "gmail.example", f.relay.cfg.LookupTXT)
+	if err != nil || !v.Time.IsZero() {
+		t.Fatalf("got %v, time %v", err, v)
+	}
+}
+
+// Gmail and Proton list To and Cc twice, also with no Cc in the mail, so
+// their replies pass and a Cc added on top breaks the signature.
+func TestGmailAndProtonSignaturesPassAndAnAddedCcFails(t *testing.T) {
+	for name, keys := range map[string][]string{"gmail": gmailKeys, "proton": protonKeys} {
+		f := newFixture(t)
+		token := f.forward(t)
+		if res, err := f.reply(t, token, signNoTime(t, f, ownerReply(token), keys)); err != nil || res != Replied {
+			t.Fatalf("%s: got %v %v", name, res, err)
+		}
+		g := newFixture(t)
+		victim := StartAddress("reply+", "example.com", "victim@victim.example")
+		forged := append([]byte("Cc: <"+victim+">\r\n"), signNoTime(t, g, ownerMailToSomeoneElse(), keys)...)
+		var rej Rejected
+		if _, err := g.relay.Handle(context.Background(), envFrom, victim, forged); !errors.As(err, &rej) || len(g.sender.out) != 0 {
+			t.Fatalf("%s with an added Cc: want a refusal and nothing sent, got %v", name, err)
+		}
+	}
+}
+
+// iCloud signs To but not Cc. Its replies pass, and a Cc added on top is
+// refused because the signature does not cover it.
+func TestAnICloudSignaturePassesAndAnAddedCcIsRefused(t *testing.T) {
+	f := newFixture(t)
+	token := f.forward(t)
+	if res, err := f.reply(t, token, signNoTime(t, f, ownerReply(token), icloudKeys)); err != nil || res != Replied {
+		t.Fatalf("got %v %v", res, err)
+	}
+	g := newFixture(t)
+	victim := StartAddress("reply+", "example.com", "victim@victim.example")
+	forged := append([]byte("Cc: <"+victim+">\r\n"), signNoTime(t, g, ownerMailToSomeoneElse(), icloudKeys)...)
+	_, err := g.relay.Handle(context.Background(), envFrom, victim, forged)
+	var rej Rejected
+	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "Cc header") || len(g.sender.out) != 0 {
+		t.Fatalf("added Cc: want a refusal and nothing sent, got %v", err)
+	}
+}
+
+// Outlook.com and Microsoft 365 never sign To. Their replies are refused by
+// default with a bounce that names the setting, and accepted when
+// ALIASZERO_ALLOW_UNSIGNED_TO is on.
+func TestAnOutlookSignatureNeedsTheUnsignedToSetting(t *testing.T) {
+	f := newFixture(t)
+	token := f.forward(t)
+	_, err := f.reply(t, token, signNoTime(t, f, ownerReply(token), outlookKeys))
+	var rej Rejected
+	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "ALIASZERO_ALLOW_UNSIGNED_TO") || len(f.sender.out) != 1 {
+		t.Fatalf("default: want a refusal naming the setting, got %v", err)
+	}
+	g := newFixture(t)
+	g.relay.cfg.AllowUnsignedTo = true
+	token = g.forward(t)
+	if res, err := g.reply(t, token, signNoTime(t, g, ownerReply(token), outlookKeys)); err != nil || res != Replied {
+		t.Fatalf("with the setting: got %v %v", res, err)
+	}
+	// Even then the mail must name the address it arrived at.
+	if _, err := g.relay.Handle(context.Background(), envFrom, "reply+new.victim=victim.example@example.com",
+		signNoTime(t, g, ownerMailToSomeoneElse(), outlookKeys)); !errors.As(err, &rej) {
+		t.Fatalf("with the setting, another address: want a refusal, got %v", err)
 	}
 }

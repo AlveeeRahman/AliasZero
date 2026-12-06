@@ -11,7 +11,7 @@ Say what you found, which commit or release you looked at (`aliaszero version` p
 ## What AliasZero does
 
 - **Only your mailboxes can send as support.** A message to a reply address goes out only when its From address is in `ALIASZERO_OWNERS` and it carries a valid DKIM signature whose domain matches that From address. A forged From fails the DKIM check, and so does a message changed after your provider signed it.
-- **A signed reply can't be reused.** Your provider's DKIM signature must cover the To header, and the reply or start address the mail arrived at must be in that signed To, or in Cc when the signature covers Cc. An address in an unsigned header doesn't count. The reply must also be recently dated, and it is sent only once.
+- **A signed reply can't be reused.** Your provider's DKIM signature must cover Date, Message-ID, To and every Cc in the mail, and the reply or start address the mail arrived at must be in To or Cc. An unsigned To or Cc added on top refuses the mail. The reply must also be recently dated, and it is sent only once.
 - **Reply addresses can't be guessed.** Each conversation gets a random token of 100 bits, and a token works only for its own customer.
 - **Your address doesn't leak through headers.** The message sent to the customer is rebuilt from scratch. Only the MIME headers of your reply are kept, and every header that could name you is dropped. Threading ids are mapped to ids the customer has already seen.
 - **Your address doesn't leak through the body either.** By default your owner addresses are replaced with the support address in quotes and signatures (`ALIASZERO_LEAK_POLICY`).
@@ -40,7 +40,7 @@ A check that depends on an outside service (DNS, WKD, DMARC results) only warns.
 
 - The Cloudflare-only rule, the TLS mode and Authenticated Origin Pulls are settings in your own Cloudflare account and web server. The code can't set them. [docs/DEPLOY_CHECKLIST.md](docs/DEPLOY_CHECKLIST.md) lists them with safe defaults.
 - When the relay is down, the Worker by default (`ALIASZERO_FALLBACK=retry`, since 1.6.0) tells the sender's server to try again later, so customer mail arrives late but through the relay. Only `forward-unsafe` sends customer mail straight to your inbox, and a reply to that copy would come from your private address.
-- A reply is accepted only when your provider's DKIM signature covers the To header. A provider that doesn't sign To can't be used to reply.
+- Outlook.com and Microsoft 365 don't sign the To header, so nothing in their signature ties a mail to the address it was sent to. Their replies are refused unless you set `ALIASZERO_ALLOW_UNSIGNED_TO=1`. With it on, anyone who holds a recent signed mail of yours (one you sent them, for example) can send it to a reply or start address, and AliasZero sends it to that conversation's customer as support, while the mail's Date is within 7 days. iCloud signs To but not Cc, so an iCloud reply with a Cc is refused: put everyone in To.
 - AliasZero runs as one process with one SQLite file. It is built for a small support desk, not for high volume.
 
 ## Hardening

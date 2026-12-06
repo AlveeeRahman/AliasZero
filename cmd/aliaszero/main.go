@@ -97,6 +97,9 @@ func main() {
 			fmt.Printf("database key: %s (made on first start if missing, back it up)\n", cfg.DataKeyFile)
 		}
 		fmt.Println(pgpSummary(cfg))
+		if cfg.AllowUnsignedTo {
+			fmt.Println("WARNING: ALIASZERO_ALLOW_UNSIGNED_TO is on, anyone holding a recent signed mail of yours could send it to a customer as support")
+		}
 		if !cfg.RequireDKIM {
 			fmt.Println("WARNING: ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
 		}
@@ -198,7 +201,7 @@ func serve(log *slog.Logger) error {
 	}
 	rl := relay.New(relay.Config{
 		Domain: cfg.Domain, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
-		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM,
+		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc,
 	}, st, smtpout.Relay{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, HelloName: cfg.Domain}, log)

@@ -69,7 +69,12 @@ type Config struct {
 	ForwardTo   string          // where customer mail goes, normally Owners[0]
 	ReplyPrefix string          // local part prefix of reply addresses, for example "reply+"
 	RequireDKIM bool            // check the owner's DKIM signature (keep on outside tests)
-	LookupTXT   LookupTXT       // nil uses the system resolver
+	// AllowUnsignedTo accepts an owner reply whose DKIM signature doesn't
+	// cover To, as Outlook.com and Microsoft 365 sign. Anyone holding a
+	// recent signed mail of the owner's can then send it to a reply or
+	// start address while its Date is in the window.
+	AllowUnsignedTo bool
+	LookupTXT       LookupTXT // nil uses the system resolver
 
 	// LeakPolicy decides what happens when the owner's reply names the
 	// owner's own address in its text. Empty means LeakRewrite.
@@ -505,6 +510,17 @@ var singleHeaders = []string{"Sender", "Reply-To", "To", "Cc", "Bcc", "Date", "M
 // MaxReplyAge is how old an owner's reply may be, by its Date header.
 const MaxReplyAge = 7 * 24 * time.Hour
 
+// signCount is how many instances of the header name a signature covers.
+func signCount(keys []string, name string) int {
+	n := 0
+	for _, k := range keys {
+		if strings.EqualFold(strings.TrimSpace(k), name) {
+			n++
+		}
+	}
+	return n
+}
+
 // addressedTo reports whether To, or Cc when withCc is set, names addr.
 func addressedTo(msg *Message, addr string, withCc bool) bool {
 	headers := []string{"To"}
@@ -686,18 +702,37 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) err
 			r.log.Warn("reply failed sender check", "thread", logID, "err", redact.Err(err))
 			return Rejected{notOwner}
 		}
-		// A signed mail could be captured and sent to another reply or start
-		// address, with an unsigned To or Cc added on top. So the signature
-		// must cover To, and the address the mail arrived at must be in a
-		// header the signature covers: To always, Cc only when the
-		// signature lists it. Date and Message-ID are checked when present
-		// but not required in the signature, so no provider's real replies
-		// are refused.
-		if !signs(v.HeaderKeys, "to") {
-			r.log.Warn("reply signature does not cover To", "thread", logID)
-			return Rejected{"the reply's DKIM signature does not cover its To header, so it can't be tied to this address"}
+		// The Date window is what stops an old signed mail from being sent
+		// again, so the signature must cover Date and Message-ID. Gmail,
+		// Proton, iCloud and Outlook all sign both.
+		if !signs(v.HeaderKeys, "date") || !signs(v.HeaderKeys, "message-id") {
+			r.log.Warn("reply signature does not cover Date and Message-ID", "thread", logID)
+			return Rejected{"the reply's DKIM signature does not cover its Date and Message-ID headers, so it could be sent again later"}
 		}
-		if !addressedTo(msg, rcpt, signs(v.HeaderKeys, "cc")) {
+		// A signed mail could be captured and sent to another reply or start
+		// address, with an unsigned To or Cc added on top. So every To and
+		// Cc in the mail must be covered by the signature, counted the way
+		// DKIM counts repeated names (RFC 6376 section 5.4.2). Gmail and
+		// Proton list To and Cc even when there is no Cc, so an added Cc
+		// breaks their signature. iCloud signs To but not Cc, so a Cc there
+		// is refused. Outlook.com and Microsoft 365 never sign To, so nothing
+		// ties their mail to an address: such replies are refused unless
+		// ALIASZERO_ALLOW_UNSIGNED_TO accepts the risk.
+		if signCount(v.HeaderKeys, "to") == 0 {
+			if !r.cfg.AllowUnsignedTo {
+				r.log.Warn("reply signature does not cover To", "thread", logID)
+				return Rejected{"your mail provider does not sign the To header of your mail (Outlook.com and Microsoft 365 don't), so this reply can't be tied to this address. To accept such replies anyway, set ALIASZERO_ALLOW_UNSIGNED_TO=1 after reading the risk in the README"}
+			}
+			r.log.Warn("reply with an unsigned To accepted by ALIASZERO_ALLOW_UNSIGNED_TO", "thread", logID)
+		} else {
+			for _, h := range []string{"To", "Cc"} {
+				if len(msg.Header.Values(h)) > signCount(v.HeaderKeys, h) {
+					r.log.Warn("reply with an unsigned "+h+" refused", "thread", logID)
+					return Rejected{"the reply has a " + h + " header that your provider's DKIM signature does not cover, so someone could have added it. Send it again with everyone in To"}
+				}
+			}
+		}
+		if !addressedTo(msg, rcpt, true) {
 			r.log.Warn("signed reply not addressed to this address refused", "thread", logID)
 			return Rejected{"the address this mail was sent to is not in its signed To or Cc header"}
 		}
