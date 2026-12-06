@@ -19,7 +19,7 @@ Hidden copies of your address and your name are now rewritten too.
 
 - Your name in quote lines ("On Monday, Your Name <...> wrote:", "Your Name wrote:", Outlook's "From: Your Name") becomes the support name, as the address beside it already did. AliasZero takes the name from your reply's own From, Sender and Reply-To. The new setting `ALIASZERO_OWNER_NAMES` adds other names your mail apps use. A name you type yourself outside a quote line goes out as written.
 - Your address and name are rewritten inside attached contact cards (vCard), calendar replies and invites (`.ics`), attached emails (`message/rfc822` and `.eml` files), base64 and quoted-printable parts, folded lines, and attachment file names. Calendar and vCard lines are folded again at 75 octets.
-- Signed replies (PGP/MIME and S/MIME) are no longer refused just because they quote the conversation's `reply+` address. A signed reply is refused only when its signed text, or a signed base64 part, names your private address or puts your name in a quote line, and the bounce says so. An S/MIME signature whose certificate names your private address is refused with its own message, so you know to send that reply unsigned.
+- Signed replies (PGP/MIME and S/MIME) are no longer refused just because they quote the conversation's `reply+` address. They now go out unsigned and are cleaned like any other reply, as a later item in this list says.
 - The TypeScript and Python clients and the Email Worker now send sender addresses with letters outside plain ASCII, such as `jöse@exämple.com` or `李@例え.jp`. Before, the first kind failed the signature check and the second could not be sent at all. The server already accepted both.
 - A failed send to your mailbox is retried properly. Before, the retry was taken for a duplicate and the mail was dropped.
 - Slow uploads can no longer use up the server's memory budget for unchecked posts, and a post that arrives too slowly is asked to retry (503) instead of refused.
@@ -62,6 +62,8 @@ Hidden copies of your address and name are caught in more places, and a reply th
 - A signed reply (PGP/MIME, inline PGP or S/MIME with a separate signature) now goes out unsigned, with the signature, its certificate and any attached public key left out, so Proton Mail replies with signing or "Attach public key" on go through. The signature and key named your address. An opaque S/MIME message is still refused when it names your private address.
 - A start address no longer tells a stranger whether a guessed address is yours. The sender is checked first, and a stranger and a failed signature get the same bounce, "this address only accepts replies from the mailbox owner".
 - Log lines now mask addresses with a Unicode or quoted local part and Unicode domains too.
+
+The 1.6.0 downloads were rebuilt from the tagged commit with the same build settings as `.goreleaser.yaml`. They carry `SHA256SUMS` but no signed build provenance.
 
 Tested end to end with Proton Mail and iCloud Mail on 6 December 2026: a customer wrote from iCloud Mail to `support@`, the mail reached the owner's Proton Mail inbox with a `reply+` address, and the owner's reply went back to the customer from `support@` in the same thread.
 

@@ -303,7 +303,7 @@ AliasZero makes three promises. Nobody else can send as support, your private ad
 
 - Every GitHub Action is pinned to a commit. Dependabot watches every module and package, and CodeQL and the OpenSSF Scorecard run on every push to `main`.
 - gitleaks scans the whole git history, and Go fuzz tests cover the relay, PGP and log redaction.
-- Releases carry `SHA256SUMS` and signed build provenance.
+- Releases carry `SHA256SUMS`. Releases 1.0.0 to 1.5.0 also carry signed build provenance. The 1.6.0 downloads were rebuilt from the tagged commit and have checksums only.
 
 The defences are mapped to MITRE ATT&CK and D3FEND (email spoofing, impersonation, adversary-in-the-middle, public-facing input, server-side request forgery, credentials in files, supply chain) in [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md). [SECURITY.md](SECURITY.md) says what AliasZero does and does not protect, and how to report a problem privately.
 
@@ -360,12 +360,13 @@ sudo ./deploy/install.sh --domain example.com \
 
 It builds AliasZero, creates its own user, writes `/etc/aliaszero/env` with a new shared secret, asks for the SMTP password without showing it, starts the service and runs the doctor. Then it prints what is left for you: the Caddy block, the Worker secret and the Email Routing rules. It never changes Cloudflare, DNS or your web server. Run it again later to update. It keeps your settings and database.
 
-The installer builds from `main` and stamps the binary with the release it was built from, so `aliaszero version` tells you what you run. Every release on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases/latest) is built from `main` and carries Linux amd64 and arm64 binaries, `SHA256SUMS` and signed build provenance. To check a download:
+The installer builds from `main` and stamps the binary with the release it was built from, so `aliaszero version` tells you what you run. Every release on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases/latest) is built from `main` and carries Linux amd64 and arm64 binaries and `SHA256SUMS`. Releases 1.0.0 to 1.5.0 also carry signed build provenance, and the 1.6.0 downloads don't. To check a download:
 
 ```
 sha256sum -c --ignore-missing SHA256SUMS
-gh attestation verify aliaszero_1.6.0_linux_amd64.tar.gz -R AlveeeRahman/AliasZero
 ```
+
+For 1.5.0 and earlier, `gh attestation verify aliaszero_1.5.0_linux_amd64.tar.gz -R AlveeeRahman/AliasZero` also checks the build provenance.
 
 Add `--pgp-key owner.asc` to encrypt forwards to your PGP public key, and `--wkd` to encrypt replies to customers who publish a key. `./deploy/install.sh --help` lists every option.
 

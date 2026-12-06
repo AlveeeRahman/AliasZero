@@ -46,7 +46,7 @@ The server runs on any Linux host. DNS and the mail edge are on Cloudflare.
 | T1528 Steal Application Access Token | logs mask tokens, keys and addresses | D3-CRO | in place |
 | T1552.001 Unsecured Credentials: Credentials In Files | settings and key files private to the service user, secret scanning of the whole history | D3-LFP | in place |
 | T1059.004 Command and Scripting Interpreter: Unix Shell | the installer reads settings as plain text, never as shell | D3-ACH | in place |
-| T1195.001 Supply Chain Compromise: Software Dependencies | pinned dependencies and Actions, clean pinned builds, release provenance | D3-SU | in place |
+| T1195.001 Supply Chain Compromise: Software Dependencies | pinned dependencies and Actions, clean pinned builds, release checksums, release provenance up to 1.5.0 | D3-SU | in place |
 | T1583.001 Acquire Infrastructure: Domains | the real sender address is shown. No look-alike domain check | D3-HD | partly |
 | T1586.002 Compromise Accounts: Email Accounts | out of scope: a taken-over mailbox passes every check | D3-CH | your setting, two-step sign-in |
 | T1078 Valid Accounts | out of scope: Cloudflare, SMTP provider and host logins | D3-CH | your setting |
