@@ -12,6 +12,7 @@ import (
 	"net/textproto"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Message is a raw email split into its top-level header and its body. The
@@ -87,7 +88,7 @@ func NewMessageID(domain string) string {
 // contentHeaders are the only top-level headers copied from an incoming
 // message into one we send. Everything else, including Received, DKIM and
 // the sender's own addresses, is dropped.
-var contentHeaders = []string{"Mime-Version", "Content-Type", "Content-Transfer-Encoding", "Content-Language"}
+var contentHeaders = []string{"Mime-Version", "Content-Type", "Content-Transfer-Encoding", "Content-Language", "Content-Disposition"}
 
 // Outgoing is the header of a message we send. Body comes from the message
 // being relayed.
@@ -103,8 +104,21 @@ type Outgoing struct {
 	Extra      [][2]string // extra headers, such as X-AliasZero-From
 }
 
+// maxWord is the longest id or unbroken word Build writes into a header. A
+// header line may not pass 998 characters (RFC 5322 section 2.1.1), and fold
+// can only break a line at spaces.
+const maxWord = 900
+
+// shortID returns id, or "" when it is too long to write.
+func shortID(id string) string {
+	if len(id) > maxWord {
+		return ""
+	}
+	return id
+}
+
 // Build writes the outgoing message: our header, then the content headers
-// and body of src.
+// and body of src. An id over maxWord characters is left out.
 func (o Outgoing) Build(src *Message) []byte {
 	var b bytes.Buffer
 	put := func(k, v string) {
@@ -121,9 +135,15 @@ func (o Outgoing) Build(src *Message) []byte {
 	}
 	put("Subject", o.Subject)
 	put("Date", o.Date.Format(time.RFC1123Z))
-	put("Message-ID", o.MessageID)
-	put("In-Reply-To", o.InReplyTo)
-	put("References", strings.Join(o.References, " "))
+	put("Message-ID", shortID(o.MessageID))
+	put("In-Reply-To", shortID(o.InReplyTo))
+	var refs []string
+	for _, id := range o.References {
+		if id = shortID(id); id != "" {
+			refs = append(refs, id)
+		}
+	}
+	put("References", strings.Join(refs, " "))
 	for _, kv := range o.Extra {
 		put(kv[0], kv[1])
 	}
@@ -161,7 +181,8 @@ func clean(v string) string {
 }
 
 // fold breaks a header line at spaces so no line passes 78 characters where
-// it can be helped. RFC 5322 allows 998, so a long word is left whole.
+// it can be helped. RFC 5322 allows 998, so a long word is left whole up to
+// maxWord characters and cut there.
 func fold(line string) string {
 	if len(line) <= 78 {
 		return line
@@ -169,6 +190,13 @@ func fold(line string) string {
 	var b strings.Builder
 	n := 0
 	for i, w := range strings.Split(line, " ") {
+		if len(w) > maxWord {
+			cut := maxWord
+			for cut > 0 && !utf8.RuneStart(w[cut]) {
+				cut--
+			}
+			w = w[:cut]
+		}
 		if i > 0 {
 			if n+1+len(w) > 78 {
 				b.WriteString("\r\n ")

@@ -28,9 +28,10 @@ const MaxMessage = 25 << 20
 // MaxSkew is how far the signed timestamp may be from the server clock.
 const MaxSkew = 5 * time.Minute
 
-// Handler is the inbound hook.
+// Handler is the inbound hook. from and rcpt are the envelope sender and
+// recipient, both covered by the Worker's signature.
 type Handler interface {
-	Handle(ctx context.Context, rcpt string, raw []byte) (relay.Result, error)
+	Handle(ctx context.Context, from, rcpt string, raw []byte) (relay.Result, error)
 }
 
 // UnverifiedBytes is how many bytes of request bodies may be held at once
@@ -43,6 +44,12 @@ const UnverifiedBytes = 8 * MaxMessage
 
 // BodyReadTime bounds how long one request body may take to arrive.
 const BodyReadTime = 30 * time.Second
+
+// RelayTime bounds how long the relay may take with one message. It is
+// longer than any one SMTP step, and it does not end when the Worker hangs
+// up: a send that is under way finishes and is recorded, so the Worker's
+// retry is seen as a duplicate instead of being sent twice or cut off.
+const RelayTime = 10 * time.Minute
 
 // chunk is how much of a body is read, and taken from the budget, at a time.
 const chunk = 32 << 10
@@ -206,7 +213,7 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		// A slow link is not a bad message. The Worker refuses mail for good
-		// on any 4xx but 429, so answer with a status that makes it retry.
+		// only on 413 and 422, so a 503 makes it retry.
 		w.Header().Set("Retry-After", "60")
 		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "body not received in time"})
 		return
@@ -228,9 +235,9 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		s.reply(w, http.StatusOK, map[string]string{"status": "duplicate"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), RelayTime)
 	defer cancel()
-	res, err := s.Relay.Handle(ctx, to, body)
+	res, err := s.Relay.Handle(ctx, from, to, body)
 	var rej relay.Rejected
 	switch {
 	case errors.As(err, &rej):
@@ -238,6 +245,15 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, relay.ErrQuota):
 		w.Header().Set("Retry-After", "3600")
 		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "sending limit reached"})
+	case errors.Is(err, relay.ErrInFlight):
+		// A retry that arrived while the first copy is still being sent.
+		w.Header().Set("Retry-After", "60")
+		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
+	case errors.Is(err, relay.ErrBusy):
+		// One sender's hourly limit: temporary, so the Worker asks the
+		// sending server to try again later.
+		w.Header().Set("Retry-After", "3600")
+		s.reply(w, http.StatusTooManyRequests, map[string]string{"error": "too many messages from this sender"})
 	case err != nil:
 		s.Log.Error("inbound failed", "to", redact.Email(to), "err", redact.Err(err))
 		s.reply(w, http.StatusBadGateway, map[string]string{"error": "temporary failure"})

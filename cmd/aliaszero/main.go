@@ -90,13 +90,19 @@ func main() {
 		}
 		fmt.Printf("owners allowed to reply: %v (DKIM check %v)\n", cfg.Owners, cfg.RequireDKIM)
 		fmt.Printf("outgoing SMTP: %s:%s, conversations kept %v after the last message\n", cfg.SMTPHost, cfg.SMTPPort, cfg.Keep)
-		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d sent per day (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit)
+		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d forwards and %d replies per day (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit, cfg.DailySendLimit)
 		if cfg.DataKey != "" {
 			fmt.Println("database key: from ALIASZERO_DATA_KEY")
 		} else {
 			fmt.Printf("database key: %s (made on first start if missing, back it up)\n", cfg.DataKeyFile)
 		}
 		fmt.Println(pgpSummary(cfg))
+		if cfg.AllowUnsignedTo {
+			fmt.Println("WARNING: ALIASZERO_ALLOW_UNSIGNED_TO is on, anyone holding a recent signed mail of yours could send it to a customer as support")
+		}
+		if cfg.AllowOutlook {
+			fmt.Println("Outlook replies: accepted when Microsoft signed them (ALIASZERO_ALLOW_OUTLOOK=0 turns this off)")
+		}
 		if !cfg.RequireDKIM {
 			fmt.Println("WARNING: ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
 		}
@@ -198,10 +204,11 @@ func serve(log *slog.Logger) error {
 	}
 	rl := relay.New(relay.Config{
 		Domain: cfg.Domain, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
-		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM,
-		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
+		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
+		RefuseOutlook: !cfg.AllowOutlook,
+		LeakPolicy:    relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc,
-	}, st, smtpout.Relay{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword}, log)
+	}, st, smtpout.Relay{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, HelloName: cfg.Domain}, log)
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,

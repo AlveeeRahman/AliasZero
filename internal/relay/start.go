@@ -2,8 +2,6 @@ package relay
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -62,30 +60,36 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	if !ok {
 		return "", Rejected{"this start address does not name a valid address, write it as " + r.cfg.ReplyPrefix + StartMarker + "name=example.org@" + r.cfg.Domain}
 	}
+	// The sender is checked first, so only the owner learns whether a
+	// start address names the owner's own mailbox.
+	if err := r.checkOwnerMail(msg, raw, rcpt, "start"); errors.Is(err, errAutomatic) {
+		return Dropped, nil
+	} else if err != nil {
+		return "", err
+	}
 	if r.isOurs(customer) || r.isOwner(customer) {
 		return "", Rejected{"a start address can't name the support domain or your own mailbox"}
 	}
 	if len(r.cfg.Aliases) == 0 {
 		return "", Rejected{"no support address is set up"}
 	}
-	if err := r.checkOwnerMail(msg, raw, rcpt, "start"); errors.Is(err, errAutomatic) {
-		return Dropped, nil
-	} else if err != nil {
-		return "", err
-	}
 	ownerID := firstID(msg.Header.Get("Message-Id"))
 	dedupe := ownerID
 	if dedupe == "" {
-		sum := sha256.Sum256(raw)
-		dedupe = "sha256:" + hex.EncodeToString(sum[:])
+		dedupe = rawKey(raw)
 	}
-	if _, _, err := r.store.Lookup(ctx, dedupe); err == nil {
+	// One owner mail to two start addresses arrives once for each, with
+	// one Message-ID. It is a duplicate only for the customer it already
+	// went to. The first send is recorded under the Message-ID, later ones
+	// under the Message-ID and the customer.
+	perCustomer := dedupe + " " + customer
+	if dup, err := r.startSent(ctx, dedupe, perCustomer, customer); err != nil {
+		return "", err
+	} else if dup {
 		r.log.Info("duplicate start ignored")
 		return Replied, nil
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return "", err
 	}
-	if err := r.underDailyLimit(ctx); err != nil {
+	if err := r.underDailyLimit(ctx, eventOwnerSent); err != nil {
 		return "", err
 	}
 	alias := r.cfg.Aliases[0]
@@ -102,23 +106,41 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 		}
 	}
 
-	// Keep the ids the customer can know, such as the customer's own mail the
-	// owner is answering, and drop ids made by the owner's mail provider.
+	// Keep only ids the customer can know: an id this conversation
+	// recorded, as the customer saw it, or an id made under the customer's
+	// own domain, such as the customer's mail the owner is answering. Ids
+	// made by the owner's mail provider are dropped, also when the owner's
+	// mailbox is on a domain of its own hosted by a big provider.
 	var refs []string
 	seen := map[string]bool{}
+	known := func(id string) string {
+		if r.ownerMadeID(id) {
+			return ""
+		}
+		if tok, outward, err := r.store.Lookup(ctx, id); err == nil {
+			if tok == token {
+				return outward
+			}
+			return ""
+		}
+		if customerMadeID(id, customer) {
+			return id
+		}
+		return ""
+	}
 	keep := func(id string) {
-		if !seen[id] && !r.ownerMadeID(id) {
+		if id != "" && !seen[id] {
 			seen[id] = true
 			refs = append(refs, id)
 		}
 	}
 	for _, id := range MessageIDs(msg.Header.Get("References")) {
-		keep(id)
+		keep(known(id))
 	}
 	inReplyTo := ""
-	if ids := MessageIDs(msg.Header.Get("In-Reply-To")); len(ids) > 0 && !r.ownerMadeID(ids[0]) {
-		inReplyTo = ids[0]
-		keep(ids[0])
+	if ids := MessageIDs(msg.Header.Get("In-Reply-To")); len(ids) > 0 {
+		inReplyTo = known(ids[0])
+		keep(inReplyTo)
 	}
 	if last, err := r.store.LastOutwardID(ctx, token); err == nil {
 		keep(last)
@@ -127,7 +149,7 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 		}
 	}
 
-	body, err := r.scrubLeaks(msg, alias, r.replyAddress(token))
+	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token))
 	if err != nil {
 		return "", err
 	}
@@ -135,25 +157,61 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	out := Outgoing{
 		From:       alias,
 		To:         &mail.Address{Address: customer},
-		Subject:    msg.Header.Get("Subject"),
+		Subject:    head.Get("Subject"),
 		Date:       r.now(),
 		MessageID:  outID,
 		InReplyTo:  inReplyTo,
 		References: refs,
 	}
-	if err := r.send.Send(ctx, alias.Address, customer, out.Build(&Message{Header: msg.Header, Body: body})); err != nil {
-		return "", fmt.Errorf("send start: %s", redact.Err(err))
+	if err := r.send.Send(ctx, alias.Address, customer, out.Build(&Message{Header: head, Body: body})); err != nil {
+		return "", sendFailed("send start", err, true)
 	}
-	r.sent(ctx)
-	if ownerID == "" {
-		ownerID = dedupe
+	r.sent(ctx, eventOwnerSent)
+	key := dedupe
+	if _, _, err := r.store.Lookup(ctx, dedupe); err == nil {
+		key = perCustomer // the same mail already went to another customer
 	}
-	if err := r.store.AddMessage(ctx, token, ownerID, outID); err != nil {
+	if err := r.store.AddMessage(ctx, token, key, outID); err != nil {
 		r.log.Error("start sent but not recorded", "thread", redact.Token(token), "err", redact.Err(err))
 	}
 	_ = r.store.Touch(ctx, token)
 	r.log.Info("started", "thread", redact.Token(token), "alias", alias.Address)
 	return Replied, nil
+}
+
+// startSent reports whether this start mail already went to customer: the
+// mail's own key is recorded in a conversation with this customer, or its
+// per-customer key is recorded.
+func (r *Relay) startSent(ctx context.Context, key, perCustomer, customer string) (bool, error) {
+	tok, _, err := r.store.Lookup(ctx, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if t, err := r.store.Thread(ctx, tok); err == nil && strings.EqualFold(t.CustomerAddr, customer) {
+		return true, nil
+	}
+	if _, _, err := r.store.Lookup(ctx, perCustomer); err == nil {
+		return true, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return false, err
+	}
+	return false, nil
+}
+
+// customerMadeID reports whether a Message-ID was made under the customer's
+// own domain or a subdomain of it.
+func customerMadeID(id, customer string) bool {
+	at := strings.LastIndexByte(id, '@')
+	_, cd, ok := strings.Cut(customer, "@")
+	if at < 0 || !ok || cd == "" {
+		return false
+	}
+	dom := strings.ToLower(strings.Trim(id[at+1:], "<>"))
+	cd = strings.ToLower(cd)
+	return dom == cd || strings.HasSuffix(dom, "."+cd)
 }
 
 // ownerMadeID reports whether a Message-ID was made under one of the owner's

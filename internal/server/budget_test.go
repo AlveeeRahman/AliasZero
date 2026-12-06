@@ -17,7 +17,7 @@ import (
 
 type okRelay struct{}
 
-func (okRelay) Handle(context.Context, string, []byte) (relay.Result, error) {
+func (okRelay) Handle(context.Context, string, string, []byte) (relay.Result, error) {
 	return relay.Forwarded, nil
 }
 

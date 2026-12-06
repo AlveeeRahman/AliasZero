@@ -34,6 +34,8 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"owner on own domain": {"ALIASZERO_OWNERS", "me@example.com"},
 		"bad port":            {"ALIASZERO_SMTP_PORT", "smtp"},
 		"bad dkim switch":     {"ALIASZERO_REQUIRE_DKIM", "maybe"},
+		"bad unsigned to":     {"ALIASZERO_ALLOW_UNSIGNED_TO", "maybe"},
+		"bad outlook switch":  {"ALIASZERO_ALLOW_OUTLOOK", "maybe"},
 		"forward to two":      {"ALIASZERO_FORWARD_TO", "a@x.example, b@y.example"},
 		"forward with name":   {"ALIASZERO_FORWARD_TO", "Me <me@x.example>"},
 		"forward loops":       {"ALIASZERO_FORWARD_TO", "inbox@example.com"},
@@ -60,5 +62,35 @@ func TestSecurityDefaults(t *testing.T) {
 	}
 	if c.LeakPolicy != "rewrite" || c.RatePerHour != 20 || c.DailySendLimit != 500 || c.DataKeyFile != "/var/lib/aliaszero/aliaszero.key" || !c.SenderNotice {
 		t.Fatalf("%+v", c)
+	}
+}
+
+// Replies whose signature leaves out To are refused unless the owner turns
+// ALIASZERO_ALLOW_UNSIGNED_TO on.
+func TestUnsignedToIsOffUnlessTurnedOn(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || c.AllowUnsignedTo {
+		t.Fatalf("default: %v %v", err, c.AllowUnsignedTo)
+	}
+	m := base()
+	m["ALIASZERO_ALLOW_UNSIGNED_TO"] = "1"
+	if c, err = Load(env(m)); err != nil || !c.AllowUnsignedTo {
+		t.Fatalf("on: %v %v", err, c.AllowUnsignedTo)
+	}
+}
+
+// Outlook replies are accepted unless the owner turns
+// ALIASZERO_ALLOW_OUTLOOK off.
+func TestOutlookIsOnUnlessTurnedOff(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || !c.AllowOutlook {
+		t.Fatalf("default: %v %v", err, c.AllowOutlook)
+	}
+	for _, v := range []string{"0", "false", "no", "off"} {
+		m := base()
+		m["ALIASZERO_ALLOW_OUTLOOK"] = v
+		if c, err = Load(env(m)); err != nil || c.AllowOutlook {
+			t.Fatalf("%s: %v %v", v, err, c.AllowOutlook)
+		}
 	}
 }

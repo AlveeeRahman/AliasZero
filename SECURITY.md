@@ -11,7 +11,7 @@ Say what you found, which commit or release you looked at (`aliaszero version` p
 ## What AliasZero does
 
 - **Only your mailboxes can send as support.** A message to a reply address goes out only when its From address is in `ALIASZERO_OWNERS` and it carries a valid DKIM signature whose domain matches that From address. A forged From fails the DKIM check, and so does a message changed after your provider signed it.
-- **A signed reply can't be reused.** It has to be addressed to its own conversation, be recently dated, and is sent only once.
+- **A signed reply can't be reused.** Your provider's DKIM signature must cover Date, Message-ID and To, and the reply or start address the mail arrived at must be in the signed To, or in a Cc the signature covers. An unsigned To or Cc added on top can't carry it. Outlook is the one exception, below. The reply must also be recently dated, and it is sent only once.
 - **Reply addresses can't be guessed.** Each conversation gets a random token of 100 bits, and a token works only for its own customer.
 - **Your address doesn't leak through headers.** The message sent to the customer is rebuilt from scratch. Only the MIME headers of your reply are kept, and every header that could name you is dropped. Threading ids are mapped to ids the customer has already seen.
 - **Your address doesn't leak through the body either.** By default your owner addresses are replaced with the support address in quotes and signatures (`ALIASZERO_LEAK_POLICY`).
@@ -20,10 +20,10 @@ Say what you found, which commit or release you looked at (`aliaszero version` p
 - **Only the Worker can post mail.** Each post carries an HMAC-SHA256 signature over a timestamp, the envelope and the body. Old or repeated posts are refused, and the web server takes the post only from Cloudflare's addresses.
 - **TLS on every hop.** The Worker posts only to https and never follows a redirect. The SMTP sender refuses to send without TLS 1.2 or later.
 - **Minimal, sealed storage.** No message bodies or subjects are kept, and conversations expire. Customer addresses, names and tokens are sealed with AES-256-GCM. Logs mask addresses and tokens.
-- **Limits.** A per-customer hourly limit and a daily send cap keep abuse and bills down. Both can be changed or turned off.
+- **Limits.** A per-customer hourly limit and a daily send cap keep abuse and bills down. The daily cap counts forwards of customer mail and your own replies separately, so strangers can't use up your ability to answer. Both can be changed or turned off.
 - **Optional PGP encryption.** Forwards can be encrypted to your public key, and replies to customers who publish a key through WKD. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 - **Key lookups can't be turned against your network.** A WKD lookup uses https only and refuses private, local and reserved addresses, checked on the address actually dialled.
-- **The Worker never sends mail around the relay silently.** If the relay is down or misconfigured, the copy that goes straight to your inbox says why in an `X-AliasZero-Fallback` header. `ALIASZERO_FALLBACK=off` refuses the mail instead.
+- **The Worker never sends mail around the relay silently.** If the relay is down, misconfigured or doesn't answer in time, the Worker by default tells the sender's server to retry later. Only with `ALIASZERO_FALLBACK=forward-unsafe` does a copy go straight to your inbox, and it says why in an `X-AliasZero-Fallback` header. `ALIASZERO_FALLBACK=off` refuses the mail instead. Only the relay's own refusals (413 and 422) bounce for good, never another 4xx from a proxy in front of it.
 
 A check that depends on an outside service (DNS, WKD, DMARC results) only warns. It never stops normal mail.
 
@@ -39,14 +39,15 @@ A check that depends on an outside service (DNS, WKD, DMARC results) only warns.
 ## Known limits
 
 - The Cloudflare-only rule, the TLS mode and Authenticated Origin Pulls are settings in your own Cloudflare account and web server. The code can't set them. [docs/DEPLOY_CHECKLIST.md](docs/DEPLOY_CHECKLIST.md) lists them with safe defaults.
-- When the relay is down, the default fallback forwards customer mail straight to your inbox so nothing is lost. A reply to that copy would come from your private address.
+- When the relay is down, the Worker by default (`ALIASZERO_FALLBACK=retry`, since 1.6.0) tells the sender's server to try again later, so customer mail arrives late but through the relay. Only `forward-unsafe` sends customer mail straight to your inbox, and a reply to that copy would come from your private address.
+- Outlook.com and Microsoft 365 don't sign the To header, so nothing in their signature ties a mail to the address it was sent to. Their replies are accepted by default when Microsoft made the signature, because many people answer from Outlook. The cost: anyone who holds a recent signed Outlook mail of yours (one you sent them, for example) can change its To to a reply or start address, and AliasZero sends it to that conversation's customer as support, while the mail's Date is within 7 days. Each mail can be sent this way only once, reply addresses are secret, and a start address only reaches someone you wrote to from your Outlook mailbox. `ALIASZERO_ALLOW_OUTLOOK=0` refuses Outlook replies and closes this. `ALIASZERO_ALLOW_UNSIGNED_TO=1` opens the same gap for every other provider that doesn't sign To. iCloud signs To but not Cc, so an iCloud reply needs the reply address in To, and others can stay in Cc.
 - AliasZero runs as one process with one SQLite file. It is built for a small support desk, not for high volume.
 
 ## Hardening
 
 - Protect every owner mailbox with two-step sign-in, because DKIM from that mailbox is what lets a reply out.
 - Turn on PGP for forwards if your mailbox provider shouldn't read customer mail in clear.
-- Set `ALIASZERO_FALLBACK=off` if keeping your address private matters more than losing mail during an outage.
+- Keep `ALIASZERO_FALLBACK=retry`, the default. Don't use `forward-unsafe` if keeping your address private matters, because its copies arrive without a `reply+` address. `off` bounces customer mail during an outage instead of holding it.
 - Back up the database key. Without it the database can't be read.
 
 ## Supply chain

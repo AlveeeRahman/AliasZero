@@ -74,8 +74,11 @@ Set these variables on the Worker:
 | `REPLY_PREFIX` | text | `reply+` |
 | `ALIASZERO_FALLBACK` | text | `retry` (default), `off` or `forward-unsafe` |
 | `ALIASES` | text | optional, for example `support@yourdomain`. Only these addresses can fall back to `FALLBACK_TO` |
+| `ALIASZERO_TIMEOUT_MS` | text | optional, how long the Worker waits for the relay's answer, in milliseconds. `90000` by default |
 
 When the relay is down or busy, `retry` (the default) answers with a temporary SMTP error, so the sender's server keeps the mail and delivers it again later, still through the relay. `forward-unsafe` delivers customer mail straight to `FALLBACK_TO` with an `X-AliasZero-Fallback` header that says why. Owner replies and addresses not in `ALIASES` still wait at the sender, as with `retry`. Replying to that copy would come from your personal address, so wait for the relay or write from the support address. `off` refuses the mail for good: the sender gets a bounce and does not retry. Any other value, including the old `forward`, means `retry`. Set `ALIASES` if you use a catch-all rule, so random addresses never fall back to your inbox.
+
+The Worker bounces mail for good only when the relay itself refuses it, with status 413 (too large) or 422 (for example an unknown address or a reply that isn't yours). Any other answer, including any other 4xx from Cloudflare, Caddy or a proxy in front of the relay, a 5xx, no answer, or no answer within `ALIASZERO_TIMEOUT_MS`, is handled by `ALIASZERO_FALLBACK` as above.
 
 ## 5. Test with an address that is not live
 

@@ -2,6 +2,43 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
+## Unreleased
+
+A captured mail of yours can no longer be sent on as support, and no customer mail is lost to a limit or a retry.
+
+- Your provider's DKIM signature must now cover Date, Message-ID and To, and the `reply+` or start address must be in the signed To or a signed Cc. Before, someone holding a signed mail you sent them could add an unsigned Cc with a start address and have the relay send your mail from `support@` to anyone. Gmail, Proton and iCloud replies, with or without a Cc, go out as before.
+- Outlook.com, Hotmail, Live, MSN and Microsoft 365 don't sign To. Their replies are accepted by default when Microsoft made the signature (a Microsoft signing domain, or a custom domain whose DKIM selector points to Microsoft), and only the address they arrived at must be in To or Cc. The new setting `ALIASZERO_ALLOW_OUTLOOK=0` refuses them. `ALIASZERO_ALLOW_UNSIGNED_TO=1` accepts other providers that don't sign To. SECURITY.md spells out the risk: anyone holding a recent signed Outlook mail of yours can send it to a reply or start address while its Date is within 7 days.
+- A signature whose `t=` time is older than 7 days is refused, like an old Date. A signature without `t=`, as iCloud and Outlook send, is still accepted.
+- A reply may carry Mime-Version, Content-Type and Content-Transfer-Encoding only once, so an unsigned copy added on top is never sent to the customer. At most 5 DKIM signatures are checked, and mail with more is refused.
+- Bounces and read receipts that reach the support address are dropped without a bounce of their own, so a failed forward can no longer loop. Other automatic customer mail is still forwarded.
+- A permanent refusal (5xx) from your SMTP provider now bounces to the sender instead of being retried for days. The customer's bounce carries only the status codes, never the provider's text, which could name your mailbox.
+- The per-customer hourly limit is now temporary: the server answers 429 and the sender's server tries again later. It counts only forwarded messages, so retries during an outage no longer use it up.
+- Customer mail without a Message-ID is no longer forwarded twice when it is delivered again.
+- One mail of yours to two start addresses now reaches both people. Before, the second was dropped without a bounce.
+- Forwards and your own replies and starts have separate daily counts, each up to `ALIASZERO_DAILY_SEND_LIMIT`, so strangers can't use up your ability to answer.
+- Out-of-office replies marked with `Precedence: bulk`, `junk` or `list`, `X-Autoreply` or `X-Autorespond` are no longer sent to customers.
+- Start mails keep only threading ids the customer can know. Ids from your mail provider are dropped also when your mailbox is on a domain of your own hosted by a big provider.
+- The SMTP client greets with your domain instead of `localhost`, gives each command its own deadline and waits up to five minutes for the provider's answer after the message. The server no longer cuts a slow send short after 60 seconds.
+- A retry that reaches the relay while a slow first send of the same message is still under way is told to try again later, instead of being sent a second time. The retry after that finds the first send recorded.
+- No header line the relay writes is longer than 998 characters.
+- The Worker bounces mail for good only on the relay's own refusals, 413 and 422. Before, any other 4xx, such as a 403 or 404 from Cloudflare, Caddy or a proxy in front of the relay, bounced customer mail for good. Now it goes to `ALIASZERO_FALLBACK`, which by default tells the sender's server to try again later.
+- The Worker stops waiting for the relay after 90 seconds and handles that like a relay that is down. The new optional Worker setting `ALIASZERO_TIMEOUT_MS` changes the wait.
+
+Hidden copies of your address and name are caught in more places, and a reply the relay can't check is refused instead of sent unchecked.
+
+- Your name is rewritten in HTML quote lines, where Gmail and Apple Mail write `Name &lt;<a href="mailto:...">...</a>&gt; wrote:`, also when the name holds a no-break space or HTML entities such as `&eacute;`, and in Latin-1, Windows-1252 and UTF-16 text.
+- Your address is rewritten with a sub-address (`you+tag@`), in punycode or Unicode spelling of its domain, as `&commat;`, `&#064;` or `&#x0040;`, right after a percent escape such as `mailto%3A`, and when followed by a file extension such as `.vcf`.
+- File names are read whole before they are matched, also when split by RFC 2231 or written in RFC 2047 encoded words, and your name in a file name (such as `Your Name.vcf`) becomes the support name. A vCard's `N` field is rewritten as well as `FN`.
+- The Subject and the file name in the top-level Content-Type and Content-Disposition are rewritten too, and a single-part reply keeps its Content-Disposition.
+- In attached emails, names and addresses in encoded words are rewritten, and `Received` and `X-Originating-IP` lines, which name your computer and network, are dropped.
+- A Content-ID made under your mail domain, as Thunderbird writes for inline images, and the `cid:` link to it now use the support domain.
+- An address split by a `format=flowed` line break, uuencoded text and base64 without padding are read and rewritten. Five nested forwards are all checked.
+- A preamble or epilogue that names you is dropped.
+- A reply with a part that can't be decoded (a broken MIME structure, a missing closing line, invalid base64, an unknown transfer encoding, nesting deeper than 20 levels) is refused instead of sent unchecked. So is one with Outlook's `winmail.dat`. Each bounce says what to do.
+- A signed reply (PGP/MIME, inline PGP or S/MIME with a separate signature) now goes out unsigned, with the signature, its certificate and any attached public key left out, so Proton Mail replies with signing or "Attach public key" on go through. The signature and key named your address. An opaque S/MIME message is still refused when it names your private address.
+- A start address no longer tells a stranger whether a guessed address is yours. The sender is checked first, and a stranger and a failed signature get the same bounce, "this address only accepts replies from the mailbox owner".
+- Log lines now mask addresses with a Unicode or quoted local part and Unicode domains too.
+
 ## 1.6.0 (2026-12-05)
 
 Your own mailbox address can no longer reach a customer by way of the support address.

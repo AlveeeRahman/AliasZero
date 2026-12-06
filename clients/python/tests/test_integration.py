@@ -49,6 +49,9 @@ def test_wrong_secret_and_stale_clock_are_refused(dev):
 
 @pytest.mark.parametrize("sender", ["李@例え.jp", "jöse@exämple.com"])
 def test_a_non_latin_sender_address_is_accepted(dev, sender):
-    raw = f"From: {sender}\r\nSubject: hi\r\n\r\nhello\r\n".encode("utf-8")
+    # The JS client's tests post the same sender to the same dev server, and
+    # the relay now treats a byte-identical mail without a Message-ID as a
+    # repeat delivery, so this one says it came from Python.
+    raw = f"From: {sender}\r\nSubject: hi from Python\r\n\r\nhello\r\n".encode("utf-8")
     assert client().send(raw, to="support@example.com", envelope_from=sender) == "forwarded"
     assert len(dev()) == 1

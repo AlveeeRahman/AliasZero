@@ -43,7 +43,7 @@ func TestEncryptedCustomerMailIsForwardedUnchanged(t *testing.T) {
 	body := "--enc\nContent-Type: application/pgp-encrypted\n\nVersion: 1\n\n--enc\nContent-Type: application/octet-stream\n\n-----BEGIN PGP MESSAGE-----\nhQEMA1234\n-----END PGP MESSAGE-----\n--enc--\n"
 	in := strings.Replace(crlf(customerMail), "Content-Type: text/plain; charset=utf-8", "Content-Type: "+ct, 1)
 	in = in[:strings.Index(in, "\r\n\r\n")+4] + crlf(body)
-	if _, err := f.relay.Handle(context.Background(), "support@example.com", []byte(in)); err != nil {
+	if _, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(in)); err != nil {
 		t.Fatal(err)
 	}
 	out := f.sender.out[len(f.sender.out)-1].raw

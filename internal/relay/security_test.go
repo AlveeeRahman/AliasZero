@@ -14,7 +14,7 @@ import (
 
 func (f *fixture) reply(t *testing.T, token string, raw []byte) (Result, error) {
 	t.Helper()
-	return f.relay.Handle(context.Background(), "reply+"+token+"@example.com", raw)
+	return f.relay.Handle(context.Background(), envFrom, "reply+"+token+"@example.com", raw)
 }
 
 // A stranger with a real Gmail account signs a message whose bottom From is
@@ -56,7 +56,7 @@ func TestAReplayedReplyIsNotSentTwice(t *testing.T) {
 func TestADuplicateCustomerDeliveryIsForwardedOnce(t *testing.T) {
 	f := newFixture(t)
 	f.forward(t)
-	res, err := f.relay.Handle(context.Background(), "support@example.com", []byte(crlf(customerMail)))
+	res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(crlf(customerMail)))
 	if err != nil || res != Dropped {
 		t.Fatalf("got %v %v", res, err)
 	}
@@ -81,7 +81,7 @@ func TestAClosedConversationRefusesRepliesAndStartsFreshForTheCustomer(t *testin
 		t.Fatalf("want closed rejection, got %v", err)
 	}
 	followUp := strings.Replace(crlf(customerMail), "Message-ID: <c1@customer.example>", "Message-ID: <c2@customer.example>\r\nIn-Reply-To: <c1@customer.example>", 1)
-	if _, err := f.relay.Handle(context.Background(), "support@example.com", []byte(followUp)); err != nil {
+	if _, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(followUp)); err != nil {
 		t.Fatal(err)
 	}
 	newToken := replyAddr.FindStringSubmatch(header(t, f.sender.out[len(f.sender.out)-1].raw).Header.Get("Reply-To"))[1]
@@ -95,7 +95,7 @@ func TestCustomerRateLimitAndDailyCap(t *testing.T) {
 	f.relay.cfg.RatePerHour = 2
 	send := func(id string) error {
 		m := strings.Replace(crlf(customerMail), "<c1@customer.example>", "<"+id+"@customer.example>", 1)
-		_, err := f.relay.Handle(context.Background(), "support@example.com", []byte(m))
+		_, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(m))
 		return err
 	}
 	if err := send("a"); err != nil {
@@ -104,16 +104,16 @@ func TestCustomerRateLimitAndDailyCap(t *testing.T) {
 	if err := send("b"); err != nil {
 		t.Fatal(err)
 	}
-	var rej Rejected
-	if err := send("c"); !errors.As(err, &rej) {
-		t.Fatalf("third message in an hour: %v", err)
+	// The hourly limit is temporary, so the sending server tries again.
+	if err := send("c"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("third message in an hour: want ErrBusy, got %v", err)
 	}
 
 	g := newFixture(t)
 	g.relay.cfg.DailySendLimit = 1
 	g.forward(t)
 	m := strings.Replace(crlf(customerMail), "<c1@customer.example>", "<other@customer.example>", 1)
-	if _, err := g.relay.Handle(context.Background(), "support@example.com", []byte(m)); !errors.Is(err, ErrQuota) {
+	if _, err := g.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(m)); !errors.Is(err, ErrQuota) {
 		t.Fatalf("want ErrQuota, got %v", err)
 	}
 }
@@ -149,7 +149,7 @@ func sentBody(f *fixture) []byte {
 func TestTheOwnersAddressIsRemovedFromQuotesAndSignatures(t *testing.T) {
 	for _, tc := range []struct{ name, cte, body string }{
 		{"plain", "7bit", "Thanks!\nFrom: Owner <owner@gmail.example>\nSent: Monday\nCall me: OWNER@gmail.example."},
-		{"quoted-printable", "quoted-printable", "Thanks!=0AFrom: Owner <own=\r\ner@gmail.example>"},
+		{"quoted-printable", "quoted-printable", "Thanks!=0AFrom: Owner <own=\ner@gmail.example>"},
 		{"base64", "base64", base64.StdEncoding.EncodeToString([]byte("Thanks!\nFrom: Owner <owner@gmail.example>"))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -199,10 +199,12 @@ func TestLeakPolicyBlockAndSignedParts(t *testing.T) {
 
 	g := newFixture(t)
 	token = g.forward(t)
-	signed := strings.Replace(ownerReply(token), `multipart/alternative; boundary="b1"`, `multipart/signed; protocol="application/pgp-signature"; micalg=pgp-sha256; boundary="b1"`, 1)
+	signed := strings.Replace(ownerReply(token), `multipart/alternative; boundary="b1"`, `multipart/signed; protocol="application/pkcs7-signature"; micalg=sha-256; boundary="b1"`, 1)
 	signed = strings.Replace(signed, "Yes, it runs on ESP32-S3.", "Yes. Owner <owner@gmail.example>", 1)
+	// A signed reply is unwrapped first, so the block policy sees its text.
+	g.relay.cfg.LeakPolicy = LeakBlock
 	_, err = g.reply(t, token, g.sign(t, signed))
-	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "signed") {
+	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "private address") {
 		t.Fatalf("signed part: %v", err)
 	}
 }
@@ -228,7 +230,7 @@ func TestASignedReplyCannotBeMovedToAnotherConversation(t *testing.T) {
 	f := newFixture(t)
 	tokenA := f.forward(t)
 	bob := strings.ReplaceAll(strings.ReplaceAll(crlf(customerMail), "Jane Doe <jane@customer.example>", "Bob <bob@other.example>"), "<c1@customer.example>", "<b1@other.example>")
-	if _, err := f.relay.Handle(context.Background(), "support@example.com", []byte(bob)); err != nil {
+	if _, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(bob)); err != nil {
 		t.Fatal(err)
 	}
 	tokenB := replyAddr.FindStringSubmatch(header(t, f.sender.out[len(f.sender.out)-1].raw).Header.Get("Reply-To"))[1]

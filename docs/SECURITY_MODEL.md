@@ -63,12 +63,12 @@ AliasZero blocks only what a real mail app would never send. Anything that depen
 |---|---|---|
 | One From and aligned DKIM on your reply | blocks | `ALIASZERO_REQUIRE_DKIM` (for testing only) |
 | Repeated signed headers, broken header lines | blocks | always on |
-| Reply bound to its conversation and recently dated | blocks | always on |
+| Date, Message-ID and To covered by the signature, the reply or start address in the signed To or a signed Cc, and recently dated | blocks | Outlook.com and Microsoft 365 don't sign To: their replies only need the address in To or Cc, on by default, `ALIASZERO_ALLOW_OUTLOOK=0` turns it off. `ALIASZERO_ALLOW_UNSIGNED_TO` does the same for other providers |
 | Worker signature and clock window | blocks | always on |
 | Your address in your reply text | rewrites by default | `ALIASZERO_LEAK_POLICY` (rewrite, block, off) |
 | Your name in quote lines, contact cards and calendar files | rewrites by default | `ALIASZERO_LEAK_POLICY`, `ALIASZERO_OWNER_NAMES` |
 | Your address inside a signed reply or its S/MIME certificate | blocks, the bounce says which | always on |
-| Per-customer hourly limit and daily send cap | asks the sender to retry later | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` |
+| Per-customer hourly limit (counts forwarded messages only) and daily send caps (forwards and your replies counted apart) | asks the sender to retry later | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` |
 | Sender address and DMARC label on forwards | warns | `ALIASZERO_SENDER_NOTICE` |
 | Worker fallback when the relay is down | tells the sender to retry (raw forward only with `forward-unsafe`) | `ALIASZERO_FALLBACK`, `ALIASES` |
 | Owner PGP key that expires later | forwards go out plain with a note, the doctor warns ahead | `ALIASZERO_PGP` |

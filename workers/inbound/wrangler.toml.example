@@ -20,3 +20,6 @@ ALIASZERO_FALLBACK = "retry"
 # Optional. When set, only mail to these support addresses can fall back to
 # FALLBACK_TO. Leave empty to allow every non-reply address routed here.
 ALIASES = ""
+# Optional. How long to wait for the relay's answer, in milliseconds (90000 by
+# default). A timeout is handled like a relay that is down.
+# ALIASZERO_TIMEOUT_MS = "90000"

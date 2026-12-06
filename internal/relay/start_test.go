@@ -51,7 +51,7 @@ On Sun, Dan <dan@dan.example> wrote to owner@gmail.example:
 func TestOwnerStartGoesOutAsSupportAndHidesTheOwner(t *testing.T) {
 	f := newFixture(t)
 	to := StartAddress("reply+", "example.com", "dan@dan.example")
-	res, err := f.relay.Handle(context.Background(), to, f.sign(t, ownerStartMail(to)))
+	res, err := f.relay.Handle(context.Background(), envFrom, to, f.sign(t, ownerStartMail(to)))
 	if err != nil || res != Replied {
 		t.Fatalf("got %v %v", res, err)
 	}
@@ -89,7 +89,7 @@ Content-Type: text/plain
 
 Thanks.
 `)
-	if _, err := f.relay.Handle(context.Background(), "support@example.com", []byte(follow)); err != nil {
+	if _, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(follow)); err != nil {
 		t.Fatal(err)
 	}
 	fwd := header(t, f.sender.out[len(f.sender.out)-1].raw)
@@ -117,7 +117,7 @@ func TestOwnerStartIsOnlyForTheOwner(t *testing.T) {
 			rcpt = "reply+new.owner=gmail.example@example.com"
 		}
 		n := len(f.sender.out)
-		_, err := f.relay.Handle(context.Background(), rcpt, raw)
+		_, err := f.relay.Handle(context.Background(), envFrom, rcpt, raw)
 		var rej Rejected
 		if !errors.As(err, &rej) {
 			t.Errorf("%s: want rejection, got %v", name, err)
@@ -138,7 +138,7 @@ func TestPlainReplyToAForwardNeverReachesTheCustomerFromTheOwner(t *testing.T) {
 		f.forward(t)
 		fwd := header(t, f.sender.out[len(f.sender.out)-1].raw)
 		token := replyAddr.FindStringSubmatch(fwd.Header.Get(field))[1]
-		res, err := f.relay.Handle(context.Background(), "reply+"+token+"@example.com", f.sign(t, ownerReply(token)))
+		res, err := f.relay.Handle(context.Background(), envFrom, "reply+"+token+"@example.com", f.sign(t, ownerReply(token)))
 		if err != nil || res != Replied {
 			t.Fatalf("%s: got %v %v", field, res, err)
 		}
