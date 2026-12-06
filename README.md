@@ -384,6 +384,21 @@ curl -s http://127.0.0.1:8090/healthz
 
 Then send a test to `support@` from a mailbox that is not one of your owner addresses. It should reach your inbox from `<sender name> via <support name>`. Reply from an owner mailbox, and the test mailbox should get the answer from `support@`, in the same thread.
 
+### Reply from more mail apps
+
+Only the mailboxes in `ALIASZERO_OWNERS` can reply as support. Every other sender gets a bounce. To reply from your Gmail, iCloud (Apple Mail) or Outlook address as well, add it to the list, separated by commas, and restart:
+
+```
+sudo nano /etc/aliaszero/env
+# ALIASZERO_OWNERS=you@proton.me, you@gmail.com, you@icloud.com, you@outlook.com
+sudo -u aliaszero aliaszero doctor
+sudo systemctl restart aliaszero
+```
+
+- Customer mail still goes to the first address on the list, or to `ALIASZERO_FORWARD_TO` if you set it. To answer from another app, reply to the forward's `reply+` address from that app. The reply address must be in To or Cc.
+- Outlook.com, Hotmail, Live, MSN and Microsoft 365 work with no extra setting. `ALIASZERO_ALLOW_OUTLOOK` is on by default (the Right conversation rule in [Proving a reply is yours](#3-proving-a-reply-is-yours) says what that accepts).
+- Add only your own mailboxes. Never add a customer's address, and never one on your support domain, which would loop.
+
 ### Settings
 
 Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.example` lists them all with their defaults.
