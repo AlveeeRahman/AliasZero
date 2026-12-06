@@ -324,10 +324,10 @@ func TestAgainstTheDevServer(t *testing.T) {
 
 func TestStartAddressMatchesTheOtherClients(t *testing.T) {
 	cases := map[string]string{
-		"Jane <Jane.Doe@Example.org>": "reply+new.jane.doe=example.org@example.com",
+		"Jane <Jane.Doe@Example.org>":   "reply+new.jane.doe=example.org@example.com",
 		"d.sample@acme-nord.de.example": "reply+new.d.sample=acme-nord.de.example@example.com",
-		"not an address":              "",
-		"":                            "",
+		"not an address":                "",
+		"":                              "",
 	}
 	for in, want := range cases {
 		if got := StartAddress("reply+", "example.com", in); got != want {
