@@ -1,5 +1,5 @@
-AliasZero local CI, Sun Dec  6 00:24:39 UTC 2026
-commit: b870c98 on claude/reproducibility
+AliasZero local CI, Sun Dec  6 00:32:40 UTC 2026
+commit: 0c19377 on claude/reproducibility
 go: go version go1.26.0 linux/amd64  node: v22.23.5  npm: 10.9.9  python: Python 3.10.12
 
 === [repo] node version meets the JavaScript test floor
@@ -12,12 +12,7 @@ go: downloading github.com/zricethezav/gitleaks/v8 v8.30.1
 go: downloading github.com/rs/zerolog v1.33.0
 go: downloading github.com/spf13/cobra v1.9.1
 go: downloading github.com/spf13/viper v1.19.0
-go: downloading github.com/fsnotify/fsnotify v1.8.0
-go: downloading github.com/mitchellh/mapstructure v1.5.0
-go: downloading github.com/sagikazarmark/slog-shim v0.1.0
-go: downloading github.com/spf13/afero v1.12.0
-go: downloading github.com/spf13/cast v1.7.1
-go: downloading github.com/spf13/pflag v1.0.6
+go: downloading github.com/mattn/go-colorable v0.1.14
 go: downloading github.com/BobuSumisu/aho-corasick v1.0.3
 go: downloading github.com/hashicorp/go-version v1.7.0
 go: downloading golang.org/x/exp v0.0.0-20250218142911-aa4b98e5adaa
@@ -27,20 +22,18 @@ go: downloading github.com/Masterminds/sprig/v3 v3.3.0
 go: downloading github.com/gitleaks/go-gitdiff v0.9.1
 go: downloading github.com/h2non/filetype v1.1.3
 go: downloading github.com/mholt/archives v0.1.2
-go: downloading github.com/mattn/go-colorable v0.1.14
-go: downloading golang.org/x/sys v0.30.0
-go: downloading github.com/subosito/gotenv v1.6.0
-go: downloading github.com/hashicorp/hcl v1.0.0
-go: downloading gopkg.in/ini.v1 v1.67.0
-go: downloading github.com/magiconair/properties v1.8.9
-go: downloading github.com/pelletier/go-toml/v2 v2.2.3
-go: downloading gopkg.in/yaml.v3 v3.0.1
-go: downloading golang.org/x/text v0.22.0
+go: downloading github.com/spf13/pflag v1.0.6
+go: downloading github.com/fsnotify/fsnotify v1.8.0
+go: downloading github.com/mitchellh/mapstructure v1.5.0
+go: downloading github.com/sagikazarmark/slog-shim v0.1.0
+go: downloading github.com/spf13/afero v1.12.0
+go: downloading github.com/spf13/cast v1.7.1
+go: downloading github.com/mattn/go-isatty v0.0.20
+go: downloading golang.org/x/sync v0.11.0
 go: downloading github.com/lucasb-eyer/go-colorful v1.2.0
 go: downloading github.com/mattn/go-runewidth v0.0.14
 go: downloading github.com/muesli/reflow v0.2.1-0.20210115123740-9e1d0d53df68
 go: downloading github.com/muesli/termenv v0.15.1
-go: downloading golang.org/x/sync v0.11.0
 go: downloading dario.cat/mergo v1.0.1
 go: downloading github.com/Masterminds/goutils v1.1.1
 go: downloading github.com/Masterminds/semver/v3 v3.3.0
@@ -61,7 +54,14 @@ go: downloading github.com/pierrec/lz4/v4 v4.1.21
 go: downloading github.com/sorairolake/lzip-go v0.3.5
 go: downloading github.com/therootcompany/xz v1.0.1
 go: downloading github.com/ulikunitz/xz v0.5.12
-go: downloading github.com/mattn/go-isatty v0.0.20
+go: downloading golang.org/x/text v0.22.0
+go: downloading golang.org/x/sys v0.30.0
+go: downloading github.com/subosito/gotenv v1.6.0
+go: downloading github.com/hashicorp/hcl v1.0.0
+go: downloading gopkg.in/ini.v1 v1.67.0
+go: downloading github.com/magiconair/properties v1.8.9
+go: downloading github.com/pelletier/go-toml/v2 v2.2.3
+go: downloading gopkg.in/yaml.v3 v3.0.1
 go: downloading github.com/rivo/uniseg v0.2.0
 go: downloading github.com/aymanbagabas/go-osc52/v2 v2.0.1
 go: downloading github.com/mitchellh/reflectwalk v1.0.2
@@ -71,9 +71,9 @@ go: downloading github.com/hashicorp/go-multierror v1.1.1
 go: downloading go4.org v0.0.0-20230225012048-214862532bf5
 go: downloading github.com/hashicorp/golang-lru/v2 v2.0.7
 go: downloading github.com/hashicorp/errwrap v1.1.0
-[90m12:25AM[0m [32mINF[0m [1m1 commits scanned.[0m
-[90m12:25AM[0m [32mINF[0m [1mscanned ~1131127 bytes (1.13 MB) in 234ms[0m
-[90m12:25AM[0m [32mINF[0m [1mno leaks found[0m
+[90m12:33AM[0m [32mINF[0m [1m2 commits scanned.[0m
+[90m12:33AM[0m [32mINF[0m [1mscanned ~1222664 bytes (1.22 MB) in 310ms[0m
+[90m12:33AM[0m [32mINF[0m [1mno leaks found[0m
 
 === [repo] install scripts parse
 + bash -c for f; do bash -n "$f" || exit 1; done; echo "$# scripts parse" _ deploy/install.sh
@@ -108,7 +108,7 @@ go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8d
 === RUN   TestARelativeDatabasePathGetsAClearHint
 --- PASS: TestARelativeDatabasePathGetsAClearHint (0.00s)
 === RUN   TestAMissingKeyIsNotReplacedWithANewOne
---- PASS: TestAMissingKeyIsNotReplacedWithANewOne (0.96s)
+--- PASS: TestAMissingKeyIsNotReplacedWithANewOne (0.01s)
 === RUN   TestThreadsRevokeAndReopen
 --- PASS: TestThreadsRevokeAndReopen (0.02s)
 === RUN   TestDoctorOnlyWarnsWhenDNSCannotBeReached
@@ -124,7 +124,7 @@ go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8d
 === RUN   TestABadOwnerKeyStopsTheStartAndFailsTheDoctor
 --- PASS: TestABadOwnerKeyStopsTheStartAndFailsTheDoctor (0.01s)
 PASS
-ok  	github.com/AlveeeRahman/AliasZero/cmd/aliaszero	1.018s
+ok  	github.com/AlveeeRahman/AliasZero/cmd/aliaszero	0.073s
 ?   	github.com/AlveeeRahman/AliasZero/cmd/aliaszero-devserver	[no test files]
 === RUN   TestAGoodConfigLoadsWithDefaults
 --- PASS: TestAGoodConfigLoadsWithDefaults (0.00s)
@@ -135,7 +135,7 @@ ok  	github.com/AlveeeRahman/AliasZero/cmd/aliaszero	1.018s
 === RUN   TestTheEnvFileIsReadAsTextAndNeverRun
 --- PASS: TestTheEnvFileIsReadAsTextAndNeverRun (0.00s)
 PASS
-ok  	github.com/AlveeeRahman/AliasZero/internal/config	0.006s
+ok  	github.com/AlveeeRahman/AliasZero/internal/config	0.005s
 === RUN   TestEncryptRoundTrip
 --- PASS: TestEncryptRoundTrip (0.00s)
 === RUN   TestParseKeyRefusesWhatCannotBeUsed
@@ -151,23 +151,23 @@ ok  	github.com/AlveeeRahman/AliasZero/internal/config	0.006s
 === RUN   TestSafeClientRefusesLocalAddresses
 --- PASS: TestSafeClientRefusesLocalAddresses (0.00s)
 === RUN   TestLookupKeepsOnlyTheMatchingUserID
---- PASS: TestLookupKeepsOnlyTheMatchingUserID (0.01s)
+--- PASS: TestLookupKeepsOnlyTheMatchingUserID (0.00s)
 === RUN   TestLookupFindsNothingInTheseCases
 === RUN   TestLookupFindsNothingInTheseCases/404
 === RUN   TestLookupFindsNothingInTheseCases/another_address
 === RUN   TestLookupFindsNothingInTheseCases/v6_key
+=== RUN   TestLookupFindsNothingInTheseCases/server_error
 === RUN   TestLookupFindsNothingInTheseCases/too_large
 === RUN   TestLookupFindsNothingInTheseCases/not_a_key
-=== RUN   TestLookupFindsNothingInTheseCases/server_error
 --- PASS: TestLookupFindsNothingInTheseCases (0.03s)
     --- PASS: TestLookupFindsNothingInTheseCases/404 (0.00s)
     --- PASS: TestLookupFindsNothingInTheseCases/another_address (0.00s)
     --- PASS: TestLookupFindsNothingInTheseCases/v6_key (0.00s)
+    --- PASS: TestLookupFindsNothingInTheseCases/server_error (0.00s)
     --- PASS: TestLookupFindsNothingInTheseCases/too_large (0.01s)
     --- PASS: TestLookupFindsNothingInTheseCases/not_a_key (0.00s)
-    --- PASS: TestLookupFindsNothingInTheseCases/server_error (0.00s)
 === RUN   TestLookupFallsBackOnlyWhenTheHostDoesNotExist
---- PASS: TestLookupFallsBackOnlyWhenTheHostDoesNotExist (0.32s)
+--- PASS: TestLookupFallsBackOnlyWhenTheHostDoesNotExist (0.01s)
 === RUN   FuzzParseKey
 === RUN   FuzzParseKey/seed#0
 === RUN   FuzzParseKey/seed#1
@@ -177,7 +177,7 @@ ok  	github.com/AlveeeRahman/AliasZero/internal/config	0.006s
     --- PASS: FuzzParseKey/seed#1 (0.00s)
     --- PASS: FuzzParseKey/seed#2 (0.00s)
 PASS
-ok  	github.com/AlveeeRahman/AliasZero/internal/pgp	0.360s
+ok  	github.com/AlveeeRahman/AliasZero/internal/pgp	0.048s
 === RUN   TestNothingPersonalSurvives
 --- PASS: TestNothingPersonalSurvives (0.00s)
 === RUN   FuzzRedact
@@ -191,46 +191,46 @@ ok  	github.com/AlveeeRahman/AliasZero/internal/pgp	0.360s
     --- PASS: FuzzRedact/seed#2 (0.00s)
     --- PASS: FuzzRedact/seed#3 (0.00s)
 PASS
-ok  	github.com/AlveeeRahman/AliasZero/internal/redact	0.004s
+ok  	github.com/AlveeeRahman/AliasZero/internal/redact	0.003s
 === RUN   TestAnOwnerAutoReplyIsNotSentToTheCustomer
-2026/12/06 00:25:36 INFO forwarded thread=xkeg… alias=support@example.com
-2026/12/06 00:25:36 INFO automatic reply from the owner not sent thread=xkeg…
-2026/12/06 00:25:36 INFO forwarded thread=zuuv… alias=support@example.com
-2026/12/06 00:25:36 INFO automatic reply from the owner not sent thread=zuuv…
-2026/12/06 00:25:36 INFO forwarded thread=jaln… alias=support@example.com
-2026/12/06 00:25:36 INFO automatic reply from the owner not sent thread=jaln…
---- PASS: TestAnOwnerAutoReplyIsNotSentToTheCustomer (1.21s)
+2026/12/06 00:33:36 INFO forwarded thread=zybt… alias=support@example.com
+2026/12/06 00:33:36 INFO automatic reply from the owner not sent thread=zybt…
+2026/12/06 00:33:36 INFO forwarded thread=jwgu… alias=support@example.com
+2026/12/06 00:33:36 INFO automatic reply from the owner not sent thread=jwgu…
+2026/12/06 00:33:36 INFO forwarded thread=eoh6… alias=support@example.com
+2026/12/06 00:33:36 INFO automatic reply from the owner not sent thread=eoh6…
+--- PASS: TestAnOwnerAutoReplyIsNotSentToTheCustomer (0.17s)
 === RUN   TestAutoSubmittedNoStillGoesOut
-2026/12/06 00:25:36 INFO forwarded thread=2yys… alias=support@example.com
-2026/12/06 00:25:36 INFO replied thread=2yys… alias=support@example.com
---- PASS: TestAutoSubmittedNoStillGoesOut (0.05s)
+2026/12/06 00:33:36 INFO forwarded thread=hfqc… alias=support@example.com
+2026/12/06 00:33:36 INFO replied thread=hfqc… alias=support@example.com
+--- PASS: TestAutoSubmittedNoStillGoesOut (0.06s)
 === RUN   TestEncryptedRepliesPassThroughUnchanged
 === RUN   TestEncryptedRepliesPassThroughUnchanged/pgp-mime
-2026/12/06 00:25:36 INFO forwarded thread=ex66… alias=support@example.com
-2026/12/06 00:25:36 INFO replied thread=ex66… alias=support@example.com
+2026/12/06 00:33:36 INFO forwarded thread=x2nr… alias=support@example.com
+2026/12/06 00:33:36 INFO replied thread=x2nr… alias=support@example.com
 === RUN   TestEncryptedRepliesPassThroughUnchanged/smime
-2026/12/06 00:25:36 INFO forwarded thread=iida… alias=support@example.com
-2026/12/06 00:25:36 INFO replied thread=iida… alias=support@example.com
---- PASS: TestEncryptedRepliesPassThroughUnchanged (0.10s)
-    --- PASS: TestEncryptedRepliesPassThroughUnchanged/pgp-mime (0.08s)
-    --- PASS: TestEncryptedRepliesPassThroughUnchanged/smime (0.02s)
+2026/12/06 00:33:36 INFO forwarded thread=rpa5… alias=support@example.com
+2026/12/06 00:33:36 INFO replied thread=rpa5… alias=support@example.com
+--- PASS: TestEncryptedRepliesPassThroughUnchanged (0.15s)
+    --- PASS: TestEncryptedRepliesPassThroughUnchanged/pgp-mime (0.11s)
+    --- PASS: TestEncryptedRepliesPassThroughUnchanged/smime (0.04s)
 === RUN   TestEncryptedCustomerMailIsForwardedUnchanged
-2026/12/06 00:25:36 INFO forwarded thread=hkjm… alias=support@example.com
---- PASS: TestEncryptedCustomerMailIsForwardedUnchanged (0.07s)
+2026/12/06 00:33:37 INFO forwarded thread=tw32… alias=support@example.com
+--- PASS: TestEncryptedCustomerMailIsForwardedUnchanged (0.53s)
 === RUN   TestAnAutocryptHeaderFromTheOwnerIsDropped
-2026/12/06 00:25:36 INFO forwarded thread=aup5… alias=support@example.com
-2026/12/06 00:25:36 INFO replied thread=aup5… alias=support@example.com
---- PASS: TestAnAutocryptHeaderFromTheOwnerIsDropped (0.06s)
+2026/12/06 00:33:37 INFO forwarded thread=q3ee… alias=support@example.com
+2026/12/06 00:33:37 INFO replied thread=q3ee… alias=support@example.com
+--- PASS: TestAnAutocryptHeaderFromTheOwnerIsDropped (0.07s)
 === RUN   TestTheOwnersNameInAQuoteLineBecomesTheSupportName
-2026/12/06 00:25:37 INFO forwarded thread=gx3p… alias=support@example.com
-2026/12/06 00:25:37 INFO private address removed from reply text
-2026/12/06 00:25:37 INFO replied thread=gx3p… alias=support@example.com
---- PASS: TestTheOwnersNameInAQuoteLineBecomesTheSupportName (0.11s)
+2026/12/06 00:33:37 INFO forwarded thread=mi6i… alias=support@example.com
+2026/12/06 00:33:37 INFO private address removed from reply text
+2026/12/06 00:33:37 INFO replied thread=mi6i… alias=support@example.com
+--- PASS: TestTheOwnersNameInAQuoteLineBecomesTheSupportName (0.09s)
 === RUN   TestOwnerNamesFromTheSettingAreRewritten
-2026/12/06 00:25:37 INFO forwarded thread=gg37… alias=support@example.com
-2026/12/06 00:25:37 INFO private address removed from reply text
-2026/12/06 00:25:37 INFO replied thread=gg37… alias=support@example.com
---- PASS: TestOwnerNamesFromTheSettingAreRewritten (0.07s)
+2026/12/06 00:33:37 INFO forwarded thread=uhsh… alias=support@example.com
+2026/12/06 00:33:37 INFO private address removed from reply text
+2026/12/06 00:33:37 INFO replied thread=uhsh… alias=support@example.com
+--- PASS: TestOwnerNamesFromTheSettingAreRewritten (0.06s)
 === RUN   TestHiddenCopiesOfTheOwnerAreRewritten
 === RUN   TestHiddenCopiesOfTheOwnerAreRewritten/vCard_attachment
 === RUN   TestHiddenCopiesOfTheOwnerAreRewritten/vCard_folded_across_lines
@@ -239,7 +239,7 @@ ok  	github.com/AlveeeRahman/AliasZero/internal/redact	0.004s
 === RUN   TestHiddenCopiesOfTheOwnerAreRewritten/attached_email,_base64
 === RUN   TestHiddenCopiesOfTheOwnerAreRewritten/attached_.eml_file
 === RUN   TestHiddenCopiesOfTheOwnerAreRewritten/address_in_an_attachment's_file_name
---- PASS: TestHiddenCopiesOfTheOwnerAreRewritten (0.01s)
+--- PASS: TestHiddenCopiesOfTheOwnerAreRewritten (0.00s)
     --- PASS: TestHiddenCopiesOfTheOwnerAreRewritten/vCard_attachment (0.00s)
     --- PASS: TestHiddenCopiesOfTheOwnerAreRewritten/vCard_folded_across_lines (0.00s)
     --- PASS: TestHiddenCopiesOfTheOwnerAreRewritten/calendar_reply (0.00s)
@@ -258,198 +258,198 @@ ok  	github.com/AlveeeRahman/AliasZero/internal/redact	0.004s
 === RUN   TestTheHeaderEndsWhereTheSignatureSaysItDoes
 --- PASS: TestTheHeaderEndsWhereTheSignatureSaysItDoes (0.00s)
 === RUN   TestForwardsAreEncryptedToTheOwnerKey
-2026/12/06 00:25:37 INFO forwarded thread=vwdn… alias=support@example.com
+2026/12/06 00:33:37 INFO forwarded thread=l4ng… alias=support@example.com
 --- PASS: TestForwardsAreEncryptedToTheOwnerKey (0.07s)
 === RUN   TestAnExpiredOwnerKeyForwardsPlainWithAWarning
-2026/12/06 00:25:37 WARN forward not encrypted thread=hhdv… why="the key has expired"
-2026/12/06 00:25:37 INFO forwarded thread=hhdv… alias=support@example.com
---- PASS: TestAnExpiredOwnerKeyForwardsPlainWithAWarning (0.04s)
+2026/12/06 00:33:37 WARN forward not encrypted thread=5fo2… why="the key has expired"
+2026/12/06 00:33:37 INFO forwarded thread=5fo2… alias=support@example.com
+--- PASS: TestAnExpiredOwnerKeyForwardsPlainWithAWarning (0.07s)
 === RUN   TestRepliesAreEncryptedToAPublishedCustomerKey
-2026/12/06 00:25:37 INFO forwarded thread=kz5g… alias=support@example.com
-2026/12/06 00:25:37 INFO private address removed from reply text
-2026/12/06 00:25:37 INFO reply encryption thread=kz5g… result="encrypted to F6B2C1E9FA52ABC57B0B48482E1D5C3A9573B7BE"
-2026/12/06 00:25:37 INFO replied thread=kz5g… alias=support@example.com
+2026/12/06 00:33:37 INFO forwarded thread=2c4n… alias=support@example.com
+2026/12/06 00:33:37 INFO private address removed from reply text
+2026/12/06 00:33:37 INFO reply encryption thread=2c4n… result="encrypted to 6C32B1C8DB98D9DD92CC9BCAB7031E576168FC78"
+2026/12/06 00:33:37 INFO replied thread=2c4n… alias=support@example.com
 --- PASS: TestRepliesAreEncryptedToAPublishedCustomerKey (0.04s)
 === RUN   TestAFailedKeyLookupStillSendsTheReply
 === RUN   TestAFailedKeyLookupStillSendsTheReply/no_key
-2026/12/06 00:25:37 INFO forwarded thread=w665… alias=support@example.com
-2026/12/06 00:25:37 INFO reply encryption thread=w665… result="no key published"
-2026/12/06 00:25:37 INFO replied thread=w665… alias=support@example.com
+2026/12/06 00:33:37 INFO forwarded thread=ni76… alias=support@example.com
+2026/12/06 00:33:37 INFO reply encryption thread=ni76… result="no key published"
+2026/12/06 00:33:37 INFO replied thread=ni76… alias=support@example.com
 === RUN   TestAFailedKeyLookupStillSendsTheReply/server_error
-2026/12/06 00:25:37 INFO forwarded thread=gfha… alias=support@example.com
-2026/12/06 00:25:37 WARN reply not encrypted thread=gfha… why="key directory answered 502 Bad Gateway"
-2026/12/06 00:25:37 INFO replied thread=gfha… alias=support@example.com
---- PASS: TestAFailedKeyLookupStillSendsTheReply (0.32s)
-    --- PASS: TestAFailedKeyLookupStillSendsTheReply/no_key (0.12s)
-    --- PASS: TestAFailedKeyLookupStillSendsTheReply/server_error (0.20s)
+2026/12/06 00:33:37 INFO forwarded thread=fkoo… alias=support@example.com
+2026/12/06 00:33:37 WARN reply not encrypted thread=fkoo… why="key directory answered 502 Bad Gateway"
+2026/12/06 00:33:37 INFO replied thread=fkoo… alias=support@example.com
+--- PASS: TestAFailedKeyLookupStillSendsTheReply (0.14s)
+    --- PASS: TestAFailedKeyLookupStillSendsTheReply/no_key (0.09s)
+    --- PASS: TestAFailedKeyLookupStillSendsTheReply/server_error (0.05s)
 === RUN   TestCustomerMailIsForwardedWithAReplyAddress
-2026/12/06 00:25:37 INFO forwarded thread=g5hj… alias=support@example.com
---- PASS: TestCustomerMailIsForwardedWithAReplyAddress (0.24s)
+2026/12/06 00:33:37 INFO forwarded thread=wmtf… alias=support@example.com
+--- PASS: TestCustomerMailIsForwardedWithAReplyAddress (0.09s)
 === RUN   TestOwnerReplyGoesOutAsSupportInTheSameThread
-2026/12/06 00:25:37 INFO forwarded thread=bnsn… alias=support@example.com
-2026/12/06 00:25:37 INFO replied thread=bnsn… alias=support@example.com
---- PASS: TestOwnerReplyGoesOutAsSupportInTheSameThread (0.05s)
+2026/12/06 00:33:37 INFO forwarded thread=dxen… alias=support@example.com
+2026/12/06 00:33:37 INFO replied thread=dxen… alias=support@example.com
+--- PASS: TestOwnerReplyGoesOutAsSupportInTheSameThread (0.08s)
 === RUN   TestCustomerFollowUpJoinsTheSameConversation
-2026/12/06 00:25:37 INFO forwarded thread=wskw… alias=support@example.com
-2026/12/06 00:25:37 INFO replied thread=wskw… alias=support@example.com
-2026/12/06 00:25:37 INFO forwarded thread=wskw… alias=support@example.com
-2026/12/06 00:25:37 INFO replied thread=wskw… alias=support@example.com
---- PASS: TestCustomerFollowUpJoinsTheSameConversation (0.11s)
+2026/12/06 00:33:37 INFO forwarded thread=p75r… alias=support@example.com
+2026/12/06 00:33:37 INFO replied thread=p75r… alias=support@example.com
+2026/12/06 00:33:37 INFO forwarded thread=p75r… alias=support@example.com
+2026/12/06 00:33:37 INFO replied thread=p75r… alias=support@example.com
+--- PASS: TestCustomerFollowUpJoinsTheSameConversation (0.05s)
 === RUN   TestRepliesThatAreNotProvablyFromTheOwnerAreRefused
-2026/12/06 00:25:38 INFO forwarded thread=bayk… alias=support@example.com
-2026/12/06 00:25:38 WARN reply failed sender check thread=bayk… err="dkim: no signature"
-2026/12/06 00:25:38 WARN reply from a stranger refused thread=bayk…
-2026/12/06 00:25:38 WARN reply failed sender check thread=bayk… err="dkim: no aligned signature for gmail.example: gmail.example (invalid)"
---- PASS: TestRepliesThatAreNotProvablyFromTheOwnerAreRefused (0.10s)
+2026/12/06 00:33:37 INFO forwarded thread=hy7w… alias=support@example.com
+2026/12/06 00:33:37 WARN reply failed sender check thread=hy7w… err="dkim: no signature"
+2026/12/06 00:33:37 WARN reply from a stranger refused thread=hy7w…
+2026/12/06 00:33:37 WARN reply failed sender check thread=hy7w… err="dkim: no aligned signature for gmail.example: gmail.example (invalid)"
+--- PASS: TestRepliesThatAreNotProvablyFromTheOwnerAreRefused (0.05s)
 === RUN   TestUnknownAddressesAndTokensAreRejected
---- PASS: TestUnknownAddressesAndTokensAreRejected (0.05s)
+--- PASS: TestUnknownAddressesAndTokensAreRejected (0.04s)
 === RUN   TestMailFromOurOwnDomainIsDroppedAsALoop
-2026/12/06 00:25:38 WARN loop stopped from=s***@example.com
---- PASS: TestMailFromOurOwnDomainIsDroppedAsALoop (0.07s)
+2026/12/06 00:33:38 WARN loop stopped from=s***@example.com
+--- PASS: TestMailFromOurOwnDomainIsDroppedAsALoop (0.05s)
 === RUN   TestHeaderValuesCannotInjectHeaders
 --- PASS: TestHeaderValuesCannotInjectHeaders (0.00s)
 === RUN   TestAlignment
 --- PASS: TestAlignment (0.00s)
 === RUN   TestAnAnswerWithUnknownIdsContinuesTheCustomersConversation
-2026/12/06 00:25:38 INFO forwarded thread=37z5… alias=support@example.com
-2026/12/06 00:25:38 INFO forwarded thread=37z5… alias=support@example.com
-2026/12/06 00:25:38 INFO forwarded thread=oxbm… alias=support@example.com
+2026/12/06 00:33:38 INFO forwarded thread=urwz… alias=support@example.com
+2026/12/06 00:33:38 INFO forwarded thread=urwz… alias=support@example.com
+2026/12/06 00:33:38 INFO forwarded thread=ouqf… alias=support@example.com
 --- PASS: TestAnAnswerWithUnknownIdsContinuesTheCustomersConversation (0.13s)
 === RUN   TestAFailedForwardIsSentWhenTheMailIsDeliveredAgain
-2026/12/06 00:25:38 INFO forwarded thread=sree… alias=support@example.com
-2026/12/06 00:25:38 INFO duplicate delivery ignored alias=support@example.com
---- PASS: TestAFailedForwardIsSentWhenTheMailIsDeliveredAgain (0.08s)
+2026/12/06 00:33:38 INFO forwarded thread=qqhe… alias=support@example.com
+2026/12/06 00:33:38 INFO duplicate delivery ignored alias=support@example.com
+--- PASS: TestAFailedForwardIsSentWhenTheMailIsDeliveredAgain (0.10s)
 === RUN   TestAQuotedLocalPartCannotReachTheEnvelope
-2026/12/06 00:25:38 INFO forwarded thread=fsen… alias=support@example.com
---- PASS: TestAQuotedLocalPartCannotReachTheEnvelope (0.06s)
+2026/12/06 00:33:38 INFO forwarded thread=tmqb… alias=support@example.com
+--- PASS: TestAQuotedLocalPartCannotReachTheEnvelope (0.04s)
 === RUN   TestASecondFromHeaderCannotImpersonateTheOwner
-2026/12/06 00:25:38 INFO forwarded thread=iwoj… alias=support@example.com
-2026/12/06 00:25:38 WARN reply with several From headers refused thread=iwoj…
---- PASS: TestASecondFromHeaderCannotImpersonateTheOwner (0.27s)
+2026/12/06 00:33:38 INFO forwarded thread=gp2k… alias=support@example.com
+2026/12/06 00:33:38 WARN reply with several From headers refused thread=gp2k…
+--- PASS: TestASecondFromHeaderCannotImpersonateTheOwner (0.06s)
 === RUN   TestAReplayedReplyIsNotSentTwice
-2026/12/06 00:25:38 INFO forwarded thread=4lkk… alias=support@example.com
-2026/12/06 00:25:38 INFO replied thread=4lkk… alias=support@example.com
-2026/12/06 00:25:38 INFO duplicate reply ignored thread=4lkk…
-2026/12/06 00:25:38 INFO duplicate reply ignored thread=4lkk…
---- PASS: TestAReplayedReplyIsNotSentTwice (0.05s)
+2026/12/06 00:33:38 INFO forwarded thread=tr7w… alias=support@example.com
+2026/12/06 00:33:38 INFO replied thread=tr7w… alias=support@example.com
+2026/12/06 00:33:38 INFO duplicate reply ignored thread=tr7w…
+2026/12/06 00:33:38 INFO duplicate reply ignored thread=tr7w…
+--- PASS: TestAReplayedReplyIsNotSentTwice (0.17s)
 === RUN   TestADuplicateCustomerDeliveryIsForwardedOnce
-2026/12/06 00:25:38 INFO forwarded thread=vq5p… alias=support@example.com
-2026/12/06 00:25:38 INFO duplicate delivery ignored alias=support@example.com
---- PASS: TestADuplicateCustomerDeliveryIsForwardedOnce (0.07s)
+2026/12/06 00:33:38 INFO forwarded thread=sltw… alias=support@example.com
+2026/12/06 00:33:38 INFO duplicate delivery ignored alias=support@example.com
+--- PASS: TestADuplicateCustomerDeliveryIsForwardedOnce (0.11s)
 === RUN   TestAClosedConversationRefusesRepliesAndStartsFreshForTheCustomer
-2026/12/06 00:25:38 INFO forwarded thread=ahpg… alias=support@example.com
-2026/12/06 00:25:38 INFO reply to a closed conversation refused thread=ahpg…
-2026/12/06 00:25:38 INFO forwarded thread=m4gs… alias=support@example.com
---- PASS: TestAClosedConversationRefusesRepliesAndStartsFreshForTheCustomer (0.05s)
+2026/12/06 00:33:38 INFO forwarded thread=s3jr… alias=support@example.com
+2026/12/06 00:33:38 INFO reply to a closed conversation refused thread=s3jr…
+2026/12/06 00:33:38 INFO forwarded thread=skhd… alias=support@example.com
+--- PASS: TestAClosedConversationRefusesRepliesAndStartsFreshForTheCustomer (0.07s)
 === RUN   TestCustomerRateLimitAndDailyCap
-2026/12/06 00:25:39 INFO forwarded thread=rim2… alias=support@example.com
-2026/12/06 00:25:39 INFO forwarded thread=hgxo… alias=support@example.com
-2026/12/06 00:25:39 WARN customer over hourly limit customer=j***@customer.example limit=2
-2026/12/06 00:25:39 INFO forwarded thread=yqh2… alias=support@example.com
-2026/12/06 00:25:39 WARN daily sending limit reached limit=1
+2026/12/06 00:33:38 INFO forwarded thread=jvrh… alias=support@example.com
+2026/12/06 00:33:38 INFO forwarded thread=6xdp… alias=support@example.com
+2026/12/06 00:33:38 WARN customer over hourly limit customer=j***@customer.example limit=2
+2026/12/06 00:33:38 INFO forwarded thread=uxrm… alias=support@example.com
+2026/12/06 00:33:38 WARN daily sending limit reached limit=1
 --- PASS: TestCustomerRateLimitAndDailyCap (0.15s)
 === RUN   TestTheOwnersAddressIsRemovedFromQuotesAndSignatures
 === RUN   TestTheOwnersAddressIsRemovedFromQuotesAndSignatures/plain
-2026/12/06 00:25:39 INFO forwarded thread=cvyb… alias=support@example.com
-2026/12/06 00:25:39 INFO private address removed from reply text
-2026/12/06 00:25:39 INFO replied thread=cvyb… alias=support@example.com
+2026/12/06 00:33:38 INFO forwarded thread=jtmz… alias=support@example.com
+2026/12/06 00:33:38 INFO private address removed from reply text
+2026/12/06 00:33:38 INFO replied thread=jtmz… alias=support@example.com
 === RUN   TestTheOwnersAddressIsRemovedFromQuotesAndSignatures/quoted-printable
-2026/12/06 00:25:39 INFO forwarded thread=b423… alias=support@example.com
-2026/12/06 00:25:39 INFO private address removed from reply text
-2026/12/06 00:25:39 INFO replied thread=b423… alias=support@example.com
+2026/12/06 00:33:39 INFO forwarded thread=oy2a… alias=support@example.com
+2026/12/06 00:33:39 INFO private address removed from reply text
+2026/12/06 00:33:39 INFO replied thread=oy2a… alias=support@example.com
 === RUN   TestTheOwnersAddressIsRemovedFromQuotesAndSignatures/base64
-2026/12/06 00:25:39 INFO forwarded thread=nhr2… alias=support@example.com
-2026/12/06 00:25:39 INFO private address removed from reply text
-2026/12/06 00:25:39 INFO replied thread=nhr2… alias=support@example.com
---- PASS: TestTheOwnersAddressIsRemovedFromQuotesAndSignatures (0.08s)
-    --- PASS: TestTheOwnersAddressIsRemovedFromQuotesAndSignatures/plain (0.02s)
-    --- PASS: TestTheOwnersAddressIsRemovedFromQuotesAndSignatures/quoted-printable (0.02s)
-    --- PASS: TestTheOwnersAddressIsRemovedFromQuotesAndSignatures/base64 (0.04s)
+2026/12/06 00:33:39 INFO forwarded thread=vkdx… alias=support@example.com
+2026/12/06 00:33:39 INFO private address removed from reply text
+2026/12/06 00:33:39 INFO replied thread=vkdx… alias=support@example.com
+--- PASS: TestTheOwnersAddressIsRemovedFromQuotesAndSignatures (0.26s)
+    --- PASS: TestTheOwnersAddressIsRemovedFromQuotesAndSignatures/plain (0.03s)
+    --- PASS: TestTheOwnersAddressIsRemovedFromQuotesAndSignatures/quoted-printable (0.15s)
+    --- PASS: TestTheOwnersAddressIsRemovedFromQuotesAndSignatures/base64 (0.08s)
 === RUN   TestTheScrubberLeavesLookAlikeAddressesAlone
 --- PASS: TestTheScrubberLeavesLookAlikeAddressesAlone (0.00s)
 === RUN   TestLeakPolicyBlockAndSignedParts
-2026/12/06 00:25:39 INFO forwarded thread=4ftm… alias=support@example.com
-2026/12/06 00:25:39 INFO forwarded thread=ct7h… alias=support@example.com
---- PASS: TestLeakPolicyBlockAndSignedParts (0.22s)
+2026/12/06 00:33:39 INFO forwarded thread=vj63… alias=support@example.com
+2026/12/06 00:33:39 INFO forwarded thread=6if6… alias=support@example.com
+--- PASS: TestLeakPolicyBlockAndSignedParts (0.14s)
 === RUN   TestLogsNeverHoldTokensOrCustomerAddresses
---- PASS: TestLogsNeverHoldTokensOrCustomerAddresses (0.08s)
+--- PASS: TestLogsNeverHoldTokensOrCustomerAddresses (0.13s)
 === RUN   TestASignedReplyCannotBeMovedToAnotherConversation
-2026/12/06 00:25:39 INFO forwarded thread=uc4u… alias=support@example.com
-2026/12/06 00:25:39 INFO forwarded thread=2zki… alias=support@example.com
-2026/12/06 00:25:39 WARN signed reply addressed to another conversation refused thread=2zki…
---- PASS: TestASignedReplyCannotBeMovedToAnotherConversation (0.08s)
+2026/12/06 00:33:39 INFO forwarded thread=an6e… alias=support@example.com
+2026/12/06 00:33:39 INFO forwarded thread=7d4g… alias=support@example.com
+2026/12/06 00:33:39 WARN signed reply addressed to another conversation refused thread=7d4g…
+--- PASS: TestASignedReplyCannotBeMovedToAnotherConversation (0.07s)
 === RUN   TestAnOldOrFutureDatedReplyIsRefused
-2026/12/06 00:25:39 INFO forwarded thread=uajk… alias=support@example.com
-2026/12/06 00:25:39 INFO forwarded thread=bp2v… alias=support@example.com
-2026/12/06 00:25:39 WARN reply with an out-of-range date refused thread=bp2v…
-2026/12/06 00:25:39 INFO forwarded thread=pgop… alias=support@example.com
-2026/12/06 00:25:39 WARN reply with an out-of-range date refused thread=pgop…
---- PASS: TestAnOldOrFutureDatedReplyIsRefused (0.22s)
+2026/12/06 00:33:39 INFO forwarded thread=4vgo… alias=support@example.com
+2026/12/06 00:33:39 WARN reply with an out-of-range date refused thread=4vgo…
+2026/12/06 00:33:39 INFO forwarded thread=xgj5… alias=support@example.com
+2026/12/06 00:33:39 INFO forwarded thread=gpex… alias=support@example.com
+2026/12/06 00:33:39 WARN reply with an out-of-range date refused thread=gpex…
+--- PASS: TestAnOldOrFutureDatedReplyIsRefused (0.13s)
 === RUN   TestABrokenHeaderLineCannotHideTheSignedHeaders
-2026/12/06 00:25:39 INFO forwarded thread=krzk… alias=support@example.com
-2026/12/06 00:25:39 WARN reply with a broken header line refused thread=krzk…
---- PASS: TestABrokenHeaderLineCannotHideTheSignedHeaders (0.05s)
+2026/12/06 00:33:39 INFO forwarded thread=ay2r… alias=support@example.com
+2026/12/06 00:33:39 WARN reply with a broken header line refused thread=ay2r…
+--- PASS: TestABrokenHeaderLineCannotHideTheSignedHeaders (0.03s)
 === RUN   TestExtraCopiesOfSignedHeadersAreRefused
-2026/12/06 00:25:39 INFO forwarded thread=4nag… alias=support@example.com
-2026/12/06 00:25:39 WARN reply with a repeated header refused thread=4nag… header=To
-2026/12/06 00:25:39 INFO forwarded thread=u6az… alias=support@example.com
-2026/12/06 00:25:39 WARN reply with a repeated header refused thread=u6az… header=Date
-2026/12/06 00:25:40 INFO forwarded thread=gnrz… alias=support@example.com
-2026/12/06 00:25:40 WARN reply with a repeated header refused thread=gnrz… header=Message-Id
-2026/12/06 00:25:40 INFO forwarded thread=abpg… alias=support@example.com
-2026/12/06 00:25:40 WARN reply with a repeated header refused thread=abpg… header=Cc
-2026/12/06 00:25:40 INFO forwarded thread=ej5g… alias=support@example.com
-2026/12/06 00:25:40 WARN reply with a repeated header refused thread=ej5g… header=Subject
-2026/12/06 00:25:40 INFO forwarded thread=fc7p… alias=support@example.com
-2026/12/06 00:25:40 WARN reply with a repeated header refused thread=fc7p… header=In-Reply-To
-2026/12/06 00:25:40 INFO forwarded thread=pqw2… alias=support@example.com
-2026/12/06 00:25:40 WARN reply with a repeated header refused thread=pqw2… header=References
-2026/12/06 00:25:40 INFO forwarded thread=i2g4… alias=support@example.com
-2026/12/06 00:25:40 WARN reply with a repeated header refused thread=i2g4… header=Reply-To
-2026/12/06 00:25:40 INFO forwarded thread=rcea… alias=support@example.com
-2026/12/06 00:25:40 WARN reply with a repeated header refused thread=rcea… header=Sender
---- PASS: TestExtraCopiesOfSignedHeadersAreRefused (0.53s)
+2026/12/06 00:33:39 INFO forwarded thread=j6yt… alias=support@example.com
+2026/12/06 00:33:39 WARN reply with a repeated header refused thread=j6yt… header=To
+2026/12/06 00:33:39 INFO forwarded thread=wrim… alias=support@example.com
+2026/12/06 00:33:39 WARN reply with a repeated header refused thread=wrim… header=Date
+2026/12/06 00:33:39 INFO forwarded thread=ckpd… alias=support@example.com
+2026/12/06 00:33:39 WARN reply with a repeated header refused thread=ckpd… header=Message-Id
+2026/12/06 00:33:39 INFO forwarded thread=db4r… alias=support@example.com
+2026/12/06 00:33:39 WARN reply with a repeated header refused thread=db4r… header=Cc
+2026/12/06 00:33:39 INFO forwarded thread=olca… alias=support@example.com
+2026/12/06 00:33:39 WARN reply with a repeated header refused thread=olca… header=Subject
+2026/12/06 00:33:39 INFO forwarded thread=yifi… alias=support@example.com
+2026/12/06 00:33:39 WARN reply with a repeated header refused thread=yifi… header=In-Reply-To
+2026/12/06 00:33:40 INFO forwarded thread=atuh… alias=support@example.com
+2026/12/06 00:33:40 WARN reply with a repeated header refused thread=atuh… header=References
+2026/12/06 00:33:40 INFO forwarded thread=jx55… alias=support@example.com
+2026/12/06 00:33:40 WARN reply with a repeated header refused thread=jx55… header=Reply-To
+2026/12/06 00:33:40 INFO forwarded thread=k5od… alias=support@example.com
+2026/12/06 00:33:40 WARN reply with a repeated header refused thread=k5od… header=Sender
+--- PASS: TestExtraCopiesOfSignedHeadersAreRefused (0.66s)
 === RUN   TestANormalReplyStillGoesOut
-2026/12/06 00:25:40 INFO forwarded thread=btuq… alias=support@example.com
-2026/12/06 00:25:40 INFO replied thread=btuq… alias=support@example.com
---- PASS: TestANormalReplyStillGoesOut (0.02s)
+2026/12/06 00:33:40 INFO forwarded thread=rctz… alias=support@example.com
+2026/12/06 00:33:40 INFO replied thread=rctz… alias=support@example.com
+--- PASS: TestANormalReplyStillGoesOut (0.06s)
 === RUN   TestTheForwardShowsTheRealSenderAddress
-2026/12/06 00:25:40 INFO forwarded thread=nswx… alias=support@example.com
---- PASS: TestTheForwardShowsTheRealSenderAddress (0.17s)
+2026/12/06 00:33:40 INFO forwarded thread=idtj… alias=support@example.com
+--- PASS: TestTheForwardShowsTheRealSenderAddress (0.02s)
 === RUN   TestTheForwardShowsADifferentReplyAddress
-2026/12/06 00:25:40 INFO forwarded thread=hoki… alias=support@example.com
---- PASS: TestTheForwardShowsADifferentReplyAddress (0.08s)
+2026/12/06 00:33:40 INFO forwarded thread=qkfv… alias=support@example.com
+--- PASS: TestTheForwardShowsADifferentReplyAddress (0.19s)
 === RUN   TestCloudflareDMARCFailIsLabelledButStillForwarded
-2026/12/06 00:25:40 INFO forwarded thread=hgqo… alias=support@example.com
---- PASS: TestCloudflareDMARCFailIsLabelledButStillForwarded (0.13s)
+2026/12/06 00:33:40 INFO forwarded thread=xa5b… alias=support@example.com
+--- PASS: TestCloudflareDMARCFailIsLabelledButStillForwarded (0.04s)
 === RUN   TestOnlyCloudflaresTopmostResultCounts
-2026/12/06 00:25:40 INFO forwarded thread=jvhw… alias=support@example.com
-2026/12/06 00:25:40 INFO forwarded thread=rx32… alias=support@example.com
-2026/12/06 00:25:41 INFO forwarded thread=pdev… alias=support@example.com
-2026/12/06 00:25:41 INFO forwarded thread=kguk… alias=support@example.com
-2026/12/06 00:25:41 INFO forwarded thread=oosz… alias=support@example.com
---- PASS: TestOnlyCloudflaresTopmostResultCounts (0.87s)
+2026/12/06 00:33:40 INFO forwarded thread=drws… alias=support@example.com
+2026/12/06 00:33:40 INFO forwarded thread=lqkr… alias=support@example.com
+2026/12/06 00:33:40 INFO forwarded thread=6l7o… alias=support@example.com
+2026/12/06 00:33:40 INFO forwarded thread=lfi2… alias=support@example.com
+2026/12/06 00:33:40 INFO forwarded thread=k3zu… alias=support@example.com
+--- PASS: TestOnlyCloudflaresTopmostResultCounts (0.30s)
 === RUN   TestSenderNoticeCanBeTurnedOff
-2026/12/06 00:25:41 INFO forwarded thread=uvca… alias=support@example.com
---- PASS: TestSenderNoticeCanBeTurnedOff (0.09s)
+2026/12/06 00:33:40 INFO forwarded thread=abac… alias=support@example.com
+--- PASS: TestSenderNoticeCanBeTurnedOff (0.06s)
 === RUN   TestStartAddressRoundTrip
 --- PASS: TestStartAddressRoundTrip (0.00s)
 === RUN   TestOwnerStartGoesOutAsSupportAndHidesTheOwner
-2026/12/06 00:25:41 INFO private address removed from reply text
-2026/12/06 00:25:41 INFO started thread=5d4i… alias=support@example.com
-2026/12/06 00:25:41 INFO forwarded thread=5d4i… alias=support@example.com
---- PASS: TestOwnerStartGoesOutAsSupportAndHidesTheOwner (0.05s)
+2026/12/06 00:33:40 INFO private address removed from reply text
+2026/12/06 00:33:40 INFO started thread=3acc… alias=support@example.com
+2026/12/06 00:33:40 INFO forwarded thread=3acc… alias=support@example.com
+--- PASS: TestOwnerStartGoesOutAsSupportAndHidesTheOwner (0.03s)
 === RUN   TestOwnerStartIsOnlyForTheOwner
-2026/12/06 00:25:41 WARN signed reply addressed to another conversation refused thread=start
-2026/12/06 00:25:41 WARN reply failed sender check thread=start err="dkim: no signature"
-2026/12/06 00:25:41 WARN reply from a stranger refused thread=start
---- PASS: TestOwnerStartIsOnlyForTheOwner (0.10s)
+2026/12/06 00:33:41 WARN signed reply addressed to another conversation refused thread=start
+2026/12/06 00:33:41 WARN reply failed sender check thread=start err="dkim: no signature"
+2026/12/06 00:33:41 WARN reply from a stranger refused thread=start
+--- PASS: TestOwnerStartIsOnlyForTheOwner (0.02s)
 === RUN   TestPlainReplyToAForwardNeverReachesTheCustomerFromTheOwner
-2026/12/06 00:25:41 INFO forwarded thread=oz5k… alias=support@example.com
-2026/12/06 00:25:41 INFO replied thread=oz5k… alias=support@example.com
-2026/12/06 00:25:42 INFO forwarded thread=okqb… alias=support@example.com
-2026/12/06 00:25:42 INFO replied thread=okqb… alias=support@example.com
---- PASS: TestPlainReplyToAForwardNeverReachesTheCustomerFromTheOwner (0.23s)
+2026/12/06 00:33:41 INFO forwarded thread=vgcz… alias=support@example.com
+2026/12/06 00:33:41 INFO replied thread=vgcz… alias=support@example.com
+2026/12/06 00:33:41 INFO forwarded thread=4byi… alias=support@example.com
+2026/12/06 00:33:41 INFO replied thread=4byi… alias=support@example.com
+--- PASS: TestPlainReplyToAForwardNeverReachesTheCustomerFromTheOwner (0.06s)
 === RUN   FuzzParse
 === RUN   FuzzParse/seed#0
 === RUN   FuzzParse/seed#1
@@ -483,7 +483,7 @@ ok  	github.com/AlveeeRahman/AliasZero/internal/redact	0.004s
     --- PASS: FuzzScrub/seed#3 (0.00s)
     --- PASS: FuzzScrub/seed#4 (0.00s)
 PASS
-ok  	github.com/AlveeeRahman/AliasZero/internal/relay	6.633s
+ok  	github.com/AlveeeRahman/AliasZero/internal/relay	4.857s
 === RUN   TestSealedValuesRoundTripAndStayBoundToTheirRow
 --- PASS: TestSealedValuesRoundTripAndStayBoundToTheirRow (0.00s)
 === RUN   TestIndexesAreKeyedAndKeptApartByKind
@@ -491,9 +491,9 @@ ok  	github.com/AlveeeRahman/AliasZero/internal/relay	6.633s
 === RUN   TestKeyFileIsCreatedPrivateAndRefusedWhenOpen
 --- PASS: TestKeyFileIsCreatedPrivateAndRefusedWhenOpen (0.00s)
 PASS
-ok  	github.com/AlveeeRahman/AliasZero/internal/seal	0.004s
+ok  	github.com/AlveeeRahman/AliasZero/internal/seal	0.005s
 === RUN   TestTricklingPostsCannotFillTheBudget
---- PASS: TestTricklingPostsCannotFillTheBudget (1.65s)
+--- PASS: TestTricklingPostsCannotFillTheBudget (1.57s)
 === RUN   TestInboundChecksTheSignatureAndTheClock
 --- PASS: TestInboundChecksTheSignatureAndTheClock (0.00s)
 === RUN   TestSignatureVectorSharedWithTheWorker
@@ -505,19 +505,19 @@ ok  	github.com/AlveeeRahman/AliasZero/internal/seal	0.004s
 === RUN   TestOversizeAndMalformedRequestsAreRefusedBeforeTheBodyIsRead
 --- PASS: TestOversizeAndMalformedRequestsAreRefusedBeforeTheBodyIsRead (0.00s)
 === RUN   TestSlowUnsignedPostsCannotKeepSignedMailOut
---- PASS: TestSlowUnsignedPostsCannotKeepSignedMailOut (0.21s)
+--- PASS: TestSlowUnsignedPostsCannotKeepSignedMailOut (0.20s)
 === RUN   TestTheUnsignedBodyBudgetAnswersBusyWhenFull
 --- PASS: TestTheUnsignedBodyBudgetAnswersBusyWhenFull (0.00s)
 PASS
-ok  	github.com/AlveeeRahman/AliasZero/internal/server	1.876s
+ok  	github.com/AlveeeRahman/AliasZero/internal/server	1.784s
 === RUN   TestABareCRCannotEndTheMessageEarly
 --- PASS: TestABareCRCannotEndTheMessageEarly (0.00s)
 === RUN   TestNormalMailIsUnchanged
 --- PASS: TestNormalMailIsUnchanged (0.00s)
 PASS
-ok  	github.com/AlveeeRahman/AliasZero/internal/smtpout	0.003s
+ok  	github.com/AlveeeRahman/AliasZero/internal/smtpout	0.004s
 === RUN   TestRoundTripAndNothingReadableOnDisk
---- PASS: TestRoundTripAndNothingReadableOnDisk (0.23s)
+--- PASS: TestRoundTripAndNothingReadableOnDisk (0.02s)
 === RUN   TestWrongKeyIsRefused
 --- PASS: TestWrongKeyIsRefused (0.01s)
 === RUN   TestRevokeHidesTheThreadFromNewMail
@@ -527,7 +527,7 @@ ok  	github.com/AlveeeRahman/AliasZero/internal/smtpout	0.003s
 === RUN   TestVersionOneDatabaseIsConverted
 --- PASS: TestVersionOneDatabaseIsConverted (0.02s)
 PASS
-ok  	github.com/AlveeeRahman/AliasZero/internal/store	0.286s
+ok  	github.com/AlveeeRahman/AliasZero/internal/store	0.069s
 
 === [go] go build aliaszero
 + go build -o <tmp> ./cmd/aliaszero
@@ -541,19 +541,19 @@ TAP version 13
 # Subtest: signature matches the Go server
 ok 1 - signature matches the Go server
   ---
-  duration_ms: 10.709516
+  duration_ms: 11.094881
   type: 'test'
   ...
 # Subtest: reply addresses are told apart from support addresses
 ok 2 - reply addresses are told apart from support addresses
   ---
-  duration_ms: 0.2005
+  duration_ms: 0.227235
   type: 'test'
   ...
 # Subtest: a refusal from the server becomes an SMTP rejection
 ok 3 - a refusal from the server becomes an SMTP rejection
   ---
-  duration_ms: 21.958838
+  duration_ms: 22.432166
   type: 'test'
   ...
 # aliaszero unreachable Error: connection refused
@@ -561,7 +561,7 @@ ok 3 - a refusal from the server becomes an SMTP rejection
 # Subtest: customer mail falls back to the owner when the server is down
 ok 4 - customer mail falls back to the owner when the server is down
   ---
-  duration_ms: 2.022747
+  duration_ms: 2.249011
   type: 'test'
   ...
 # aliaszero fallback the relay is unreachable or busy (502)
@@ -571,20 +571,20 @@ ok 4 - customer mail falls back to the owner when the server is down
 # Subtest: an owner reply is deferred, not lost, when the server is down
 ok 5 - an owner reply is deferred, not lost, when the server is down
   ---
-  duration_ms: 1.854466
+  duration_ms: 1.83899
   type: 'test'
   ...
 # Subtest: the Worker never posts to plain http or with a short secret
 ok 6 - the Worker never posts to plain http or with a short secret
   ---
-  duration_ms: 0.943282
+  duration_ms: 0.955365
   type: 'test'
   ...
 # aliaszero fallback the relay rejected the signature, check that ALIASZERO_SECRET matches on both sides
 # Subtest: a wrong secret is flagged on the fallback copy instead of passing silently
 ok 7 - a wrong secret is flagged on the fallback copy instead of passing silently
   ---
-  duration_ms: 2.853236
+  duration_ms: 2.270702
   type: 'test'
   ...
 # aliaszero unreachable Error: connection refused
@@ -592,14 +592,14 @@ ok 7 - a wrong secret is flagged on the fallback copy instead of passing silentl
 # Subtest: ALIASZERO_FALLBACK=off keeps all mail inside the relay
 ok 8 - ALIASZERO_FALLBACK=off keeps all mail inside the relay
   ---
-  duration_ms: 2.734991
+  duration_ms: 2.645467
   type: 'test'
   ...
 # aliaszero fallback the relay answered with a redirect, check ALIASZERO_URL and the SSL/TLS mode
 # Subtest: a redirect is not followed and is flagged on the fallback copy
 ok 9 - a redirect is not followed and is flagged on the fallback copy
   ---
-  duration_ms: 2.065556
+  duration_ms: 2.07117
   type: 'test'
   ...
 # aliaszero unreachable Error: connection refused
@@ -609,7 +609,7 @@ ok 9 - a redirect is not followed and is flagged on the fallback copy
 # Subtest: with ALIASES set, only listed support addresses fall back
 ok 10 - with ALIASES set, only listed support addresses fall back
   ---
-  duration_ms: 2.782195
+  duration_ms: 2.605695
   type: 'test'
   ...
 # aliaszero unreachable Error: connection refused
@@ -631,7 +631,7 @@ ok 10 - with ALIASES set, only listed support addresses fall back
 # Subtest: by default nothing goes around the relay: the sender is told to retry
 ok 11 - by default nothing goes around the relay: the sender is told to retry
   ---
-  duration_ms: 5.480008
+  duration_ms: 6.499199
   type: 'test'
   ...
 # aliaszero fallback the relay rejected the signature, check that ALIASZERO_SECRET matches on both sides
@@ -639,13 +639,13 @@ ok 11 - by default nothing goes around the relay: the sender is told to retry
 # Subtest: a wrong secret or a settings problem is retried, never forwarded raw, by default
 ok 12 - a wrong secret or a settings problem is retried, never forwarded raw, by default
   ---
-  duration_ms: 1.54871
+  duration_ms: 1.292853
   type: 'test'
   ...
 # Subtest: a non-Latin sender address is posted as UTF-8 bytes and signed as text
 ok 13 - a non-Latin sender address is posted as UTF-8 bytes and signed as text
   ---
-  duration_ms: 3.338975
+  duration_ms: 3.257288
   type: 'test'
   ...
 1..13
@@ -656,7 +656,7 @@ ok 13 - a non-Latin sender address is posted as UTF-8 bytes and signed as text
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 126.383174
+# duration_ms 121.949708
 
 === [go] start dev server
 dev server up on http://127.0.0.1:8199
@@ -691,7 +691,7 @@ dev server up on http://127.0.0.1:8199
 === RUN   TestStartAddressMatchesTheOtherClients
 --- PASS: TestStartAddressMatchesTheOtherClients (0.00s)
 PASS
-ok  	github.com/AlveeeRahman/AliasZero/clients/go	0.013s
+ok  	github.com/AlveeeRahman/AliasZero/clients/go	0.014s
 ?   	github.com/AlveeeRahman/AliasZero/clients/go/examples/contactform	[no test files]
 
 === [go-client] go build example
@@ -718,21 +718,21 @@ npm notice
 
 [1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mclients/js[39m
 
- [32m✓[39m test/client.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 57[2mms[22m[39m
- [32m✓[39m test/handler.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 72[2mms[22m[39m
- [32m✓[39m test/integration.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 161[2mms[22m[39m
+ [32m✓[39m test/client.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 52[2mms[22m[39m
+ [32m✓[39m test/handler.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 84[2mms[22m[39m
+ [32m✓[39m test/integration.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 158[2mms[22m[39m
  [32m✓[39m test/contact.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 12[2mms[22m[39m
- [32m✓[39m test/signature.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 13[2mms[22m[39m
- [32m✓[39m test/browser.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m test/signature.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+ [32m✓[39m test/browser.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 11[2mms[22m[39m
  [32m✓[39m test/browser-guard.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m7 passed[39m[22m[90m (7)[39m
 [2m      Tests [22m [1m[32m47 passed[39m[22m[90m (47)[39m
-[2m   Start at [22m 00:25:50
-[2m   Duration [22m 1.24s[2m (environment 45%, transform 30%, tests 16%, import 8%, worker 1%)[22m
+[2m   Start at [22m 00:33:48
+[2m   Duration [22m 1.25s[2m (environment 54%, transform 19%, tests 17%, import 9%, worker 2%)[22m
 
-[2m    Isolate [22m [33m7 workers spawned[39m[2m · ~251ms startup each (spawn + environment, per file)[22m
-[2m            [22m [2mat least ~335ms faster with [22m[33misolate: false[39m[2m — reuses workers across files instead of one per file[22m
+[2m    Isolate [22m [33m7 workers spawned[39m[2m · ~275ms startup each (spawn + environment, per file)[22m
+[2m            [22m [2mat least ~367ms faster with [22m[33misolate: false[39m[2m — reuses workers across files instead of one per file[22m
 
 
 === [node-example] npm ci
@@ -748,78 +748,78 @@ TAP version 13
     # Subtest: a JSON form reaches the owner through AliasZero
     ok 1 - a JSON form reaches the owner through AliasZero
       ---
-      duration_ms: 41.774834
+      duration_ms: 49.017929
       type: 'test'
       ...
 # contact forwarded
     # Subtest: an HTML form post works too
     ok 2 - an HTML form post works too
       ---
-      duration_ms: 14.043609
+      duration_ms: 17.524645
       type: 'test'
       ...
 # contact failed
     # Subtest: bad input gets field errors and sends nothing
     ok 3 - bad input gets field errors and sends nothing
       ---
-      duration_ms: 6.713834
+      duration_ms: 10.105696
       type: 'test'
       ...
 # contact failed
     # Subtest: a wrong secret is a 502 that does not leak details
     ok 4 - a wrong secret is a 502 that does not leak details
       ---
-      duration_ms: 8.744095
+      duration_ms: 13.784655
       type: 'test'
       ...
     1..4
 ok 1 - node:http backend
   ---
-  duration_ms: 80.934439
+  duration_ms: 100.399772
   type: 'suite'
   ...
 # Subtest: express backend
     # Subtest: a JSON form reaches the owner through AliasZero
     ok 1 - a JSON form reaches the owner through AliasZero
       ---
-      duration_ms: 25.025736
+      duration_ms: 37.172072
       type: 'test'
       ...
     # Subtest: an HTML form post works too
     ok 2 - an HTML form post works too
       ---
-      duration_ms: 14.54913
+      duration_ms: 13.32358
       type: 'test'
       ...
     # Subtest: bad input gets field errors and sends nothing
     ok 3 - bad input gets field errors and sends nothing
       ---
-      duration_ms: 4.57938
+      duration_ms: 5.396803
       type: 'test'
       ...
     # Subtest: a wrong secret is a 502 that does not leak details
     ok 4 - a wrong secret is a 502 that does not leak details
       ---
-      duration_ms: 7.765317
+      duration_ms: 10.856986
       type: 'test'
       ...
     1..4
 ok 2 - express backend
   ---
-  duration_ms: 56.200807
+  duration_ms: 73.327701
   type: 'suite'
   ...
 # Subtest: missing settings fail fast
 ok 3 - missing settings fail fast
   ---
-  duration_ms: 0.582425
+  duration_ms: 0.859209
   type: 'test'
   ...
 # contact failed
 # Subtest: a malformed Host header gets 400 and the server keeps running
 ok 4 - a malformed Host header gets 400 and the server keeps running
   ---
-  duration_ms: 5.920639
+  duration_ms: 7.709188
   type: 'test'
   ...
 1..4
@@ -830,24 +830,24 @@ ok 4 - a malformed Host header gets 400 and the server keeps running
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 299.975205
+# duration_ms 341.807603
 
 === [react] npm ci
 + in_dir examples/react-astryx npm ci --no-audit --no-fund --ignore-scripts
 
-added 236 packages in 11s
+added 236 packages in 10s
 
 === [react] tests (jsdom)
 + in_dir examples/react-astryx npm test --silent
 
 [1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90mexamples/react-astryx[39m
 
- [32m✓[39m test/contact-form.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 616[2mms[22m[39m
+ [32m✓[39m test/contact-form.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 637[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
 [2m      Tests [22m [1m[32m7 passed[39m[22m[90m (7)[39m
-[2m   Start at [22m 00:26:04
-[2m   Duration [22m 2.20s[2m (import 34%, tests 30%, environment 28%, transform 8%)[22m
+[2m   Start at [22m 00:34:02
+[2m   Duration [22m 2.38s[2m (import 35%, tests 28%, environment 28%, transform 9%)[22m
 
 
 === [react] typecheck + vite build
@@ -875,7 +875,7 @@ dist/assets/index-D_LFZhYm.js                            651.35 kB │ gzip: 206
 - Using dynamic import() to code-split the application
 - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 468ms
+✓ built in 472ms
 
 === [react] astryx doctor (source and build)
 + in_dir examples/react-astryx npx --no-install astryx doctor --built .
@@ -971,7 +971,7 @@ pytest==9.2.0
 === [python] pytest clients/python
 + in_dir clients/python <tmp> -m pytest -q -p no:cacheprovider
 .......................................                                  [100%]
-39 passed in 0.34s
+39 passed in 0.25s
 
 === [django-example] clean venv + requirements.txt
 + in_dir examples/django_site bash -c python3 -m venv '<tmp> && '<tmp> install -q --upgrade pip && '<tmp> install -q -r requirements.txt && '<tmp> check
@@ -984,7 +984,7 @@ System check identified no issues (0 silenced).
 === [django-example] pytest examples/django_site
 + in_dir examples/django_site <tmp> -m pytest -q -p no:cacheprovider
 .....                                                                    [100%]
-5 passed in 0.14s
+5 passed in 0.13s
 
 === [openapi] validate api/openapi.yaml
 + <tmp> -c 
@@ -997,38 +997,38 @@ api/openapi.yaml is a valid OpenAPI 3.1.0 document
 
 ================ summary ================
 PASS  [repo] node version meets the JavaScript test floor  0s
-PASS  [repo] gitleaks over the git history  23s
+PASS  [repo] gitleaks over the git history  24s
 PASS  [repo] install scripts parse  0s
 PASS  [go] gofmt  0s
 PASS  [go] go vet  24s
-PASS  [go] go test (tests: 141 passed, 0 failed)  16s
+PASS  [go] go test (tests: 141 passed, 0 failed)  13s
 PASS  [go] go build aliaszero  1s
 PASS  [go] go build devserver  0s
-PASS  [worker] node --test (tests: 13 passed, 0 failed)  1s
+PASS  [worker] node --test (tests: 13 passed, 0 failed)  0s
 PASS  [go] start dev server on http://127.0.0.1:8199
 PASS  [go-client] go vet  0s
 PASS  [go-client] go test (+ dev server) (tests: 12 passed, 0 failed)  0s
 PASS  [go-client] go build example  1s
-PASS  [js] npm ci  4s
+PASS  [js] npm ci  3s
 PASS  [js] typecheck  0s
-PASS  [js] build  0s
+PASS  [js] build  1s
 PASS  [js] tests (node + jsdom + dev server)  2s
 PASS  [node-example] npm ci  1s
-PASS  [node-example] tests (node:http + Express + dev server) (tests: 10 passed, 0 failed)  1s
+PASS  [node-example] tests (node:http + Express + dev server) (tests: 10 passed, 0 failed)  0s
 PASS  [react] npm ci  10s
 PASS  [react] tests (jsdom)  3s
-PASS  [react] typecheck + vite build  3s
-PASS  [react] astryx doctor (source and build)  4s
+PASS  [react] typecheck + vite build  2s
+PASS  [react] astryx doctor (source and build)  5s
 PASS  [react] licence texts ship in the build  0s
 PASS  [react] no secret in browser bundle  0s
 PASS  [python] clean venv + install  19s
 PASS  [python] pytest clients/python (tests: 39 passed, 0 failed)  1s
-PASS  [django-example] clean venv + requirements.txt  11s
+PASS  [django-example] clean venv + requirements.txt  10s
 PASS  [django-example] manage.py check  0s
 PASS  [django-example] pytest examples/django_site (tests: 5 passed, 0 failed)  1s
 PASS  [openapi] validate api/openapi.yaml  0s
 steps: 31, failed: 0
-log: ci-logs/ci-2026-12-06-002439Z.log
+log: ci-logs/ci-2026-12-06-003240Z.log
 relay (Go)      claimed   4  working   4  runtime   43  delta 0  rho 10.75x
 Go client       claimed   0  working   0  runtime    0  delta 0  rho n/a
 Email Worker    claimed   0  working   0  runtime    0  delta 0  rho n/a
