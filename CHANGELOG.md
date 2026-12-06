@@ -59,6 +59,8 @@ Hidden copies of your address and name are caught in more places, and a reply th
 - A start address no longer tells a stranger whether a guessed address is yours. The sender is checked first, and a stranger and a failed signature get the same bounce, "this address only accepts replies from the mailbox owner".
 - Log lines now mask addresses with a Unicode or quoted local part and Unicode domains too.
 
+Tested end to end with Proton Mail and iCloud Mail on 6 December 2026: a customer wrote from iCloud Mail to `support@`, the mail reached the owner's Proton Mail inbox with a `reply+` address, and the owner's reply went back to the customer from `support@` in the same thread.
+
 ## 1.5.0 (2026-12-02)
 
 AliasZero is live. This release is the build that carries buildforpeople.dev's `support@` mail. The full loop was tested there with real mail: a customer wrote from iCloud Mail to `support@`, AliasZero forwarded it to the owner's Proton inbox with a `reply+` address, and the owner's reply reached the customer from `support@buildforpeople.dev` in the same thread. On a test thread, the relayed reply's headers showed DKIM, SPF and DMARC passing for the domain and no owner address.
