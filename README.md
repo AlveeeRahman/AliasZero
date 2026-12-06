@@ -477,7 +477,7 @@ No message bodies or subjects are stored. Quiet conversations are deleted once a
 
 ## Status and limits
 
-AliasZero is live and stable from 1.5, and it has been tested end to end with Azure, Go and Cloudflare. Release 1.6.0 was tested end to end on 6 December 2026 with Proton Mail as the owner's mailbox and iCloud Mail as the outside sender, including the reply back out. Owner replies from Gmail, Outlook and Apple Mail pass the test suite but have not had a live test yet. The server and the Email Worker run in production for buildforpeople.dev's `support@`, and the mail loop was tested there with real mail: customer to `support@`, forward to the owner's inbox with a `reply+` address, and the owner's reply back to the customer from `support@` in the same thread. On a test thread, the relayed reply's headers showed `dkim=pass`, `spf=pass` and `dmarc=pass` for the domain and no owner address. The site's contact-form copies go through the Go client, which is connected there and tested against the dev server. The relay, the Worker and every client also pass the checks in `scripts/ci.sh`. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) or `main`, and send one test mail before you move `support@`.
+AliasZero is live and stable from 1.5, and it has been tested end to end with Azure, Go and Cloudflare. Release 1.6.0 was tested end to end on 6 December 2026 with Proton Mail as the owner's mailbox and iCloud Mail as the outside sender, including the reply back out. Owner replies from Gmail and Outlook pass the test suite but have not had a live test yet. The server and the Email Worker run in production for buildforpeople.dev's `support@`, and the mail loop was tested there with real mail: customer to `support@`, forward to the owner's inbox with a `reply+` address, and the owner's reply back to the customer from `support@` in the same thread. On a test thread, the relayed reply's headers showed `dkim=pass`, `spf=pass` and `dmarc=pass` for the domain and no owner address. The site's contact-form copies go through the Go client, which is connected there and tested against the dev server. The relay, the Worker and every client also pass the checks in `scripts/ci.sh`. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) or `main`, and send one test mail before you move `support@`.
 
 The Go path is the one the maintainer checks with real mail. The TypeScript and Python clients pass the same tests against the dev server, and reports from people who run them with real mail are welcome.
 
@@ -486,6 +486,8 @@ What this version does not do yet:
 - A reply goes only to the customer. Cc on your reply is dropped.
 - Your typed signature and your provider's footer stay in the body. Your addresses are removed. Proton's own footer line, for one, stays until you turn it off in Proton's settings.
 - A start address (`reply+new.name=example.org@` your domain) starts a conversation from the support address, but someone who keeps mailing your own address directly reaches you there, and a reply from your mailbox app to that mail still goes out from your own address.
+
+Planned for version 2, and in progress: encrypted replies through the alias. Today AliasZero passes an encrypted reply through unchanged, so it can't remove your address from inside it, and it refuses an opaque S/MIME reply that names your private address. Version 2 aims to make encrypted replies as safe as plain ones.
 
 ## Repository layout
 
