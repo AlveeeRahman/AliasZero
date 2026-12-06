@@ -213,7 +213,7 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		// A slow link is not a bad message. The Worker refuses mail for good
-		// on any 4xx but 429, so answer with a status that makes it retry.
+		// only on 413 and 422, so a 503 makes it retry.
 		w.Header().Set("Retry-After", "60")
 		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "body not received in time"})
 		return

@@ -86,7 +86,7 @@ Hosted helpdesks get around this by moving your support into their own inbox, on
 - **One support address for every mailbox you use.** Customers write to `support@yourdomain`. You read and reply in the mail app you already have.
 - **Replies that look like they came from support.** Same thread, your support name, signed for your domain. Nothing in the headers or the quoted text names you.
 - **Only you can reply as support.** Your mailbox's own DKIM signature is the proof. Anyone else who writes to a reply address is refused.
-- **Mail never stops for an outside check.** DNS, DMARC and key lookups only warn. If the server is down, the Worker still forwards customer mail to you, marked so you know.
+- **Mail never stops for an outside check.** DNS, DMARC and key lookups only warn. If the server is down or doesn't answer within 90 seconds, the Worker by default tells the sender's server to try again later, so the mail arrives late but through the relay.
 - **Optional PGP.** Forwards can be encrypted to your key, and replies to customers who publish one.
 - **A one-command installer** with a doctor that checks your settings, key, database and DNS records before mail flows.
 - **Contact forms from any backend.** Clients for Go, TypeScript and Python, with a ready Go handler, a Django app, and Node, Express and React examples.
@@ -284,7 +284,7 @@ AliasZero makes three promises. Nobody else can send as support, your private ad
 **Every hop is checked** (`internal/server`, `workers/inbound`, `internal/smtpout`)
 
 - The Worker signs each post with HMAC-SHA256 over a timestamp, the envelope and a hash of the body. The server accepts it only within 5 minutes and remembers each signature, so a captured post can't be sent again.
-- The Worker posts only to an `https` URL with a secret of 32 characters or more. If the server can't be reached, the Worker tells the sender's server to retry later (`ALIASZERO_FALLBACK=retry`, the default), so no copy reaches your inbox without a `reply+` address. `off` refuses the mail, and `forward-unsafe` keeps the old raw forward, marked `X-AliasZero-Fallback`.
+- The Worker posts only to an `https` URL with a secret of 32 characters or more. If the server can't be reached, the Worker tells the sender's server to retry later (`ALIASZERO_FALLBACK=retry`, the default), so no copy reaches your inbox without a `reply+` address. `off` refuses the mail, and `forward-unsafe` keeps the old raw forward, marked `X-AliasZero-Fallback`. The Worker bounces mail for good only on the relay's own refusals, 413 and 422. Any other 4xx, which a proxy in front of the relay could send, and a wait longer than `ALIASZERO_TIMEOUT_MS` (90 seconds by default) count as the server being down.
 - Outgoing SMTP needs TLS 1.2 or later. Oversize or malformed posts are refused before the body is read.
 - Per-customer hourly limits and a daily send cap stop floods.
 

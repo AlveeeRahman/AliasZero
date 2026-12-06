@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import worker, { sign, isReplyAddress, configProblem, fallbackAllowed, fallbackMode, RetryLater } from "./worker.js";
+import * as workerModule from "./worker.js";
 
 const vector = JSON.parse(readFileSync(new URL("../../internal/server/testdata/signature.json", import.meta.url)));
 
@@ -152,4 +153,52 @@ test("a non-Latin sender address is posted as UTF-8 bytes and signed as text", a
   assert.equal(from, "李@例え.jp");
   const ts = seen.headers.get("X-AliasZero-Timestamp");
   assert.equal(seen.headers.get("X-AliasZero-Signature"), await sign(base.ALIASZERO_SECRET, ts, from, "support@example.com", seen.body));
+});
+
+test("a 4xx that is not the relay's own refusal is retried, not bounced for good", async () => {
+  for (const status of [400, 403, 404, 405, 408, 421]) {
+    globalThis.fetch = async () => new Response(JSON.stringify({ reject: "blocked by a proxy" }), { status });
+    const m = fakeMessage("support@example.com");
+    await assert.rejects(worker.email(m, base), RetryLater, `status ${status}`);
+    assert.equal(m.rejected, null, `status ${status}`);
+    assert.equal(m.forwardedTo, null, `status ${status}`);
+  }
+});
+
+test("only 413 and 422 from the relay refuse the mail for good", async () => {
+  for (const [status, reason] of [[413, "message too large"], [422, "unknown recipient"]]) {
+    globalThis.fetch = async () => new Response(JSON.stringify({ reject: reason }), { status });
+    const m = fakeMessage("support@example.com");
+    await worker.email(m, base);
+    assert.equal(m.rejected, reason);
+    assert.equal(m.forwardedTo, null);
+  }
+});
+
+test("a relay that never answers times out and the sender is told to retry", async () => {
+  let signal = null;
+  globalThis.fetch = (_url, init) => new Promise((_resolve, reject) => {
+    signal = init.signal;
+    if (!signal) return; // without a signal the call would hang forever
+    signal.addEventListener("abort", () => reject(signal.reason));
+  });
+  const m = fakeMessage("support@example.com");
+  const started = Date.now();
+  // Node does not keep the process alive for AbortSignal.timeout alone.
+  const keepAlive = setTimeout(() => {}, 5000);
+  await assert.rejects(worker.email(m, { ...base, ALIASZERO_TIMEOUT_MS: "50" }), RetryLater).finally(() => clearTimeout(keepAlive));
+  assert.ok(signal, "the post carries an abort signal");
+  assert.ok(Date.now() - started < 5000);
+  assert.equal(m.rejected, null);
+  assert.equal(m.forwardedTo, null);
+});
+
+test("the answer timeout is 90 seconds unless ALIASZERO_TIMEOUT_MS sets another", () => {
+  const timeoutMs = workerModule.timeoutMs;
+  assert.equal(typeof timeoutMs, "function");
+  assert.equal(timeoutMs({}), 90000);
+  assert.equal(timeoutMs({ ALIASZERO_TIMEOUT_MS: "" }), 90000);
+  assert.equal(timeoutMs({ ALIASZERO_TIMEOUT_MS: "abc" }), 90000);
+  assert.equal(timeoutMs({ ALIASZERO_TIMEOUT_MS: "-5" }), 90000);
+  assert.equal(timeoutMs({ ALIASZERO_TIMEOUT_MS: "30000" }), 30000);
 });

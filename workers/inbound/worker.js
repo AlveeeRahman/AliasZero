@@ -25,6 +25,20 @@
 //   ALIASES          optional, comma separated support addresses. When set,
 //                    only mail to one of them is ever sent to FALLBACK_TO,
 //                    even if Email Routing sends other addresses here.
+//   ALIASZERO_TIMEOUT_MS optional, how long to wait for the server's answer,
+//                    in milliseconds. 90000 (90 seconds) by default. When the
+//                    wait runs out, the mail goes to fallback(), which by
+//                    default tells the sending server to try again later.
+//
+// The server's answer decides what happens:
+//   2xx            delivered.
+//   413, 422       refused for good with the server's reason (setReject), for
+//                  a message that is too large or that the relay refuses.
+//   401, 3xx       a settings problem, handled by fallback() and flagged.
+//   anything else  every other 4xx and 5xx, no answer, or a timeout goes to
+//                  fallback(). A 4xx can come from a proxy or the web server
+//                  in front of the relay, not from the relay, so it is never
+//                  taken as a refusal of the message.
 //
 // The Worker fails closed. It only posts to an https:// URL with a secret of
 // at least 32 characters, so customer mail and the signature never travel in
@@ -108,6 +122,13 @@ async function fallback(message, env, why) {
   message.setReject("The support relay could not take this message, it was not delivered");
 }
 
+// timeoutMs reads ALIASZERO_TIMEOUT_MS, or 90 seconds when it is unset or
+// not a positive number.
+export function timeoutMs(env) {
+  const n = Number(env.ALIASZERO_TIMEOUT_MS);
+  return Number.isFinite(n) && n > 0 ? n : 90000;
+}
+
 // fetch only takes header characters up to U+00FF, so a UTF-8 address goes
 // in one byte per character. The server reads the bytes back as UTF-8, and
 // the signature covers the original text.
@@ -142,6 +163,9 @@ export default {
         // A redirect is never followed, so the signed message cannot be
         // sent on to a host the URL did not name.
         redirect: "manual",
+        // A server that never answers must not hold the mail until the
+        // Worker is killed. A timeout goes to fallback() below.
+        signal: AbortSignal.timeout(timeoutMs(env)),
       });
     } catch (err) {
       console.log("aliaszero unreachable", String(err));
@@ -153,7 +177,9 @@ export default {
 
     if (res && res.status === 401) return fallback(message, env, "the relay rejected the signature, check that ALIASZERO_SECRET matches on both sides");
 
-    if (res && res.status >= 400 && res.status < 500 && res.status !== 429) {
+    // Only the relay's own refusals are permanent. Any other 4xx, from a
+    // proxy or the web server in front of the relay, goes to fallback().
+    if (res && (res.status === 413 || res.status === 422)) {
       let reason = "Message refused";
       try {
         reason = (await res.json()).reject || reason;
@@ -162,7 +188,8 @@ export default {
       return;
     }
 
-    // The server is down or busy. fallback() decides by ALIASZERO_FALLBACK:
+    // The server is down, busy, timed out or answered with another status.
+    // fallback() decides by ALIASZERO_FALLBACK:
     // retry later (default), a marked raw copy (forward-unsafe), or a bounce (off).
     return fallback(message, env, "the relay is unreachable or busy (" + (res ? res.status : "no response") + ")");
   },

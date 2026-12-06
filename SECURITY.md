@@ -23,7 +23,7 @@ Say what you found, which commit or release you looked at (`aliaszero version` p
 - **Limits.** A per-customer hourly limit and a daily send cap keep abuse and bills down. The daily cap counts forwards of customer mail and your own replies separately, so strangers can't use up your ability to answer. Both can be changed or turned off.
 - **Optional PGP encryption.** Forwards can be encrypted to your public key, and replies to customers who publish a key through WKD. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 - **Key lookups can't be turned against your network.** A WKD lookup uses https only and refuses private, local and reserved addresses, checked on the address actually dialled.
-- **The Worker never sends mail around the relay silently.** If the relay is down or misconfigured, the copy that goes straight to your inbox says why in an `X-AliasZero-Fallback` header. `ALIASZERO_FALLBACK=off` refuses the mail instead.
+- **The Worker never sends mail around the relay silently.** If the relay is down, misconfigured or doesn't answer in time, the Worker by default tells the sender's server to retry later. Only with `ALIASZERO_FALLBACK=forward-unsafe` does a copy go straight to your inbox, and it says why in an `X-AliasZero-Fallback` header. `ALIASZERO_FALLBACK=off` refuses the mail instead. Only the relay's own refusals (413 and 422) bounce for good, never another 4xx from a proxy in front of it.
 
 A check that depends on an outside service (DNS, WKD, DMARC results) only warns. It never stops normal mail.
 

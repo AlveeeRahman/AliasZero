@@ -21,6 +21,8 @@ A captured mail of yours can no longer be sent on as support, and no customer ma
 - The SMTP client greets with your domain instead of `localhost`, gives each command its own deadline and waits up to five minutes for the provider's answer after the message. The server no longer cuts a slow send short after 60 seconds.
 - A retry that reaches the relay while a slow first send of the same message is still under way is told to try again later, instead of being sent a second time. The retry after that finds the first send recorded.
 - No header line the relay writes is longer than 998 characters.
+- The Worker bounces mail for good only on the relay's own refusals, 413 and 422. Before, any other 4xx, such as a 403 or 404 from Cloudflare, Caddy or a proxy in front of the relay, bounced customer mail for good. Now it goes to `ALIASZERO_FALLBACK`, which by default tells the sender's server to try again later.
+- The Worker stops waiting for the relay after 90 seconds and handles that like a relay that is down. The new optional Worker setting `ALIASZERO_TIMEOUT_MS` changes the wait.
 
 Hidden copies of your address and name are caught in more places, and a reply the relay can't check is refused instead of sent unchecked.
 
