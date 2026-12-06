@@ -2,6 +2,10 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
+## Planned for 2.0
+
+- Encrypted replies through the alias are in progress. Until then, an encrypted reply passes through unchanged and can't be cleaned, and an opaque S/MIME reply that names your private address is refused.
+
 ## 1.6.0 (2026-12-06)
 
 Your own mailbox address can no longer reach a customer by way of the support address.
