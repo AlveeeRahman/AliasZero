@@ -19,6 +19,7 @@ A captured mail of yours can no longer be sent on as support, and no customer ma
 - Out-of-office replies marked with `Precedence: bulk`, `junk` or `list`, `X-Autoreply` or `X-Autorespond` are no longer sent to customers.
 - Start mails keep only threading ids the customer can know. Ids from your mail provider are dropped also when your mailbox is on a domain of your own hosted by a big provider.
 - The SMTP client greets with your domain instead of `localhost`, gives each command its own deadline and waits up to five minutes for the provider's answer after the message. The server no longer cuts a slow send short after 60 seconds.
+- A retry that reaches the relay while a slow first send of the same message is still under way is told to try again later, instead of being sent a second time. The retry after that finds the first send recorded.
 - No header line the relay writes is longer than 998 characters.
 
 Hidden copies of your address and name are caught in more places, and a reply the relay can't check is refused instead of sent unchecked.

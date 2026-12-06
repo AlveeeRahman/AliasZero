@@ -245,6 +245,10 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, relay.ErrQuota):
 		w.Header().Set("Retry-After", "3600")
 		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "sending limit reached"})
+	case errors.Is(err, relay.ErrInFlight):
+		// A retry that arrived while the first copy is still being sent.
+		w.Header().Set("Retry-After", "60")
+		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
 	case errors.Is(err, relay.ErrBusy):
 		// One sender's hourly limit: temporary, so the Worker asks the
 		// sending server to try again later.

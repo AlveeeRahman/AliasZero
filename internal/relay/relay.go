@@ -23,6 +23,7 @@ import (
 	"net/mail"
 	"net/textproto"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
@@ -50,6 +51,14 @@ var ErrQuota = errors.New("daily sending limit reached")
 // temporary: the server answers 429, so the Worker asks the sending server
 // to try again later and the mail is not lost.
 var ErrBusy = errors.New("too many messages from this address, try again later")
+
+// ErrInFlight means the same message for the same address is being handled
+// right now. The Worker gives up waiting before a slow send can finish, and
+// the relay keeps going so the send is recorded, so the sending server's
+// retry can arrive while the first send is still under way. The server
+// answers 503, the Worker asks for another retry, and that one finds the
+// first send recorded instead of sending the mail twice.
+var ErrInFlight = errors.New("this message is being handled now, try again later")
 
 // Result says what the relay did with a message.
 type Result string
@@ -122,6 +131,9 @@ type Relay struct {
 	send  Sender
 	log   *slog.Logger
 	now   func() time.Time
+
+	mu   sync.Mutex
+	busy map[string]bool // messages being handled now, by recipient and dedupe key
 }
 
 // New makes a relay.
@@ -129,7 +141,24 @@ func New(cfg Config, st *store.Store, send Sender, log *slog.Logger) *Relay {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Relay{cfg: cfg, store: st, send: send, log: log, now: time.Now}
+	return &Relay{cfg: cfg, store: st, send: send, log: log, now: time.Now, busy: map[string]bool{}}
+}
+
+// begin marks key as being handled. It reports false when it already is.
+func (r *Relay) begin(key string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.busy[key] {
+		return false
+	}
+	r.busy[key] = true
+	return true
+}
+
+func (r *Relay) end(key string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.busy, key)
 }
 
 var tokenEnc = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
@@ -231,6 +260,16 @@ func (r *Relay) Handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 	if err != nil {
 		return "", Rejected{"malformed message"}
 	}
+	key := firstID(msg.Header.Get("Message-Id"))
+	if key == "" {
+		key = rawKey(raw)
+	}
+	key = rcpt + " " + key
+	if !r.begin(key) {
+		r.log.Info("retry of a message still being handled", "to", redact.Email(rcpt))
+		return "", ErrInFlight
+	}
+	defer r.end(key)
 	if token, ok := strings.CutPrefix(local, strings.ToLower(r.cfg.ReplyPrefix)); ok {
 		if spec, ok := strings.CutPrefix(token, StartMarker); ok {
 			return r.ownerStart(ctx, rcpt, spec, msg, raw)

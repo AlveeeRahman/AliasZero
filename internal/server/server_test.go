@@ -137,6 +137,21 @@ func TestTheHourlyLimitAsksTheWorkerToTryLater(t *testing.T) {
 	}
 }
 
+// A retry that arrives while the first copy is still being sent gets a
+// temporary answer, so the Worker asks the sending server to try again.
+func TestAMessageStillBeingHandledAsksForARetry(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	good := func(ts, body string) string {
+		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
+	}
+	now := time.Unix(1_800_000_000, 0)
+	s := &Server{Secret: secret, Relay: &fakeRelay{err: relay.ErrInFlight}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	res := post(t, s, now, good, "From: a@b.example\r\n\r\nhi")
+	if res.StatusCode != 503 || res.Header.Get("Retry-After") == "" {
+		t.Fatalf("status %d, Retry-After %q, want 503 with Retry-After", res.StatusCode, res.Header.Get("Retry-After"))
+	}
+}
+
 // The relay needs the envelope sender to tell bounces from customer mail.
 func TestTheEnvelopeSenderReachesTheRelay(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
