@@ -325,7 +325,7 @@ func TestAgainstTheDevServer(t *testing.T) {
 func TestStartAddressMatchesTheOtherClients(t *testing.T) {
 	cases := map[string]string{
 		"Jane <Jane.Doe@Example.org>": "reply+new.jane.doe=example.org@example.com",
-		"d.eschenlohr@anesda-nord.de": "reply+new.d.eschenlohr=anesda-nord.de@example.com",
+		"d.sample@acme-nord.de.example": "reply+new.d.sample=acme-nord.de.example@example.com",
 		"not an address":              "",
 		"":                            "",
 	}

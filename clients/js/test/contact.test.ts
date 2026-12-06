@@ -72,7 +72,7 @@ import { startAddress } from "../src/contact.js";
 describe("startAddress", () => {
   it("matches the Go client", () => {
     expect(startAddress("reply+", "example.com", "Jane <Jane.Doe@Example.org>")).toBe("reply+new.jane.doe=example.org@example.com");
-    expect(startAddress("reply+", "example.com", "d.eschenlohr@anesda-nord.de")).toBe("reply+new.d.eschenlohr=anesda-nord.de@example.com");
+    expect(startAddress("reply+", "example.com", "d.sample@acme-nord.de.example")).toBe("reply+new.d.sample=acme-nord.de.example@example.com");
     expect(startAddress("reply+", "example.com", "not an address")).toBe("");
     expect(startAddress("reply+", "example.com", "")).toBe("");
   });

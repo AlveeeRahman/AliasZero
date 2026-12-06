@@ -177,6 +177,6 @@ def test_start_address_matches_the_go_client():
     from aliaszero import start_address
 
     assert start_address("reply+", "example.com", "Jane <Jane.Doe@Example.org>") == "reply+new.jane.doe=example.org@example.com"
-    assert start_address("reply+", "example.com", "d.eschenlohr@anesda-nord.de") == "reply+new.d.eschenlohr=anesda-nord.de@example.com"
+    assert start_address("reply+", "example.com", "d.sample@acme-nord.de.example") == "reply+new.d.sample=acme-nord.de.example@example.com"
     assert start_address("reply+", "example.com", "not an address") == ""
     assert start_address("reply+", "example.com", "") == ""
