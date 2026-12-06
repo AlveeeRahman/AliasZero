@@ -724,7 +724,7 @@ func (s *scrubber) multipart(body []byte, boundary string, depth int) ([]byte, e
 		}
 		if hh := s.header(h); !equalHeader(hh, h) {
 			// A file name can name the owner too, for example
-			// "kaizoku@proton.me.vcf".
+			// "owner@mail.example.vcf".
 			h, changed = hh, true
 		}
 		parts = append(parts, piece{h, out})

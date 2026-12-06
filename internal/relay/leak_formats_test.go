@@ -346,7 +346,7 @@ func TestUuencodedTextIsRewritten(t *testing.T) {
 	}
 }
 
-// The code's own example, "kaizoku@proton.me.vcf": an address followed by a
+// The code's own example, "owner@mail.example.vcf": an address followed by a
 // file extension is rewritten, while a longer domain is still left alone.
 func TestAnAddressFollowedByAFileExtensionIsRewritten(t *testing.T) {
 	for _, h := range []string{

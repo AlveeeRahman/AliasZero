@@ -9,12 +9,12 @@ import (
 )
 
 func TestStartAddressRoundTrip(t *testing.T) {
-	got := StartAddress("reply+", "example.com", "Daniel <D.Eschenlohr@Anesda-Nord.de>")
-	if got != "reply+new.d.eschenlohr=anesda-nord.de@example.com" {
+	got := StartAddress("reply+", "example.com", "Dana <D.Sample@Acme-Nord.de.example>")
+	if got != "reply+new.d.sample=acme-nord.de.example@example.com" {
 		t.Fatalf("StartAddress %q", got)
 	}
 	local := strings.TrimSuffix(strings.TrimPrefix(got, "reply+"+StartMarker), "@example.com")
-	if addr, ok := parseStart(local); !ok || addr != "d.eschenlohr@anesda-nord.de" {
+	if addr, ok := parseStart(local); !ok || addr != "d.sample@acme-nord.de.example" {
 		t.Fatalf("parseStart %q %v", addr, ok)
 	}
 	for _, bad := range []string{"", "=", "jane=", "=example.com", "jane=localhost", "ja ne=example.com"} {
