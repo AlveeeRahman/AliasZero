@@ -88,7 +88,7 @@ func NewMessageID(domain string) string {
 // contentHeaders are the only top-level headers copied from an incoming
 // message into one we send. Everything else, including Received, DKIM and
 // the sender's own addresses, is dropped.
-var contentHeaders = []string{"Mime-Version", "Content-Type", "Content-Transfer-Encoding", "Content-Language"}
+var contentHeaders = []string{"Mime-Version", "Content-Type", "Content-Transfer-Encoding", "Content-Language", "Content-Disposition"}
 
 // Outgoing is the header of a message we send. Body comes from the message
 // being relayed.

@@ -149,7 +149,7 @@ func sentBody(f *fixture) []byte {
 func TestTheOwnersAddressIsRemovedFromQuotesAndSignatures(t *testing.T) {
 	for _, tc := range []struct{ name, cte, body string }{
 		{"plain", "7bit", "Thanks!\nFrom: Owner <owner@gmail.example>\nSent: Monday\nCall me: OWNER@gmail.example."},
-		{"quoted-printable", "quoted-printable", "Thanks!=0AFrom: Owner <own=\r\ner@gmail.example>"},
+		{"quoted-printable", "quoted-printable", "Thanks!=0AFrom: Owner <own=\ner@gmail.example>"},
 		{"base64", "base64", base64.StdEncoding.EncodeToString([]byte("Thanks!\nFrom: Owner <owner@gmail.example>"))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -199,7 +199,7 @@ func TestLeakPolicyBlockAndSignedParts(t *testing.T) {
 
 	g := newFixture(t)
 	token = g.forward(t)
-	signed := strings.Replace(ownerReply(token), `multipart/alternative; boundary="b1"`, `multipart/signed; protocol="application/pgp-signature"; micalg=pgp-sha256; boundary="b1"`, 1)
+	signed := strings.Replace(ownerReply(token), `multipart/alternative; boundary="b1"`, `multipart/signed; protocol="application/pkcs7-signature"; micalg=sha-256; boundary="b1"`, 1)
 	signed = strings.Replace(signed, "Yes, it runs on ESP32-S3.", "Yes. Owner <owner@gmail.example>", 1)
 	_, err = g.reply(t, token, g.sign(t, signed))
 	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "signed") {

@@ -8,6 +8,7 @@ package redact
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Email masks an address as j***@customer.example. The domain stays, because
@@ -17,7 +18,8 @@ func Email(addr string) string {
 	if !ok || local == "" {
 		return "***"
 	}
-	return local[:1] + "***@" + domain
+	r, _ := utf8.DecodeRuneInString(local)
+	return string(r) + "***@" + domain
 }
 
 // Token shows the first four characters of a reply token, enough to match a
@@ -29,7 +31,9 @@ func Token(token string) string {
 	return token[:4] + "…"
 }
 
-var emailRe = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+// emailRe matches an address with a quoted or Unicode local part and a
+// Unicode domain too, as SMTPUTF8 servers echo them.
+var emailRe = regexp.MustCompile(`(?:"[^"\r\n@]*"|[\p{L}\p{N}._%+\-]+)@[\p{L}\p{N}.\-]+\.\p{L}[\p{L}\p{N}\-]+`)
 
 // Text masks every address in s, for example an SMTP error that echoes the
 // recipient. Reply addresses lose their token too.

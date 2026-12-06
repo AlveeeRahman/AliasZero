@@ -278,7 +278,8 @@ AliasZero makes three promises. Nobody else can send as support, your private ad
 
 - The message a customer gets is rebuilt from scratch. Only the MIME headers survive, and threading ids are mapped to ids the customer has already seen.
 - Your owner addresses are replaced with the support address in quotes and signatures, and your name in quote lines with the support name. This also covers attached contact cards, calendar files and attached emails. `ALIASZERO_LEAK_POLICY=block` refuses such a reply instead.
-- A signed reply (PGP or S/MIME) can't be changed, so it goes out as it is unless its signed text names your private address or puts your name in a quote line, or its S/MIME certificate names your private address. Then it is refused with a bounce that says which.
+- An S/MIME signed reply can't be changed, so it goes out as it is unless its signed text names your private address or puts your name in a quote line, or its certificate names your private address. Then it is refused with a bounce that says which. A PGP signed reply is always refused, because its signature names your key, which a key server ties to your address.
+- A reply with a part AliasZero can't decode, with Outlook's `winmail.dat` or with an attached public key is refused rather than sent unchecked.
 
 **Every hop is checked** (`internal/server`, `workers/inbound`, `internal/smtpout`)
 
@@ -445,8 +446,8 @@ No message bodies or subjects are stored. Quiet conversations are deleted once a
 
 ## If something looks wrong
 
-- **The reply bounced with "this address only accepts replies from the mailbox owner".** The From address of your reply is not in `ALIASZERO_OWNERS`. Add it, or reply from that mailbox.
-- **The reply bounced with "the reply could not be verified as coming from the mailbox owner".** Your provider did not sign the reply for its own domain, or something changed the message after signing. Gmail, Proton, iCloud and Outlook.com all sign by default.
+- **The reply bounced with "this address only accepts replies from the mailbox owner".** Either the From address of your reply is not in `ALIASZERO_OWNERS`, or your provider did not sign the reply for its own domain, or something changed the message after signing. The bounce is the same for both, so a stranger can't use it to test a guess of your address. The server log says which: `reply from a stranger refused` or `reply failed sender check`. Add the address to `ALIASZERO_OWNERS`, or reply from that mailbox. Gmail, Proton, iCloud and Outlook.com all sign by default.
+- **The reply bounced with "is PGP signed", "an attachment the relay can't check" or "could not be read".** AliasZero can't rewrite an OpenPGP signature, Outlook's `winmail.dat` or an attached public key, and it doesn't send a part it can't decode unchecked. Send the reply again without signing, without that attachment, or as plain mail.
 - **The reply bounced with "does not cover its To header" or "is not in its signed To or Cc header".** Your provider's signature must cover To, and the `reply+` or start address must be in To, or in a Cc the provider signed. Put the address in To and send again.
 - **The customer's answer started a new thread on your side.** Their mail app sent no threading headers. The mail still reaches you.
 - **Customer mail arrives with an `X-AliasZero-Fallback` header.** The Worker couldn't reach the server. Check `journalctl -u aliaszero` and the health check. Don't reply to that copy, because the reply would come from your private address.

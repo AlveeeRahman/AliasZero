@@ -43,6 +43,7 @@ What AliasZero does with encrypted mail today:
 | A customer sends mail encrypted to the support key | Forwarded to you unchanged. Your mail app needs the support key's private half to open it | TestEncryptedCustomerMailIsForwardedUnchanged |
 | Your mail app adds an Autocrypt header with your own address | Dropped, so it never reaches the customer | TestAnAutocryptHeaderFromTheOwnerIsDropped |
 | You send a signed reply that names your address in the text | Refused with a message telling you to remove it, because rewriting would break the signature | TestLeakPolicyBlockAndSignedParts |
+| You send a PGP signed reply | Refused, because the signature names your key, and a key server ties the key to your address | TestAPGPSignedReplyIsRefused |
 
 ### Gmail
 

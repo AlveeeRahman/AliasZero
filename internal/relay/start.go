@@ -60,16 +60,18 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	if !ok {
 		return "", Rejected{"this start address does not name a valid address, write it as " + r.cfg.ReplyPrefix + StartMarker + "name=example.org@" + r.cfg.Domain}
 	}
+	// The sender is checked first, so only the owner learns whether a
+	// start address names the owner's own mailbox.
+	if err := r.checkOwnerMail(msg, raw, rcpt, "start"); errors.Is(err, errAutomatic) {
+		return Dropped, nil
+	} else if err != nil {
+		return "", err
+	}
 	if r.isOurs(customer) || r.isOwner(customer) {
 		return "", Rejected{"a start address can't name the support domain or your own mailbox"}
 	}
 	if len(r.cfg.Aliases) == 0 {
 		return "", Rejected{"no support address is set up"}
-	}
-	if err := r.checkOwnerMail(msg, raw, rcpt, "start"); errors.Is(err, errAutomatic) {
-		return Dropped, nil
-	} else if err != nil {
-		return "", err
 	}
 	ownerID := firstID(msg.Header.Get("Message-Id"))
 	dedupe := ownerID
@@ -147,7 +149,7 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 		}
 	}
 
-	body, err := r.scrubLeaks(msg, alias, r.replyAddress(token))
+	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token))
 	if err != nil {
 		return "", err
 	}
@@ -155,13 +157,13 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	out := Outgoing{
 		From:       alias,
 		To:         &mail.Address{Address: customer},
-		Subject:    msg.Header.Get("Subject"),
+		Subject:    head.Get("Subject"),
 		Date:       r.now(),
 		MessageID:  outID,
 		InReplyTo:  inReplyTo,
 		References: refs,
 	}
-	if err := r.send.Send(ctx, alias.Address, customer, out.Build(&Message{Header: msg.Header, Body: body})); err != nil {
+	if err := r.send.Send(ctx, alias.Address, customer, out.Build(&Message{Header: head, Body: body})); err != nil {
 		return "", sendFailed("send start", err, true)
 	}
 	r.sent(ctx, eventOwnerSent)

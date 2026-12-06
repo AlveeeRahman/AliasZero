@@ -107,8 +107,8 @@ func TestHiddenCopiesOfTheOwnerAreRewritten(t *testing.T) {
 // base64 part, refuses the reply.
 func TestASignedPartWithAHiddenLeakIsRefused(t *testing.T) {
 	inner := base64.StdEncoding.EncodeToString([]byte("Thanks\r\n-- \r\nowner@gmail.example\r\n"))
-	body := "--s\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + inner + "\r\n--s\r\nContent-Type: application/pgp-signature\r\n\r\nx\r\n--s--\r\n"
-	_, err := leakScrubber().Scrub(textproto.MIMEHeader{"Content-Type": {`multipart/signed; protocol="application/pgp-signature"; boundary="s"`}}, []byte(body))
+	body := "--s\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + inner + "\r\n--s\r\nContent-Type: application/pkcs7-signature\r\n\r\nx\r\n--s--\r\n"
+	_, err := leakScrubber().Scrub(textproto.MIMEHeader{"Content-Type": {`multipart/signed; protocol="application/pkcs7-signature"; boundary="s"`}}, []byte(body))
 	if !errors.Is(err, errSignedLeak) {
 		t.Fatalf("want errSignedLeak, got %v", err)
 	}
@@ -123,10 +123,10 @@ func TestASignedPartWithAHiddenLeakIsRefused(t *testing.T) {
 // conversation's reply address. That is not the owner's address, so the
 // reply goes out unchanged, and the whole reply's own From does not count.
 func TestASignedReplyQuotingOnlyTheReplyAddressGoesOut(t *testing.T) {
-	body := "--s\r\nContent-Type: text/plain\r\n\r\nYes.\r\n\r\nOn Mon, Jane via Support <reply+abcdefghijklmnopqrst@example.com> wrote:\r\n> hi\r\n--s\r\nContent-Type: application/pgp-signature\r\n\r\nx\r\n--s--\r\n"
+	body := "--s\r\nContent-Type: text/plain\r\n\r\nYes.\r\n\r\nOn Mon, Jane via Support <reply+abcdefghijklmnopqrst@example.com> wrote:\r\n> hi\r\n--s\r\nContent-Type: application/pkcs7-signature\r\n\r\nx\r\n--s--\r\n"
 	h := textproto.MIMEHeader{
 		"From":         {"Alvee Private <owner@gmail.example>"},
-		"Content-Type": {`multipart/signed; protocol="application/pgp-signature"; boundary="s"`},
+		"Content-Type": {`multipart/signed; protocol="application/pkcs7-signature"; boundary="s"`},
 	}
 	out, err := leakScrubber().Scrub(h, []byte(body))
 	if err != nil {

@@ -601,22 +601,22 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if ownerID == "" {
 		ownerID = dedupe
 	}
-	body, err := r.scrubLeaks(msg, alias, r.replyAddress(token))
+	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token))
 	if err != nil {
 		return "", err
 	}
 	out := Outgoing{
 		From:       alias,
 		To:         &mail.Address{Name: t.CustomerName, Address: t.CustomerAddr},
-		Subject:    msg.Header.Get("Subject"),
+		Subject:    head.Get("Subject"),
 		Date:       r.now(),
 		MessageID:  outID,
 		InReplyTo:  inReplyTo,
 		References: refs,
 	}
-	reply := &Message{Header: msg.Header, Body: body}
+	reply := &Message{Header: head, Body: body}
 	if r.cfg.PGP != nil {
-		h, b, note, err := r.cfg.PGP.ForCustomer(ctx, t.CustomerAddr, content(msg.Header), body)
+		h, b, note, err := r.cfg.PGP.ForCustomer(ctx, t.CustomerAddr, content(head), body)
 		if err != nil {
 			// Only a warning: the reply still goes out, as plain mail.
 			r.log.Warn("reply not encrypted", "thread", redact.Token(token), "why", redact.Err(err))
@@ -636,6 +636,10 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	r.log.Info("replied", "thread", redact.Token(token), "alias", alias.Address)
 	return Replied, nil
 }
+
+// notOwner is the refusal for mail that is not proven to come from the
+// mailbox owner, whether its From is a stranger or its signature fails.
+const notOwner = "this address only accepts replies from the mailbox owner"
 
 // errAutomatic marks an automatic answer from the owner's mailbox, which is
 // dropped without a bounce.
@@ -669,16 +673,18 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) err
 	if err != nil {
 		return Rejected{"no valid From address"}
 	}
+	// A stranger and a failed signature get the same answer, so the answer
+	// does not tell whether a guessed address is the owner's.
 	if !r.isOwner(from.Address) {
 		r.log.Warn("reply from a stranger refused", "thread", logID)
-		return Rejected{"this address only accepts replies from the mailbox owner"}
+		return Rejected{notOwner}
 	}
 	if r.cfg.RequireDKIM {
 		_, fromDomain, _ := strings.Cut(from.Address, "@")
 		v, err := verifyOwner(raw, fromDomain, r.cfg.LookupTXT)
 		if err != nil {
 			r.log.Warn("reply failed sender check", "thread", logID, "err", redact.Err(err))
-			return Rejected{"the reply could not be verified as coming from the mailbox owner"}
+			return Rejected{notOwner}
 		}
 		// A signed mail could be captured and sent to another reply or start
 		// address, with an unsigned To or Cc added on top. So the signature
@@ -729,12 +735,13 @@ func signatureTooOld(v *dkim.Verification, now time.Time) bool {
 	return !v.Time.IsZero() && now.Sub(v.Time) > MaxReplyAge
 }
 
-// scrubLeaks applies the leak policy to the reply's body: the owner's own
-// addresses, and this domain's reply addresses, become the support address,
-// and the owner's display name in a quote line becomes the support name.
-func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr string) ([]byte, error) {
+// scrubLeaks applies the leak policy to the reply's body and to the header
+// values copied from it: the owner's own addresses, and this domain's reply
+// addresses, become the support address, and the owner's display name in a
+// quote line or a file name becomes the support name.
+func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr string) (textproto.MIMEHeader, []byte, error) {
 	if r.cfg.LeakPolicy == LeakOff {
-		return msg.Body, nil
+		return msg.Header, msg.Body, nil
 	}
 	owners := append([]string{}, r.cfg.Owners...)
 	if r.cfg.ForwardTo != "" {
@@ -742,26 +749,28 @@ func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr string) 
 	}
 	s := newScrubber(append([]string{replyAddr}, owners...), alias.Address)
 	if s == nil {
-		return msg.Body, nil
+		return msg.Header, msg.Body, nil
 	}
 	// The reply address may stay in a signed part. It only reaches the relay,
 	// which takes mail there from the owner's own mailbox alone.
 	s.signedOnly(owners)
 	s.withNames(append(ownerNames(msg), r.cfg.OwnerNames...), aliasName(alias))
 	body, err := s.Scrub(msg.Header, msg.Body)
-	if errors.Is(err, errSignedLeak) || errors.Is(err, errSignedCert) {
-		return nil, Rejected{err.Error()}
+	if errors.Is(err, errSignedLeak) || errors.Is(err, errSignedCert) || errors.Is(err, errPGPSigned) ||
+		errors.Is(err, errUncheckable) || errors.Is(err, errUnreadable) {
+		return nil, nil, Rejected{err.Error()}
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	head := s.Header(msg.Header)
 	if s.found && r.cfg.LeakPolicy == LeakBlock {
-		return nil, Rejected{"the reply names your private address in its text, or your name in a quote line, remove it from the quote or signature and send again"}
+		return nil, nil, Rejected{"the reply names your private address in its text, or your name in a quote line, remove it from the quote or signature and send again"}
 	}
 	if s.found {
 		r.log.Info("private address removed from reply text")
 	}
-	return body, nil
+	return head, body, nil
 }
 
 // ownerNames are the display names the owner's own mail app puts on this
