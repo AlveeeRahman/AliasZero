@@ -6,6 +6,7 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=20.3" },
+  "devEngines": { "runtime": { "name": "node", "version": "^22.22.2 || ^24.15.0 || >=26.0.0", "onFail": "error" } },
   "sideEffects": false,
   "exports": {
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },

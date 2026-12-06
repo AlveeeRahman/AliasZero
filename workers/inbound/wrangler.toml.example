@@ -1,6 +1,6 @@
-# Copy to wrangler.toml, then:
-#   npx wrangler deploy
-#   npx wrangler secret put ALIASZERO_SECRET
+# Copy to wrangler.toml, then (wrangler 4.171.0 needs Node 22.12 or newer):
+#   npx wrangler@4.171.0 deploy
+#   npx wrangler@4.171.0 secret put ALIASZERO_SECRET
 # Or paste worker.js into a new Worker in the Cloudflare dashboard and set the
 # same variables under Settings > Variables and Secrets.
 name = "aliaszero-inbound"

@@ -173,8 +173,8 @@ $(sed -n '/^@aliaszero/,$p' deploy/Caddyfile.snippet | sed "s|CLOUDFLARE_RANGES|
      cd $SRC/workers/inbound && cp wrangler.toml.example wrangler.toml
    Set ALIASZERO_URL in wrangler.toml to https://<your domain>/aliaszero/inbound,
    then:
-     npx wrangler deploy
-     sudo sed -n 's/^ALIASZERO_SECRET=//p' $ENV | npx wrangler secret put ALIASZERO_SECRET
+     npx wrangler@4.171.0 deploy
+     sudo sed -n 's/^ALIASZERO_SECRET=//p' $ENV | npx wrangler@4.171.0 secret put ALIASZERO_SECRET
 
 3. In Cloudflare Email Routing, send the support address to the Worker, turn
    on Subaddressing and add a reply@ rule to the Worker, so reply+<token>@

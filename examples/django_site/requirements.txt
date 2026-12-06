@@ -1,1 +1,5 @@
+# Run pip from this folder: the -e path below is relative to where pip runs.
+#   cd examples/django_site && pip install -r requirements.txt
+-c ../../clients/python/requirements-dev.lock
 -e ../../clients/python[django]
+pytest
