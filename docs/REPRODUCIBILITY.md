@@ -75,12 +75,12 @@ rho went down for Python and Django only because the manifests now declare what 
 | Unpublished closure | `npx wrangler deploy` used whatever wrangler was newest | | Pinned to `wrangler@4.171.0` in the installer, the docs and `wrangler.toml.example`. `npx wrangler@4.171.0 deploy --dry-run` builds the Worker in the clean container |
 | No pinned machine | No base image or toolchain pinned for a clean run | | `repro/Dockerfile` pins Ubuntu 22.04 by digest and checks Go 1.26.0 and Node 22.23.5 by SHA-256, for amd64 and arm64. `scripts/reproduce_clean_env.sh` and `provenance/` record each run |
 
-Already in place before this change: `go.sum`, a `package-lock.json` in each npm folder, a complete `go.mod` with an exact `go 1.26.0` line, and a gitleaks version pinned in `ci.sh`. A separate `toolchain` line would repeat the `go` line, so there is none.
+Already in place before this change: `go.sum`, a `package-lock.json` in each npm folder, complete `go.mod` files, the relay's with an exact `go 1.26.0` line, and a gitleaks version pinned in `ci.sh`. A separate `toolchain` line would repeat the `go` line, so there is none.
 
 ## Limits
 
 - Ubuntu's apt packages (Python 3.10, git, curl) still move within 22.04's updates. Each run records the exact versions it got in `provenance/clean_env_run.json`.
 - The Python lock is tested on Python 3.10.12 only. It is a constraints file, so another Python installs only the packages it needs, but those versions were not measured there.
-- The Python lock pins versions, not file hashes, because `rpds-py` and `pydantic-core` ship a different wheel for each platform.
+- The Python lock pins versions, not file hashes. A hash lock would need the hash of every platform's wheel for packages such as `rpds-py` and `pydantic-core`, and this one was made on Linux x86-64 only.
 - The arm64 Go and Node downloads are checked against their published SHA-256, but the arm64 image was not built.
 - Deploying the Worker to Cloudflare was not run, only the dry run. wrangler's own dependencies resolve when `npx` installs it.
