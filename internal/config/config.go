@@ -28,7 +28,10 @@ type Config struct {
 	// AllowUnsignedTo accepts owner replies whose DKIM signature does not
 	// cover To. See internal/relay.
 	AllowUnsignedTo bool
-	Keep            time.Duration
+	// AllowOutlook accepts Outlook.com and Microsoft 365 replies, which have
+	// no signed To, when Microsoft made the signature. On by default.
+	AllowOutlook bool
+	Keep         time.Duration
 
 	// DataKey is the 64-hex-character key that seals customer data in the
 	// database. When empty, the key is read from DataKeyFile, which is
@@ -208,6 +211,13 @@ func Load(getenv func(string) string) (Config, error) {
 	case "false", "0", "no", "off":
 	default:
 		errs = append(errs, errors.New("ALIASZERO_ALLOW_UNSIGNED_TO must be 1 or 0"))
+	}
+	switch v := get("ALIASZERO_ALLOW_OUTLOOK", "1"); v {
+	case "true", "1", "yes", "on":
+		c.AllowOutlook = true
+	case "false", "0", "no", "off":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_ALLOW_OUTLOOK must be 1 or 0"))
 	}
 	days, err := strconv.Atoi(get("ALIASZERO_KEEP_DAYS", "180"))
 	if err != nil || days < 1 {

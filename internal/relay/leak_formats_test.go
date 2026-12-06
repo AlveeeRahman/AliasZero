@@ -185,23 +185,53 @@ func TestAWinmailDatAttachmentIsRefused(t *testing.T) {
 }
 
 // Proton and Thunderbird can attach the sender's public key, whose user id
-// names the owner and can't be rewritten, so the reply is refused.
-func TestAnAttachedPublicKeyIsRefused(t *testing.T) {
+// names the owner and can't be rewritten, so the key is left out.
+func TestAnAttachedPublicKeyIsLeftOut(t *testing.T) {
 	key := "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n" + base64.StdEncoding.EncodeToString([]byte("\x98\x33\x04...\xb4\x22Alvee Private <owner@gmail.example>")) + "\n-----END PGP PUBLIC KEY BLOCK-----\n"
 	body := "--b\nContent-Type: text/plain\n\nok\n--b\nContent-Type: application/pgp-keys; name=\"publickey - owner@gmail.example - 0xABCD1234.asc\"\nContent-Disposition: attachment; filename=\"publickey - owner@gmail.example - 0xABCD1234.asc\"\n\n" + key + "--b--\n"
-	refused(t, `multipart/mixed; boundary="b"`, body, errUncheckable)
-	// The same key saved as a plain file.
-	refused(t, `multipart/mixed; boundary="b"`, strings.ReplaceAll(body, "application/pgp-keys", "application/octet-stream"), errUncheckable)
+	for _, b := range []string{body, strings.ReplaceAll(body, "application/pgp-keys", "application/octet-stream")} {
+		out := scrubFor(t, `multipart/mixed; boundary="b"`, b)
+		noLeak(t, out, "PUBLIC KEY", "owner@gmail.example", "alvee")
+		if !strings.Contains(string(out), "ok") {
+			t.Fatalf("the text was lost:\n%s", out)
+		}
+	}
+}
+
+// scrubTop runs a reply's top-level body through the scrubber as the relay
+// does, signed replies unwrapped first.
+func scrubTop(t *testing.T, ct, body string) (textproto.MIMEHeader, []byte) {
+	t.Helper()
+	h, b, _ := unwrapSigned(textproto.MIMEHeader{"Content-Type": {ct}}, []byte(strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\n", "\r\n")))
+	out, err := leakScrubber().Scrub(h, b)
+	if err != nil {
+		t.Fatalf("scrub error: %v", err)
+	}
+	return h, out
 }
 
 // A PGP/MIME signature carries the owner's key id, and here a Signer's User
-// ID subpacket, so a PGP signed reply is refused.
-func TestAPGPSignedReplyIsRefused(t *testing.T) {
-	sig := "-----BEGIN PGP SIGNATURE-----\r\n\r\n" + base64.StdEncoding.EncodeToString([]byte("\x88\x75\x04\x01\x16\x08\x00\x1d\x16\x21\x04FINGERPRINT\x1c\x1cowner@gmail.example")) + "\r\n-----END PGP SIGNATURE-----\r\n"
-	body := "--s\r\nContent-Type: text/plain\r\n\r\nYes.\r\n--s\r\nContent-Type: application/pgp-signature; name=\"signature.asc\"\r\n\r\n" + sig + "--s--\r\n"
-	_, err := leakScrubber().Scrub(textproto.MIMEHeader{"Content-Type": {`multipart/signed; protocol="application/pgp-signature"; micalg=pgp-sha256; boundary="s"`}}, []byte(body))
-	if !errors.Is(err, errPGPSigned) {
-		t.Fatalf("want errPGPSigned, got %v", err)
+// ID subpacket, so a PGP signed reply goes out unsigned, signature left out.
+func TestAPGPSignedReplyGoesOutUnsigned(t *testing.T) {
+	sig := "-----BEGIN PGP SIGNATURE-----\n\n" + base64.StdEncoding.EncodeToString([]byte("\x88\x75\x04\x01\x16\x08\x00\x1d\x16\x21\x04FINGERPRINT\x1c\x1cowner@gmail.example")) + "\n-----END PGP SIGNATURE-----\n"
+	body := "--s\nContent-Type: text/plain\n\nYes. Write to owner@gmail.example\n--s\nContent-Type: application/pgp-signature; name=\"signature.asc\"\n\n" + sig + "--s--\n"
+	h, out := scrubTop(t, `multipart/signed; protocol="application/pgp-signature"; micalg=pgp-sha256; boundary="s"`, body)
+	if h.Get("Content-Type") != "text/plain" || !strings.Contains(string(out), "Yes. Write to support@example.com") {
+		t.Fatalf("got %q\n%s", h.Get("Content-Type"), out)
+	}
+	noLeak(t, out, "PGP SIGNATURE", "owner@gmail.example")
+	// A detached signature inside a mixed part is left out too.
+	out = scrubFor(t, `multipart/mixed; boundary="s"`, body)
+	noLeak(t, out, "PGP SIGNATURE")
+}
+
+// PGP/Inline signing wraps the text in an armor. The armor and the
+// signature go, the text stays.
+func TestAnInlinePGPSignatureIsStripped(t *testing.T) {
+	body := "Hi\n\n-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\nYes, it runs.\n- -- \nAlvee Private\n-----BEGIN PGP SIGNATURE-----\n\nwsBzBAEBCgAnBQJn\n-----END PGP SIGNATURE-----\n"
+	out := string(scrubFor(t, "text/plain; charset=utf-8", body))
+	if out != "Hi\r\n\r\nYes, it runs.\r\n-- \r\nAlvee Private\r\n" {
+		t.Fatalf("got %q", out)
 	}
 }
 

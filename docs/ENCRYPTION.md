@@ -42,8 +42,8 @@ What AliasZero does with encrypted mail today:
 | You send an encrypted reply (PGP/MIME or S/MIME) | Passed through unchanged | TestEncryptedRepliesPassThroughUnchanged |
 | A customer sends mail encrypted to the support key | Forwarded to you unchanged. Your mail app needs the support key's private half to open it | TestEncryptedCustomerMailIsForwardedUnchanged |
 | Your mail app adds an Autocrypt header with your own address | Dropped, so it never reaches the customer | TestAnAutocryptHeaderFromTheOwnerIsDropped |
-| You send a signed reply that names your address in the text | Refused with a message telling you to remove it, because rewriting would break the signature | TestLeakPolicyBlockAndSignedParts |
-| You send a PGP signed reply | Refused, because the signature names your key, and a key server ties the key to your address | TestAPGPSignedReplyIsRefused |
+| You send a signed reply (PGP/MIME, inline PGP, or S/MIME with a separate signature) | Sent on unsigned. The signature, its certificate and an attached public key are left out, because they name your key and with it your address, and the text is rewritten like any other reply | TestAPGPSignedReplyGoesOutUnsigned, TestASignedProtonReplyWithItsPublicKeyGoesOut, TestAnInlinePGPSignatureIsStripped |
+| You send an opaque S/MIME signed reply (`smime.p7m`) that names your address | Refused with a message telling you to send it unsigned, because it can't be taken apart | TestASignedPartWithAHiddenLeakIsRewrittenOrRefused |
 
 ### Gmail
 

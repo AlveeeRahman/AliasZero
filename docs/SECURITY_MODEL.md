@@ -63,7 +63,7 @@ AliasZero blocks only what a real mail app would never send. Anything that depen
 |---|---|---|
 | One From and aligned DKIM on your reply | blocks | `ALIASZERO_REQUIRE_DKIM` (for testing only) |
 | Repeated signed headers, broken header lines | blocks | always on |
-| Date, Message-ID, To and every Cc covered by the signature, the reply or start address in To or Cc, and recently dated | blocks | `ALIASZERO_ALLOW_UNSIGNED_TO` drops the To and Cc rule for providers that don't sign To (Outlook.com, Microsoft 365) |
+| Date, Message-ID and To covered by the signature, the reply or start address in the signed To or a signed Cc, and recently dated | blocks | Outlook.com and Microsoft 365 don't sign To: their replies only need the address in To or Cc, on by default, `ALIASZERO_ALLOW_OUTLOOK=0` turns it off. `ALIASZERO_ALLOW_UNSIGNED_TO` does the same for other providers |
 | Worker signature and clock window | blocks | always on |
 | Your address in your reply text | rewrites by default | `ALIASZERO_LEAK_POLICY` (rewrite, block, off) |
 | Your name in quote lines, contact cards and calendar files | rewrites by default | `ALIASZERO_LEAK_POLICY`, `ALIASZERO_OWNER_NAMES` |

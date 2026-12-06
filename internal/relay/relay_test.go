@@ -42,9 +42,20 @@ type fixture struct {
 	relay  *Relay
 	sender *fakeSender
 	key    *rsa.PrivateKey
+	// domain and selector are where the owner's provider publishes its
+	// DKIM key, and cnames is the test DNS for selector records.
+	domain, selector string
+	cnames           map[string]string
 }
 
 func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	return newFixtureAt(t, "owner@gmail.example", "gmail.example", "s1")
+}
+
+// newFixtureAt is newFixture for an owner whose provider signs with
+// d=domain and s=selector.
+func newFixtureAt(t *testing.T, owner, domain, selector string) *fixture {
 	t.Helper()
 	dataKey, _ := seal.ParseKey(seal.NewKeyHex())
 	sl, err := seal.New(dataKey)
@@ -63,31 +74,40 @@ func newFixture(t *testing.T) *fixture {
 	pub, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	record := "v=DKIM1; k=rsa; p=" + base64.StdEncoding.EncodeToString(pub)
 	lookup := func(name string) ([]string, error) {
-		if name == "s1._domainkey.gmail.example" {
+		if name == selector+"._domainkey."+domain {
 			return []string{record}, nil
 		}
 		return nil, errors.New("no such record")
+	}
+	f := &fixture{key: key, domain: domain, selector: selector, cnames: map[string]string{}}
+	cname := func(name string) (string, error) {
+		if c, ok := f.cnames[name]; ok {
+			return c, nil
+		}
+		return "", errors.New("no such record")
 	}
 	alias, _ := mail.ParseAddress("Example Support <support@example.com>")
 	snd := &fakeSender{}
 	r := New(Config{
 		Domain:      "example.com",
 		Aliases:     []*mail.Address{alias},
-		Owners:      []string{"owner@gmail.example"},
-		ForwardTo:   "owner@gmail.example",
+		Owners:      []string{owner},
+		ForwardTo:   owner,
 		ReplyPrefix: "reply+",
 		RequireDKIM: true,
 		LookupTXT:   lookup,
+		LookupCNAME: cname,
 	}, st, snd, nil)
 	r.now = func() time.Time { return time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC) }
-	return &fixture{relay: r, sender: snd, key: key}
+	f.relay, f.sender = r, snd
+	return f
 }
 
 func (f *fixture) sign(t *testing.T, raw string) []byte {
 	t.Helper()
 	var b bytes.Buffer
 	err := dkim.Sign(&b, strings.NewReader(raw), &dkim.SignOptions{
-		Domain: "gmail.example", Selector: "s1", Signer: f.key,
+		Domain: f.domain, Selector: f.selector, Signer: f.key,
 		HeaderKeys: []string{"From", "To", "Subject", "Date", "Message-ID", "In-Reply-To", "References"},
 	})
 	if err != nil {

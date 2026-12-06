@@ -103,49 +103,42 @@ func TestHiddenCopiesOfTheOwnerAreRewritten(t *testing.T) {
 	}
 }
 
-// A signed part cannot be changed, so a leak anywhere inside it, also in a
-// base64 part, refuses the reply.
-func TestASignedPartWithAHiddenLeakIsRefused(t *testing.T) {
+// A multipart/signed reply is sent on unsigned, so a leak in its signed
+// text is rewritten like any other. Opaque S/MIME signing can't be taken
+// apart, so a leak inside it still refuses the reply.
+func TestASignedPartWithAHiddenLeakIsRewrittenOrRefused(t *testing.T) {
 	inner := base64.StdEncoding.EncodeToString([]byte("Thanks\r\n-- \r\nowner@gmail.example\r\n"))
 	body := "--s\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + inner + "\r\n--s\r\nContent-Type: application/pkcs7-signature\r\n\r\nx\r\n--s--\r\n"
-	_, err := leakScrubber().Scrub(textproto.MIMEHeader{"Content-Type": {`multipart/signed; protocol="application/pkcs7-signature"; boundary="s"`}}, []byte(body))
-	if !errors.Is(err, errSignedLeak) {
-		t.Fatalf("want errSignedLeak, got %v", err)
+	h, out := scrubTop(t, `multipart/signed; protocol="application/pkcs7-signature"; boundary="s"`, body)
+	if leaked(out, h.Get("Content-Type")) || strings.Contains(string(out), "pkcs7") {
+		t.Fatalf("signed leak or signature passed:\n%s", out)
 	}
 	opaque := base64.StdEncoding.EncodeToString([]byte("\x30\x80 signed text from owner@gmail.example"))
-	_, err = leakScrubber().Scrub(textproto.MIMEHeader{"Content-Type": {`application/pkcs7-mime; smime-type=signed-data; name=smime.p7m`}, "Content-Transfer-Encoding": {"base64"}}, []byte(opaque))
+	_, err := leakScrubber().Scrub(textproto.MIMEHeader{"Content-Type": {`application/pkcs7-mime; smime-type=signed-data; name=smime.p7m`}, "Content-Transfer-Encoding": {"base64"}}, []byte(opaque))
 	if !errors.Is(err, errSignedLeak) {
 		t.Fatalf("opaque S/MIME signing: want errSignedLeak, got %v", err)
 	}
 }
 
 // A normal signed reply quotes the forward, whose address is the
-// conversation's reply address. That is not the owner's address, so the
-// reply goes out unchanged, and the whole reply's own From does not count.
+// conversation's reply address. It goes out as its signed text alone.
 func TestASignedReplyQuotingOnlyTheReplyAddressGoesOut(t *testing.T) {
 	body := "--s\r\nContent-Type: text/plain\r\n\r\nYes.\r\n\r\nOn Mon, Jane via Support <reply+abcdefghijklmnopqrst@example.com> wrote:\r\n> hi\r\n--s\r\nContent-Type: application/pkcs7-signature\r\n\r\nx\r\n--s--\r\n"
-	h := textproto.MIMEHeader{
-		"From":         {"Alvee Private <owner@gmail.example>"},
-		"Content-Type": {`multipart/signed; protocol="application/pkcs7-signature"; boundary="s"`},
-	}
-	out, err := leakScrubber().Scrub(h, []byte(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(out) != body {
-		t.Fatal("a signed body was changed")
+	h, out := scrubTop(t, `multipart/signed; protocol="application/pkcs7-signature"; boundary="s"`, body)
+	if h.Get("Content-Type") != "text/plain" || !strings.HasPrefix(string(out), "Yes.") || strings.Contains(string(out), "pkcs7") {
+		t.Fatalf("got %q\n%s", h.Get("Content-Type"), out)
 	}
 }
 
 // An S/MIME signature carries the signer's certificate, and the certificate
-// names the owner's address. The error says so, so the owner knows to send
-// it unsigned.
-func TestAnSMIMECertificateNamingTheOwnerIsRefused(t *testing.T) {
+// names the owner's address. The signature is left out, so it never reaches
+// the customer.
+func TestAnSMIMECertificateNamingTheOwnerIsLeftOut(t *testing.T) {
 	cert := base64.StdEncoding.EncodeToString([]byte("\x30\x82\x01\x00 rfc822Name owner@gmail.example"))
 	body := "--s\r\nContent-Type: text/plain\r\n\r\nYes.\r\n--s\r\nContent-Type: application/pkcs7-signature; name=smime.p7s\r\nContent-Transfer-Encoding: base64\r\n\r\n" + cert + "\r\n--s--\r\n"
-	_, err := leakScrubber().Scrub(textproto.MIMEHeader{"Content-Type": {`multipart/signed; protocol="application/pkcs7-signature"; boundary="s"`}}, []byte(body))
-	if !errors.Is(err, errSignedCert) {
-		t.Fatalf("want errSignedCert, got %v", err)
+	_, out := scrubTop(t, `multipart/signed; protocol="application/pkcs7-signature"; boundary="s"`, body)
+	if strings.Contains(string(out), cert) || !strings.HasPrefix(string(out), "Yes.") {
+		t.Fatalf("got:\n%s", out)
 	}
 }
 

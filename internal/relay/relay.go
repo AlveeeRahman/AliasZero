@@ -83,7 +83,13 @@ type Config struct {
 	// recent signed mail of the owner's can then send it to a reply or
 	// start address while its Date is in the window.
 	AllowUnsignedTo bool
-	LookupTXT       LookupTXT // nil uses the system resolver
+	// RefuseOutlook turns off the Outlook exception. By default a reply
+	// whose aligned DKIM signature was made by Microsoft (Outlook.com,
+	// Hotmail, Live, MSN or Microsoft 365) is accepted without a signed To,
+	// because Microsoft never signs To. Every other provider must sign it.
+	RefuseOutlook bool
+	LookupTXT     LookupTXT   // nil uses the system resolver
+	LookupCNAME   LookupCNAME // nil uses the system resolver
 
 	// LeakPolicy decides what happens when the owner's reply names the
 	// owner's own address in its text. Empty means LeakRewrite.
@@ -749,31 +755,16 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) err
 			return Rejected{"the reply's DKIM signature does not cover its Date and Message-ID headers, so it could be sent again later"}
 		}
 		// A signed mail could be captured and sent to another reply or start
-		// address, with an unsigned To or Cc added on top. So every To and
-		// Cc in the mail must be covered by the signature, counted the way
-		// DKIM counts repeated names (RFC 6376 section 5.4.2). Gmail and
-		// Proton list To and Cc even when there is no Cc, so an added Cc
-		// breaks their signature. iCloud signs To but not Cc, so a Cc there
-		// is refused. Outlook.com and Microsoft 365 never sign To, so nothing
-		// ties their mail to an address: such replies are refused unless
-		// ALIASZERO_ALLOW_UNSIGNED_TO accepts the risk.
-		if signCount(v.HeaderKeys, "to") == 0 {
-			if !r.cfg.AllowUnsignedTo {
-				r.log.Warn("reply signature does not cover To", "thread", logID)
-				return Rejected{"your mail provider does not sign the To header of your mail (Outlook.com and Microsoft 365 don't), so this reply can't be tied to this address. To accept such replies anyway, set ALIASZERO_ALLOW_UNSIGNED_TO=1 after reading the risk in the README"}
-			}
-			r.log.Warn("reply with an unsigned To accepted by ALIASZERO_ALLOW_UNSIGNED_TO", "thread", logID)
-		} else {
-			for _, h := range []string{"To", "Cc"} {
-				if len(msg.Header.Values(h)) > signCount(v.HeaderKeys, h) {
-					r.log.Warn("reply with an unsigned "+h+" refused", "thread", logID)
-					return Rejected{"the reply has a " + h + " header that your provider's DKIM signature does not cover, so someone could have added it. Send it again with everyone in To"}
-				}
-			}
-		}
-		if !addressedTo(msg, rcpt, true) {
-			r.log.Warn("signed reply not addressed to this address refused", "thread", logID)
-			return Rejected{"the address this mail was sent to is not in its signed To or Cc header"}
+		// address, with an unsigned To or Cc added on top or swapped in. So
+		// the address the mail arrived at must be in a header the signature
+		// covers. Each of To and Cc appears at most once (singleHeaders), so
+		// a name in h= covers that one copy (RFC 6376 section 5.4.2). Gmail
+		// and Proton sign To and Cc. iCloud signs To but not Cc, so for
+		// iCloud only To counts. Outlook.com and Microsoft 365 sign neither,
+		// so their replies are let through by the Outlook exception below,
+		// which checks that Microsoft really made the signature.
+		if err := r.checkSignedRecipient(msg, raw, rcpt, v, logID); err != nil {
+			return err
 		}
 		// The signature's own time, when it has one, must be as fresh as the
 		// Date header. A signature without t= is legal (RFC 6376 section
@@ -799,6 +790,41 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) err
 	} else if age := r.now().Sub(d); age > MaxReplyAge || age < -24*time.Hour {
 		r.log.Warn("reply with an out-of-range date refused", "thread", logID)
 		return Rejected{"the reply is too old or dated in the future, write it again"}
+	}
+	return nil
+}
+
+// checkSignedRecipient makes sure rcpt is in a To or Cc header that the
+// owner's DKIM signature covers, or, for a signature that covers no To at
+// all, that the Outlook exception or ALIASZERO_ALLOW_UNSIGNED_TO lets the
+// reply through.
+func (r *Relay) checkSignedRecipient(msg *Message, raw []byte, rcpt string, v *dkim.Verification, logID string) error {
+	if signCount(v.HeaderKeys, "to") > 0 {
+		if addressedTo(msg, rcpt, false) {
+			return nil
+		}
+		if addressedTo(msg, rcpt, true) {
+			if signCount(v.HeaderKeys, "cc") > 0 {
+				return nil
+			}
+			r.log.Warn("reply with this address only in an unsigned Cc refused", "thread", logID)
+			return Rejected{"this address is only in the reply's Cc header, which your provider's DKIM signature does not cover, so someone could have added it. Send it again with this address in To"}
+		}
+		r.log.Warn("signed reply not addressed to this address refused", "thread", logID)
+		return Rejected{"the address this mail was sent to is not in its signed To or Cc header"}
+	}
+	switch {
+	case !r.cfg.RefuseOutlook && microsoftSigned(msg, v, r.cfg.LookupCNAME):
+		r.log.Info("Outlook reply accepted without a signed To", "thread", logID, "signer", v.Domain)
+	case r.cfg.AllowUnsignedTo:
+		r.log.Warn("reply with an unsigned To accepted by ALIASZERO_ALLOW_UNSIGNED_TO", "thread", logID)
+	default:
+		r.log.Warn("reply signature does not cover To", "thread", logID)
+		return Rejected{"your mail provider does not sign the To header of your mail, so this reply can't be tied to this address. Outlook.com and Microsoft 365 replies are accepted anyway. To accept other such providers too, set ALIASZERO_ALLOW_UNSIGNED_TO=1 after reading the risk in the README"}
+	}
+	if !addressedTo(msg, rcpt, true) {
+		r.log.Warn("reply not addressed to this address refused", "thread", logID)
+		return Rejected{"the address this mail was sent to is not in its To or Cc header"}
 	}
 	return nil
 }
@@ -829,7 +855,9 @@ func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr string) 
 	// which takes mail there from the owner's own mailbox alone.
 	s.signedOnly(owners)
 	s.withNames(append(ownerNames(msg), r.cfg.OwnerNames...), aliasName(alias))
-	body, err := s.Scrub(msg.Header, msg.Body)
+	// A signed reply is sent on unsigned, see unwrapSigned.
+	top, topBody, _ := unwrapSigned(msg.Header, msg.Body)
+	body, err := s.Scrub(top, topBody)
 	if errors.Is(err, errSignedLeak) || errors.Is(err, errSignedCert) || errors.Is(err, errPGPSigned) ||
 		errors.Is(err, errUncheckable) || errors.Is(err, errUnreadable) {
 		return nil, nil, Rejected{err.Error()}
@@ -837,7 +865,7 @@ func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr string) 
 	if err != nil {
 		return nil, nil, err
 	}
-	head := s.Header(msg.Header)
+	head := s.Header(top)
 	if s.found && r.cfg.LeakPolicy == LeakBlock {
 		return nil, nil, Rejected{"the reply names your private address in its text, or your name in a quote line, remove it from the quote or signature and send again"}
 	}

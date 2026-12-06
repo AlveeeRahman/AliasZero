@@ -39,7 +39,7 @@ func signWith(t *testing.T, f *fixture, raw string, keys []string) []byte {
 	t.Helper()
 	var b bytes.Buffer
 	if err := dkim.Sign(&b, strings.NewReader(raw), &dkim.SignOptions{
-		Domain: "gmail.example", Selector: "s1", Signer: f.key, HeaderKeys: keys,
+		Domain: f.domain, Selector: f.selector, Signer: f.key, HeaderKeys: keys,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -191,23 +191,24 @@ func TestASignatureWithoutATimeTagIsNotRefusedForItsAge(t *testing.T) {
 	}
 }
 
-// An owner reply with a Cc to a third person goes out when the provider
-// signed the Cc. An unsigned Cc could have been added by anyone, so it is
-// refused with a bounce that says what to do.
+// An owner reply with a Cc to a third person goes out, whether or not the
+// provider signed the Cc (iCloud doesn't). The reply's own address is in
+// the signed To, and the Cc is not copied to the customer.
 func TestAnOwnerReplyWithACcToSomeoneElseStillGoesOut(t *testing.T) {
-	f := newFixture(t)
-	token := f.forward(t)
-	raw := strings.Replace(ownerReply(token), "Subject:", "Cc: Colleague <colleague@other.example>\r\nSubject:", 1)
-	if res, err := f.reply(t, token, signWith(t, f, raw, []string{"From", "To", "Cc", "Subject", "Date", "Message-ID"})); err != nil || res != Replied {
-		t.Fatalf("signed Cc: got %v %v", res, err)
-	}
-	g := newFixture(t)
-	token = g.forward(t)
-	raw = strings.Replace(ownerReply(token), "Subject:", "Cc: Colleague <colleague@other.example>\r\nSubject:", 1)
-	_, err := g.reply(t, token, signWith(t, g, raw, []string{"From", "To", "Subject", "Date", "Message-ID"}))
-	var rej Rejected
-	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "Cc header") || len(g.sender.out) != 1 {
-		t.Fatalf("unsigned Cc: want a refusal and nothing sent, got %v", err)
+	for name, keys := range map[string][]string{
+		"signed Cc":   {"From", "To", "Cc", "Subject", "Date", "Message-ID"},
+		"unsigned Cc": {"From", "To", "Subject", "Date", "Message-ID"},
+		"icloud":      icloudKeys,
+	} {
+		f := newFixture(t)
+		token := f.forward(t)
+		raw := strings.Replace(ownerReply(token), "Subject:", "Cc: Colleague <colleague@other.example>\r\nSubject:", 1)
+		if res, err := f.reply(t, token, signWith(t, f, raw, keys)); err != nil || res != Replied {
+			t.Fatalf("%s: got %v %v", name, res, err)
+		}
+		if bytes.Contains(f.sender.out[len(f.sender.out)-1].raw, []byte("colleague@other.example")) {
+			t.Fatalf("%s: the Cc reached the customer", name)
+		}
 	}
 }
 
@@ -279,7 +280,7 @@ func signNoTime(t *testing.T, f *fixture, raw string, keys []string) []byte {
 			}
 		}
 	}
-	sig := "DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=gmail.example; s=s1; h=" +
+	sig := "DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=" + f.domain + "; s=" + f.selector + "; h=" +
 		strings.Join(keys, ":") + "; bh=" + base64.StdEncoding.EncodeToString(bh[:]) + "; b="
 	hashed.WriteString(relaxed(sig))
 	sum := sha256.Sum256([]byte(hashed.String()))
@@ -346,10 +347,10 @@ func TestAnICloudSignaturePassesAndAnAddedCcIsRefused(t *testing.T) {
 	}
 }
 
-// Outlook.com and Microsoft 365 never sign To. Their replies are refused by
+// A provider other than Microsoft that does not sign To is refused by
 // default with a bounce that names the setting, and accepted when
 // ALIASZERO_ALLOW_UNSIGNED_TO is on.
-func TestAnOutlookSignatureNeedsTheUnsignedToSetting(t *testing.T) {
+func TestANonMicrosoftSignatureWithoutToNeedsTheUnsignedToSetting(t *testing.T) {
 	f := newFixture(t)
 	token := f.forward(t)
 	_, err := f.reply(t, token, signNoTime(t, f, ownerReply(token), outlookKeys))

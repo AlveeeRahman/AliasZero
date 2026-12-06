@@ -201,8 +201,10 @@ func TestLeakPolicyBlockAndSignedParts(t *testing.T) {
 	token = g.forward(t)
 	signed := strings.Replace(ownerReply(token), `multipart/alternative; boundary="b1"`, `multipart/signed; protocol="application/pkcs7-signature"; micalg=sha-256; boundary="b1"`, 1)
 	signed = strings.Replace(signed, "Yes, it runs on ESP32-S3.", "Yes. Owner <owner@gmail.example>", 1)
+	// A signed reply is unwrapped first, so the block policy sees its text.
+	g.relay.cfg.LeakPolicy = LeakBlock
 	_, err = g.reply(t, token, g.sign(t, signed))
-	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "signed") {
+	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "private address") {
 		t.Fatalf("signed part: %v", err)
 	}
 }

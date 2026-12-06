@@ -488,6 +488,96 @@ func (s *scrubber) part(h textproto.MIMEHeader, body []byte, depth int) ([]byte,
 	return body, nil
 }
 
+// unwrapSigned turns a multipart/signed part (RFC 1847), PGP/MIME or S/MIME,
+// into the part it signs, with the outer header's other fields kept. The
+// signature can't survive the rewriting, and it names the owner: a PGP
+// signature carries the key's ID, which a key server ties to the address,
+// and an S/MIME one the certificate with the address in it. So the
+// customer gets the reply unsigned. ok is false for anything else.
+func unwrapSigned(h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader, []byte, bool) {
+	mt, params, err := mime.ParseMediaType(h.Get("Content-Type"))
+	if err != nil || mt != "multipart/signed" || params["boundary"] == "" {
+		return h, body, false
+	}
+	p, err := multipart.NewReader(bytes.NewReader(body), params["boundary"]).NextRawPart()
+	if err != nil {
+		return h, body, false
+	}
+	raw, err := io.ReadAll(p)
+	if err != nil {
+		return h, body, false
+	}
+	out := make(textproto.MIMEHeader, len(h))
+	for k, v := range h {
+		if !strings.HasPrefix(strings.ToLower(k), "content-") {
+			out[k] = v
+		}
+	}
+	for k, v := range p.Header {
+		if strings.HasPrefix(strings.ToLower(k), "content-") {
+			out[k] = v
+		}
+	}
+	if out.Get("Content-Type") == "" {
+		out.Set("Content-Type", "text/plain; charset=us-ascii")
+	}
+	return out, raw, true
+}
+
+// keyOrSignature reports whether a part is an attached OpenPGP public key or
+// a detached OpenPGP signature. Proton Mail's "Attach public key" adds the
+// first, and both name the owner, so the part is left out of the reply.
+func keyOrSignature(h textproto.MIMEHeader, body []byte) bool {
+	mt, _, _ := mime.ParseMediaType(h.Get("Content-Type"))
+	if mt == "application/pgp-keys" || mt == "application/pgp-signature" {
+		return true
+	}
+	if _, k := kind(h); k == "other" {
+		dec, ok := decode(h.Get("Content-Transfer-Encoding"), body)
+		return ok && bytes.Contains(dec, []byte("-----BEGIN PGP PUBLIC KEY BLOCK-----"))
+	}
+	return false
+}
+
+// stripClearsign turns an inline OpenPGP signed text (RFC 4880 section 7)
+// back into the plain text: the armor header and Hash lines go, dash-escaped
+// lines lose their "- ", and the signature block goes. ok is false when the
+// text has no complete signed block.
+func stripClearsign(text []byte) ([]byte, bool) {
+	const begin, sigBegin, sigEnd = "-----BEGIN PGP SIGNED MESSAGE-----", "-----BEGIN PGP SIGNATURE-----", "-----END PGP SIGNATURE-----"
+	i := bytes.Index(text, []byte(begin))
+	if i < 0 || (i > 0 && text[i-1] != '\n') {
+		return text, false
+	}
+	j := bytes.Index(text[i:], []byte(sigBegin))
+	if j < 0 {
+		return text, false
+	}
+	j += i
+	k := bytes.Index(text[j:], []byte(sigEnd))
+	if k < 0 {
+		return text, false
+	}
+	k += j + len(sigEnd)
+	signed := text[i+len(begin) : j]
+	// Armor headers (Hash: ...) end at the first empty line.
+	if e := bytes.Index(signed, []byte("\n\n")); e >= 0 {
+		signed = signed[e+2:]
+	} else if e := bytes.Index(signed, []byte("\r\n\r\n")); e >= 0 {
+		signed = signed[e+4:]
+	}
+	lines := bytes.SplitAfter(signed, []byte("\n"))
+	var out bytes.Buffer
+	out.Write(text[:i])
+	for _, l := range lines {
+		out.Write(bytes.TrimPrefix(l, []byte("- ")))
+	}
+	rest := text[k:]
+	rest = bytes.TrimPrefix(bytes.TrimPrefix(rest, []byte("\r")), []byte("\n"))
+	out.Write(rest)
+	return out.Bytes(), true
+}
+
 // certLeak reports whether the signature part of a multipart/signed body is
 // an S/MIME signature whose certificate names an owner address.
 func (s *scrubber) certLeak(body []byte, boundary string) bool {
@@ -517,7 +607,8 @@ func (s *scrubber) leaf(params map[string]string, cte string, body []byte) ([]by
 	}
 	flowed := strings.EqualFold(params["format"], "flowed")
 	delsp := strings.EqualFold(params["delsp"], "yes")
-	if !s.has(text) && !(flowed && s.has(unflow(text, delsp))) {
+	text, unsigned := stripClearsign(text)
+	if !unsigned && !s.has(text) && !(flowed && s.has(unflow(text, delsp))) {
 		return body, nil
 	}
 	out := text
@@ -616,11 +707,18 @@ func (s *scrubber) multipart(body []byte, boundary string, depth int) ([]byte, e
 		if err != nil {
 			return nil, errUnreadable
 		}
-		out, err := s.part(p.Header, raw, depth+1)
+		h := p.Header
+		if uh, ub, ok := unwrapSigned(h, raw); ok {
+			h, raw, changed = uh, ub, true
+		}
+		if keyOrSignature(h, raw) {
+			changed = true
+			continue
+		}
+		out, err := s.part(h, raw, depth+1)
 		if err != nil {
 			return nil, err
 		}
-		h := p.Header
 		if !bytes.Equal(out, raw) {
 			changed = true
 		}
