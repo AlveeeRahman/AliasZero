@@ -63,6 +63,8 @@ Hidden copies of your address and name are caught in more places, and a reply th
 - A start address no longer tells a stranger whether a guessed address is yours. The sender is checked first, and a stranger and a failed signature get the same bounce, "this address only accepts replies from the mailbox owner".
 - Log lines now mask addresses with a Unicode or quoted local part and Unicode domains too.
 
+The 1.6.0 downloads were rebuilt from the tagged commit with the same build settings as `.goreleaser.yaml`. They carry `SHA256SUMS` but no signed build provenance.
+
 Tested end to end with Proton Mail and iCloud Mail on 6 December 2026: a customer wrote from iCloud Mail to `support@`, the mail reached the owner's Proton Mail inbox with a `reply+` address, and the owner's reply went back to the customer from `support@` in the same thread.
 
 ## 1.5.0 (2026-12-02)
