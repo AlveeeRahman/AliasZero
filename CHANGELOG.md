@@ -2,7 +2,27 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
-## Unreleased
+## 1.6.0 (2026-12-06)
+
+Your own mailbox address can no longer reach a customer by way of the support address.
+
+- A forward's From is now the conversation's `reply+` address, the same as its Reply-To. Some mail apps answer to From rather than Reply-To, so plain Reply now goes back through AliasZero in either case. The forward still shows the customer's name and address in the display name.
+- Start addresses. Write to `reply+new.jane=customer.example@example.com` from your own mailbox and AliasZero sends your message to `jane@customer.example` from the support address, with the same owner checks as a reply (your mailbox, DKIM, date window, daily cap). Use it to write first, or to move someone who mailed your own address over to the support address. Their answer comes back with a `reply+` address. The Go, TypeScript and Python clients have a `StartAddress` helper.
+- New [docs/REPLY-ROUTING.md](docs/REPLY-ROUTING.md) on both routes, the 4 December leak on the live install and how to check routing, and [AGENTS.md](AGENTS.md) with the rules for AI agents.
+- The Email Worker no longer forwards raw mail around the relay by default. When the server can't take a message, the Worker tells the sender's server to retry later, so nothing arrives in your inbox without a `reply+` address. `ALIASZERO_FALLBACK=retry` is the new default, and the old setting `forward` now means retry too. The old raw forward is still there as `forward-unsafe`, for those who would rather get the mail late than have it held.
+
+Hidden copies of your address and your name are now rewritten too.
+
+- Your name in quote lines ("On Monday, Your Name <...> wrote:", "Your Name wrote:", Outlook's "From: Your Name") becomes the support name, as the address beside it already did. AliasZero takes the name from your reply's own From, Sender and Reply-To. The new setting `ALIASZERO_OWNER_NAMES` adds other names your mail apps use. A name you type yourself outside a quote line goes out as written.
+- Your address and name are rewritten inside attached contact cards (vCard), calendar replies and invites (`.ics`), attached emails (`message/rfc822` and `.eml` files), base64 and quoted-printable parts, folded lines, and attachment file names. Calendar and vCard lines are folded again at 75 octets.
+- Signed replies (PGP/MIME and S/MIME) are no longer refused just because they quote the conversation's `reply+` address. A signed reply is refused only when its signed text, or a signed base64 part, names your private address or puts your name in a quote line, and the bounce says so. An S/MIME signature whose certificate names your private address is refused with its own message, so you know to send that reply unsigned.
+- The TypeScript and Python clients and the Email Worker now send sender addresses with letters outside plain ASCII, such as `jöse@exämple.com` or `李@例え.jp`. Before, the first kind failed the signature check and the second could not be sent at all. The server already accepted both.
+- A failed send to your mailbox is retried properly. Before, the retry was taken for a duplicate and the mail was dropped.
+- Slow uploads can no longer use up the server's memory budget for unchecked posts, and a post that arrives too slowly is asked to retry (503) instead of refused.
+- From and Reply-To must be plain addresses before they reach the mail envelope. Thread lookup reads at most 100 message ids from References.
+- With `ALIASZERO_FALLBACK=forward-unsafe`, owner replies and unlisted addresses wait at the sender instead of bouncing. With `off`, the bounce text no longer promises a retry.
+- The TypeScript and Python clients accept the `duplicate` status. The installer finds Go under sudo, explains an old Go, and prints the full Worker steps.
+- The README explains how to reply from Gmail, iCloud (Apple Mail) or Outlook as well, by adding each mailbox to `ALIASZERO_OWNERS`. The Go client README installs `@v1.6.0`.
 
 A captured mail of yours can no longer be sent on as support, and no customer mail is lost to a limit or a retry.
 
@@ -38,27 +58,6 @@ Hidden copies of your address and name are caught in more places, and a reply th
 - A signed reply (PGP/MIME, inline PGP or S/MIME with a separate signature) now goes out unsigned, with the signature, its certificate and any attached public key left out, so Proton Mail replies with signing or "Attach public key" on go through. The signature and key named your address. An opaque S/MIME message is still refused when it names your private address.
 - A start address no longer tells a stranger whether a guessed address is yours. The sender is checked first, and a stranger and a failed signature get the same bounce, "this address only accepts replies from the mailbox owner".
 - Log lines now mask addresses with a Unicode or quoted local part and Unicode domains too.
-
-## 1.6.0 (2026-12-05)
-
-Your own mailbox address can no longer reach a customer by way of the support address.
-
-- A forward's From is now the conversation's `reply+` address, the same as its Reply-To. Some mail apps answer to From rather than Reply-To, so plain Reply now goes back through AliasZero in either case. The forward still shows the customer's name and address in the display name.
-- Start addresses. Write to `reply+new.jane=customer.example@example.com` from your own mailbox and AliasZero sends your message to `jane@customer.example` from the support address, with the same owner checks as a reply (your mailbox, DKIM, date window, daily cap). Use it to write first, or to move someone who mailed your own address over to the support address. Their answer comes back with a `reply+` address. The Go, TypeScript and Python clients have a `StartAddress` helper.
-- New [docs/REPLY-ROUTING.md](docs/REPLY-ROUTING.md) on both routes, the 4 December leak on the live install and how to check routing, and [AGENTS.md](AGENTS.md) with the rules for AI agents.
-- The Email Worker no longer forwards raw mail around the relay by default. When the server can't take a message, the Worker tells the sender's server to retry later, so nothing arrives in your inbox without a `reply+` address. `ALIASZERO_FALLBACK=retry` is the new default, and the old setting `forward` now means retry too. The old raw forward is still there as `forward-unsafe`, for those who would rather get the mail late than have it held.
-
-Hidden copies of your address and your name are now rewritten too.
-
-- Your name in quote lines ("On Monday, Your Name <...> wrote:", "Your Name wrote:", Outlook's "From: Your Name") becomes the support name, as the address beside it already did. AliasZero takes the name from your reply's own From, Sender and Reply-To. The new setting `ALIASZERO_OWNER_NAMES` adds other names your mail apps use. A name you type yourself outside a quote line goes out as written.
-- Your address and name are rewritten inside attached contact cards (vCard), calendar replies and invites (`.ics`), attached emails (`message/rfc822` and `.eml` files), base64 and quoted-printable parts, folded lines, and attachment file names. Calendar and vCard lines are folded again at 75 octets.
-- Signed replies (PGP/MIME and S/MIME) are no longer refused just because they quote the conversation's `reply+` address. A signed reply is refused only when its signed text, or a signed base64 part, names your private address or puts your name in a quote line, and the bounce says so. An S/MIME signature whose certificate names your private address is refused with its own message, so you know to send that reply unsigned.
-- The TypeScript and Python clients and the Email Worker now send sender addresses with letters outside plain ASCII, such as `jöse@exämple.com` or `李@例え.jp`. Before, the first kind failed the signature check and the second could not be sent at all. The server already accepted both.
-- A failed send to your mailbox is retried properly. Before, the retry was taken for a duplicate and the mail was dropped.
-- Slow uploads can no longer use up the server's memory budget for unchecked posts, and a post that arrives too slowly is asked to retry (503) instead of refused.
-- From and Reply-To must be plain addresses before they reach the mail envelope. Thread lookup reads at most 100 message ids from References.
-- With `ALIASZERO_FALLBACK=forward-unsafe`, owner replies and unlisted addresses wait at the sender instead of bouncing. With `off`, the bounce text no longer promises a retry.
-- The TypeScript and Python clients accept the `duplicate` status. The installer finds Go under sudo, explains an old Go, and prints the full Worker steps.
 
 ## 1.5.0 (2026-12-02)
 
