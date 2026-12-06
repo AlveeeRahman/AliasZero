@@ -62,7 +62,7 @@ The Worker calls your own zone, and Cloudflare can apply that zone's rules to th
 
 ## 4. Deploy the Email Worker
 
-In the Cloudflare dashboard, Workers and Pages, create a Worker named `aliaszero-inbound` and paste `workers/inbound/worker.js`. Or copy `workers/inbound/wrangler.toml.example` to `wrangler.toml` and run `npx wrangler deploy`.
+In the Cloudflare dashboard, Workers and Pages, create a Worker named `aliaszero-inbound` and paste `workers/inbound/worker.js`. Or copy `workers/inbound/wrangler.toml.example` to `wrangler.toml` and run `npx wrangler@4.171.0 deploy`.
 
 Set these variables on the Worker:
 

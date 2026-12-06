@@ -1,0 +1,308 @@
+{
+ "commit": "0c1937778f2abd24ba11703785744fa36fe6c38f",
+ "uncommitted_changes": false,
+ "os": "Ubuntu 22.04.5 LTS",
+ "arch": "x86_64",
+ "toolchains": {
+  "go": "go1.26.0",
+  "node": "v22.23.5",
+  "npm": "10.9.9",
+  "python": "3.10.12"
+ },
+ "apt_packages": [
+  "ca-certificates=20261130ubuntu0.22.04.1",
+  "curl=7.81.0-1ubuntu1.30",
+  "git=1:2.34.1-1ubuntu1.20",
+  "python3-venv=3.10.6-1~22.04.1",
+  "python3.10=3.10.12-1~22.04.18"
+ ],
+ "ci_exit": 0,
+ "steps": [
+  {
+   "result": "PASS",
+   "step": "[repo] node version meets the JavaScript test floor"
+  },
+  {
+   "result": "PASS",
+   "step": "[repo] gitleaks over the git history"
+  },
+  {
+   "result": "PASS",
+   "step": "[repo] install scripts parse"
+  },
+  {
+   "result": "PASS",
+   "step": "[go] gofmt"
+  },
+  {
+   "result": "PASS",
+   "step": "[go] go vet"
+  },
+  {
+   "result": "PASS",
+   "step": "[go] go test (tests: 141 passed, 0 failed)"
+  },
+  {
+   "result": "PASS",
+   "step": "[go] go build aliaszero"
+  },
+  {
+   "result": "PASS",
+   "step": "[go] go build devserver"
+  },
+  {
+   "result": "PASS",
+   "step": "[worker] node --test (tests: 13 passed, 0 failed)"
+  },
+  {
+   "result": "PASS",
+   "step": "[go] start dev server on http://127.0.0.1:8199"
+  },
+  {
+   "result": "PASS",
+   "step": "[go-client] go vet"
+  },
+  {
+   "result": "PASS",
+   "step": "[go-client] go test (+ dev server) (tests: 12 passed, 0 failed)"
+  },
+  {
+   "result": "PASS",
+   "step": "[go-client] go build example"
+  },
+  {
+   "result": "PASS",
+   "step": "[js] npm ci"
+  },
+  {
+   "result": "PASS",
+   "step": "[js] typecheck"
+  },
+  {
+   "result": "PASS",
+   "step": "[js] build"
+  },
+  {
+   "result": "PASS",
+   "step": "[js] tests (node + jsdom + dev server)"
+  },
+  {
+   "result": "PASS",
+   "step": "[node-example] npm ci"
+  },
+  {
+   "result": "PASS",
+   "step": "[node-example] tests (node:http + Express + dev server) (tests: 10 passed, 0 failed)"
+  },
+  {
+   "result": "PASS",
+   "step": "[react] npm ci"
+  },
+  {
+   "result": "PASS",
+   "step": "[react] tests (jsdom)"
+  },
+  {
+   "result": "PASS",
+   "step": "[react] typecheck + vite build"
+  },
+  {
+   "result": "PASS",
+   "step": "[react] astryx doctor (source and build)"
+  },
+  {
+   "result": "PASS",
+   "step": "[react] licence texts ship in the build"
+  },
+  {
+   "result": "PASS",
+   "step": "[react] no secret in browser bundle"
+  },
+  {
+   "result": "PASS",
+   "step": "[python] clean venv + install"
+  },
+  {
+   "result": "PASS",
+   "step": "[python] pytest clients/python (tests: 39 passed, 0 failed)"
+  },
+  {
+   "result": "PASS",
+   "step": "[django-example] clean venv + requirements.txt"
+  },
+  {
+   "result": "PASS",
+   "step": "[django-example] manage.py check"
+  },
+  {
+   "result": "PASS",
+   "step": "[django-example] pytest examples/django_site (tests: 5 passed, 0 failed)"
+  },
+  {
+   "result": "PASS",
+   "step": "[openapi] validate api/openapi.yaml"
+  }
+ ],
+ "steps_passed": 31,
+ "steps_total": 31,
+ "dependency_layers": {
+  "relay (Go)": {
+   "claimed": 4,
+   "working": 4,
+   "runtime": 43,
+   "delta": 0,
+   "rho": 10.75,
+   "claimed_set": [
+    "github.com/ProtonMail/go-crypto",
+    "github.com/ProtonMail/gopenpgp/v3",
+    "github.com/emersion/go-msgauth",
+    "modernc.org/sqlite"
+   ],
+   "missing_set": []
+  },
+  "Go client": {
+   "claimed": 0,
+   "working": 0,
+   "runtime": 0,
+   "delta": 0,
+   "rho": null,
+   "claimed_set": [],
+   "missing_set": []
+  },
+  "Email Worker": {
+   "claimed": 0,
+   "working": 0,
+   "runtime": 0,
+   "delta": 0,
+   "rho": null,
+   "claimed_set": [],
+   "missing_set": []
+  },
+  "JS client": {
+   "claimed": 4,
+   "working": 4,
+   "runtime": 69,
+   "delta": 0,
+   "rho": 17.25,
+   "claimed_set": [
+    "@types/node",
+    "jsdom",
+    "typescript",
+    "vitest"
+   ],
+   "missing_set": [],
+   "runtime_without_dev": 0
+  },
+  "Node example": {
+   "claimed": 2,
+   "working": 2,
+   "runtime": 65,
+   "delta": 0,
+   "rho": 32.5,
+   "claimed_set": [
+    "@aliaszero/client",
+    "express"
+   ],
+   "missing_set": [],
+   "runtime_without_dev": 65
+  },
+  "React example": {
+   "claimed": 17,
+   "working": 17,
+   "runtime": 230,
+   "delta": 0,
+   "rho": 13.53,
+   "claimed_set": [
+    "@aliaszero/client",
+    "@astryxdesign/cli",
+    "@astryxdesign/core",
+    "@astryxdesign/theme-neutral",
+    "@heroicons/react",
+    "@stylexjs/stylex",
+    "@testing-library/react",
+    "@types/react",
+    "@types/react-dom",
+    "@typescript/typescript6",
+    "@vitejs/plugin-react",
+    "jsdom",
+    "react",
+    "react-dom",
+    "typescript",
+    "vite",
+    "vitest"
+   ],
+   "missing_set": [],
+   "runtime_without_dev": 13
+  },
+  "Python client": {
+   "claimed": 3,
+   "working": 3,
+   "runtime": 30,
+   "delta": 0,
+   "rho": 10.0,
+   "claimed_set": [
+    "Django",
+    "openapi-spec-validator",
+    "pytest"
+   ],
+   "missing_set": [],
+   "runtime_set": [
+    "annotated-types==0.8.0",
+    "asgiref==3.12.1",
+    "attrs==26.1.0",
+    "Django==5.2.20",
+    "exceptiongroup==1.3.2",
+    "iniconfig==2.3.1",
+    "jsonschema==4.26.0",
+    "jsonschema-path==0.5.0",
+    "jsonschema-specifications==2025.9.1",
+    "lazy-object-proxy==1.12.0",
+    "openapi-schema-validator==0.9.0",
+    "openapi-spec-validator==0.9.0",
+    "packaging==26.4",
+    "pathable==0.6.0",
+    "pluggy==1.7.0",
+    "pydantic==2.14.4",
+    "pydantic_core==2.50.5",
+    "pydantic-settings==2.15.0",
+    "Pygments==2.21.0",
+    "pytest==9.2.0",
+    "python-dotenv==1.2.4",
+    "PyYAML==6.0.4",
+    "referencing==0.37.0",
+    "rfc3339-validator==0.1.4",
+    "rpds-py==0.30.0",
+    "six==1.17.0",
+    "sqlparse==0.6.1",
+    "tomli==2.5.0",
+    "typing_extensions==4.16.0",
+    "typing-inspection==0.4.5"
+   ]
+  },
+  "Django example": {
+   "claimed": 2,
+   "working": 2,
+   "runtime": 11,
+   "delta": 0,
+   "rho": 5.5,
+   "claimed_set": [
+    "aliaszero",
+    "pytest"
+   ],
+   "missing_set": [],
+   "runtime_set": [
+    "asgiref==3.12.1",
+    "Django==5.2.20",
+    "exceptiongroup==1.3.2",
+    "iniconfig==2.3.1",
+    "packaging==26.4",
+    "pluggy==1.7.0",
+    "Pygments==2.21.0",
+    "pytest==9.2.0",
+    "sqlparse==0.6.1",
+    "tomli==2.5.0",
+    "typing_extensions==4.16.0"
+   ]
+  }
+ }
+}

@@ -9,7 +9,10 @@ What follows Astryx's own rules, checked by `npx astryx doctor --built .` in loc
 - A field with an error is marked `aria-invalid` and points at its error text, and Astryx reads field errors out through a live region.
 - The success and error banners appear after a click, so the page also says them through Astryx's `useAnnounce` live region (WCAG 4.1.3 Status Messages).
 
+Needs Node 22.22.2 or newer (the version in `.nvmrc` at the repository root): jsdom 31 and the Astryx command line tool both refuse older Node. The page posts through `@aliaszero/client/browser`, which is linked by path, so build the client first.
+
 ```
+(cd ../../clients/js && npm ci && npm run build)
 npm ci
 npm test
 npm run build

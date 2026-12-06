@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77.0.3"]  # the SPDX "license" string needs it: 69.0.0, 76.1.0 and 77.0.0 fail to build, 77.0.1 and 77.0.3 build
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -13,7 +13,7 @@ dependencies = []
 
 [project.optional-dependencies]
 django = ["Django>=4.2"]
-test = ["pytest>=8", "Django>=4.2"]
+test = ["pytest>=8", "Django>=4.2", "openapi-spec-validator>=0.9"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

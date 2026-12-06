@@ -9,12 +9,16 @@ Thanks for helping. AliasZero carries other people's mail, so changes are judged
 
 ## Building and checking
 
-You need Go (the version in `go.mod` or newer), Node 20.3 or newer and Python 3.10 or newer.
+You need Go (the version in `go.mod` or newer), Node 22.22.2 or newer (`.nvmrc` has the tested version) and Python 3.10 or newer. The JavaScript test tools need that Node, even though the built JavaScript client runs on Node 20.3.
 
 ```
 go build ./cmd/aliaszero
 scripts/ci.sh
 ```
+
+To check on a clean machine with exactly the tested versions (Ubuntu 22.04 pinned by digest, Go 1.26.0, Node 22.23.5, Python 3.10), run `scripts/reproduce_clean_env.sh`. It needs Docker, builds `repro/Dockerfile`, runs `scripts/ci.sh` inside it and writes `provenance/clean_env_run.json`. [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md) explains what it measures.
+
+Python versions are pinned in `clients/python/requirements-dev.lock`. After you change a Python dependency, run `scripts/reproduce_clean_env.sh --refresh-lock`.
 
 `scripts/ci.sh` runs everything: gofmt, go vet, the Go tests, the Worker tests, the JavaScript and Python clients, the examples, the Astryx doctor, the OpenAPI check and a gitleaks scan of the whole git history. The `ci` workflow runs the same script on every pull request, and CodeQL and the OpenSSF Scorecard run alongside it. Run it yourself before you open a pull request. It never talks to Cloudflare, an SMTP provider or a real mailbox.
 

@@ -502,9 +502,10 @@ docs/                     setup, deploy checklist, reply routing, encryption, se
 AGENTS.md                 rules for AI agents that send mail or change the code
 logo/                     the logo, mark and social preview
 scripts/ci.sh             every check, in one script
+repro/, provenance/       the pinned clean machine and the record of its last run
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, check and send changes.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, check and send changes. [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md) shows how every component builds and passes its tests on a clean machine, with the measured numbers.
 
 ## Credits and licence
 

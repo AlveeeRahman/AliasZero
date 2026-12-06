@@ -6,7 +6,10 @@
 #   CI_KEEP_GOING=0 ...      stop at the first failing step
 #
 # Needs: Go (go.mod's version, fetched with GOTOOLCHAIN=auto if older),
-# Node 20.3 or newer with npm (AbortSignal.any arrived in 20.3), Python 3.10 or newer, curl.
+# Node 22.22.2 or newer with npm (.nvmrc has the tested version; the test tools
+# jsdom 31 and vitest 5 and the Astryx CLI refuse older Node, while the built JS
+# client still runs on Node 20.3), Python 3.10 or newer, curl.
+# repro/Dockerfile builds a clean machine with exactly the tested versions.
 # Nothing here talks to Resend, Cloudflare or the VM. The end to end tests
 # use cmd/aliaszero-devserver on 127.0.0.1 with a fake mail sender.
 
@@ -129,6 +132,20 @@ echo "AliasZero local CI, $(date -u)"
 echo "commit: $(git rev-parse --short HEAD 2>/dev/null) on $(git branch --show-current 2>/dev/null)"
 echo "go: $(go version 2>&1)  node: $(node --version)  npm: $(npm --version)  python: $(python3 --version 2>&1)"
 
+# Fail fast on a Node the JavaScript test tools cannot run on, instead of letting
+# vitest crash half way through with an unrelated looking error.
+node_ok() {
+  node -e '
+    const [a, b, c] = process.versions.node.split(".").map(Number);
+    const at = (x, y, z) => a > x || (a === x && (b > y || (b === y && c >= z)));
+    const ok = (a === 22 && at(22, 22, 2)) || (a === 24 && at(24, 15, 0)) || a >= 26;
+    if (!ok) { console.error(`Node ${process.versions.node} is too old for the JavaScript tests: use 22.22.2+, 24.15+ or 26+ (.nvmrc has the tested version)`); process.exit(1); }
+    console.log(`Node ${process.versions.node} meets the 22.22.2 floor`);'
+}
+
+# ---- Toolchain
+step repo "node version meets the JavaScript test floor" node_ok
+
 # ---- Secrets and install scripts
 step repo "gitleaks over the git history" secret_scan
 step repo "install scripts parse" bash -c 'for f; do bash -n "$f" || exit 1; done; echo "$# scripts parse"' _ deploy/install.sh
@@ -171,12 +188,19 @@ step react "astryx doctor (source and build)" in_dir examples/react-astryx npx -
 step react "licence texts ship in the build" licences_in_bundle
 step react "no secret in browser bundle" no_secret_in_bundle
 
-# ---- Python client, Django app and Django example, in a clean venv
+# ---- Python client, Django app and Django example, each in its own clean venv.
+# Every install is pinned by clients/python/requirements-dev.lock. PIP_CONSTRAINT
+# also reaches pip's isolated build of the package, so setuptools is pinned too.
 VENV="$WORK/venv"
-step python "clean venv + install" bash -c "python3 -m venv '$VENV' && '$VENV/bin/pip' install -q --upgrade pip && '$VENV/bin/pip' install -q -e 'clients/python[django,test]' openapi-spec-validator && '$VENV/bin/pip' list --format=freeze | grep -iE '^(aliaszero|django|pytest|openapi-spec-validator)=='"
+DJVENV="$WORK/django-venv"
+export PIP_CONSTRAINT="$ROOT/clients/python/requirements-dev.lock"
+step python "clean venv + install" bash -c "python3 -m venv '$VENV' && '$VENV/bin/pip' install -q --upgrade pip && '$VENV/bin/pip' install -q -e 'clients/python[django,test]' && '$VENV/bin/pip' check && '$VENV/bin/pip' list --format=freeze | grep -iE '^(pip|aliaszero|django|pytest|openapi-spec-validator)=='"
 step python "pytest clients/python" in_dir clients/python "$VENV/bin/python" -m pytest -q -p no:cacheprovider
-step django-example "manage.py check" in_dir examples/django_site "$VENV/bin/python" manage.py check
-step django-example "pytest examples/django_site" in_dir examples/django_site "$VENV/bin/python" -m pytest -q -p no:cacheprovider
+# The Django example installs from its own requirements.txt, the way its README says,
+# so a package missing from that file fails here.
+step django-example "clean venv + requirements.txt" in_dir examples/django_site bash -c "python3 -m venv '$DJVENV' && '$DJVENV/bin/pip' install -q --upgrade pip && '$DJVENV/bin/pip' install -q -r requirements.txt && '$DJVENV/bin/pip' check"
+step django-example "manage.py check" in_dir examples/django_site "$DJVENV/bin/python" manage.py check
+step django-example "pytest examples/django_site" in_dir examples/django_site "$DJVENV/bin/python" -m pytest -q -p no:cacheprovider
 step openapi "validate api/openapi.yaml" "$VENV/bin/python" -c "
 from openapi_spec_validator import validate
 from openapi_spec_validator.readers import read_from_filename

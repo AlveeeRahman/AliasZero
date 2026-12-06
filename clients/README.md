@@ -32,7 +32,14 @@ Or call `client.SubmitContact(ctx, aliaszero.Contact{...}, aliaszero.SubmitOptio
 
 ## JavaScript and TypeScript
 
-`clients/js` is `@aliaszero/client`, for Node 20.3 or newer, Bun, Deno and edge runtimes. It is not on npm. Install it by path: `npm install ../path/to/AliasZero/clients/js`, after `npm run build` there.
+`clients/js` is `@aliaszero/client`, for Node 20.3 or newer, Bun, Deno and edge runtimes. It is not on npm. Build it once, then install it by path:
+
+```
+cd AliasZero/clients/js && npm ci && npm run build
+cd your-app && npm install ../path/to/AliasZero/clients/js
+```
+
+Building and testing the client need Node 22.22.2 or newer, because its test tools (jsdom 31, vitest 5) do. The built client runs on Node 20.3 or newer.
 
 A Next.js route handler, `app/api/contact/route.ts`:
 
@@ -66,7 +73,13 @@ else showErrors(result.errors ?? { form: result.error });
 
 ## Python and Django
 
-`clients/python` is the `aliaszero` package, standard library only, for Python 3.10 or newer. Install it by path: `pip install "./clients/python[django]"`.
+`clients/python` is the `aliaszero` package, standard library only, for Python 3.10 or newer. Install it by path: `pip install "./clients/python[django]"`. To run its tests with the same versions CI uses:
+
+```
+python3 -m venv .venv
+.venv/bin/pip install -c clients/python/requirements-dev.lock -e "clients/python[django,test]"
+cd clients/python && ../../.venv/bin/python -m pytest -q
+```
 
 ```python
 import os
