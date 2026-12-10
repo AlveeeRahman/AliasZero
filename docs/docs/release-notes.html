@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="./" data-theme="auto">
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<title>Release notes | AliasZero documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "auto";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "auto";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+<link href="_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/astryx.css?v=dc53137b" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
+<link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+
+    <script src="_static/documentation_options.js?v=dd7c8171"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'release-notes';</script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script defer="defer" src="_static/glow.js?v=36f4f1e7"></script>
+    <link rel="canonical" href="https://alveeerahman.github.io/AliasZero/docs/release-notes.html" />
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="prev" title="Encryption" href="encryption.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+  
+    
+    <script src="_static/searchtools.js"></script>
+    <script src="_static/language_data.js"></script>
+    <script src="searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="auto">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="_static/aliaszero-mark-light.svg" class="logo__image only-light" alt="AliasZero documentation, home"/>
+    <img src="_static/aliaszero-mark-dark.svg" class="logo__image only-dark pst-js-only" alt="AliasZero documentation, home"/>
+  
+  
+    <p class="title logo__title">AliasZero</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+            <li class="nav-item dropdown">
+                <button class="btn dropdown-toggle nav-item" type="button"
+                data-bs-toggle="dropdown" aria-expanded="false"
+                aria-controls="pst-nav-more-links">
+                    More
+                </button>
+                <ul id="pst-nav-more-links" class="dropdown-menu">
+                    
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class=" current active">
+  <a class="nav-link dropdown-item nav-internal" href="#" aria-current="page">
+    Release notes
+  </a>
+</li>
+
+                </ul>
+            </li>
+            
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Release notes
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item"><nav class="bd-docs-nav bd-links" aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">AliasZero</p>
+  <div class="bd-toc-item navbar-nav">
+    <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
+<li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Release notes</a></li>
+</ul>
+
+  </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Release notes</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section class="tex2jax_ignore mathjax_ignore" id="release-notes">
+<h1>Release notes<a class="headerlink" href="#release-notes" title="Link to this heading">#</a></h1>
+<p>These are the changes that matter to someone running AliasZero, newest first. Every release is built from <code class="docutils literal notranslate"><span class="pre">main</span></code>. The tagged ones are on the <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/releases">releases page</a>.</p>
+<section id="planned-for-2-0">
+<span id="planned-for-20"></span><h2>Planned for 2.0<a class="headerlink" href="#planned-for-2-0" title="Link to this heading">#</a></h2>
+<p>Encrypted replies through the alias are in progress. Until then, an encrypted reply passes through unchanged and can’t be cleaned. An opaque S/MIME reply that names your private address is refused. See <a class="reference internal" href="encryption.html"><span class="std std-doc">Encryption</span></a>.</p>
+</section>
+<section id="id1">
+<span id="170"></span><h2>1.7.0<a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
+<p>Dated 2026-12-10 in the changelog. A copied Outlook mail can no longer start a conversation with someone you never wrote to.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>1.7.0 has no git tag and no download yet. The newest tag is <code class="docutils literal notranslate"><span class="pre">v1.6.0</span></code>. To run 1.7.0, install from <code class="docutils literal notranslate"><span class="pre">main</span></code> as <a class="reference internal" href="setup.html"><span class="std std-doc">Set up</span></a> shows. A build from <code class="docutils literal notranslate"><span class="pre">main</span></code> prints a version like <code class="docutils literal notranslate"><span class="pre">1.6.0-12-gabc1234</span></code>, because the installer names the build after the last tag. The changelog and the Go client README speak of 1.7.0 downloads and <code class="docutils literal notranslate"><span class="pre">&#64;v1.7.0</span></code>. Those don’t exist until the tag is made, so install the Go client with <code class="docutils literal notranslate"><span class="pre">&#64;main</span></code> for now.</p>
+</div>
+<section id="outlook-start-mail-waits-for-you">
+<h3>Outlook start mail waits for you<a class="headerlink" href="#outlook-start-mail-waits-for-you" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>Outlook.com and Microsoft 365 sign From, Date, Subject and Message-ID, but never To. In 1.6.0, anyone holding a recent Outlook mail of yours could change its To to a start address of their choice. AliasZero then sent it from the support address.</p></li>
+<li><p>Now such a mail is held, and you get a note. The note names the person and the subject. It also shows the first lines when the mail has a plain text part in UTF-8 or ASCII.</p></li>
+<li><p>When you reply to the note, your mail goes out as you wrote it.</p></li>
+<li><p>The note’s address is <code class="docutils literal notranslate"><span class="pre">reply+ok.&lt;code&gt;&#64;</span></code>. The code holds 128 random bits. It works once, for 24 hours, and only from the mailbox that wrote the held mail. An out-of-office reply doesn’t count.</p></li>
+<li><p>One Outlook mail can be held for one start address only. At most 20 notes go out a day, set by <code class="docutils literal notranslate"><span class="pre">ALIASZERO_CONFIRM_DAILY_LIMIT</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_OUTLOOK_START=refuse</span></code> refuses such mail instead of holding it.</p></li>
+<li><p>Start mail from Gmail, Proton, iCloud and Apple Mail goes out at once, as before. So do replies from every provider.</p></li>
+</ul>
+</section>
+<section id="a-mail-goes-out-once">
+<h3>A mail goes out once<a class="headerlink" href="#a-mail-goes-out-once" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>One owner mail delivered to two <code class="docutils literal notranslate"><span class="pre">reply+</span></code> addresses at the same moment could go out in both conversations. Its Message-ID is now reserved right before the send, so only one delivery sends it.</p></li>
+<li><p>The record that a reply or start was sent now lasts 30 days. That is longer than the 7 day Date window, even when <code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code> deletes the conversation sooner. Before, a copy of a start mail could go out again once its conversation was pruned.</p></li>
+</ul>
+</section>
+<section id="database-clients-and-builds">
+<h3>Database, clients and builds<a class="headerlink" href="#database-clients-and-builds" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>The database gets one new table for held mail. Its schema version stays 2, so 1.6.0 can still open it.</p></li>
+<li><p>The Go, TypeScript and Python clients move to 1.7.0. The Go client README installs <code class="docutils literal notranslate"><span class="pre">&#64;v1.7.0</span></code>, which needs the missing tag. See the note above.</p></li>
+<li><p>The changelog says the 1.7.0 downloads are built from the tagged commit with the same settings as <code class="docutils literal notranslate"><span class="pre">.goreleaser.yaml</span></code>, and carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> but no signed build provenance. No 1.7.0 downloads exist yet.</p></li>
+</ul>
+</section>
+<section id="tests-and-docs">
+<h3>Tests and docs<a class="headerlink" href="#tests-and-docs" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>Tested live with Proton Mail and Outlook.com. Mail from Outlook reached the owner. The owner’s reply and a new conversation reached Outlook from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> with no owner address in the headers. A start mail from an Outlook mailbox that isn’t the owner’s was refused.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">SECURITY.md</span></code>, the README, <code class="docutils literal notranslate"><span class="pre">docs/REPLY-ROUTING.md</span></code> and <code class="docutils literal notranslate"><span class="pre">docs/SECURITY_MODEL.md</span></code> no longer say that each Outlook mail can be sent only once. Copies arriving together could both go out. They also no longer say that a start address only reaches someone you wrote to, because anyone can type one.</p></li>
+</ul>
+</section>
+</section>
+<section id="id2">
+<span id="160"></span><h2>1.6.0<a class="headerlink" href="#id2" title="Link to this heading">#</a></h2>
+<p>Dated 2026-12-06. Tag <code class="docutils literal notranslate"><span class="pre">v1.6.0</span></code>.</p>
+<section id="your-mailbox-address-can-t-reach-a-customer-through-the-support-address">
+<span id="your-mailbox-address-cant-reach-a-customer-through-the-support-address"></span><h3>Your mailbox address can’t reach a customer through the support address<a class="headerlink" href="#your-mailbox-address-can-t-reach-a-customer-through-the-support-address" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>A forward’s From is now the conversation’s <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address, the same as its Reply-To. Some mail apps answer to From rather than Reply-To, so plain Reply now goes back through AliasZero either way. The forward still shows the customer’s name and address in the display name.</p></li>
+<li><p>New: start addresses. Write to <code class="docutils literal notranslate"><span class="pre">reply+new.jane=customer.example&#64;example.com</span></code> from your own mailbox. AliasZero sends your message to <code class="docutils literal notranslate"><span class="pre">jane&#64;customer.example</span></code> from the support address, with the same owner checks as a reply: your mailbox, DKIM, the date window and the daily cap. Use it to write first, or to move someone who mailed your own address over to the support address. Their answer comes back with a <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address. The Go, TypeScript and Python clients have a <code class="docutils literal notranslate"><span class="pre">StartAddress</span></code> helper.</p></li>
+<li><p>New <code class="docutils literal notranslate"><span class="pre">docs/REPLY-ROUTING.md</span></code>. It covers both routes, how an answer could still leave from your own address, and how to check routing. New <code class="docutils literal notranslate"><span class="pre">AGENTS.md</span></code> holds the rules for AI agents.</p></li>
+<li><p>The Email Worker no longer forwards raw mail around the relay by default. When the server can’t take a message, the Worker tells the sender’s server to try again later, so nothing arrives in your inbox without a <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FALLBACK=retry</span></code> is the new default, and the old value <code class="docutils literal notranslate"><span class="pre">forward</span></code> now means retry too. The old raw forward is still there as <code class="docutils literal notranslate"><span class="pre">forward-unsafe</span></code>, for anyone who would rather get the mail late than have it held.</p></li>
+</ul>
+</section>
+<section id="hidden-copies-of-your-address-and-name-are-rewritten">
+<h3>Hidden copies of your address and name are rewritten<a class="headerlink" href="#hidden-copies-of-your-address-and-name-are-rewritten" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>Your name in quote lines becomes the support name, as the address beside it already did. That covers “On Monday, Your Name &lt;…&gt; wrote:”, “Your Name wrote:” and Outlook’s “From: Your Name”. AliasZero takes the name from your reply’s own From, Sender and Reply-To. The new setting <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNER_NAMES</span></code> adds other names your mail apps use. A name you type yourself outside a quote line goes out as written.</p></li>
+<li><p>Your address and name are rewritten inside attached contact cards (vCard), calendar replies and invites (<code class="docutils literal notranslate"><span class="pre">.ics</span></code>), attached emails (<code class="docutils literal notranslate"><span class="pre">message/rfc822</span></code> and <code class="docutils literal notranslate"><span class="pre">.eml</span></code> files), base64 and quoted-printable parts, folded lines and attachment file names. Calendar and vCard lines are folded again at 75 octets.</p></li>
+<li><p>Signed replies (PGP/MIME and S/MIME) are no longer refused just because they quote the conversation’s <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address. They go out unsigned and are cleaned like any other reply. A later item says more.</p></li>
+<li><p>The TypeScript and Python clients and the Email Worker now send sender addresses with letters outside plain ASCII, such as <code class="docutils literal notranslate"><span class="pre">jöse&#64;exämple.example</span></code> or <code class="docutils literal notranslate"><span class="pre">李&#64;例え.example</span></code>. Before, the first kind failed the signature check and the second couldn’t be sent at all. The server already accepted both.</p></li>
+<li><p>A failed send to your mailbox is retried properly. Before, the retry was taken for a duplicate and the mail was dropped.</p></li>
+<li><p>Slow uploads can no longer use up the server’s memory budget for unchecked posts. A post that arrives too slowly is asked to try again (503) instead of refused.</p></li>
+<li><p>From and Reply-To must be plain addresses before they reach the mail envelope. Thread lookup reads at most 100 message ids from References.</p></li>
+<li><p>With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FALLBACK=forward-unsafe</span></code>, owner replies and unlisted addresses wait at the sender instead of bouncing. With <code class="docutils literal notranslate"><span class="pre">off</span></code>, the bounce text no longer promises a retry.</p></li>
+<li><p>The TypeScript and Python clients accept the <code class="docutils literal notranslate"><span class="pre">duplicate</span></code> status. The installer finds Go under sudo, explains an old Go, and prints the full Worker steps.</p></li>
+<li><p>The README explains how to reply from Gmail, iCloud (Apple Mail) or Outlook as well, by adding each mailbox to <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code>. The Go client README installs <code class="docutils literal notranslate"><span class="pre">&#64;v1.6.0</span></code>.</p></li>
+</ul>
+</section>
+<section id="a-captured-mail-can-t-be-sent-on-and-no-customer-mail-is-lost">
+<span id="a-captured-mail-cant-be-sent-on-and-no-customer-mail-is-lost"></span><h3>A captured mail can’t be sent on, and no customer mail is lost<a class="headerlink" href="#a-captured-mail-can-t-be-sent-on-and-no-customer-mail-is-lost" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>Your provider’s DKIM signature must now cover Date, Message-ID and To. The <code class="docutils literal notranslate"><span class="pre">reply+</span></code> or start address must be in the signed To or a signed Cc. Before, someone holding a signed mail you sent them could add an unsigned Cc with a start address and have the relay send your mail from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> to anyone. Gmail, Proton and iCloud replies, with or without a Cc, go out as before.</p></li>
+<li><p>Outlook.com, Hotmail, Live, MSN and Microsoft 365 don’t sign To. Their replies are accepted by default when Microsoft made the signature. That means a Microsoft signing domain, or a custom domain whose DKIM selector points to Microsoft. Only the address they arrived at must be in To or Cc. The new setting <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_OUTLOOK=0</span></code> refuses them. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_UNSIGNED_TO=1</span></code> accepts other providers that don’t sign To. <code class="docutils literal notranslate"><span class="pre">SECURITY.md</span></code> spells out the risk: anyone holding a recent signed Outlook mail of yours can send it to a reply or start address while its Date is within 7 days.</p></li>
+<li><p>A signature whose <code class="docutils literal notranslate"><span class="pre">t=</span></code> time is older than 7 days is refused, like an old Date. A signature without <code class="docutils literal notranslate"><span class="pre">t=</span></code>, as iCloud and Outlook send, is still accepted.</p></li>
+<li><p>A reply may carry Mime-Version, Content-Type and Content-Transfer-Encoding only once, so an unsigned copy added on top is never sent to the customer. At most 5 DKIM signatures are checked. Mail with more is refused.</p></li>
+<li><p>Bounces and read receipts that reach the support address are dropped without a bounce of their own, so a failed forward can no longer loop. Other automatic customer mail is still forwarded.</p></li>
+<li><p>A permanent refusal (5xx) from your SMTP provider now bounces to the sender instead of being retried for days. The customer’s bounce carries only the status codes, never the provider’s text, which could name your mailbox.</p></li>
+<li><p>The per-customer hourly limit is now temporary. The server answers 429 and the sender’s server tries again later. It counts only forwarded messages, so retries during an outage no longer use it up.</p></li>
+<li><p>Customer mail without a Message-ID is no longer forwarded twice when it is delivered again.</p></li>
+<li><p>One mail of yours to two start addresses now reaches both people. Before, the second was dropped without a bounce.</p></li>
+<li><p>Forwards and your own replies and starts have separate daily counts, each up to <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code>, so strangers can’t use up your ability to answer.</p></li>
+<li><p>Out-of-office replies marked with <code class="docutils literal notranslate"><span class="pre">Precedence:</span> <span class="pre">bulk</span></code>, <code class="docutils literal notranslate"><span class="pre">junk</span></code> or <code class="docutils literal notranslate"><span class="pre">list</span></code>, <code class="docutils literal notranslate"><span class="pre">X-Autoreply</span></code> or <code class="docutils literal notranslate"><span class="pre">X-Autorespond</span></code> are no longer sent to customers.</p></li>
+<li><p>Start mails keep only threading ids the customer can know. Ids from your mail provider are dropped, also when your mailbox is on a domain of your own hosted by a big provider.</p></li>
+<li><p>The SMTP client greets with your domain instead of <code class="docutils literal notranslate"><span class="pre">localhost</span></code>. It gives each command its own deadline and waits up to five minutes for the provider’s answer after the message. The server no longer cuts a slow send short after 60 seconds.</p></li>
+<li><p>A retry that reaches the relay while a slow first send of the same message is still under way is told to try again later, instead of being sent a second time. The retry after that finds the first send recorded.</p></li>
+<li><p>No header line the relay writes is longer than 998 characters.</p></li>
+<li><p>The Worker bounces mail for good only on the relay’s own refusals, 413 and 422. Before, any other 4xx, such as a 403 or 404 from Cloudflare, Caddy or a proxy in front of the relay, bounced customer mail for good. Now it goes to <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FALLBACK</span></code>, which by default tells the sender’s server to try again later.</p></li>
+<li><p>The Worker stops waiting for the relay after 90 seconds and handles that like a relay that is down. The new optional Worker setting <code class="docutils literal notranslate"><span class="pre">ALIASZERO_TIMEOUT_MS</span></code> changes the wait.</p></li>
+</ul>
+</section>
+<section id="more-hidden-copies-caught-and-unchecked-replies-refused">
+<h3>More hidden copies caught, and unchecked replies refused<a class="headerlink" href="#more-hidden-copies-caught-and-unchecked-replies-refused" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>Your name is rewritten in HTML quote lines, where Gmail and Apple Mail write <code class="docutils literal notranslate"><span class="pre">Name</span> <span class="pre">&amp;lt;&lt;a</span> <span class="pre">href=&quot;mailto:...&quot;&gt;...&lt;/a&gt;&amp;gt;</span> <span class="pre">wrote:</span></code>. This also works when the name holds a no-break space or HTML entities such as <code class="docutils literal notranslate"><span class="pre">&amp;eacute;</span></code>, and in Latin-1, Windows-1252 and UTF-16 text.</p></li>
+<li><p>Your address is rewritten with a sub-address (<code class="docutils literal notranslate"><span class="pre">you+tag&#64;</span></code>), in the punycode or Unicode spelling of its domain, as <code class="docutils literal notranslate"><span class="pre">&amp;commat;</span></code>, <code class="docutils literal notranslate"><span class="pre">&amp;#064;</span></code> or <code class="docutils literal notranslate"><span class="pre">&amp;#x0040;</span></code>, right after a percent escape such as <code class="docutils literal notranslate"><span class="pre">mailto%3A</span></code>, and when a file extension such as <code class="docutils literal notranslate"><span class="pre">.vcf</span></code> follows it.</p></li>
+<li><p>File names are read whole before they are matched, also when split by RFC 2231 or written in RFC 2047 encoded words. Your name in a file name, such as <code class="docutils literal notranslate"><span class="pre">Your</span> <span class="pre">Name.vcf</span></code>, becomes the support name. A vCard’s <code class="docutils literal notranslate"><span class="pre">N</span></code> field is rewritten as well as <code class="docutils literal notranslate"><span class="pre">FN</span></code>.</p></li>
+<li><p>The Subject, and the file name in the top-level Content-Type and Content-Disposition, are rewritten too. A single-part reply keeps its Content-Disposition.</p></li>
+<li><p>In attached emails, names and addresses in encoded words are rewritten. <code class="docutils literal notranslate"><span class="pre">Received</span></code> and <code class="docutils literal notranslate"><span class="pre">X-Originating-IP</span></code> lines, which name your computer and network, are dropped.</p></li>
+<li><p>A Content-ID made under your mail domain, as Thunderbird writes for inline images, and the <code class="docutils literal notranslate"><span class="pre">cid:</span></code> link to it now use the support domain.</p></li>
+<li><p>An address split by a <code class="docutils literal notranslate"><span class="pre">format=flowed</span></code> line break, uuencoded text and base64 without padding are read and rewritten. Five nested forwards are all checked.</p></li>
+<li><p>A preamble or epilogue that names you is dropped.</p></li>
+<li><p>A reply with a part that can’t be decoded is refused instead of sent unchecked. That covers a broken MIME structure, a missing closing line, invalid base64, an unknown transfer encoding and nesting deeper than 20 levels. A reply with Outlook’s <code class="docutils literal notranslate"><span class="pre">winmail.dat</span></code> is refused too. Each bounce says what to do.</p></li>
+<li><p>A signed reply (PGP/MIME, inline PGP, or S/MIME with a separate signature) now goes out unsigned. The signature, its certificate and any attached public key are left out, because they named your address. So Proton Mail replies with signing or “Attach public key” turned on go through. An opaque S/MIME message is still refused when it names your private address.</p></li>
+<li><p>A start address no longer tells a stranger whether a guessed address is yours. The sender is checked first. A stranger and a failed signature get the same bounce: “this address only accepts replies from the mailbox owner”.</p></li>
+<li><p>Log lines now also mask addresses with a Unicode or quoted local part, and Unicode domains.</p></li>
+</ul>
+</section>
+<section id="builds-and-tests">
+<h3>Builds and tests<a class="headerlink" href="#builds-and-tests" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>The 1.6.0 downloads were rebuilt from the tagged commit with the same build settings as <code class="docutils literal notranslate"><span class="pre">.goreleaser.yaml</span></code>. They carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> but no signed build provenance.</p></li>
+<li><p>Tested end to end with Proton Mail and iCloud Mail. A customer wrote to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>. The mail reached the owner’s inbox with a <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address. The owner’s reply went back to the customer from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> in the same thread.</p></li>
+</ul>
+</section>
+</section>
+<section id="id3">
+<span id="150"></span><h2>1.5.0<a class="headerlink" href="#id3" title="Link to this heading">#</a></h2>
+<p>Dated 2026-12-02. Tag <code class="docutils literal notranslate"><span class="pre">v1.5.0</span></code>.</p>
+<p>AliasZero is out of beta. The full loop was tested with real mail. A customer wrote to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>, and AliasZero forwarded it to the owner’s inbox with a <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address. The owner’s reply reached the customer from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> in the same thread. On a test thread, the headers of the relayed reply showed DKIM, SPF and DMARC passing for the domain and no owner address.</p>
+<ul class="simple">
+<li><p>The README, the Pages site and the status badge say live. The beta section is now “Status and limits”.</p></li>
+<li><p>The Go, TypeScript and Python clients move from 0.1.0 to 1.5.0 with the server, so every part of a release carries the same number.</p></li>
+<li><p>The installer stamps the binary with the release it was built from, so <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">version</span></code> shows it.</p></li>
+<li><p>The README and CONTRIBUTING say which client paths are tested with real mail, and how a client change is carried to the others.</p></li>
+<li><p>Fixes found during setup testing. The installer’s closing notes now name the Worker setting <code class="docutils literal notranslate"><span class="pre">ALIASZERO_URL</span></code>. They said <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENDPOINT</span></code>. They now say that reply addresses reach the Worker through Subaddressing and a <code class="docutils literal notranslate"><span class="pre">reply&#64;</span></code> rule. They said <code class="docutils literal notranslate"><span class="pre">reply+*</span></code>, while the setup guide uses Subaddressing with a <code class="docutils literal notranslate"><span class="pre">reply&#64;</span></code> rule. The README and setup guide quote the real refusal a stranger’s reply gets: “this address only accepts replies from the mailbox owner”.</p></li>
+<li><p>New troubleshooting notes. A Cloudflare rate-limit rule on every POST also counts the Worker’s posts. Some SMTP providers, Resend among them, replace the Message-ID, and threading still works through <code class="docutils literal notranslate"><span class="pre">In-Reply-To</span></code> and <code class="docutils literal notranslate"><span class="pre">References</span></code>. The doctor’s DMARC, MTA-STS and TLS-RPT warnings on a new install are expected. Provider footers, Proton’s among them, stay in the body until you turn them off at the provider.</p></li>
+<li><p>The 1.5.0 downloads carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> and signed build provenance.</p></li>
+</ul>
+</section>
+<section id="id4">
+<span id="101"></span><h2>1.0.1<a class="headerlink" href="#id4" title="Link to this heading">#</a></h2>
+<p>Dated 2026-11-30. Tag <code class="docutils literal notranslate"><span class="pre">v1.0.1</span></code>.</p>
+<ul class="simple">
+<li><p>Release binaries print their version with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">version</span></code>. The 1.0.0 binaries printed <code class="docutils literal notranslate"><span class="pre">dev</span></code>.</p></li>
+</ul>
+</section>
+<section id="id5">
+<span id="100"></span><h2>1.0.0<a class="headerlink" href="#id5" title="Link to this heading">#</a></h2>
+<p>Dated 2026-11-30. Tag <code class="docutils literal notranslate"><span class="pre">v1.0.0</span></code>. The first tagged release, in beta.</p>
+<ul class="simple">
+<li><p>A signed owner reply is bound to its own conversation and must be recently dated. Each reply is sent once.</p></li>
+<li><p>A reply with a second From header, a broken header line or repeated signed headers is refused.</p></li>
+<li><p>Customer addresses, names and tokens are sealed in the database with AES-256-GCM. An existing database is moved over on first start.</p></li>
+<li><p>Your owner addresses are removed from quotes and signatures by default (<code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY</span></code>).</p></li>
+<li><p>Forwards show the sender’s real address, and a label when Cloudflare reports a DMARC failure.</p></li>
+<li><p>A per-customer hourly limit and a daily send cap.</p></li>
+<li><p>Optional PGP/MIME encryption of forwards to your key, and of replies to customers who publish a key through WKD.</p></li>
+<li><p>The Worker marks any copy that skipped the relay with <code class="docutils literal notranslate"><span class="pre">X-AliasZero-Fallback</span></code>. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FALLBACK=off</span></code> refuses instead.</p></li>
+<li><p>New commands: <code class="docutils literal notranslate"><span class="pre">doctor</span></code>, <code class="docutils literal notranslate"><span class="pre">init</span></code>, <code class="docutils literal notranslate"><span class="pre">threads</span></code>, <code class="docutils literal notranslate"><span class="pre">revoke</span></code>, <code class="docutils literal notranslate"><span class="pre">reopen</span></code>, <code class="docutils literal notranslate"><span class="pre">revoke-customer</span></code> and <code class="docutils literal notranslate"><span class="pre">wkd</span></code>, plus a one-command installer.</p></li>
+<li><p>A Go client (<code class="docutils literal notranslate"><span class="pre">clients/go</span></code>, standard library only) with a ready <code class="docutils literal notranslate"><span class="pre">net/http</span></code> contact-form handler and an example form.</p></li>
+<li><p>TypeScript and Python clients for contact forms, with React, Node and Django examples.</p></li>
+<li><p>Release builds with checksums and signed build provenance, pinned workflows, Dependabot, CodeQL and Go fuzz targets.</p></li>
+</ul>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="encryption.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Encryption</p>
+      </div>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#planned-for-2-0">Planned for 2.0</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">1.7.0</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#outlook-start-mail-waits-for-you">Outlook start mail waits for you</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-mail-goes-out-once">A mail goes out once</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#database-clients-and-builds">Database, clients and builds</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#tests-and-docs">Tests and docs</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id2">1.6.0</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#your-mailbox-address-can-t-reach-a-customer-through-the-support-address">Your mailbox address can’t reach a customer through the support address</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#hidden-copies-of-your-address-and-name-are-rewritten">Hidden copies of your address and name are rewritten</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-captured-mail-can-t-be-sent-on-and-no-customer-mail-is-lost">A captured mail can’t be sent on, and no customer mail is lost</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#more-hidden-copies-caught-and-unchecked-replies-refused">More hidden copies caught, and unchecked replies refused</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#builds-and-tests">Builds and tests</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id3">1.5.0</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id4">1.0.1</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id5">1.0.0</a></li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/AlveeeRahman/AliasZero/edit/main/docs-src/release-notes.md">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
+<script defer src="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026 Mr Pirate, MIT licence.
+      <br/>
+    
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+  </body>
+</html>

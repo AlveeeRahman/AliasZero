@@ -81,6 +81,7 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
     <a href="#stack">Your stack</a>
     <a href="#install">Install</a>
     <a href="#faq">Questions</a>
+    <a href="docs/">Docs</a>
     <a href="https://github.com/AlveeeRahman/AliasZero">GitHub</a>
   </div>
 </nav>
@@ -96,6 +97,7 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
   <p class="tag"><b>Stable since 1.5.</b> Tested end to end with Proton Mail and iCloud Mail. Send one test mail through it before you move support@, and <a href="https://github.com/AlveeeRahman/AliasZero/issues">open an issue</a> when something looks off.</p>
   <div class="ctas">
     <a class="cta primary" href="#install">Install</a>
+    <a class="cta" href="docs/">Read the docs</a>
     <a class="cta" href="https://github.com/AlveeeRahman/AliasZero">View on GitHub</a>
   </div>
 </header>
@@ -124,7 +126,7 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
     <li>It builds a new message from your support address to the customer, threaded onto the messages they already have.</li>
     <li>The SMTP provider signs it for your domain and sends it. The customer's next message joins the same thread.</li>
   </ol>
-  <figure class="fig"><img src="images/workflow/reply-flow.png" width="3000" height="2850" loading="lazy" alt="How a reply moves, in two columns. Left, a customer writes in: the customer writes to support@, Cloudflare passes it on as a signed HTTPS post, AliasZero opens a conversation, and the mail reaches your mailbox over SMTP with TLS. Right, you press Reply: your mailbox signs the reply with DKIM, Cloudflare passes it on, AliasZero checks DKIM and removes your address, and the customer sees only support@."></figure>
+  <figure class="fig"><img src="images/workflow/reply-flow.png" width="3600" height="4146" loading="lazy" alt="How a reply moves through AliasZero, in eight steps. 1, Jane writes to support@example.com from any mail app. 2, Cloudflare Email Routing receives it and the Email Worker posts it to your server, signed with your secret. 3, AliasZero checks the signature and its age, drops bounces, loops and repeats, and finds or opens Jane&#x27;s conversation with its own reply address. 4, the mail reaches your mailbox from Jane via Support, at a reply+ address, sent over TLS 1.2 or later. 5, you answer, and your mail provider signs the reply with DKIM. 6, AliasZero checks the reply: From is an owner, DKIM passes and signs Date and Message-ID, the reply address is in a signed To or Cc or Microsoft signed it, and the date is at most 7 days back and 1 day ahead. An auto-reply is dropped and anything else that fails bounces with the reason. 7, your address becomes support@ and your name the support name. 8, Jane gets the answer from support@example.com in the same thread."></figure>
 </section>
 
 <section id="security">
@@ -137,8 +139,8 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
     <li><b>Storage</b> is sealed with AES-256-GCM, and logs mask addresses and tokens.</li>
     <li><b>Supply chain</b> is watched by pinned Actions, Dependabot, CodeQL, Go fuzzing and the OpenSSF Scorecard, and releases carry checksums and signed build provenance.</li>
   </ul>
-  <figure class="fig"><img src="images/workflow/trust-boundaries.png" width="3000" height="3480" loading="lazy" alt="Trust boundaries, as four stacked zones: the internet, Cloudflare, your server with the AliasZero relay and a sealed database, and your mail accounts. Checks at each crossing: HMAC, a recent date and Cloudflare-only addresses into the server, and TLS 1.2 or later to the SMTP provider. Your reply goes back through Cloudflare and needs aligned DKIM and the right conversation."></figure>
-  <p>The defences are mapped to MITRE ATT&amp;CK and D3FEND in the <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/SECURITY_MODEL.md">security model</a>. <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/SECURITY.md">SECURITY.md</a> says what AliasZero does and does not protect, and how to report a problem privately.</p>
+  <figure class="fig"><img src="images/workflow/trust-boundaries.png" width="3600" height="3708" loading="lazy" alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support@, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare&#x27;s addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM with aliaszero.key next to it, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support@. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each."></figure>
+  <p>The defences are mapped to MITRE ATT&amp;CK and D3FEND on the <a href="docs/security.html">security page</a>. <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/SECURITY.md">SECURITY.md</a> says what AliasZero does and does not protect, and how to report a problem privately.</p>
 </section>
 
 <section id="stack">
@@ -152,8 +154,8 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
     <li><b>Anything else:</b> sign one POST yourself, as <code>api/openapi.yaml</code> describes.</li>
   </ul>
   <p>Every client checks the same signature test vector and answers with the same JSON, and CI runs each one against a real dev server.</p>
-  <figure class="fig"><img src="images/workflow/contact-forms.png" width="3000" height="3180" loading="lazy" alt="Your website, any language. A visitor's form goes to your backend in Go, Node, Python or Django, which calls the AliasZero client. The client checks the fields, builds the mail and sends a signed HTTPS post to the relay, which sends it to your mailbox over SMTP with TLS. Clients exist for Go, JavaScript, React, Python and Django, and any other language can sign the call per api/openapi.yaml."></figure>
-  <p>The <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/clients/README.md">clients guide</a> shows each one.</p>
+  <figure class="fig"><img src="images/workflow/contact-forms.png" width="3600" height="3510" loading="lazy" alt="A contact form on your own website, in four lanes: visitor, your backend, your server and your mailbox. The visitor fills in the form. The contact handler checks the origin, a 64 KiB body limit and every field. The client builds the mail, signs it and posts it to POST /inbound. AliasZero checks the signature and forwards the mail to you. You press Reply and the visitor gets it from support@. A refused form gets 400 with the field errors, 422 when the relay refuses the mail, or 502 for a server problem."></figure>
+  <p>The <a href="docs/clients.html">clients guide</a> shows each one.</p>
 </section>
 
 <section id="install">
@@ -162,10 +164,10 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
 <pre><code>git clone https://github.com/AlveeeRahman/AliasZero.git &amp;&amp; cd AliasZero
 sudo ./deploy/install.sh --domain example.com \
   --alias "Example Support &lt;support@example.com&gt;" \
-  --owners "you@gmail.com, you@proton.me"</code></pre>
+  --owners "you@example.com, you@example.net"</code></pre>
   <p>It builds AliasZero, creates its own user, writes the settings with a new shared secret, asks for the SMTP password without showing it, starts the service and runs the doctor. Then it prints what is left for you: the Caddy block, the Worker secret and the Email Routing rules. It never changes Cloudflare, DNS or your web server.</p>
-  <figure class="fig"><img src="images/workflow/install-deploy.png" width="3000" height="2790" loading="lazy" alt="Install and deploy in eight steps. On your server: get the code, run install.sh, run the doctor and add the printed web server block. In your Cloudflare dashboard: deploy the Email Worker and paste the secret, add one rule for a test address, send a test and reply from your mailbox, then point support@ at the Worker."></figure>
-  <p>The <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/SETUP.md">setup guide</a> walks through every step by hand, and the <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/DEPLOY_CHECKLIST.md">deploy checklist</a> lists the Cloudflare and web server settings that are yours, with safe defaults.</p>
+  <figure class="fig"><img src="images/workflow/install-deploy.png" width="3600" height="3030" loading="lazy" alt="Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply@ rule and point support@ at the Worker. To update later, pull the new code and run install.sh again."></figure>
+  <p>The <a href="docs/setup.html">setup guide</a> walks through every step by hand, and the <a href="docs/deploy-checklist.html">deploy checklist</a> lists the Cloudflare and web server settings that are yours, with safe defaults.</p>
 </section>
 
 <section id="cli">
