@@ -10,6 +10,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -103,6 +104,11 @@ CREATE TABLE IF NOT EXISTS pgp_keys (
 	customer_key TEXT PRIMARY KEY,
 	source TEXT NOT NULL,          -- wkd or autocrypt
 	armored TEXT NOT NULL,         -- sealed
+	updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS relay_key (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	secret TEXT NOT NULL,          -- sealed: the relay's own OpenPGP private key
 	updated_at TEXT NOT NULL
 );
 `
@@ -611,6 +617,41 @@ func (s *Store) Key(ctx context.Context, addr string) (source, armored string, u
 	}
 	armored, err = s.seal.Open(sealed, "key:"+k)
 	return source, armored, parseTime(u), err
+}
+
+// RelayKey loads the relay's own OpenPGP private key. found is false when
+// none has been made yet.
+func (s *Store) RelayKey(ctx context.Context) (data []byte, found bool, err error) {
+	var sealed string
+	err = s.db.QueryRowContext(ctx, `SELECT secret FROM relay_key WHERE id = 1`).Scan(&sealed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	plain, err := s.seal.Open(sealed, "relay-key")
+	if err != nil {
+		return nil, false, err
+	}
+	data, err = base64.StdEncoding.DecodeString(plain)
+	return data, err == nil, err
+}
+
+// PutRelayKey replaces the relay's OpenPGP private key. The old row is
+// overwritten with zeros (secure_delete), and the write-ahead log is folded
+// into the database and emptied, so a key part the caller removed is not
+// left in either file. Copies outside the database, such as backups and
+// what the disk itself keeps, are out of reach.
+func (s *Store) PutRelayKey(ctx context.Context, data []byte) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO relay_key (id, secret, updated_at) VALUES (1, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET secret = excluded.secret, updated_at = excluded.updated_at`,
+		s.seal.Seal(base64.StdEncoding.EncodeToString(data), "relay-key"), now())
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	return err
 }
 
 // Prune deletes conversations idle for longer than keep, rate limit events
