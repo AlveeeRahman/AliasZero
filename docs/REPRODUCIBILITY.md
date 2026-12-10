@@ -18,7 +18,7 @@ The method follows Vangala, Adibifar, Gehani and Malik, ["AI-Generated Code Is N
 scripts/reproduce_clean_env.sh
 ```
 
-It needs Docker. It builds [`repro/Dockerfile`](../repro/Dockerfile) (Ubuntu 22.04 pinned by digest, Go 1.26.0 and Node 22.23.5 checked by SHA-256, Ubuntu's Python 3.10), copies the repository into it, runs `scripts/ci.sh`, counts the dependency layers with [`scripts/dep_layers.py`](../scripts/dep_layers.py), and writes [`provenance/clean_env_run.json`](../provenance/clean_env_run.json) and its log. `--inside` runs the same check on the current machine.
+It needs Docker. It builds [`repro/Dockerfile`](../repro/Dockerfile) (Ubuntu 22.04 pinned by digest, Go 1.27.4 and Node 22.23.5 checked by SHA-256, Ubuntu's Python 3.10), copies the repository into it, runs `scripts/ci.sh`, counts the dependency layers with [`scripts/dep_layers.py`](../scripts/dep_layers.py), and writes [`provenance/clean_env_run.json`](../provenance/clean_env_run.json) and its log. `--inside` runs the same check on the current machine.
 
 ## Results
 
@@ -73,9 +73,9 @@ rho went down for Python and Django only because the manifests now declare what 
 | Code-level: malformed config | `pyproject.toml` asked for `setuptools>=69`, but its SPDX `license = "MIT"` string needs newer. It only built because pip picks the newest setuptools | setuptools 69.0.0, 76.1.0 and 77.0.0 fail to build it. 77.0.1 and 77.0.3 build it | `setuptools>=77.0.3` |
 | Unpublished closure | No Python lock. `openapi-spec-validator`, Django and pytest floated | | `clients/python/requirements-dev.lock` pins the 30 Python packages the client, its extras and the Django example install, plus pip and setuptools. CI applies it through `PIP_CONSTRAINT`, which also pins the isolated build of the package |
 | Unpublished closure | `npx wrangler deploy` used whatever wrangler was newest | | Pinned to `wrangler@4.171.0` in the installer, the docs and `wrangler.toml.example`. `npx wrangler@4.171.0 deploy --dry-run` builds the Worker in the clean container |
-| No pinned machine | No base image or toolchain pinned for a clean run | | `repro/Dockerfile` pins Ubuntu 22.04 by digest and checks Go 1.26.0 and Node 22.23.5 by SHA-256, for amd64 and arm64. `scripts/reproduce_clean_env.sh` and `provenance/` record each run |
+| No pinned machine | No base image or toolchain pinned for a clean run | | `repro/Dockerfile` pins Ubuntu 22.04 by digest and checks Go 1.27.4 and Node 22.23.5 by SHA-256, for amd64 and arm64. `scripts/reproduce_clean_env.sh` and `provenance/` record each run |
 
-Already in place before this change: `go.sum`, a `package-lock.json` in each npm folder, complete `go.mod` files, the relay's with an exact `go 1.26.0` line, and a gitleaks version pinned in `ci.sh`. A separate `toolchain` line would repeat the `go` line, so there is none.
+Already in place before this change: `go.sum`, a `package-lock.json` in each npm folder, complete `go.mod` files, the relay's with a `go 1.27.0` line and a `toolchain go1.27.4` line, so an older Go downloads 1.27.4 rather than 1.27.0, and a gitleaks version pinned in `ci.sh`.
 
 ## Limits
 

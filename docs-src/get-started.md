@@ -5,7 +5,7 @@ This page gets one support address working end to end. The [setup guide](setup.m
 ## What you need
 
 - A domain whose DNS is on Cloudflare, with Email Routing turned on.
-- A Linux server with systemd, git and Go 1.26 or newer. Any host works. A small VM you already run is enough.
+- A Linux server with systemd, git and Go 1.27 or newer. Any host works. A small VM you already run is enough.
 - Node 22.12 or newer on the same server, to deploy the Email Worker with wrangler.
 - A web server in front of AliasZero. The examples use Caddy.
 - An SMTP provider that has verified your domain and listens on port 465 or 587. Resend's free plan works, and the examples use it. Port 25 is never used, so cloud hosts that block it are fine.

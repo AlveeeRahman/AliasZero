@@ -16,7 +16,7 @@ go build ./cmd/aliaszero
 scripts/ci.sh
 ```
 
-To check on a clean machine with exactly the tested versions (Ubuntu 22.04 pinned by digest, Go 1.26.0, Node 22.23.5, Python 3.10), run `scripts/reproduce_clean_env.sh`. It needs Docker, builds `repro/Dockerfile`, runs `scripts/ci.sh` inside it and writes `provenance/clean_env_run.json`. [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md) explains what it measures.
+To check on a clean machine with exactly the tested versions (Ubuntu 22.04 pinned by digest, Go 1.27.4, Node 22.23.5, Python 3.10), run `scripts/reproduce_clean_env.sh`. It needs Docker, builds `repro/Dockerfile`, runs `scripts/ci.sh` inside it and writes `provenance/clean_env_run.json`. [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md) explains what it measures.
 
 Python versions are pinned in `clients/python/requirements-dev.lock`. After you change a Python dependency, run `scripts/reproduce_clean_env.sh --refresh-lock`.
 

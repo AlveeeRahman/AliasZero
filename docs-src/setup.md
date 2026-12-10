@@ -41,7 +41,7 @@ Leave DMARC at `p=none` until step 7.
 
 ## 2. Install the server
 
-You need a Linux server with systemd, Go 1.26 or newer, git, and Node 22.12 or newer for the Worker in step 4. On the server, from a clean checkout:
+You need a Linux server with systemd, Go 1.27 or newer, git, and Node 22.12 or newer for the Worker in step 4. On the server, from a clean checkout:
 
 ```bash
 git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
