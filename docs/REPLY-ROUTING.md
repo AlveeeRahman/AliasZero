@@ -1,6 +1,6 @@
 # Reply routing
 
-How an answer leaves from `support@` and never from your own mailbox, what went wrong on a live install on 4 December 2026, and how to check that routing works.
+How an answer leaves from `support@` and never from your own mailbox, how an answer can still leave from your own address, and how to check that routing works.
 
 The addresses below are placeholders. `support@example.com` is the support address, `you@mail.example` is the mailbox you reply from, and `jane@customer.example` is a customer.
 
@@ -14,15 +14,13 @@ The addresses below are placeholders. `support@example.com` is the support addre
 
 A start address is `reply+new.<part before @>=<domain>@<your domain>`, all lowercase. For `jane@customer.example` on `example.com` it is `reply+new.jane=customer.example@example.com`.
 
-## What went wrong on 4 December 2026
+## How an answer can still leave from your own address
 
-AliasZero went live for one site on 2 December. Two days later the owner answered several people from the mailbox app, and one answer reached the person from the owner's own address.
+If a person wrote to your personal address before you set up AliasZero, the whole conversation lives in your personal mailbox. Reply then goes straight out from your personal address. The mail never touches the support domain, so AliasZero never sees it, and no server can stop it. A mail provider can only send as `support@` itself on a plan that supports custom domains.
 
-The cause was the thread, not the relay. That person had written to the owner's personal address before AliasZero went live. The whole conversation lived in the personal mailbox, so Reply went straight out from the personal address. The mail never touched the support domain, so AliasZero never saw it, and no server could have stopped it. A mail provider can only send as `support@` itself on a plan that supports custom domains, and the owner's plan did not.
+Answers to mail that came in through `support@` go through `reply+` addresses and reach people from `support@`, as designed.
 
-Answers to mail that had come in through `support@` that day went through `reply+` addresses and reached people from `support@`, as designed.
-
-The review also found three places where the owner's address could still slip out, and 1.6.0 closes them:
+A review found three places where the owner's address could still slip out, and 1.6.0 closes them:
 
 1. **The forward's From.** A forward came From `support@` with `Reply-To: reply+<token>@`. A mail app that answers to From rather than Reply-To would have sent the answer to `support@` from the owner's address. The forward's From is now the same `reply+` address as its Reply-To, the way reverse-alias services work.
 2. **No way to start from `support@`.** Someone who wrote to the owner's own address could only be answered from that address. The start address fixes this. After one mail from a start address, their answers come to `support@` and plain Reply works from then on.
@@ -51,10 +49,6 @@ You write a new mail in your own mailbox, To `reply+new.jane=customer.example@ex
 A start address is refused when it names no valid address, names the support domain or one of your own mailboxes, or comes from anyone who is not an owner.
 
 Put the start address alone in To. If you are answering an old thread in your mailbox, you can keep the quoted text: your own addresses are removed from it.
-
-## The live test
-
-On 4 December 2026, on the install that carries buildforpeople.dev's `support@`, the owner pressed plain Reply in Proton Mail on a forward that came through `support@`. The answer arrived in a Gmail inbox From `BuildForPeople Support <support@buildforpeople.dev>`. That test ran on the 1.5.0 server, so it shows the `reply+` path works. The start address and the new forward From ship in 1.6.0 and need the same test after the update.
 
 ## Set up or update
 

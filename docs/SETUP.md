@@ -1,6 +1,6 @@
 # Setting up AliasZero
 
-This guide uses the setup it was built for: a domain on Cloudflare (Free plan), Cloudflare Email Routing for inbound mail, Resend (free plan) for outbound mail, and a Linux VM behind Caddy. Any SMTP provider that verifies your domain and listens on 465 or 587 works in place of Resend.
+This guide uses one example setup: a domain on Cloudflare (Free plan), Cloudflare Email Routing for inbound mail, Resend (free plan) for outbound mail, and a Linux VM behind Caddy. Any SMTP provider that verifies your domain and listens on 465 or 587 works in place of Resend.
 
 Work through the steps in order. Nothing changes for real customers until step 6, so you can stop at any point before it.
 

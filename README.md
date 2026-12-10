@@ -301,7 +301,7 @@ AliasZero makes three promises. Nobody else can send as support, your private ad
 
 - Every GitHub Action is pinned to a commit. Dependabot watches every module and package, and CodeQL and the OpenSSF Scorecard run on every push to `main`.
 - gitleaks scans the whole git history, and Go fuzz tests cover the relay, PGP and log redaction.
-- Releases carry `SHA256SUMS`. Releases 1.0.0 to 1.5.0 also carry signed build provenance. The 1.6.0 downloads were rebuilt from the tagged commit and have checksums only.
+- Releases carry `SHA256SUMS`. Releases 1.0.0 to 1.5.0 also carry signed build provenance. The 1.6.0 and 1.7.0 downloads were built from the tagged commit and have checksums only.
 
 The defences are mapped to MITRE ATT&CK and D3FEND (email spoofing, impersonation, adversary-in-the-middle, public-facing input, server-side request forgery, credentials in files, supply chain) in [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md). [SECURITY.md](SECURITY.md) says what AliasZero does and does not protect, and how to report a problem privately.
 
@@ -332,7 +332,7 @@ The server takes one signed HTTP call, `POST /inbound`, described in [api/openap
 
 [clients/README.md](clients/README.md) shows each one, with the responses and errors.
 
-The Go client is the path the maintainer runs with real mail, because the site AliasZero was built for is written in Go. The TypeScript and Python clients pass the same signature test and the same CI run against the dev server, but nobody has run them in production yet. If you build with Node, React, Python or Django, try your client on a test address and [tell us how it went](https://github.com/AlveeeRahman/AliasZero/issues/new/choose).
+The Go client is the reference and the one tested with real mail. The TypeScript and Python clients pass the same signature test and the same CI run against the dev server, but have not been tested with real mail yet. If you build with Node, React, Python or Django, try your client on a test address and [tell us how it went](https://github.com/AlveeeRahman/AliasZero/issues/new/choose).
 
 ### How every language gets the same result
 
@@ -358,7 +358,7 @@ sudo ./deploy/install.sh --domain example.com \
 
 It builds AliasZero, creates its own user, writes `/etc/aliaszero/env` with a new shared secret, asks for the SMTP password without showing it, starts the service and runs the doctor. Then it prints what is left for you: the Caddy block, the Worker secret and the Email Routing rules. It never changes Cloudflare, DNS or your web server. Run it again later to update. It keeps your settings and database.
 
-The installer builds from `main` and stamps the binary with the release it was built from, so `aliaszero version` tells you what you run. Every release on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases/latest) is built from `main` and carries Linux amd64 and arm64 binaries and `SHA256SUMS`. Releases 1.0.0 to 1.5.0 also carry signed build provenance, and the 1.6.0 downloads don't. To check a download:
+The installer builds from `main` and stamps the binary with the release it was built from, so `aliaszero version` tells you what you run. Every release on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases/latest) is built from `main` and carries Linux amd64 and arm64 binaries and `SHA256SUMS`. Releases 1.0.0 to 1.5.0 also carry signed build provenance, and the 1.6.0 and 1.7.0 downloads don't. To check a download:
 
 ```
 sha256sum -c --ignore-missing SHA256SUMS
@@ -482,9 +482,9 @@ No message bodies or subjects are stored, except a start mail held for your conf
 
 ## Status and limits
 
-AliasZero is live and stable from 1.5, and it has been tested end to end with Azure, Go and Cloudflare. Release 1.6.0 was tested end to end on 6 December 2026 with Proton Mail as the owner's mailbox and iCloud Mail as the outside sender, including the reply back out. Owner replies from Gmail and Outlook pass the test suite but have not had a live test yet. The server and the Email Worker run in production for buildforpeople.dev's `support@`, and the mail loop was tested there with real mail: customer to `support@`, forward to the owner's inbox with a `reply+` address, and the owner's reply back to the customer from `support@` in the same thread. On a test thread, the relayed reply's headers showed `dkim=pass`, `spf=pass` and `dmarc=pass` for the domain and no owner address. The site's contact-form copies go through the Go client, which is connected there and tested against the dev server. The relay, the Worker and every client also pass the checks in `scripts/ci.sh`. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) or `main`, and send one test mail before you move `support@`.
+AliasZero is stable from 1.5. Release 1.6.0 was tested end to end with Proton Mail and iCloud Mail: customer to `support@`, forward to the owner's inbox with a `reply+` address, and the owner's reply back to the customer from `support@` in the same thread. On a test thread, the relayed reply's headers showed `dkim=pass`, `spf=pass` and `dmarc=pass` for the domain and no owner address. Release 1.7.0 was tested live with Outlook.com as the customer's mailbox: mail from Outlook reached the owner, the owner's reply and a new conversation reached Outlook from `support@` with no owner address in the headers, and a start mail from an Outlook mailbox that isn't the owner's was refused. Owner replies sent from Gmail and Outlook pass the test suite but have not had a live test yet. The relay, the Worker and every client also pass the checks in `scripts/ci.sh`. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) or `main`, and send one test mail before you move `support@`.
 
-The Go path is the one the maintainer checks with real mail. The TypeScript and Python clients pass the same tests against the dev server, and reports from people who run them with real mail are welcome.
+The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the dev server, and reports from people who run them with real mail are welcome.
 
 What this version does not do yet:
 
