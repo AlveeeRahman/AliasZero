@@ -43,6 +43,8 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"bad sender notice":   {"ALIASZERO_SENDER_NOTICE", "maybe"},
 		"bad rate":            {"ALIASZERO_RATE_PER_HOUR", "-1"},
 		"bad daily limit":     {"ALIASZERO_DAILY_SEND_LIMIT", "lots"},
+		"bad outlook start":   {"ALIASZERO_OUTLOOK_START", "send"},
+		"bad confirm limit":   {"ALIASZERO_CONFIRM_DAILY_LIMIT", "-1"},
 	}
 	for name, kv := range cases {
 		m := base()
@@ -92,5 +94,20 @@ func TestOutlookIsOnUnlessTurnedOff(t *testing.T) {
 		if c, err = Load(env(m)); err != nil || c.AllowOutlook {
 			t.Fatalf("%s: %v %v", v, err, c.AllowOutlook)
 		}
+	}
+}
+
+// Outlook start mail is held for the owner's confirmation unless the owner
+// sets ALIASZERO_OUTLOOK_START=refuse.
+func TestOutlookStartIsConfirmUnlessRefused(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || c.OutlookStart != "confirm" || c.ConfirmDailyLimit != 20 {
+		t.Fatalf("default: %v %q %d", err, c.OutlookStart, c.ConfirmDailyLimit)
+	}
+	m := base()
+	m["ALIASZERO_OUTLOOK_START"] = "Refuse"
+	m["ALIASZERO_CONFIRM_DAILY_LIMIT"] = "0"
+	if c, err = Load(env(m)); err != nil || c.OutlookStart != "refuse" || c.ConfirmDailyLimit != 0 {
+		t.Fatalf("set: %v %q %d", err, c.OutlookStart, c.ConfirmDailyLimit)
 	}
 }

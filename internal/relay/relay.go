@@ -88,8 +88,19 @@ type Config struct {
 	// Hotmail, Live, MSN or Microsoft 365) is accepted without a signed To,
 	// because Microsoft never signs To. Every other provider must sign it.
 	RefuseOutlook bool
-	LookupTXT     LookupTXT   // nil uses the system resolver
-	LookupCNAME   LookupCNAME // nil uses the system resolver
+	// OutlookStart decides what happens to an owner's mail to a start
+	// address whose DKIM signature does not cover To, which is every mail
+	// from Outlook.com and Microsoft 365. Anyone holding a recent mail of
+	// the owner's could send it to a start address they choose, so it is
+	// not sent at once. OutlookConfirm (the default, also for "") holds it
+	// and mails the owner a note: a reply to the note sends it.
+	// OutlookRefuse refuses it.
+	OutlookStart string
+	// ConfirmDailyLimit caps the confirmation notes the relay sends the
+	// owner in 24 hours. Zero means no cap.
+	ConfirmDailyLimit int
+	LookupTXT         LookupTXT   // nil uses the system resolver
+	LookupCNAME       LookupCNAME // nil uses the system resolver
 
 	// LeakPolicy decides what happens when the owner's reply names the
 	// owner's own address in its text. Empty means LeakRewrite.
@@ -183,9 +194,10 @@ func (r *Relay) replyAddress(token string) string {
 
 // Event kinds counted in the store.
 const (
-	eventInbound   = "inbound"    // a customer's message that was forwarded, keyed by customer
-	eventSent      = "sent"       // a forward of customer mail to the owner
-	eventOwnerSent = "owner-sent" // an owner's reply or start that went to a customer
+	eventInbound     = "inbound"      // a customer's message that was forwarded, keyed by customer
+	eventSent        = "sent"         // a forward of customer mail to the owner
+	eventOwnerSent   = "owner-sent"   // an owner's reply or start that went to a customer
+	eventConfirmNote = "confirm-note" // a note asking the owner to confirm a held start
 )
 
 // underDailyLimit reports whether one more send of this kind (eventSent or
@@ -277,6 +289,9 @@ func (r *Relay) Handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 	}
 	defer r.end(key)
 	if token, ok := strings.CutPrefix(local, strings.ToLower(r.cfg.ReplyPrefix)); ok {
+		if confirm, ok := strings.CutPrefix(token, ConfirmMarker); ok {
+			return r.ownerConfirm(ctx, rcpt, confirm, msg, raw)
+		}
 		if spec, ok := strings.CutPrefix(token, StartMarker); ok {
 			return r.ownerStart(ctx, rcpt, spec, msg, raw)
 		}
@@ -597,7 +612,7 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if err != nil {
 		return "", err
 	}
-	if err := r.checkOwnerMail(msg, raw, r.replyAddress(token), redact.Token(token)); errors.Is(err, errAutomatic) {
+	if _, err := r.checkOwnerMail(msg, raw, r.replyAddress(token), redact.Token(token)); errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
 		return "", err
@@ -686,7 +701,24 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 			reply = &Message{Header: h, Body: b}
 		}
 	}
+	// The check above and the send are not one step, so one mail delivered
+	// to two reply addresses at the same moment could pass the check twice.
+	// Reserving its id first lets only one delivery send it. The record
+	// lasts 30 days, longer than the Date window, also when
+	// ALIASZERO_KEEP_DAYS prunes the conversation sooner.
+	reserve := r.store.Index("replay", "reply "+dedupe)
+	if first, err := r.store.FirstTime(ctx, reserve); err != nil {
+		return "", err
+	} else if !first {
+		if tok, _, err := r.store.Lookup(ctx, dedupe); err == nil && tok == token {
+			r.log.Info("duplicate reply ignored", "thread", redact.Token(token))
+			return Replied, nil
+		}
+		r.log.Warn("reply already sent in another conversation refused", "thread", redact.Token(token))
+		return "", Rejected{"this message was already sent in another conversation"}
+	}
 	if err := r.send.Send(ctx, alias.Address, t.CustomerAddr, out.Build(reply)); err != nil {
+		_ = r.store.Forget(ctx, reserve)
 		return "", sendFailed("send reply", err, true)
 	}
 	r.sent(ctx, eventOwnerSent)
@@ -708,8 +740,12 @@ var errAutomatic = errors.New("automatic reply")
 
 // checkOwnerMail checks that a message for one of the reply addresses was
 // written by the mailbox owner, signed by the owner's provider for rcpt, and
-// is fresh. logID names the conversation in the log.
-func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) error {
+// is fresh. logID names the conversation in the log. toSigned reports
+// whether rcpt is in a To or Cc header the signature covers. It is false for
+// mail let through by the Outlook exception or ALIASZERO_ALLOW_UNSIGNED_TO,
+// and true when DKIM checks are off.
+func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) (toSigned bool, err error) {
+	toSigned = true
 	// DKIM verifies every header line and the bottom copy of each signed
 	// header, while these checks read what the header reader returned and
 	// the top copy. So the reply must read in full, with each of these
@@ -717,42 +753,42 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) err
 	// both sides see the same values.
 	if msg.Incomplete {
 		r.log.Warn("reply with a broken header line refused", "thread", logID)
-		return Rejected{"the reply has a broken header line"}
+		return false, Rejected{"the reply has a broken header line"}
 	}
 	froms := msg.Header.Values("From")
 	if len(froms) != 1 {
 		r.log.Warn("reply with several From headers refused", "thread", logID)
-		return Rejected{"the reply must have exactly one From header"}
+		return false, Rejected{"the reply must have exactly one From header"}
 	}
 	for _, k := range singleHeaders {
 		if len(msg.Header.Values(k)) > 1 {
 			r.log.Warn("reply with a repeated header refused", "thread", logID, "header", k)
-			return Rejected{"the reply has more than one " + k + " header"}
+			return false, Rejected{"the reply has more than one " + k + " header"}
 		}
 	}
-	from, err := mail.ParseAddress(froms[0])
-	if err != nil {
-		return Rejected{"no valid From address"}
+	from, perr := mail.ParseAddress(froms[0])
+	if perr != nil {
+		return false, Rejected{"no valid From address"}
 	}
 	// A stranger and a failed signature get the same answer, so the answer
 	// does not tell whether a guessed address is the owner's.
 	if !r.isOwner(from.Address) {
 		r.log.Warn("reply from a stranger refused", "thread", logID)
-		return Rejected{notOwner}
+		return false, Rejected{notOwner}
 	}
 	if r.cfg.RequireDKIM {
 		_, fromDomain, _ := strings.Cut(from.Address, "@")
 		v, err := verifyOwner(raw, fromDomain, r.cfg.LookupTXT)
 		if err != nil {
 			r.log.Warn("reply failed sender check", "thread", logID, "err", redact.Err(err))
-			return Rejected{notOwner}
+			return false, Rejected{notOwner}
 		}
 		// The Date window is what stops an old signed mail from being sent
 		// again, so the signature must cover Date and Message-ID. Gmail,
 		// Proton, iCloud and Outlook all sign both.
 		if !signs(v.HeaderKeys, "date") || !signs(v.HeaderKeys, "message-id") {
 			r.log.Warn("reply signature does not cover Date and Message-ID", "thread", logID)
-			return Rejected{"the reply's DKIM signature does not cover its Date and Message-ID headers, so it could be sent again later"}
+			return false, Rejected{"the reply's DKIM signature does not cover its Date and Message-ID headers, so it could be sent again later"}
 		}
 		// A signed mail could be captured and sent to another reply or start
 		// address, with an unsigned To or Cc added on top or swapped in. So
@@ -763,15 +799,15 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) err
 		// iCloud only To counts. Outlook.com and Microsoft 365 sign neither,
 		// so their replies are let through by the Outlook exception below,
 		// which checks that Microsoft really made the signature.
-		if err := r.checkSignedRecipient(msg, raw, rcpt, v, logID); err != nil {
-			return err
+		if toSigned, err = r.checkSignedRecipient(msg, raw, rcpt, v, logID); err != nil {
+			return false, err
 		}
 		// The signature's own time, when it has one, must be as fresh as the
 		// Date header. A signature without t= is legal (RFC 6376 section
 		// 3.5) and skips this check.
 		if signatureTooOld(v, r.now()) {
 			r.log.Warn("reply with an old signature refused", "thread", logID)
-			return Rejected{"the reply is too old or dated in the future, write it again"}
+			return false, Rejected{"the reply is too old or dated in the future, write it again"}
 		}
 	}
 	// An out-of-office or other automatic answer from the owner's mailbox
@@ -781,37 +817,37 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) err
 	// X-Autoreply. It is dropped without a bounce, which would loop too.
 	if automatic(msg) {
 		r.log.Info("automatic reply from the owner not sent", "thread", logID)
-		return errAutomatic
+		return false, errAutomatic
 	}
 	// A signed reply is only good for a few days, so an old captured copy
 	// cannot be sent again once its Message-ID has been pruned.
 	if d, err := mail.ParseDate(msg.Header.Get("Date")); err != nil {
-		return Rejected{"the reply has no valid Date header"}
+		return false, Rejected{"the reply has no valid Date header"}
 	} else if age := r.now().Sub(d); age > MaxReplyAge || age < -24*time.Hour {
 		r.log.Warn("reply with an out-of-range date refused", "thread", logID)
-		return Rejected{"the reply is too old or dated in the future, write it again"}
+		return false, Rejected{"the reply is too old or dated in the future, write it again"}
 	}
-	return nil
+	return toSigned, nil
 }
 
 // checkSignedRecipient makes sure rcpt is in a To or Cc header that the
 // owner's DKIM signature covers, or, for a signature that covers no To at
 // all, that the Outlook exception or ALIASZERO_ALLOW_UNSIGNED_TO lets the
-// reply through.
-func (r *Relay) checkSignedRecipient(msg *Message, raw []byte, rcpt string, v *dkim.Verification, logID string) error {
+// reply through. It reports whether rcpt was in a signed header.
+func (r *Relay) checkSignedRecipient(msg *Message, raw []byte, rcpt string, v *dkim.Verification, logID string) (bool, error) {
 	if signCount(v.HeaderKeys, "to") > 0 {
 		if addressedTo(msg, rcpt, false) {
-			return nil
+			return true, nil
 		}
 		if addressedTo(msg, rcpt, true) {
 			if signCount(v.HeaderKeys, "cc") > 0 {
-				return nil
+				return true, nil
 			}
 			r.log.Warn("reply with this address only in an unsigned Cc refused", "thread", logID)
-			return Rejected{"this address is only in the reply's Cc header, which your provider's DKIM signature does not cover, so someone could have added it. Send it again with this address in To"}
+			return false, Rejected{"this address is only in the reply's Cc header, which your provider's DKIM signature does not cover, so someone could have added it. Send it again with this address in To"}
 		}
 		r.log.Warn("signed reply not addressed to this address refused", "thread", logID)
-		return Rejected{"the address this mail was sent to is not in its signed To or Cc header"}
+		return false, Rejected{"the address this mail was sent to is not in its signed To or Cc header"}
 	}
 	switch {
 	case !r.cfg.RefuseOutlook && microsoftSigned(msg, v, r.cfg.LookupCNAME):
@@ -820,13 +856,13 @@ func (r *Relay) checkSignedRecipient(msg *Message, raw []byte, rcpt string, v *d
 		r.log.Warn("reply with an unsigned To accepted by ALIASZERO_ALLOW_UNSIGNED_TO", "thread", logID)
 	default:
 		r.log.Warn("reply signature does not cover To", "thread", logID)
-		return Rejected{"your mail provider does not sign the To header of your mail, so this reply can't be tied to this address. Outlook.com and Microsoft 365 replies are accepted anyway. To accept other such providers too, set ALIASZERO_ALLOW_UNSIGNED_TO=1 after reading the risk in the README"}
+		return false, Rejected{"your mail provider does not sign the To header of your mail, so this reply can't be tied to this address. Outlook.com and Microsoft 365 replies are accepted anyway. To accept other such providers too, set ALIASZERO_ALLOW_UNSIGNED_TO=1 after reading the risk in the README"}
 	}
 	if !addressedTo(msg, rcpt, true) {
 		r.log.Warn("reply not addressed to this address refused", "thread", logID)
-		return Rejected{"the address this mail was sent to is not in its To or Cc header"}
+		return false, Rejected{"the address this mail was sent to is not in its To or Cc header"}
 	}
-	return nil
+	return false, nil
 }
 
 // signatureTooOld reports whether a DKIM signature's t= tag is older than

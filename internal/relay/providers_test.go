@@ -46,6 +46,9 @@ func (p provider) fixture(t *testing.T) *fixture {
 	return f
 }
 
+// unsignedTo reports whether the provider leaves To out of its signature.
+func (p provider) unsignedTo() bool { return signCount(p.keys, "to") == 0 }
+
 func (p provider) mail(raw string) string {
 	return strings.ReplaceAll(raw, "owner@gmail.example", p.owner)
 }
@@ -59,7 +62,8 @@ func lastSent(t *testing.T, f *fixture) (string, string) {
 
 // A plain reply and a first mail to a start address go out from every one
 // of the four mail services, and the owner's address never reaches the
-// customer.
+// customer. A start mail from Outlook or Microsoft 365 goes out once the
+// owner confirms it.
 func TestRepliesFromOutlookProtonGmailAndAppleMailAllGoOut(t *testing.T) {
 	for _, p := range providers {
 		t.Run(p.name, func(t *testing.T) {
@@ -75,6 +79,18 @@ func TestRepliesFromOutlookProtonGmailAndAppleMailAllGoOut(t *testing.T) {
 			start := StartAddress("reply+", "example.com", "dan@dan.example")
 			if res, err := f.relay.Handle(context.Background(), envFrom, start, signNoTime(t, f, p.mail(ownerStartMail(start)), p.keys)); err != nil || res != Replied {
 				t.Fatalf("start address: got %v %v", res, err)
+			}
+			// Outlook and Microsoft 365 don't sign To, so their start mail
+			// waits for the owner to answer a note, then goes out.
+			if p.unsignedTo() {
+				to, note := lastSent(t, f)
+				if to != p.owner {
+					t.Fatalf("note went to %q", to)
+				}
+				ok := confirmAddrIn(t, note)
+				if res, err := f.relay.Handle(context.Background(), envFrom, ok, signNoTime(t, f, p.mail(confirmMail(ok, "<confirm1@mail.example>")), p.keys)); err != nil || res != Replied {
+					t.Fatalf("confirm: got %v %v", res, err)
+				}
 			}
 			if to, raw := lastSent(t, f); to != "dan@dan.example" || strings.Contains(raw, p.owner) {
 				t.Fatalf("start mail went to %q or named the owner:\n%s", to, raw)

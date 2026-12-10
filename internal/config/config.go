@@ -31,7 +31,14 @@ type Config struct {
 	// AllowOutlook accepts Outlook.com and Microsoft 365 replies, which have
 	// no signed To, when Microsoft made the signature. On by default.
 	AllowOutlook bool
-	Keep         time.Duration
+	// OutlookStart is confirm or refuse: what happens to an owner's mail
+	// to a start address whose signature does not cover To. See
+	// internal/relay.
+	OutlookStart string
+	// ConfirmDailyLimit caps the confirmation notes sent in 24 hours. 0
+	// turns the cap off.
+	ConfirmDailyLimit int
+	Keep              time.Duration
 
 	// DataKey is the 64-hex-character key that seals customer data in the
 	// database. When empty, the key is read from DataKeyFile, which is
@@ -218,6 +225,15 @@ func Load(getenv func(string) string) (Config, error) {
 	case "false", "0", "no", "off":
 	default:
 		errs = append(errs, errors.New("ALIASZERO_ALLOW_OUTLOOK must be 1 or 0"))
+	}
+	c.OutlookStart = strings.ToLower(get("ALIASZERO_OUTLOOK_START", "confirm"))
+	if c.OutlookStart != "confirm" && c.OutlookStart != "refuse" {
+		errs = append(errs, errors.New("ALIASZERO_OUTLOOK_START must be confirm or refuse"))
+	}
+	if n, err := strconv.Atoi(get("ALIASZERO_CONFIRM_DAILY_LIMIT", "20")); err != nil || n < 0 {
+		errs = append(errs, errors.New("ALIASZERO_CONFIRM_DAILY_LIMIT must be a whole number, 0 turns it off"))
+	} else {
+		c.ConfirmDailyLimit = n
 	}
 	days, err := strconv.Atoi(get("ALIASZERO_KEEP_DAYS", "180"))
 	if err != nil || days < 1 {

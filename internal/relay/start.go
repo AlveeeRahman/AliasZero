@@ -62,7 +62,8 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	}
 	// The sender is checked first, so only the owner learns whether a
 	// start address names the owner's own mailbox.
-	if err := r.checkOwnerMail(msg, raw, rcpt, "start"); errors.Is(err, errAutomatic) {
+	toSigned, err := r.checkOwnerMail(msg, raw, rcpt, "start")
+	if errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
 		return "", err
@@ -82,13 +83,23 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	// one Message-ID. It is a duplicate only for the customer it already
 	// went to. The first send is recorded under the Message-ID, later ones
 	// under the Message-ID and the customer.
-	perCustomer := dedupe + " " + customer
-	if dup, err := r.startSent(ctx, dedupe, perCustomer, customer); err != nil {
+	if dup, err := r.startSent(ctx, dedupe, dedupe+" "+customer, customer); err != nil {
 		return "", err
 	} else if dup {
 		r.log.Info("duplicate start ignored")
 		return Replied, nil
 	}
+	if !toSigned {
+		from, _ := mail.ParseAddress(msg.Header.Get("From")) // checked by checkOwnerMail
+		return r.holdStart(ctx, rcpt, customer, strings.ToLower(from.Address), ownerID, msg, raw)
+	}
+	return r.sendStart(ctx, rcpt, customer, dedupe, msg)
+}
+
+// sendStart sends an owner's start mail to customer. dedupe is the mail's
+// Message-ID, or the hash of the whole mail when it has none.
+func (r *Relay) sendStart(ctx context.Context, rcpt, customer, dedupe string, msg *Message) (Result, error) {
+	perCustomer := dedupe + " " + customer
 	if err := r.underDailyLimit(ctx, eventOwnerSent); err != nil {
 		return "", err
 	}
@@ -163,7 +174,18 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 		InReplyTo:  inReplyTo,
 		References: refs,
 	}
+	// The record of a sent start lives in the conversation, which
+	// ALIASZERO_KEEP_DAYS may prune before the mail's Date leaves the
+	// window. This record lasts 30 days, so a resent copy is still caught.
+	reserve := r.store.Index("replay", "start "+perCustomer)
+	if first, err := r.store.FirstTime(ctx, reserve); err != nil {
+		return "", err
+	} else if !first {
+		r.log.Info("duplicate start ignored")
+		return Replied, nil
+	}
 	if err := r.send.Send(ctx, alias.Address, customer, out.Build(&Message{Header: head, Body: body})); err != nil {
+		_ = r.store.Forget(ctx, reserve)
 		return "", sendFailed("send start", err, true)
 	}
 	r.sent(ctx, eventOwnerSent)
