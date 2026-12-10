@@ -27,9 +27,6 @@ It is a small Go server and a Cloudflare Email Worker. It runs on any Linux host
 
 Licence: MIT. It needs no account with us, no dashboard and no hosted service: you run it, and your mail stays between you, Cloudflare and your SMTP provider.
 
-> [!NOTE]
-> AliasZero 1.6 is live, and it has been tested end to end with Azure, Go and Cloudflare. It carries the support mail for [buildforpeople.dev](https://buildforpeople.dev). On 6 December 2026 the 1.6 relay was tested end to end with Proton Mail and iCloud Mail: a customer wrote from iCloud Mail to `support@`, the mail reached the owner's Proton inbox, and the owner's reply came back to the customer from `support@buildforpeople.dev` in the same thread. When you set it up on your own domain, send one test mail through it before you move `support@`, and [open an issue](https://github.com/AlveeeRahman/AliasZero/issues) when something looks off.
-
 <details>
 <summary><b>Stats for nerds</b> (how a reply is trusted)</summary>
 
