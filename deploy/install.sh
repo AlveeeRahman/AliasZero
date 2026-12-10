@@ -8,11 +8,15 @@
 #     --owners "you@gmail.com, you@proton.me"
 #
 # It builds the binary, creates the aliaszero user, writes /etc/aliaszero/env
-# with a new shared secret, installs and starts the systemd service, and runs
-# the doctor. It asks for the SMTP password without showing it, or reads it
+# with a new shared secret, puts the database key in an encrypted system
+# credential (or a root-owned file where systemd-creds is missing), installs
+# and starts the systemd service, and runs the doctor. It asks for the SMTP password without showing it, or reads it
 # from ALIASZERO_SMTP_PASSWORD. Secrets are never printed.
 #
 # A second run keeps /etc/aliaszero/env and the database and only rebuilds.
+# On a 1.x install it also moves the database key away from the database. The
+# old key file stays until you remove it (docs/RECOVERY.md), so the 1.x binary
+# can still start if you go back.
 # It never touches Cloudflare, DNS or your web server: it prints the Caddy
 # block and the Cloudflare steps that are left for you.
 #
@@ -28,6 +32,9 @@
 #   --wkd                 encrypt replies to customers who publish a key
 #   --relay-key           give the relay its own key, published for your
 #                         support and reply addresses (see the Caddyfile snippet)
+#   --recovery-key FILE   the public half of a recovery key you made on your own
+#                         computer (aliaszero key recovery-new). Turns on signed,
+#                         sealed backups and the recovery copy of the key
 #
 # ALIASZERO_COMMIT=<full commit id> refuses to build unless the checkout is
 # at that commit. The commit that was built is always printed.
@@ -35,7 +42,7 @@ set -euo pipefail
 
 die() { echo "install: $*" >&2; exit 1; }
 
-DOMAIN="" ALIAS="" OWNERS="" FORWARD="" PGP_KEY="" WKD=off RELAY_KEY=off
+DOMAIN="" ALIAS="" OWNERS="" FORWARD="" PGP_KEY="" WKD=off RELAY_KEY=off RECOVERY_KEY=""
 SMTP_HOST=smtp.resend.com SMTP_PORT=465 SMTP_USER=resend
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -49,7 +56,8 @@ while [ $# -gt 0 ]; do
     --pgp-key) PGP_KEY=${2:?}; shift 2 ;;
     --wkd) WKD=on; shift ;;
     --relay-key) RELAY_KEY=on; shift ;;
-    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --recovery-key) RECOVERY_KEY=${2:?}; shift 2 ;;
+    -h|--help) sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -138,19 +146,55 @@ else
   echo "wrote $ENV (secret and SMTP password not shown)"
 fi
 
+# The recovery key is a public key, so the service may read it.
+if [ -n "$RECOVERY_KEY" ]; then
+  head -1 "$RECOVERY_KEY" | grep -q '^aliaszero recovery-public ' || die "$RECOVERY_KEY is not a recovery public key (make one with: aliaszero key recovery-new)"
+  install -m 0644 -o root -g root "$RECOVERY_KEY" /etc/aliaszero/recovery.pub
+  grep -q '^ALIASZERO_RECOVERY_PUBLIC_KEY=' "$ENV" || put ALIASZERO_RECOVERY_PUBLIC_KEY /etc/aliaszero/recovery.pub >>"$ENV"
+fi
+
 # Settings errors stop here, before the service starts.
 runuser -u aliaszero -- /usr/local/bin/aliaszero check --env "$ENV" >/dev/null || die "the settings in $ENV need fixing, see above"
 install -m 0644 deploy/aliaszero.service /etc/systemd/system/aliaszero.service
 systemctl daemon-reload
 systemctl enable -q aliaszero
-systemctl restart aliaszero
-for _ in $(seq 1 20); do
-  curl -fsS http://127.0.0.1:8090/healthz >/dev/null 2>&1 && break
-  sleep 0.5
-done
-systemctl is-active -q aliaszero || { journalctl -u aliaszero -n 20 --no-pager; die "the service did not start"; }
 
-if ! runuser -u aliaszero -- /usr/local/bin/aliaszero doctor --env "$ENV"; then
+# The database key. A new install gets a new key. A 1.x install has its key
+# copied away from the database, and a second run finds it already moved.
+DB=$(sed -n 's/^ALIASZERO_DB_PATH=//p' "$ENV" | tail -1)
+DB=${DB:-/var/lib/aliaszero/aliaszero.db}
+LEGACY=$(dirname "$DB")/aliaszero.key
+DROPIN=/etc/systemd/system/aliaszero.service.d/10-aliaszero-data-key.conf
+HAD_DROPIN=no
+[ -e "$DROPIN" ] && HAD_DROPIN=yes
+if [ -e "$DB" ] || [ -e "$LEGACY" ] || [ -e /etc/aliaszero/data-key.cred ] || [ -e /etc/aliaszero/data.key ]; then
+  /usr/local/bin/aliaszero key migrate --env "$ENV" || die "the database key could not be moved, nothing was changed"
+else
+  /usr/local/bin/aliaszero key init --env "$ENV" || die "the database key could not be made"
+fi
+
+started() {
+  systemctl restart aliaszero
+  for _ in $(seq 1 20); do
+    curl -fsS http://127.0.0.1:8090/healthz >/dev/null 2>&1 && break
+    sleep 0.5
+  done
+  systemctl is-active -q aliaszero
+}
+if ! started; then
+  journalctl -u aliaszero -n 20 --no-pager
+  # The 1.x key file is still there, so the service can go back to it while
+  # you look at what went wrong. Mail keeps flowing.
+  if [ "$HAD_DROPIN" = no ] && [ -e "$DROPIN" ] && [ -e "$LEGACY" ]; then
+    rm -f "$DROPIN"
+    systemctl daemon-reload
+    started && die "the service did not start with the encrypted credential, so it is running on the old key file again. See the lines above and docs/RECOVERY.md"
+  fi
+  die "the service did not start"
+fi
+
+# The doctor runs as root, because only root can open the encrypted credential.
+if ! /usr/local/bin/aliaszero doctor --env "$ENV"; then
   systemctl stop aliaszero
   die "the doctor found a FAIL line, so the service was stopped. Fix it and run this again."
 fi
@@ -165,8 +209,19 @@ cat <<EOF
 
 installed aliaszero $(/usr/local/bin/aliaszero version), commit $HEAD_ID
 
-Back up the database key now. Without it the database can't be read:
-  sudo cp /var/lib/aliaszero/aliaszero.key <somewhere safe>
+$(if grep -q '^ALIASZERO_RECOVERY_PUBLIC_KEY=' "$ENV"; then
+  echo "Backups and the recovery copy of the database key are sealed to your"
+  echo "recovery key. Keep its private half off this server. Keep the backup signer"
+  echo "with it, so a restore can check where a backup came from:"
+  echo "  sudo aliaszero key show-signer --out signer.pub"
+else
+  echo "There is no recovery key yet, so there are no backups and no recovery copy"
+  echo "of the database key. Without the key the database can't be read. On your"
+  echo "own computer run: aliaszero key recovery-new --out recovery.key"
+  echo "then copy recovery.key.pub here and run this again with:"
+  echo "  --recovery-key recovery.key.pub"
+  echo "docs/RECOVERY.md has every step."
+fi)
 
 What is left is yours to do. Nothing below has been changed.
 

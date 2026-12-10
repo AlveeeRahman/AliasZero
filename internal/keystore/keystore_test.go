@@ -2,8 +2,10 @@ package keystore
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -202,5 +204,37 @@ func TestSystemdVersion(t *testing.T) {
 	}
 	if _, err := systemdVersion("nonsense"); err == nil {
 		t.Fatal("read a version from nonsense")
+	}
+}
+
+// The real systemd-creds, where this machine has it. On a machine without a
+// TPM, --with-key=auto uses the host key in /var/lib/systemd/credential.secret.
+func TestRealSystemdCreds(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("systemd-creds needs root")
+	}
+	if _, err := exec.LookPath("systemd-creds"); err != nil {
+		t.Skip("no systemd-creds here")
+	}
+	ring := seal.NewRandomRing().WithNewSigning()
+	path := filepath.Join(t.TempDir(), "data-key.cred")
+	if err := WriteCredential(Systemd{}, path, ring); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	if bytes.Contains(raw, ring.Marshal()) || bytes.Contains(raw, []byte(hex.EncodeToString(ring.Index))) {
+		t.Fatal("the credential file holds the key in the clear")
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", fi.Mode().Perm())
+	}
+	f, err := Locate(Options{CredFile: path, Creds: Systemd{}})
+	if err != nil || f.Kind != KindCredential || !bytes.Equal(f.Ring.Marshal(), ring.Marshal()) {
+		t.Fatalf("read back: %v %v", f.Kind, err)
+	}
+	// The name is bound into the credential, so a copy renamed for another
+	// service is refused.
+	if _, err := (Systemd{}).Decrypt("other-name", path); err == nil {
+		t.Fatal("a credential opened under another name")
 	}
 }
