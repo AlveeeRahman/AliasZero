@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="./" data-theme="auto">
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<title>Encryption | AliasZero documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "auto";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "auto";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+<link href="_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/astryx.css?v=dc53137b" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
+<link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+
+    <script src="_static/documentation_options.js?v=dd7c8171"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'encryption';</script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script defer="defer" src="_static/glow.js?v=36f4f1e7"></script>
+    <link rel="canonical" href="https://alveeerahman.github.io/AliasZero/docs/encryption.html" />
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Release notes" href="release-notes.html" />
+    <link rel="prev" title="Security" href="security.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+  
+    
+    <script src="_static/searchtools.js"></script>
+    <script src="_static/language_data.js"></script>
+    <script src="searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="auto">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="_static/aliaszero-mark-light.svg" class="logo__image only-light" alt="AliasZero documentation, home"/>
+    <img src="_static/aliaszero-mark-dark.svg" class="logo__image only-dark pst-js-only" alt="AliasZero documentation, home"/>
+  
+  
+    <p class="title logo__title">AliasZero</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+            <li class="nav-item dropdown">
+                <button class="btn dropdown-toggle nav-item" type="button"
+                data-bs-toggle="dropdown" aria-expanded="false"
+                aria-controls="pst-nav-more-links">
+                    More
+                </button>
+                <ul id="pst-nav-more-links" class="dropdown-menu">
+                    
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class=" current active">
+  <a class="nav-link dropdown-item nav-internal" href="#" aria-current="page">
+    Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+                </ul>
+            </li>
+            
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Encryption
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item"><nav class="bd-docs-nav bd-links" aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">AliasZero</p>
+  <div class="bd-toc-item navbar-nav">
+    <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
+<li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
+</ul>
+
+  </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Encryption</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section class="tex2jax_ignore mathjax_ignore" id="encryption">
+<h1>Encryption<a class="headerlink" href="#encryption" title="Link to this heading">#</a></h1>
+<p>AliasZero works the same with or without encryption. Everything on this page is optional, and plain mail keeps working at every step.</p>
+<p>The provider facts here were read on each provider’s own help pages on 2026-11-30. The list of pages is at the end. Anything those pages didn’t confirm is marked “not checked”.</p>
+<section id="what-is-on-already">
+<h2>What is on already<a class="headerlink" href="#what-is-on-already" title="Link to this heading">#</a></h2>
+<p>You don’t set anything up for these.</p>
+<ul class="simple">
+<li><p>Every hop uses TLS. The Email Worker posts only to an <code class="docutils literal notranslate"><span class="pre">https://</span></code> address. The server sends through your SMTP provider with implicit TLS on port 465 or STARTTLS on port 587, needs TLS 1.2 or later and checks the certificate.</p></li>
+<li><p>The database is sealed. Customer addresses, names and reply tokens are stored with AES-256-GCM. The key comes from <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY</span></code>, or from the key file next to the database, which is made on first start. Back that key up. Without it nobody can read the stored conversations, and replies to old threads stop working.</p></li>
+<li><p>Mail bodies are not stored. The one exception is an Outlook start mail held for your confirmation. It is sealed. It is deleted once it is sent, or at the next daily clean-up after its 24 hour hold ends. The ids needed to thread replies are kept, and they expire after <code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code>.</p></li>
+</ul>
+</section>
+<section id="level-1-make-senders-use-tls-to-reach-you">
+<h2>Level 1: make senders use TLS to reach you<a class="headerlink" href="#level-1-make-senders-use-tls-to-reach-you" title="Link to this heading">#</a></h2>
+<p>This level uses MTA-STS and TLS-RPT. Without MTA-STS, a sending server may fall back to plain SMTP if someone in the middle strips the STARTTLS offer. MTA-STS tells senders to refuse that.</p>
+<p>Cloudflare’s MTA-STS page gives these steps:</p>
+<ol class="arabic simple">
+<li><p>Add a CNAME <code class="docutils literal notranslate"><span class="pre">_mta-sts.example.com</span></code> pointing to <code class="docutils literal notranslate"><span class="pre">_mta-sts.mx.cloudflare.net</span></code>, with the proxy off.</p></li>
+<li><p>Create a Worker on <code class="docutils literal notranslate"><span class="pre">mta-sts.example.com</span></code> that serves Cloudflare’s policy file from <code class="docutils literal notranslate"><span class="pre">https://mta-sts.mx.cloudflare.net/.well-known/mta-sts.txt</span></code>. The page has the Worker code.</p></li>
+<li><p>Start in <code class="docutils literal notranslate"><span class="pre">mode:</span> <span class="pre">testing</span></code>, as the page advises. Watch the TLS-RPT reports for a few weeks before you switch to <code class="docutils literal notranslate"><span class="pre">enforce</span></code>.</p></li>
+</ol>
+<p>For the reports, add a TXT record at <code class="docutils literal notranslate"><span class="pre">_smtp._tls.example.com</span></code>:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>v=TLSRPTv1; rua=mailto:tls-reports@example.com
+</pre></div>
+</div>
+<p>Cloudflare doesn’t set up TLS-RPT for you, so the record and the mailbox that gets the reports are yours. The doctor checks both records and warns when one is missing.</p>
+</section>
+<section id="level-2-end-to-end-encryption-with-customers">
+<h2>Level 2: end-to-end encryption with customers<a class="headerlink" href="#level-2-end-to-end-encryption-with-customers" title="Link to this heading">#</a></h2>
+<p>Two things apply whichever provider you use.</p>
+<ol class="arabic simple">
+<li><p>AliasZero can’t read inside an encrypted message, so it can’t clean one. It normally removes your private address from quotes and signatures. Inside an encrypted part it can’t. Delete the quoted text and your signature before you encrypt a reply. The test <code class="docutils literal notranslate"><span class="pre">TestEncryptedRepliesPassThroughUnchanged</span></code> shows that an encrypted reply reaches the customer byte for byte.</p></li>
+<li><p>A signature names the key or certificate that made it. If you sign with a key or certificate made for your personal address, the customer can see that address in the signature details. Use one made for the support address instead. Whether your mail app lets you sign mail from your personal address with a key for another address depends on the app. That was not checked.</p></li>
+</ol>
+<p>What AliasZero does with encrypted and signed mail today:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>What you or the customer send</p></th>
+<th class="head"><p>What happens</p></th>
+<th class="head"><p>Test</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>You send an encrypted reply, PGP/MIME or S/MIME</p></td>
+<td><p>Passed through unchanged</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">TestEncryptedRepliesPassThroughUnchanged</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>A customer sends mail encrypted to the support key</p></td>
+<td><p>Forwarded to you unchanged. Your mail app needs the private half of the support key to open it</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">TestEncryptedCustomerMailIsForwardedUnchanged</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Your mail app adds an Autocrypt header with your own address</p></td>
+<td><p>Dropped, so it never reaches the customer</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">TestAnAutocryptHeaderFromTheOwnerIsDropped</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>You send a signed reply: PGP/MIME, inline PGP, or S/MIME with a separate signature</p></td>
+<td><p>Sent on unsigned. The signature, its certificate and any attached public key are left out, because they name your key and with it your address. The text is rewritten like any other reply</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">TestAPGPSignedReplyGoesOutUnsigned</span></code>, <code class="docutils literal notranslate"><span class="pre">TestASignedProtonReplyWithItsPublicKeyGoesOut</span></code>, <code class="docutils literal notranslate"><span class="pre">TestAnInlinePGPSignatureIsStripped</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>You send an opaque S/MIME signed reply (<code class="docutils literal notranslate"><span class="pre">smime.p7m</span></code>) that names your address</p></td>
+<td><p>Refused. The bounce tells you to send it again without signing, because it can’t be taken apart</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">TestASignedPartWithAHiddenLeakIsRewrittenOrRefused</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Encrypted replies through the alias are planned for version 2. See the <a class="reference internal" href="release-notes.html"><span class="std std-doc">release notes</span></a>.</p>
+<section id="gmail">
+<h3>Gmail<a class="headerlink" href="#gmail" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>S/MIME is available for work or school accounts on Google Workspace Frontline Plus, Enterprise Plus, Education Fundamentals, Education Standard and Education Plus.</p></li>
+<li><p>An admin turns it on in Apps &gt; Google Workspace &gt; Gmail &gt; User settings, with “Enable S/MIME encryption for sending and receiving emails”. Users can upload their own certificate (PKCS #12) only if the admin allows it.</p></li>
+<li><p>“Send mail as” addresses don’t get the main account’s certificate.</p></li>
+<li><p>A red open lock on a message means it was not encrypted.</p></li>
+<li><p>Google’s pages describe no OpenPGP support for personal Gmail accounts. For PGP with a personal Gmail address, use a desktop mail app that supports it. Which apps do this well was not checked.</p></li>
+</ul>
+</section>
+<section id="proton-mail">
+<h3>Proton Mail<a class="headerlink" href="#proton-mail" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>Proton supports PGP/MIME and PGP/Inline. It advises PGP/MIME, because PGP/Inline can’t send HTML.</p></li>
+<li><p>To encrypt to a customer, add their public key. Open the contact, click Show advanced PGP settings, then Upload under Public Keys.</p></li>
+<li><p>Proton’s 2019 security update says it looks up keys for outside domains through WKD. A customer who publishes a key that way can be found without you uploading anything.</p></li>
+<li><p>Proton receives PGP mail from any other PGP user and decrypts it on its own.</p></li>
+<li><p>Plain mail from outside is stored with zero-access encryption once it arrives. So the copy AliasZero forwards to your Proton inbox is encrypted at rest, even when the customer sent plain mail.</p></li>
+</ul>
+</section>
+<section id="apple-mail">
+<h3>Apple Mail<a class="headerlink" href="#apple-mail" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>Apple Mail supports S/MIME on iPhone, iPad and Mac, for each message.</p></li>
+<li><p>On iPhone or iPad, go to Settings &gt; Mail &gt; Accounts &gt; your account &gt; Advanced &gt; Encrypt by Default.</p></li>
+<li><p>On a Mac, the certificate goes in Keychain Access under My Certificates. In a new message, the checkmark icon signs and the lock icon encrypts.</p></li>
+<li><p>To encrypt to a customer, their certificate must be in your keychain.</p></li>
+<li><p>Whether Apple Mail has OpenPGP support of its own was not checked.</p></li>
+</ul>
+</section>
+<section id="outlook">
+<h3>Outlook<a class="headerlink" href="#outlook" title="Link to this heading">#</a></h3>
+<p>S/MIME works in new Outlook, classic Outlook and Outlook on the web for work or school accounts. Microsoft Purview Message Encryption sends Gmail and Yahoo recipients a wrapper mail that links to a portal. The message itself doesn’t reach the customer’s inbox encrypted.</p>
+</section>
+</section>
+<section id="level-3-aliaszero-encrypts-for-you-with-pgp">
+<h2>Level 3: AliasZero encrypts for you with PGP<a class="headerlink" href="#level-3-aliaszero-encrypts-for-you-with-pgp" title="Link to this heading">#</a></h2>
+<p>AliasZero can do the encryption itself, so you don’t need a PGP mail app for the customer’s side. It is off until you turn it on. It only ever warns: if a key can’t be used, the mail goes out plain, as it would with PGP off.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Setting</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP=on</span></code></p></td>
+<td><p>The main switch. <code class="docutils literal notranslate"><span class="pre">off</span></code>, the default, turns everything below off. With <code class="docutils literal notranslate"><span class="pre">on</span></code>, you also need one or both of the two settings below.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_OWNER_KEY=/etc/aliaszero/owner.asc</span></code></p></td>
+<td><p>Forwards to you are encrypted to this public key, so your mail provider stores only the encrypted copy. It must be a full path.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_WKD=on</span></code></p></td>
+<td><p>Before a reply goes out, AliasZero looks for a key the customer publishes through WKD (Web Key Directory). If it finds one, the reply is encrypted to it. If not, the reply goes out plain.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<section id="encrypt-forwards-to-you">
+<h3>Encrypt forwards to you<a class="headerlink" href="#encrypt-forwards-to-you" title="Link to this heading">#</a></h3>
+<ol class="arabic">
+<li><p>Export your public key, never the private one:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>gpg<span class="w"> </span>--export<span class="w"> </span>--armor<span class="w"> </span>you@example.net<span class="w"> </span>&gt;<span class="w"> </span>owner.asc
+</pre></div>
+</div>
+<p>In Proton Mail, the public key is under Settings &gt; Encryption and keys.</p>
+</li>
+<li><p>Copy it to the server:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>install<span class="w"> </span>-m<span class="w"> </span><span class="m">0640</span><span class="w"> </span>-o<span class="w"> </span>root<span class="w"> </span>-g<span class="w"> </span>aliaszero<span class="w"> </span>owner.asc<span class="w"> </span>/etc/aliaszero/owner.asc
+</pre></div>
+</div>
+<p>The installer does this for you with <code class="docutils literal notranslate"><span class="pre">--pgp-key</span> <span class="pre">owner.asc</span></code>.</p>
+</li>
+<li><p>Add <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP=on</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_OWNER_KEY=/etc/aliaszero/owner.asc</span></code> to <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code>, then restart:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aliaszero
+</pre></div>
+</div>
+</li>
+<li><p>Run the doctor:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+</pre></div>
+</div>
+<p>It shows <code class="docutils literal notranslate"><span class="pre">ok</span> <span class="pre">owner</span> <span class="pre">PGP</span> <span class="pre">key</span> <span class="pre">&lt;fingerprint&gt;</span> <span class="pre">can</span> <span class="pre">encrypt</span></code>, or what is wrong.</p>
+</li>
+</ol>
+<p>Each forward then carries an <code class="docutils literal notranslate"><span class="pre">X-AliasZero-PGP</span></code> header that says whether it was encrypted and to which key. If your key has run out or was revoked, the forward arrives plain with the reason in that header. The doctor warns 30 days before the end date.</p>
+</section>
+<section id="encrypt-replies-to-customers-who-publish-a-key">
+<h3>Encrypt replies to customers who publish a key<a class="headerlink" href="#encrypt-replies-to-customers-who-publish-a-key" title="Link to this heading">#</a></h3>
+<p>Add <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP=on</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_WKD=on</span></code>. To see what a customer’s address publishes, run:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>wkd<span class="w"> </span>jane@example.org
+</pre></div>
+</div>
+</section>
+<section id="what-to-know">
+<h3>What to know<a class="headerlink" href="#what-to-know" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>Only version 4 keys are used, because every OpenPGP mail app reads them. A newer version 6 key is skipped, and that mail goes out plain.</p></li>
+<li><p>Subject, From, To and the date stay readable. All PGP/MIME mail works this way (RFC 3156), so servers can deliver and thread it.</p></li>
+<li><p>Your private address is still removed first. AliasZero cleans a reply and then encrypts it.</p></li>
+<li><p>Mail that is already encrypted is passed through and never wrapped twice.</p></li>
+<li><p>The lookup follows the WKD draft, revision 22. It tries the <code class="docutils literal notranslate"><span class="pre">openpgpkey.</span></code> host first, and the domain itself only when that host doesn’t exist. It uses https only and follows redirects only to https. It refuses private, loopback and link-local addresses, reads at most 256 KB, gives up after 5 seconds and keeps each answer for an hour. Of a published key it keeps only the user ID for the customer’s exact address, as the draft requires.</p></li>
+<li><p>The lookup tells the customer’s domain that someone looked up the address. That domain learns this anyway when the reply arrives.</p></li>
+<li><p>The library is gopenpgp v3.5.2 (MIT) on ProtonMail go-crypto v1.5.2 (BSD-3), the code Proton uses.</p></li>
+</ul>
+<p>AliasZero doesn’t publish a key for the support address itself, and doesn’t add or check ARC headers.</p>
+</section>
+</section>
+<section id="pages-read">
+<h2>Pages read<a class="headerlink" href="#pages-read" title="Link to this heading">#</a></h2>
+<ul class="simple">
+<li><p>Cloudflare MTA-STS: <a class="reference external" href="https://developers.cloudflare.com/email-service/configuration/mta-sts/">https://developers.cloudflare.com/email-service/configuration/mta-sts/</a></p></li>
+<li><p>RFC 8461 (MTA-STS): <a class="reference external" href="https://www.rfc-editor.org/rfc/rfc8461.html">https://www.rfc-editor.org/rfc/rfc8461.html</a></p></li>
+<li><p>RFC 8460 (TLS-RPT): <a class="reference external" href="https://www.rfc-editor.org/rfc/rfc8460.html">https://www.rfc-editor.org/rfc/rfc8460.html</a></p></li>
+<li><p>RFC 3156 (PGP/MIME): <a class="reference external" href="https://www.rfc-editor.org/rfc/rfc3156.html">https://www.rfc-editor.org/rfc/rfc3156.html</a></p></li>
+<li><p>Gmail S/MIME: <a class="reference external" href="https://knowledge.workspace.google.com/admin/gmail/advanced/turn-on-hosted-s-mime-for-message-encryption">https://knowledge.workspace.google.com/admin/gmail/advanced/turn-on-hosted-s-mime-for-message-encryption</a>, <a class="reference external" href="https://knowledge.workspace.google.com/admin/gmail/advanced/hosted-s-mime-faq">https://knowledge.workspace.google.com/admin/gmail/advanced/hosted-s-mime-faq</a>, <a class="reference external" href="https://support.google.com/mail/answer/6330403">https://support.google.com/mail/answer/6330403</a></p></li>
+<li><p>Proton: <a class="reference external" href="https://proton.me/support/how-to-use-pgp">https://proton.me/support/how-to-use-pgp</a>, <a class="reference external" href="https://proton.me/support/pgp-mime-pgp-inline">https://proton.me/support/pgp-mime-pgp-inline</a>, <a class="reference external" href="https://proton.me/blog/security-updates-2019">https://proton.me/blog/security-updates-2019</a>, <a class="reference external" href="https://proton.me/support/what-is-encrypted-within-protonmail">https://proton.me/support/what-is-encrypted-within-protonmail</a></p></li>
+<li><p>Apple: <a class="reference external" href="https://support.apple.com/en-us/102245">https://support.apple.com/en-us/102245</a>, <a class="reference external" href="https://support.apple.com/guide/mail/use-personal-certificates-mlhlp1179/mac">https://support.apple.com/guide/mail/use-personal-certificates-mlhlp1179/mac</a>, <a class="reference external" href="https://support.apple.com/guide/security/digital-signing-and-encryption-secd0da50a09/web">https://support.apple.com/guide/security/digital-signing-and-encryption-secd0da50a09/web</a></p></li>
+<li><p>Microsoft: <a class="reference external" href="https://support.microsoft.com/en-us/outlook/mail/set-up-outlook-to-use-s-mime-encryption">https://support.microsoft.com/en-us/outlook/mail/set-up-outlook-to-use-s-mime-encryption</a>, <a class="reference external" href="https://learn.microsoft.com/en-us/purview/ome">https://learn.microsoft.com/en-us/purview/ome</a></p></li>
+<li><p>Autocrypt: <a class="reference external" href="https://docs.autocrypt.org/level1.html">https://docs.autocrypt.org/level1.html</a></p></li>
+<li><p>WKD draft, revision 22: <a class="reference external" href="https://www.ietf.org/archive/id/draft-koch-openpgp-webkey-service-22.html">https://www.ietf.org/archive/id/draft-koch-openpgp-webkey-service-22.html</a></p></li>
+</ul>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="security.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Security</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="release-notes.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Release notes</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-is-on-already">What is on already</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#level-1-make-senders-use-tls-to-reach-you">Level 1: make senders use TLS to reach you</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#level-2-end-to-end-encryption-with-customers">Level 2: end-to-end encryption with customers</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gmail">Gmail</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#proton-mail">Proton Mail</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#apple-mail">Apple Mail</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#outlook">Outlook</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#level-3-aliaszero-encrypts-for-you-with-pgp">Level 3: AliasZero encrypts for you with PGP</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#encrypt-forwards-to-you">Encrypt forwards to you</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#encrypt-replies-to-customers-who-publish-a-key">Encrypt replies to customers who publish a key</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-to-know">What to know</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#pages-read">Pages read</a></li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/AlveeeRahman/AliasZero/edit/main/docs-src/encryption.md">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
+<script defer src="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026 Mr Pirate, MIT licence.
+      <br/>
+    
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+  </body>
+</html>

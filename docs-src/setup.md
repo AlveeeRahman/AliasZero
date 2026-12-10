@@ -1,0 +1,252 @@
+# Full setup
+
+This guide walks through every step by hand, with the checks to run before real mail goes through. [Get started](get-started.md) is the short version.
+
+It uses one example setup: a domain on Cloudflare (the Free plan is enough), Cloudflare Email Routing for mail coming in, Resend for mail going out, and a Linux server behind Caddy. Any SMTP provider that verifies your domain and listens on port 465 or 587 works in place of Resend.
+
+```{image} ../docs/images/workflow/install-deploy.png
+:alt: Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply@ rule and point support@ at the Worker. To update later, pull the new code and run install.sh again.
+:width: 100%
+```
+
+Work through the steps in order. Nothing changes for real customers until step 6, so you can stop at any point before it.
+
+## Before you start
+
+The server can run on any host. What matters is that your DNS and your mail edge are on Cloudflare.
+
+- Proxy the web record. The DNS record for the host that serves `/aliaszero/inbound` should be proxied (the orange cloud), so the Worker reaches it through Cloudflare. MX records are never proxied.
+- Let only Cloudflare in. Allow only Cloudflare's addresses at the host, or run a Cloudflare Tunnel and open no port at all. The Caddy block in step 3 does the first. Cloudflare lists its addresses at <https://www.cloudflare.com/ips-v4/> and <https://www.cloudflare.com/ips-v6/>. The lists change, so read them each time you deploy.
+- Set SSL/TLS to Full (strict). Then Cloudflare talks to your host only over a certificate that is valid for the hostname. Flexible would send the signed post in plain HTTP.
+- Forwarded IP headers don't matter. AliasZero never reads `X-Forwarded-For` or `CF-Connecting-IP`. It trusts only the signature on each post, so a fake IP header changes nothing.
+- Mail on the same domain. Email Routing needs Cloudflare's MX records. If another provider already receives mail for the domain, only one set of MX records can win. Use Email Routing for the domain, or put AliasZero on a subdomain with its own MX records.
+
+## 1. Check the sending domain
+
+Your SMTP provider must be allowed to sign mail for your domain, or replies land in spam.
+
+- In Resend, open Domains and check that your domain shows Verified for DKIM and SPF.
+- Make an API key with sending access only, limited to that domain. It is your SMTP password.
+
+To check from a shell (this needs `dig`):
+
+```bash
+dig +short TXT resend._domainkey.example.com   # DKIM public key
+dig +short MX send.example.com                  # bounce domain
+dig +short TXT send.example.com                 # SPF for the bounce domain
+dig +short TXT _dmarc.example.com               # DMARC policy
+```
+
+Leave DMARC at `p=none` until step 7.
+
+## 2. Install the server
+
+You need a Linux server with systemd, Go 1.26 or newer, git, and Node 22.12 or newer for the Worker in step 4. On the server, from a clean checkout:
+
+```bash
+git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
+sudo ./deploy/install.sh --domain example.com \
+  --alias "Example Support <support@example.com>" \
+  --owners "you@example.net, you@example.org"
+```
+
+The installer asks for the SMTP password without showing it. To run it without a terminal, export `ALIASZERO_SMTP_PASSWORD` first and keep it through `sudo`:
+
+```bash
+sudo --preserve-env=ALIASZERO_SMTP_PASSWORD ./deploy/install.sh --domain example.com ...
+```
+
+### Installer options
+
+| Option | Meaning |
+| --- | --- |
+| `--domain D` | The domain of the support address. Needed on the first run. |
+| `--alias "N <a@D>"` | The support address as customers see it. Needed on the first run. |
+| `--owners "a, b"` | The mailboxes you reply from. Needed on the first run. |
+| `--forward-to ADDR` | Where customer mail goes. The first owner by default. |
+| `--smtp-host H` | `smtp.resend.com` by default. |
+| `--smtp-port P` | `465` or `587`. `465` by default. |
+| `--smtp-user U` | `resend` by default. |
+| `--pgp-key FILE` | Your PGP public key. Forwards are encrypted to it. |
+| `--wkd` | Encrypt replies to customers who publish a PGP key. |
+
+To build one exact commit, run the installer with `ALIASZERO_COMMIT=<full 40-character commit id>`. It stops if the checkout is at another commit. See [the deploy checklist](deploy-checklist.md#1-pin-the-commit-you-deploy) for how.
+
+### What the installer does
+
+1. It checks that it runs as root, with systemd, Go and git, from a checkout with no local changes. It also looks for Go in `/usr/local/go/bin`, because `sudo` drops that folder from the path.
+2. It prints the commit it builds and a version taken from the nearest `v` tag before that commit. A build after that tag gets a longer name. For example, 12 commits after `v1.6.0` the version reads like `1.6.0-12-gabc1234`, where the last part is the start of the commit id.
+3. It builds `/usr/local/bin/aliaszero` and creates the `aliaszero` user.
+4. On the first run, it writes `/etc/aliaszero/env` with a new secret. The file is owned by `root:aliaszero` with mode `0640`. On later runs it says "keeping /etc/aliaszero/env" and changes nothing in it.
+5. It runs `aliaszero check`. A settings problem stops the install here.
+6. It installs the systemd service, starts it and waits for the health check.
+7. It runs the doctor. If the doctor prints a `FAIL` line, the installer stops the service.
+8. It prints the steps left for you: backing up the key, the Caddy block, the Worker commands and the Email Routing rules.
+
+The installer never changes Cloudflare, your DNS or your web server.
+
+### Back up the database key
+
+The database key is made on the first start, next to the database, as `/var/lib/aliaszero/aliaszero.key`. Without it the stored conversations can't be read. Copy it somewhere safe now:
+
+```bash
+sudo cp /var/lib/aliaszero/aliaszero.key /path/to/your/backup/
+```
+
+You can set `ALIASZERO_DATA_KEY` yourself instead. See [Configuration](configuration.md).
+
+### Check the server
+
+```bash
+sudo -u aliaszero aliaszero doctor
+curl -s http://127.0.0.1:8090/healthz
+```
+
+The health check answers `ok`. DNS warnings from the doctor are normal at this point.
+
+## 3. Expose the endpoint
+
+The installer printed a Caddy block with Cloudflare's current address ranges filled in. Paste it into your site's block in the Caddyfile, above any catch-all `handle`:
+
+```text
+@aliaszero path /aliaszero/inbound
+handle @aliaszero {
+	@not_cloudflare not remote_ip CLOUDFLARE_RANGES
+	route {
+		abort @not_cloudflare
+		rewrite * /inbound
+		reverse_proxy 127.0.0.1:8090
+	}
+}
+```
+
+It passes on only `/aliaszero/inbound`, and only from Cloudflare. The health check stays on localhost. Then check and reload Caddy:
+
+```bash
+sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+```
+
+From outside, this should answer 400 with `missing headers`, which shows the route reaches AliasZero:
+
+```bash
+curl -X POST https://example.com/aliaszero/inbound
+```
+
+### Cloudflare rules on your own zone
+
+The Worker calls your own zone, and Cloudflare can apply that zone's rules to the call. Check three things:
+
+- Rate limiting rules. Calls from a Worker on the same zone count toward them. Add `not cf.worker.upstream_zone eq "example.com"` to the rule's expression, or leave out the path `/aliaszero/inbound`.
+- WAF custom rules. Make sure none blocks or challenges `POST /aliaszero/inbound`. Add a skip for that one path if needed.
+- Bot Fight Mode. No rule can skip it. If the test in step 5 shows the fallback was used and the server log shows no request, Bot Fight Mode is the likely cause, and you have to turn it off.
+
+## 4. Deploy the Email Worker
+
+The Worker needs Node 22.12 or newer for wrangler 4.171.0. From the top of your checkout:
+
+```bash
+cd workers/inbound && cp wrangler.toml.example wrangler.toml
+```
+
+Set `ALIASZERO_URL` in `wrangler.toml` to `https://example.com/aliaszero/inbound`, and `FALLBACK_TO` to your own inbox. Then deploy it and give it the server's secret:
+
+```bash
+npx wrangler@4.171.0 deploy
+sudo sed -n 's/^ALIASZERO_SECRET=//p' /etc/aliaszero/env | npx wrangler@4.171.0 secret put ALIASZERO_SECRET
+```
+
+You can also make a Worker named `aliaszero-inbound` in the Cloudflare dashboard, paste `workers/inbound/worker.js` into it, and set the variables under Settings, Variables and Secrets.
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `ALIASZERO_URL` | text | `https://example.com/aliaszero/inbound` |
+| `ALIASZERO_SECRET` | secret | The same value as on the server. |
+| `FALLBACK_TO` | text | Your inbox, already a verified destination in Email Routing. |
+| `REPLY_PREFIX` | text | `reply+` |
+| `ALIASZERO_FALLBACK` | text | `retry` (the default), `off` or `forward-unsafe`. |
+| `ALIASES` | text | Optional, for example `support@example.com`. Only these addresses can fall back to `FALLBACK_TO`. |
+| `ALIASZERO_TIMEOUT_MS` | text | Optional. How long the Worker waits for the relay, in milliseconds. `90000` by default. |
+
+[Configuration](configuration.md#worker-variables) explains the three fallback modes. Set `ALIASES` if you use a catch-all rule, so random addresses never fall back to your inbox.
+
+## 5. Test with an address that isn't live
+
+Before you touch `support@`, add one Email Routing rule for a test address, for example `aliaszero-test@example.com`, with the action "Send to a Worker" and `aliaszero-inbound`. Add the test address to `ALIASZERO_ALIASES` in `/etc/aliaszero/env` too. Entries there are separated by `;`, for example:
+
+```text
+ALIASZERO_ALIASES=Example Support <support@example.com>;Example Support <aliaszero-test@example.com>
+```
+
+Then restart the service:
+
+```bash
+sudo systemctl restart aliaszero
+```
+
+Then let reply addresses reach the Worker. Pick one of these:
+
+- Subaddressing, the narrower choice. In the Email Routing settings, turn on Subaddressing. Add a rule for `reply@example.com` with "Send to a Worker" and `aliaszero-inbound`. Cloudflare ignores the part after `+`, so `reply+<token>@example.com` matches it. The catch-all stays as it is.
+- Catch-all. Set the catch-all to "Send to a Worker" and `aliaszero-inbound`. AliasZero refuses every address it doesn't know, so unknown addresses are still rejected. Your other rules, such as one for `accounts@`, keep working, because Cloudflare matches them first.
+
+Now test from a mailbox you control that is not one of your owners:
+
+1. Send a message to `aliaszero-test@example.com`.
+2. It should reach your inbox from "test sender name (test sender address) via support name". Open the original and check that Reply-To is a `reply+...@example.com` address.
+3. Reply from an owner mailbox.
+4. The test mailbox should get your reply from the support address, in the same thread. In its original, check for `dkim=pass header.d=example.com`, `spf=pass` and `dmarc=pass`, and that no header names your personal address.
+5. Reply again from the test mailbox. It should join the same thread in your inbox.
+6. From the test mailbox, send a message to the `reply+` address itself. It should bounce with "this address only accepts replies from the mailbox owner".
+
+`sudo journalctl -u aliaszero` shows at least one line per message, with the outcome and a masked token. Customer and owner addresses are masked. The support address is shown as it is.
+
+## 6. Switch the support address
+
+Change the Email Routing rule for `support@` from "Send to an email" to "Send to a Worker" with `aliaszero-inbound`. Remove the rule for the test address, take the test address out of `ALIASZERO_ALIASES`, and restart the service.
+
+From now on, reply to customer mail that came "via" your support name. Older mail that reached you straight from a customer still replies from your personal address. Answer those with a [start address](concepts.md#start-addresses), or ask the customer to write to support again.
+
+## 7. Tighten DMARC and transport
+
+After a week of passing DMARC reports, move the DMARC record to `p=quarantine`, then to `p=reject`. Your personal replies no longer use the domain, so nothing real fails, and nobody else can send mail that passes as your domain.
+
+Then set up MTA-STS and TLS-RPT, so other servers must use TLS to reach you. [Encryption](encryption.md#level-1-make-senders-use-tls-to-reach-you) has the steps.
+
+## Reply from more mail apps
+
+Only the mailboxes in `ALIASZERO_OWNERS` can reply as support. Every other sender gets a bounce. To reply from more of your own mailboxes, add them to the list, separated by commas, and restart:
+
+```bash
+sudo nano /etc/aliaszero/env
+# ALIASZERO_OWNERS=you@example.net, you@example.org, me@example.net
+sudo -u aliaszero aliaszero doctor
+sudo systemctl restart aliaszero
+```
+
+- Customer mail still goes to the first address on the list, or to `ALIASZERO_FORWARD_TO` if you set it. To answer from another app, reply to the forward's `reply+` address from that app. The reply address must be in To or Cc.
+- Outlook.com, Hotmail, Live, MSN and Microsoft 365 work with no extra setting, because `ALIASZERO_ALLOW_OUTLOOK` is on by default. [Security](security.md#3-proving-a-reply-is-yours) says what that accepts.
+- Add only your own mailboxes. Never add a customer's address, and never one on your support domain, which would make a loop.
+
+## Update
+
+Pull the new code and run the installer again. It keeps `/etc/aliaszero/env` and the database, and only rebuilds:
+
+```bash
+cd AliasZero && git pull && sudo ./deploy/install.sh
+```
+
+## Roll back
+
+Point the `support@` rule back to "Send to an email" with your inbox. Remove the `reply@` rule, or set the catch-all back to Drop. Mail flows exactly as before. The server can keep running.
+
+## Uninstall
+
+Point the Email Routing rule for `support@` back at your inbox first, so no mail is lost. Then:
+
+```bash
+sudo systemctl disable --now aliaszero
+sudo rm /etc/systemd/system/aliaszero.service /usr/local/bin/aliaszero
+sudo rm -r /etc/aliaszero /var/lib/aliaszero
+sudo userdel aliaszero
+```
+
+Remove the Caddy block, and delete the Worker in the Cloudflare dashboard.

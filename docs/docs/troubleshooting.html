@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="./" data-theme="auto">
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<title>Troubleshooting | AliasZero documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "auto";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "auto";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+<link href="_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/astryx.css?v=dc53137b" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
+<link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+
+    <script src="_static/documentation_options.js?v=dd7c8171"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'troubleshooting';</script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script defer="defer" src="_static/glow.js?v=36f4f1e7"></script>
+    <link rel="canonical" href="https://alveeerahman.github.io/AliasZero/docs/troubleshooting.html" />
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Security" href="security.html" />
+    <link rel="prev" title="HTTP API" href="http-api.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+  
+    
+    <script src="_static/searchtools.js"></script>
+    <script src="_static/language_data.js"></script>
+    <script src="searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="auto">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="_static/aliaszero-mark-light.svg" class="logo__image only-light" alt="AliasZero documentation, home"/>
+    <img src="_static/aliaszero-mark-dark.svg" class="logo__image only-dark pst-js-only" alt="AliasZero documentation, home"/>
+  
+  
+    <p class="title logo__title">AliasZero</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+            <li class="nav-item dropdown">
+                <button class="btn dropdown-toggle nav-item" type="button"
+                data-bs-toggle="dropdown" aria-expanded="false"
+                aria-controls="pst-nav-more-links">
+                    More
+                </button>
+                <ul id="pst-nav-more-links" class="dropdown-menu">
+                    
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class=" current active">
+  <a class="nav-link dropdown-item nav-internal" href="#" aria-current="page">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+                </ul>
+            </li>
+            
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item"><nav class="bd-docs-nav bd-links" aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">AliasZero</p>
+  <div class="bd-toc-item navbar-nav">
+    <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
+<li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
+</ul>
+
+  </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Troubleshooting</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section class="tex2jax_ignore mathjax_ignore" id="troubleshooting">
+<h1>Troubleshooting<a class="headerlink" href="#troubleshooting" title="Link to this heading">#</a></h1>
+<p>Start with these two commands. Most problems show up in one of them.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>-n<span class="w"> </span><span class="m">50</span><span class="w"> </span>--no-pager
+</pre></div>
+</div>
+<p>The log has at least one line per message, with the outcome and a masked token. It never shows a customer or owner address in full. <a class="reference internal" href="command-line.html#logs"><span class="std std-ref">Command line</span></a> lists the common log lines.</p>
+<section id="your-reply-bounced">
+<h2>Your reply bounced<a class="headerlink" href="#your-reply-bounced" title="Link to this heading">#</a></h2>
+<p>When AliasZero refuses a reply, the bounce quotes its reason. Find the words of your bounce below.</p>
+<section id="this-address-only-accepts-replies-from-the-mailbox-owner">
+<h3>“this address only accepts replies from the mailbox owner”<a class="headerlink" href="#this-address-only-accepts-replies-from-the-mailbox-owner" title="Link to this heading">#</a></h3>
+<p>One of three things happened:</p>
+<ul class="simple">
+<li><p>The From address of your reply is not in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code>.</p></li>
+<li><p>Your mail provider did not sign the reply for its own domain.</p></li>
+<li><p>Something changed the message after it was signed.</p></li>
+</ul>
+<p>The bounce is the same for all three, so a stranger can’t use it to test a guess of your address. The log tells you which one it was:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">reply</span> <span class="pre">from</span> <span class="pre">a</span> <span class="pre">stranger</span> <span class="pre">refused</span></code> means the From address is not an owner. Add it to <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> and restart, or reply from a mailbox that is on the list.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">reply</span> <span class="pre">failed</span> <span class="pre">sender</span> <span class="pre">check</span></code> means the address is an owner, but the DKIM signature did not pass.</p></li>
+</ul>
+<p>Gmail, Proton, iCloud and Outlook.com sign mail by default. Microsoft 365 on your own domain signs as <code class="docutils literal notranslate"><span class="pre">onmicrosoft.com</span></code> until you turn on DKIM for your domain in Microsoft 365, and that signature doesn’t align with your From. Turn it on there.</p>
+</section>
+<section id="does-not-sign-the-to-header">
+<h3>“does not sign the To header”<a class="headerlink" href="#does-not-sign-the-to-header" title="Link to this heading">#</a></h3>
+<p>Your provider doesn’t sign the To header and isn’t Microsoft, or you set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_OUTLOOK=0</span></code>. Reply from a Proton, iCloud or Outlook mailbox. You can also set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_UNSIGNED_TO=1</span></code> after you read <a class="reference internal" href="security.html#proving-a-reply-is-yours"><span class="std std-ref">the risk</span></a>.</p>
+<p>With Microsoft 365 on your own domain, the server must be able to look up your DKIM selector in DNS.</p>
+</section>
+<section id="only-in-the-reply-s-cc-header">
+<span id="only-in-the-replys-cc-header"></span><h3>“only in the reply’s Cc header”<a class="headerlink" href="#only-in-the-reply-s-cc-header" title="Link to this heading">#</a></h3>
+<p>The <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address or start address sat in a Cc header that your provider doesn’t sign. iCloud doesn’t sign Cc. Put that address in To and send again. Other people can stay in Cc.</p>
+</section>
+<section id="is-not-in-its-signed-to-or-cc-header">
+<h3>“is not in its signed To or Cc header”<a class="headerlink" href="#is-not-in-its-signed-to-or-cc-header" title="Link to this heading">#</a></h3>
+<p>The address the mail reached is in neither To nor Cc, for example because it was in Bcc or the mail was sent on from elsewhere. Reply with the <code class="docutils literal notranslate"><span class="pre">reply+</span></code> or start address in To.</p>
+</section>
+<section id="does-not-cover-its-date-and-message-id-headers">
+<h3>“does not cover its Date and Message-ID headers”<a class="headerlink" href="#does-not-cover-its-date-and-message-id-headers" title="Link to this heading">#</a></h3>
+<p>Your provider’s signature leaves out the two headers that stop a signed mail from being sent again later. Reply from another mailbox.</p>
+</section>
+<section id="the-reply-is-too-old-or-dated-in-the-future">
+<h3>“the reply is too old or dated in the future”<a class="headerlink" href="#the-reply-is-too-old-or-dated-in-the-future" title="Link to this heading">#</a></h3>
+<p>The server accepts a reply dated up to 7 days in the past and up to one day ahead. A DKIM signature older than 7 days is refused the same way. Write the reply again, and check the clock on the device you sent it from.</p>
+</section>
+<section id="an-attachment-the-relay-can-t-check-or-could-not-be-read">
+<span id="an-attachment-the-relay-cant-check-or-could-not-be-read"></span><h3>“an attachment the relay can’t check” or “could not be read”<a class="headerlink" href="#an-attachment-the-relay-can-t-check-or-could-not-be-read" title="Link to this heading">#</a></h3>
+<p>AliasZero can’t rewrite Outlook’s <code class="docutils literal notranslate"><span class="pre">winmail.dat</span></code> or an opaque S/MIME message, and it never sends a part it can’t decode. These checks are skipped only when <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY</span></code> is <code class="docutils literal notranslate"><span class="pre">off</span></code>. Send the reply again without that attachment, without S/MIME signing, or as plain mail.</p>
+</section>
+<section id="names-your-private-address-in-its-text">
+<h3>“names your private address in its text”<a class="headerlink" href="#names-your-private-address-in-its-text" title="Link to this heading">#</a></h3>
+<p>Your reply still contained your own address, or your name in a quote line, and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY</span></code> is <code class="docutils literal notranslate"><span class="pre">block</span></code>. Remove it from the quote or the signature and send again. With the default, <code class="docutils literal notranslate"><span class="pre">rewrite</span></code>, the server swaps it for the support address instead of bouncing.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">rewrite</span></code> or <code class="docutils literal notranslate"><span class="pre">block</span></code>, a signed reply is different. If the signed text names your address, it bounces with “the reply is signed and its signed text names your private address”. If the S/MIME certificate itself names your address, it bounces with “the certificate in the signature names your private address”. Send it again without signing.</p>
+</section>
+<section id="this-conversation-was-closed-in-aliaszero">
+<h3>“this conversation was closed in AliasZero”<a class="headerlink" href="#this-conversation-was-closed-in-aliaszero" title="Link to this heading">#</a></h3>
+<p>Someone ran <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">revoke</span></code> on this conversation. Open it again with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">reopen</span> <span class="pre">ID</span></code> if you still want to answer.</p>
+</section>
+<section id="unknown-or-expired-conversation">
+<h3>“unknown or expired conversation”<a class="headerlink" href="#unknown-or-expired-conversation" title="Link to this heading">#</a></h3>
+<p>The reply address doesn’t match a conversation the server knows. The conversation may have been quiet for longer than <code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code> and been deleted. Ask the customer to write to the support address again.</p>
+</section>
+</section>
+<section id="problems-with-start-addresses">
+<h2>Problems with start addresses<a class="headerlink" href="#problems-with-start-addresses" title="Link to this heading">#</a></h2>
+<section id="this-start-address-does-not-name-a-valid-address">
+<h3>“this start address does not name a valid address”<a class="headerlink" href="#this-start-address-does-not-name-a-valid-address" title="Link to this heading">#</a></h3>
+<p>Write the start address as <code class="docutils literal notranslate"><span class="pre">reply+new.jane=customer.example&#64;example.com</span></code>, with <code class="docutils literal notranslate"><span class="pre">=</span></code> in place of the <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> of the customer’s address. See <a class="reference internal" href="concepts.html#start-addresses"><span class="std std-ref">start addresses</span></a>.</p>
+</section>
+<section id="your-mail-from-outlook-didn-t-go-out">
+<span id="your-mail-from-outlook-didnt-go-out"></span><h3>Your mail from Outlook didn’t go out<a class="headerlink" href="#your-mail-from-outlook-didn-t-go-out" title="Link to this heading">#</a></h3>
+<p>That is expected. Mail from Outlook or Microsoft 365 to a start address is held until you confirm it. Look for a note from the support name with “confirmation” after it, and reply to it within 24 hours. If you set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OUTLOOK_START=refuse</span></code>, the mail bounces instead.</p>
+</section>
+<section id="this-mail-was-already-used-for-another-start-address">
+<h3>“this mail was already used for another start address”<a class="headerlink" href="#this-mail-was-already-used-for-another-start-address" title="Link to this heading">#</a></h3>
+<p>One mail starts one conversation. Write a separate mail for each person.</p>
+</section>
+<section id="too-many-start-mails-were-held-for-confirmation-today">
+<h3>“too many start mails were held for confirmation today”<a class="headerlink" href="#too-many-start-mails-were-held-for-confirmation-today" title="Link to this heading">#</a></h3>
+<p>You reached <code class="docutils literal notranslate"><span class="pre">ALIASZERO_CONFIRM_DAILY_LIMIT</span></code>, which is 20 notes a day by default. Try again tomorrow, or raise the limit.</p>
+</section>
+<section id="this-confirmation-expired">
+<h3>“this confirmation expired”<a class="headerlink" href="#this-confirmation-expired" title="Link to this heading">#</a></h3>
+<p>More than 24 hours passed before you answered the note. Write the mail again.</p>
+</section>
+</section>
+<section id="customer-mail-looks-wrong">
+<h2>Customer mail looks wrong<a class="headerlink" href="#customer-mail-looks-wrong" title="Link to this heading">#</a></h2>
+<section id="it-arrives-with-an-x-aliaszero-fallback-header">
+<h3>It arrives with an <code class="docutils literal notranslate"><span class="pre">X-AliasZero-Fallback</span></code> header<a class="headerlink" href="#it-arrives-with-an-x-aliaszero-fallback-header" title="Link to this heading">#</a></h3>
+<p>The Worker couldn’t reach the server, and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FALLBACK</span></code> is <code class="docutils literal notranslate"><span class="pre">forward-unsafe</span></code>, so it sent the mail straight to <code class="docutils literal notranslate"><span class="pre">FALLBACK_TO</span></code>. The header says why. Check the log and the health check:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>curl<span class="w"> </span>-s<span class="w"> </span>http://127.0.0.1:8090/healthz
+</pre></div>
+</div>
+<p>Don’t reply to that copy. The reply would come from your private address.</p>
+<p>If this happens only when many mails arrive at once, a Cloudflare rate limiting rule is counting the Worker’s posts. Leave <code class="docutils literal notranslate"><span class="pre">/aliaszero/inbound</span></code> out of that rule, as <a class="reference internal" href="setup.html#expose-the-endpoint"><span class="std std-ref">the setup guide</span></a> shows.</p>
+</section>
+<section id="a-customer-s-answer-started-a-new-thread-on-your-side">
+<span id="a-customers-answer-started-a-new-thread-on-your-side"></span><h3>A customer’s answer started a new thread on your side<a class="headerlink" href="#a-customer-s-answer-started-a-new-thread-on-your-side" title="Link to this heading">#</a></h3>
+<p>Their mail app sent no threading headers. The mail still reaches you.</p>
+</section>
+<section id="the-message-id-on-the-customer-s-copy-is-not-the-one-aliaszero-set">
+<span id="the-message-id-on-the-customers-copy-is-not-the-one-aliaszero-set"></span><h3>The Message-ID on the customer’s copy is not the one AliasZero set<a class="headerlink" href="#the-message-id-on-the-customer-s-copy-is-not-the-one-aliaszero-set" title="Link to this heading">#</a></h3>
+<p>Some SMTP providers, Resend among them, put in their own Message-ID. Threading still works, because it rests on <code class="docutils literal notranslate"><span class="pre">In-Reply-To</span></code> and <code class="docutils literal notranslate"><span class="pre">References</span></code>, which carry the customer’s own message ids.</p>
+</section>
+<section id="mail-lands-in-spam">
+<h3>Mail lands in spam<a class="headerlink" href="#mail-lands-in-spam" title="Link to this heading">#</a></h3>
+<p>Check that your SMTP provider shows your domain as verified. Then open a delivered mail and check that the headers show <code class="docutils literal notranslate"><span class="pre">dkim=pass</span></code> and <code class="docutils literal notranslate"><span class="pre">dmarc=pass</span></code> for your domain.</p>
+</section>
+</section>
+<section id="mail-doesn-t-reach-the-server">
+<span id="mail-doesnt-reach-the-server"></span><h2>Mail doesn’t reach the server<a class="headerlink" href="#mail-doesn-t-reach-the-server" title="Link to this heading">#</a></h2>
+<ol class="arabic simple">
+<li><p>Check that the service is running: <code class="docutils literal notranslate"><span class="pre">systemctl</span> <span class="pre">status</span> <span class="pre">aliaszero</span></code>.</p></li>
+<li><p>Check the health check on the server: <code class="docutils literal notranslate"><span class="pre">curl</span> <span class="pre">-s</span> <span class="pre">http://127.0.0.1:8090/healthz</span></code> answers <code class="docutils literal notranslate"><span class="pre">ok</span></code>.</p></li>
+<li><p>From outside, <code class="docutils literal notranslate"><span class="pre">curl</span> <span class="pre">-X</span> <span class="pre">POST</span> <span class="pre">https://example.com/aliaszero/inbound</span></code> should answer 400 with <code class="docutils literal notranslate"><span class="pre">missing</span> <span class="pre">headers</span></code>. That shows the route reaches the server.</p></li>
+<li><p>Open the Worker’s logs in the Cloudflare dashboard.</p></li>
+</ol>
+<p>The Worker’s own messages point to the cause:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Worker message</p></th>
+<th class="head"><p>Fix</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>“check ALIASZERO_URL and the SSL/TLS mode”</p></td>
+<td><p>The relay answered with a redirect. Use the full <code class="docutils literal notranslate"><span class="pre">https://</span></code> address of <code class="docutils literal notranslate"><span class="pre">/aliaszero/inbound</span></code> and set the zone’s SSL/TLS mode to Full (strict).</p></td>
+</tr>
+<tr class="row-odd"><td><p>“check that ALIASZERO_SECRET matches”</p></td>
+<td><p>The relay answered 401. Put the same secret on the server and the Worker.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>If the Worker used the fallback and the server log shows no request at all, Cloudflare stopped the post before it reached you. Check your rate limiting rules, WAF custom rules and Bot Fight Mode, as in <a class="reference internal" href="deploy-checklist.html"><span class="std std-doc">the deploy checklist</span></a>.</p>
+</section>
+<section id="the-doctor-warns-about-dmarc-mta-sts-or-tls-rpt">
+<h2>The doctor warns about DMARC, MTA-STS or TLS-RPT<a class="headerlink" href="#the-doctor-warns-about-dmarc-mta-sts-or-tls-rpt" title="Link to this heading">#</a></h2>
+<p>On a new install these warnings are expected. They are DNS checks and never stop mail. Tighten them after the first week, as <a class="reference internal" href="setup.html#tighten-dmarc-and-transport"><span class="std std-ref">step 7 of the setup guide</span></a> shows.</p>
+</section>
+<section id="the-doctor-says-the-key-file-is-missing">
+<h2>The doctor says the key file is missing<a class="headerlink" href="#the-doctor-says-the-key-file-is-missing" title="Link to this heading">#</a></h2>
+<p>The database is sealed with a key, kept in <code class="docutils literal notranslate"><span class="pre">aliaszero.key</span></code> next to the database unless you set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY</span></code>. Without that key the stored conversations can’t be read. Restore the file from your backup.</p>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="http-api.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">HTTP API</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="security.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Security</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#your-reply-bounced">Your reply bounced</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#this-address-only-accepts-replies-from-the-mailbox-owner">“this address only accepts replies from the mailbox owner”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#does-not-sign-the-to-header">“does not sign the To header”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#only-in-the-reply-s-cc-header">“only in the reply’s Cc header”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#is-not-in-its-signed-to-or-cc-header">“is not in its signed To or Cc header”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#does-not-cover-its-date-and-message-id-headers">“does not cover its Date and Message-ID headers”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-reply-is-too-old-or-dated-in-the-future">“the reply is too old or dated in the future”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#an-attachment-the-relay-can-t-check-or-could-not-be-read">“an attachment the relay can’t check” or “could not be read”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#names-your-private-address-in-its-text">“names your private address in its text”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#this-conversation-was-closed-in-aliaszero">“this conversation was closed in AliasZero”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#unknown-or-expired-conversation">“unknown or expired conversation”</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#problems-with-start-addresses">Problems with start addresses</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#this-start-address-does-not-name-a-valid-address">“this start address does not name a valid address”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#your-mail-from-outlook-didn-t-go-out">Your mail from Outlook didn’t go out</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#this-mail-was-already-used-for-another-start-address">“this mail was already used for another start address”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#too-many-start-mails-were-held-for-confirmation-today">“too many start mails were held for confirmation today”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#this-confirmation-expired">“this confirmation expired”</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#customer-mail-looks-wrong">Customer mail looks wrong</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#it-arrives-with-an-x-aliaszero-fallback-header">It arrives with an <code class="docutils literal notranslate"><span class="pre">X-AliasZero-Fallback</span></code> header</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-customer-s-answer-started-a-new-thread-on-your-side">A customer’s answer started a new thread on your side</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-message-id-on-the-customer-s-copy-is-not-the-one-aliaszero-set">The Message-ID on the customer’s copy is not the one AliasZero set</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#mail-lands-in-spam">Mail lands in spam</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mail-doesn-t-reach-the-server">Mail doesn’t reach the server</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-doctor-warns-about-dmarc-mta-sts-or-tls-rpt">The doctor warns about DMARC, MTA-STS or TLS-RPT</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-doctor-says-the-key-file-is-missing">The doctor says the key file is missing</a></li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/AlveeeRahman/AliasZero/edit/main/docs-src/troubleshooting.md">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
+<script defer src="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026 Mr Pirate, MIT licence.
+      <br/>
+    
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+  </body>
+</html>

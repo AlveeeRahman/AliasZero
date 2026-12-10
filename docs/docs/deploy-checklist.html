@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="./" data-theme="auto">
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<title>Deploy checklist | AliasZero documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "auto";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "auto";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+<link href="_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/astryx.css?v=dc53137b" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
+<link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+
+    <script src="_static/documentation_options.js?v=dd7c8171"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'deploy-checklist';</script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script defer="defer" src="_static/glow.js?v=36f4f1e7"></script>
+    <link rel="canonical" href="https://alveeerahman.github.io/AliasZero/docs/deploy-checklist.html" />
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Settings" href="configuration.html" />
+    <link rel="prev" title="Full setup" href="setup.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+  
+    
+    <script src="_static/searchtools.js"></script>
+    <script src="_static/language_data.js"></script>
+    <script src="searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="auto">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="_static/aliaszero-mark-light.svg" class="logo__image only-light" alt="AliasZero documentation, home"/>
+    <img src="_static/aliaszero-mark-dark.svg" class="logo__image only-dark pst-js-only" alt="AliasZero documentation, home"/>
+  
+  
+    <p class="title logo__title">AliasZero</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+            <li class="nav-item dropdown">
+                <button class="btn dropdown-toggle nav-item" type="button"
+                data-bs-toggle="dropdown" aria-expanded="false"
+                aria-controls="pst-nav-more-links">
+                    More
+                </button>
+                <ul id="pst-nav-more-links" class="dropdown-menu">
+                    
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+                </ul>
+            </li>
+            
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item"><nav class="bd-docs-nav bd-links" aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">AliasZero</p>
+  <div class="bd-toc-item navbar-nav">
+    <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Deploy checklist</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
+<li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
+</ul>
+
+  </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Deploy checklist</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section class="tex2jax_ignore mathjax_ignore" id="deploy-checklist">
+<h1>Deploy checklist<a class="headerlink" href="#deploy-checklist" title="Link to this heading">#</a></h1>
+<p>These five settings live in your Cloudflare account, your Worker and your server, so the code can’t set them for you. Do them in this order. Each step gives the safe default, how to check it worked and how to undo it.</p>
+<p>The facts about Cloudflare and Caddy here come from their own documentation pages, read on 30 November 2026. The pages are listed at the end.</p>
+<section id="pin-the-commit-you-deploy">
+<span id="1-pin-the-commit-you-deploy"></span><h2>1. Pin the commit you deploy<a class="headerlink" href="#pin-the-commit-you-deploy" title="Link to this heading">#</a></h2>
+<p>Safe default: always build one exact commit, never whatever the branch holds right now.</p>
+<p>Pick the commit on <code class="docutils literal notranslate"><span class="pre">main</span></code> you want, then build exactly that one:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/AlveeeRahman/AliasZero.git<span class="w"> </span>aliaszero-src
+git<span class="w"> </span>-C<span class="w"> </span>aliaszero-src<span class="w"> </span>checkout<span class="w"> </span>--detach<span class="w"> </span>&lt;full<span class="w"> </span>commit<span class="w"> </span>id&gt;
+<span class="nb">cd</span><span class="w"> </span>aliaszero-src<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span><span class="nv">ALIASZERO_COMMIT</span><span class="o">=</span>&lt;full<span class="w"> </span>commit<span class="w"> </span>id&gt;<span class="w"> </span>./deploy/install.sh<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--domain<span class="w"> </span>example.com<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--alias<span class="w"> </span><span class="s2">"Example Support &lt;support@example.com&gt;"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--owners<span class="w"> </span><span class="s2">"you@example.net"</span>
+</pre></div>
+</div>
+<p>Check: the installer prints <code class="docutils literal notranslate"><span class="pre">building</span> <span class="pre">commit</span> <span class="pre">&lt;id&gt;</span></code>. It stops if the checkout is at another commit or has local changes. It ends by running the doctor, and stops the service on a <code class="docutils literal notranslate"><span class="pre">FAIL</span></code> line. <code class="docutils literal notranslate"><span class="pre">WARN</span></code> lines about DNS don’t stop mail.</p>
+<p>Undo: check out the commit you ran before and run the installer again. It keeps the database and <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> between runs.</p>
+</section>
+<section id="put-the-cloudflare-only-check-where-caddy-runs-it-first">
+<span id="2-put-the-cloudflare-only-check-where-caddy-runs-it-first"></span><h2>2. Put the Cloudflare-only check where Caddy runs it first<a class="headerlink" href="#put-the-cloudflare-only-check-where-caddy-runs-it-first" title="Link to this heading">#</a></h2>
+<p>Safe default: the address check sits inside the same <code class="docutils literal notranslate"><span class="pre">handle</span></code> block as the proxy.</p>
+<p>Caddy sorts directives in a fixed order, and <code class="docutils literal notranslate"><span class="pre">handle</span></code> comes before <code class="docutils literal notranslate"><span class="pre">abort</span></code>, <code class="docutils literal notranslate"><span class="pre">error</span></code> and <code class="docutils literal notranslate"><span class="pre">respond</span></code>. So if your Cloudflare-only rule is a top-level <code class="docutils literal notranslate"><span class="pre">abort</span></code> or <code class="docutils literal notranslate"><span class="pre">respond</span></code> with a matcher, a request to <code class="docutils literal notranslate"><span class="pre">/aliaszero/inbound</span></code> can reach the proxy before the check runs. Put the check inside the block. The block the installer prints already does this:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>@aliaszero path /aliaszero/inbound
+handle @aliaszero {
+	@not_cloudflare not remote_ip &lt;Cloudflare ranges from https://www.cloudflare.com/ips-v4/ and https://www.cloudflare.com/ips-v6/&gt;
+	route {
+		abort @not_cloudflare
+		rewrite * /inbound
+		reverse_proxy 127.0.0.1:8090
+	}
+}
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">route</span></code> keeps its three lines in the order written, so the check always runs before the proxy. If your Caddyfile already has a list of Cloudflare addresses, use the same list.</p>
+<p>Check: run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">caddy</span> <span class="pre">validate</span> <span class="pre">--config</span> <span class="pre">/etc/caddy/Caddyfile</span></code>, then reload Caddy. From any machine that isn’t Cloudflare, this should get no answer. Put your server’s own IP address in place of <code class="docutils literal notranslate"><span class="pre">SERVER_IP</span></code>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>curl<span class="w"> </span>-i<span class="w"> </span>--resolve<span class="w"> </span>example.com:443:SERVER_IP<span class="w"> </span>https://example.com/aliaszero/inbound
+</pre></div>
+</div>
+<p>Through Cloudflare, a test mail should still arrive.</p>
+<p>Undo: restore your Caddyfile backup and reload.</p>
+</section>
+<section id="ssl-tls-mode-full-strict">
+<span id="3-ssltls-mode-full-strict"></span><h2>3. SSL/TLS mode: Full (strict)<a class="headerlink" href="#ssl-tls-mode-full-strict" title="Link to this heading">#</a></h2>
+<p>Safe default: Full (strict).</p>
+<p>In this mode Cloudflare refuses your server unless its certificate is unexpired, names the hostname and comes from a public certificate authority or Cloudflare’s Origin CA. Caddy’s own certificate for your domain normally meets that.</p>
+<ol class="arabic simple">
+<li><p>In the zone, open SSL/TLS, then Overview, and pick Full (strict).</p></li>
+<li><p>Load your site and send a test mail to the test address from <a class="reference internal" href="setup.html#test-with-an-address-that-isn-t-live"><span class="std std-ref">step 5 of the setup guide</span></a>.</p></li>
+</ol>
+<p>Check: the site loads and the test mail arrives. A 526 error means Cloudflare refused your server’s certificate.</p>
+<p>Undo: set the mode back to Full while you fix the certificate. Never use Flexible, because the signed post would then travel unencrypted between Cloudflare and your server.</p>
+</section>
+<section id="authenticated-origin-pulls-optional-after-step-3-works">
+<span id="4-authenticated-origin-pulls-optional-after-step-3-works"></span><h2>4. Authenticated Origin Pulls (optional, after step 3 works)<a class="headerlink" href="#authenticated-origin-pulls-optional-after-step-3-works" title="Link to this heading">#</a></h2>
+<p>Safe default: zone-level, with your own certificate.</p>
+<p>Cloudflare’s page says global Authenticated Origin Pulls uses “a Cloudflare-provided certificate shared across all accounts”, so traffic from any Cloudflare customer could pass it. The zone-level kind uses a certificate that only your zone presents. It needs Full or higher, so do step 3 first.</p>
+<ol class="arabic">
+<li><p>Make a certificate authority and a leaf certificate with OpenSSL, as Cloudflare’s zone-level page shows.</p></li>
+<li><p>Upload the leaf certificate and its key under SSL/TLS, Origin Server, Authenticated Origin Pulls, Zone-level. Uploading the root certificate fails.</p></li>
+<li><p>Copy the certificate authority’s certificate, without its key, to your server, for example to <code class="docutils literal notranslate"><span class="pre">/etc/caddy/aop-ca.pem</span></code>.</p></li>
+<li><p>Tell Caddy to check the certificate when one is given, without requiring it yet. In the site’s <code class="docutils literal notranslate"><span class="pre">tls</span></code> block:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>client_auth {
+	mode verify_if_given
+	trust_pool file /etc/caddy/aop-ca.pem
+}
+</pre></div>
+</div>
+<p>Then reload Caddy.</p>
+</li>
+<li><p>Turn the zone-level switch on in Cloudflare.</p></li>
+<li><p>Once the site and a test mail still work, change the mode to <code class="docutils literal notranslate"><span class="pre">require_and_verify</span></code> and reload. Cloudflare’s page calls this step “enforce the authentication”.</p></li>
+</ol>
+<p>Check: after step 6, the <code class="docutils literal notranslate"><span class="pre">curl</span></code> from section 2 is refused during the TLS handshake, and the site and the test mail still work.</p>
+<p>Undo: set the mode back to <code class="docutils literal notranslate"><span class="pre">verify_if_given</span></code>, or remove <code class="docutils literal notranslate"><span class="pre">client_auth</span></code>, and reload. Then turn the switch off. In that order nothing is refused while you change it. Cloudflare sends expiry alerts 30 and 14 days before the certificate runs out.</p>
+</section>
+<section id="the-worker-s-aliases-and-fallback">
+<span id="5-the-workers-aliases-and-fallback"></span><h2>5. The Worker’s ALIASES and fallback<a class="headerlink" href="#the-worker-s-aliases-and-fallback" title="Link to this heading">#</a></h2>
+<p>Safe default: <code class="docutils literal notranslate"><span class="pre">ALIASES</span></code> set to your support addresses, and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FALLBACK</span></code> set to <code class="docutils literal notranslate"><span class="pre">retry</span></code>.</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASES</span></code>: with it set, only mail to those addresses can ever skip the relay and go to <code class="docutils literal notranslate"><span class="pre">FALLBACK_TO</span></code>. Leave it empty only if no catch-all rule sends other addresses to the Worker. For example, <code class="docutils literal notranslate"><span class="pre">ALIASES</span> <span class="pre">=</span> <span class="pre">&quot;support&#64;example.com&quot;</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_FALLBACK</span></code>: <code class="docutils literal notranslate"><span class="pre">retry</span></code> is the default, and the old value <code class="docutils literal notranslate"><span class="pre">forward</span></code> now means the same. It tells the sender’s server to try again later when the relay is down or busy, so the mail arrives late through the relay, not raw in your inbox. <code class="docutils literal notranslate"><span class="pre">off</span></code> refuses the mail with a permanent error. <code class="docutils literal notranslate"><span class="pre">forward-unsafe</span></code> sends a raw copy to your private inbox with an <code class="docutils literal notranslate"><span class="pre">X-AliasZero-Fallback</span></code> header. Don’t reply to such a copy, because the reply would come from your private address.</p></li>
+</ul>
+<p>Owner replies are never forwarded in any mode. Only the relay’s own refusals, 413 and 422, bounce for good. Any other answer is handled by this setting. That covers any other 4xx, which could come from Caddy or a proxy, a 5xx, and no answer within <code class="docutils literal notranslate"><span class="pre">ALIASZERO_TIMEOUT_MS</span></code> (90 seconds by default).</p>
+<p>Set both under the Worker’s Settings, Variables and Secrets. Or set them in <code class="docutils literal notranslate"><span class="pre">wrangler.toml</span></code> and run <code class="docutils literal notranslate"><span class="pre">npx</span> <span class="pre">wrangler&#64;4.171.0</span> <span class="pre">deploy</span></code>.</p>
+<p>Check: send a test mail while the relay runs. Then stop the service with <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">systemctl</span> <span class="pre">stop</span> <span class="pre">aliaszero</span></code> and send another. With <code class="docutils literal notranslate"><span class="pre">retry</span></code>, the second mail waits at the sender and arrives through the relay once you start the service again. With <code class="docutils literal notranslate"><span class="pre">forward-unsafe</span></code> it arrives with the fallback header, as long as <code class="docutils literal notranslate"><span class="pre">FALLBACK_TO</span></code> is set and the test address is in <code class="docutils literal notranslate"><span class="pre">ALIASES</span></code> or <code class="docutils literal notranslate"><span class="pre">ALIASES</span></code> is empty. Otherwise it waits at the sender. With <code class="docutils literal notranslate"><span class="pre">off</span></code> it bounces. Start the service again when you’re done:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>systemctl<span class="w"> </span>start<span class="w"> </span>aliaszero
+</pre></div>
+</div>
+<p>Undo: change the variable back and deploy the Worker.</p>
+</section>
+<section id="after-all-five">
+<h2>After all five<a class="headerlink" href="#after-all-five" title="Link to this heading">#</a></h2>
+<p>Run the doctor once more:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+</pre></div>
+</div>
+<p>It checks the settings file, the database and its key, and warns about MX, DMARC, MTA-STS and TLS-RPT.</p>
+</section>
+<section id="pages-read">
+<h2>Pages read<a class="headerlink" href="#pages-read" title="Link to this heading">#</a></h2>
+<ul class="simple">
+<li><p><a class="reference external" href="https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/set-up/zone-level/">Zone-level Authenticated Origin Pulls</a></p></li>
+<li><p><a class="reference external" href="https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/">Full (strict)</a></p></li>
+<li><p><a class="reference external" href="https://caddyserver.com/docs/caddyfile/directives">Caddy directive order</a></p></li>
+<li><p><a class="reference external" href="https://caddyserver.com/docs/caddyfile/directives/tls">Caddy tls and client_auth</a></p></li>
+</ul>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="setup.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Full setup</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="configuration.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Settings</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#pin-the-commit-you-deploy">1. Pin the commit you deploy</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#put-the-cloudflare-only-check-where-caddy-runs-it-first">2. Put the Cloudflare-only check where Caddy runs it first</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#ssl-tls-mode-full-strict">3. SSL/TLS mode: Full (strict)</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#authenticated-origin-pulls-optional-after-step-3-works">4. Authenticated Origin Pulls (optional, after step 3 works)</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-worker-s-aliases-and-fallback">5. The Worker’s ALIASES and fallback</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#after-all-five">After all five</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#pages-read">Pages read</a></li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/AlveeeRahman/AliasZero/edit/main/docs-src/deploy-checklist.md">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
+<script defer src="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026 Mr Pirate, MIT licence.
+      <br/>
+    
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+  </body>
+</html>

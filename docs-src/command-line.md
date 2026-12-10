@@ -1,0 +1,115 @@
+# Command line
+
+AliasZero has no web dashboard on purpose. A dashboard would be one more login on the internet, next to every customer's mail. You run everything below over SSH.
+
+| Command | What it does |
+| --- | --- |
+| `aliaszero init --domain D --alias A --owners O` | Prints a starting settings file with a fresh secret. |
+| `aliaszero doctor` | Checks settings, file permissions, the database key, the database and your DNS records. |
+| `aliaszero check` | Shows what the settings will do. |
+| `aliaszero threads` | Lists conversations, with customer addresses masked. |
+| `aliaszero revoke ID` | Closes a conversation, so its reply address stops working. |
+| `aliaszero reopen ID` | Opens a closed conversation again. |
+| `aliaszero revoke-customer ADDRESS` | Closes every open conversation with one customer. |
+| `aliaszero wkd ADDRESS` | Shows the PGP key an address publishes through WKD, if any. |
+| `aliaszero serve` | Runs the server. This is what systemd starts. |
+| `aliaszero version` | Prints the version. |
+
+Commands that read settings take `--env FILE`. The default is `/etc/aliaszero/env`.
+
+Run them as the service user, so files stay owned by it:
+
+```bash
+sudo -u aliaszero aliaszero threads
+```
+
+Run as root, a command that opens the database refuses to start when the database is not owned by root, and tells you the line to use instead.
+
+## doctor
+
+```bash
+sudo -u aliaszero aliaszero doctor
+```
+
+The doctor prints one line per check. Each line starts with `ok`, `WARN` or `FAIL`. A `FAIL` line means the service should not run until you fix it, and the command exits with status 1. A `WARN` line never stops mail. The installer runs the doctor after every install and stops the service on any `FAIL`.
+
+It checks these, in order:
+
+| Check | `ok` when | Otherwise |
+| --- | --- | --- |
+| Settings | They load. The line counts support addresses and owner mailboxes. | `FAIL` with every problem. |
+| DKIM switch | `ALIASZERO_REQUIRE_DKIM` is on. | `WARN`: anyone who can forge your From could reply as support. |
+| Secret length | 32 characters or more. | `FAIL`: the Worker refuses a shorter one. |
+| Settings file mode | Only root and the service group can read it. | `FAIL` with the fix, `chmod 640 /etc/aliaszero/env`. |
+| Database | It opens with its key. The line says whether it has conversations yet. Before the first start, `ok` says the service will make it. | `FAIL` with the reason, for example a missing key file. |
+| Owner PGP key | It can encrypt (only when set). | `FAIL` if unusable. `WARN` when it runs out within 30 days. |
+| WKD | On (only when set). | |
+| MX | It points to Cloudflare Email Routing. | `WARN`: mail will not reach the Worker. |
+| DMARC | `p=reject`. | `WARN` with no record (add one with `p=none` first), or with a weaker policy. |
+| MTA-STS | A record exists at `_mta-sts`. | `WARN`: senders may fall back to plain SMTP. |
+| TLS-RPT | A record exists at `_smtp._tls`. | `WARN`: you won't hear about TLS failures. |
+
+It ends with "No blocking problems. WARN lines do not stop mail." or "Fix the FAIL lines before starting the service. WARN lines do not stop mail."
+
+On a new install, the DMARC, MTA-STS and TLS-RPT warnings are expected. Tighten them after the first week, as [step 7 of the setup guide](setup.md#7-tighten-dmarc-and-transport) shows.
+
+## check
+
+```bash
+sudo -u aliaszero aliaszero check
+```
+
+`check` loads the settings and prints what they will do, without opening the database. It shows each support address and where its mail goes, the owner mailboxes and whether DKIM is required, the SMTP provider, how long conversations are kept, the leak policy and limits, where the database key comes from, and the PGP state. It also says whether Outlook replies are accepted and how Outlook start mail is handled. If `ALIASZERO_ALLOW_UNSIGNED_TO` is on or `ALIASZERO_REQUIRE_DKIM` is off, it prints a `WARNING` line.
+
+## threads, revoke and reopen
+
+```bash
+sudo -u aliaszero aliaszero threads
+```
+
+`threads` lists up to 200 conversations, newest first, with these columns:
+
+```text
+ID  STATUS  CUSTOMER  SUPPORT ADDRESS  MESSAGES  LAST MESSAGE
+```
+
+The ID is the first 10 characters of the conversation's id, and the customer address is masked. Pass the ID, or at least its first 6 characters, to `revoke` or `reopen`. If more than one conversation starts with what you typed, the command asks for more characters.
+
+`revoke` closes the conversation. Its reply address stops working, and new mail from that customer starts a fresh conversation. A reply to a closed conversation bounces with "this conversation was closed in AliasZero, reopen it with aliaszero reopen to answer".
+
+`revoke-customer jane@customer.example` closes every open conversation with that customer and prints how many it closed.
+
+## init
+
+```bash
+aliaszero init --domain example.com \
+  --alias "Example Support <support@example.com>" \
+  --owners "you@example.net"
+```
+
+Prints a settings file to standard output with a fresh secret, your domain, support address and owners, the Resend SMTP defaults on port 465, and the database path. The installer uses it on the first run. Save the output to `/etc/aliaszero/env` and fill in the SMTP password.
+
+## wkd
+
+```bash
+sudo -u aliaszero aliaszero wkd jane@customer.example
+```
+
+Looks up the PGP key a customer publishes through WKD, the same way the server does before it encrypts a reply. See [Encryption](encryption.md).
+
+## Logs
+
+```bash
+sudo journalctl -u aliaszero -n 50 --no-pager
+```
+
+The server writes at least one line per message, with its outcome and a masked token. Customer and owner addresses are masked. The support address is shown as it is. These are the outcome lines you will see most:
+
+| Log line | Meaning |
+| --- | --- |
+| `forwarded` | A customer's mail went to you. |
+| `replied` | Your reply went to the customer. |
+| `started` | Your mail to a start address went out. |
+| `start held for the owner's confirmation` | An Outlook start mail is waiting for your answer to the note. |
+| `reply from a stranger refused` | A mailbox that isn't an owner wrote to a reply address. |
+| `reply failed sender check` | An owner address, but the DKIM signature didn't pass. |

@@ -1,0 +1,142 @@
+# Release notes
+
+These are the changes that matter to someone running AliasZero, newest first. Every release is built from `main`. The tagged ones are on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
+
+## Planned for 2.0
+
+Encrypted replies through the alias are in progress. Until then, an encrypted reply passes through unchanged and can't be cleaned. An opaque S/MIME reply that names your private address is refused. See [Encryption](encryption.md).
+
+## 1.7.0
+
+Dated 2026-12-10 in the changelog. A copied Outlook mail can no longer start a conversation with someone you never wrote to.
+
+```{note}
+1.7.0 has no git tag and no download yet. The newest tag is `v1.6.0`. To run 1.7.0, install from `main` as [Set up](setup.md) shows. A build from `main` prints a version like `1.6.0-12-gabc1234`, because the installer names the build after the last tag. The changelog and the Go client README speak of 1.7.0 downloads and `@v1.7.0`. Those don't exist until the tag is made, so install the Go client with `@main` for now.
+```
+
+### Outlook start mail waits for you
+
+- Outlook.com and Microsoft 365 sign From, Date, Subject and Message-ID, but never To. In 1.6.0, anyone holding a recent Outlook mail of yours could change its To to a start address of their choice. AliasZero then sent it from the support address.
+- Now such a mail is held, and you get a note. The note names the person and the subject. It also shows the first lines when the mail has a plain text part in UTF-8 or ASCII.
+- When you reply to the note, your mail goes out as you wrote it.
+- The note's address is `reply+ok.<code>@`. The code holds 128 random bits. It works once, for 24 hours, and only from the mailbox that wrote the held mail. An out-of-office reply doesn't count.
+- One Outlook mail can be held for one start address only. At most 20 notes go out a day, set by `ALIASZERO_CONFIRM_DAILY_LIMIT`.
+- `ALIASZERO_OUTLOOK_START=refuse` refuses such mail instead of holding it.
+- Start mail from Gmail, Proton, iCloud and Apple Mail goes out at once, as before. So do replies from every provider.
+
+### A mail goes out once
+
+- One owner mail delivered to two `reply+` addresses at the same moment could go out in both conversations. Its Message-ID is now reserved right before the send, so only one delivery sends it.
+- The record that a reply or start was sent now lasts 30 days. That is longer than the 7 day Date window, even when `ALIASZERO_KEEP_DAYS` deletes the conversation sooner. Before, a copy of a start mail could go out again once its conversation was pruned.
+
+### Database, clients and builds
+
+- The database gets one new table for held mail. Its schema version stays 2, so 1.6.0 can still open it.
+- The Go, TypeScript and Python clients move to 1.7.0. The Go client README installs `@v1.7.0`, which needs the missing tag. See the note above.
+- The changelog says the 1.7.0 downloads are built from the tagged commit with the same settings as `.goreleaser.yaml`, and carry `SHA256SUMS` but no signed build provenance. No 1.7.0 downloads exist yet.
+
+### Tests and docs
+
+- Tested live with Proton Mail and Outlook.com. Mail from Outlook reached the owner. The owner's reply and a new conversation reached Outlook from `support@` with no owner address in the headers. A start mail from an Outlook mailbox that isn't the owner's was refused.
+- `SECURITY.md`, the README, `docs/REPLY-ROUTING.md` and `docs/SECURITY_MODEL.md` no longer say that each Outlook mail can be sent only once. Copies arriving together could both go out. They also no longer say that a start address only reaches someone you wrote to, because anyone can type one.
+
+## 1.6.0
+
+Dated 2026-12-06. Tag `v1.6.0`.
+
+### Your mailbox address can't reach a customer through the support address
+
+- A forward's From is now the conversation's `reply+` address, the same as its Reply-To. Some mail apps answer to From rather than Reply-To, so plain Reply now goes back through AliasZero either way. The forward still shows the customer's name and address in the display name.
+- New: start addresses. Write to `reply+new.jane=customer.example@example.com` from your own mailbox. AliasZero sends your message to `jane@customer.example` from the support address, with the same owner checks as a reply: your mailbox, DKIM, the date window and the daily cap. Use it to write first, or to move someone who mailed your own address over to the support address. Their answer comes back with a `reply+` address. The Go, TypeScript and Python clients have a `StartAddress` helper.
+- New `docs/REPLY-ROUTING.md`. It covers both routes, how an answer could still leave from your own address, and how to check routing. New `AGENTS.md` holds the rules for AI agents.
+- The Email Worker no longer forwards raw mail around the relay by default. When the server can't take a message, the Worker tells the sender's server to try again later, so nothing arrives in your inbox without a `reply+` address. `ALIASZERO_FALLBACK=retry` is the new default, and the old value `forward` now means retry too. The old raw forward is still there as `forward-unsafe`, for anyone who would rather get the mail late than have it held.
+
+### Hidden copies of your address and name are rewritten
+
+- Your name in quote lines becomes the support name, as the address beside it already did. That covers "On Monday, Your Name <...> wrote:", "Your Name wrote:" and Outlook's "From: Your Name". AliasZero takes the name from your reply's own From, Sender and Reply-To. The new setting `ALIASZERO_OWNER_NAMES` adds other names your mail apps use. A name you type yourself outside a quote line goes out as written.
+- Your address and name are rewritten inside attached contact cards (vCard), calendar replies and invites (`.ics`), attached emails (`message/rfc822` and `.eml` files), base64 and quoted-printable parts, folded lines and attachment file names. Calendar and vCard lines are folded again at 75 octets.
+- Signed replies (PGP/MIME and S/MIME) are no longer refused just because they quote the conversation's `reply+` address. They go out unsigned and are cleaned like any other reply. A later item says more.
+- The TypeScript and Python clients and the Email Worker now send sender addresses with letters outside plain ASCII, such as `jöse@exämple.example` or `李@例え.example`. Before, the first kind failed the signature check and the second couldn't be sent at all. The server already accepted both.
+- A failed send to your mailbox is retried properly. Before, the retry was taken for a duplicate and the mail was dropped.
+- Slow uploads can no longer use up the server's memory budget for unchecked posts. A post that arrives too slowly is asked to try again (503) instead of refused.
+- From and Reply-To must be plain addresses before they reach the mail envelope. Thread lookup reads at most 100 message ids from References.
+- With `ALIASZERO_FALLBACK=forward-unsafe`, owner replies and unlisted addresses wait at the sender instead of bouncing. With `off`, the bounce text no longer promises a retry.
+- The TypeScript and Python clients accept the `duplicate` status. The installer finds Go under sudo, explains an old Go, and prints the full Worker steps.
+- The README explains how to reply from Gmail, iCloud (Apple Mail) or Outlook as well, by adding each mailbox to `ALIASZERO_OWNERS`. The Go client README installs `@v1.6.0`.
+
+### A captured mail can't be sent on, and no customer mail is lost
+
+- Your provider's DKIM signature must now cover Date, Message-ID and To. The `reply+` or start address must be in the signed To or a signed Cc. Before, someone holding a signed mail you sent them could add an unsigned Cc with a start address and have the relay send your mail from `support@` to anyone. Gmail, Proton and iCloud replies, with or without a Cc, go out as before.
+- Outlook.com, Hotmail, Live, MSN and Microsoft 365 don't sign To. Their replies are accepted by default when Microsoft made the signature. That means a Microsoft signing domain, or a custom domain whose DKIM selector points to Microsoft. Only the address they arrived at must be in To or Cc. The new setting `ALIASZERO_ALLOW_OUTLOOK=0` refuses them. `ALIASZERO_ALLOW_UNSIGNED_TO=1` accepts other providers that don't sign To. `SECURITY.md` spells out the risk: anyone holding a recent signed Outlook mail of yours can send it to a reply or start address while its Date is within 7 days.
+- A signature whose `t=` time is older than 7 days is refused, like an old Date. A signature without `t=`, as iCloud and Outlook send, is still accepted.
+- A reply may carry Mime-Version, Content-Type and Content-Transfer-Encoding only once, so an unsigned copy added on top is never sent to the customer. At most 5 DKIM signatures are checked. Mail with more is refused.
+- Bounces and read receipts that reach the support address are dropped without a bounce of their own, so a failed forward can no longer loop. Other automatic customer mail is still forwarded.
+- A permanent refusal (5xx) from your SMTP provider now bounces to the sender instead of being retried for days. The customer's bounce carries only the status codes, never the provider's text, which could name your mailbox.
+- The per-customer hourly limit is now temporary. The server answers 429 and the sender's server tries again later. It counts only forwarded messages, so retries during an outage no longer use it up.
+- Customer mail without a Message-ID is no longer forwarded twice when it is delivered again.
+- One mail of yours to two start addresses now reaches both people. Before, the second was dropped without a bounce.
+- Forwards and your own replies and starts have separate daily counts, each up to `ALIASZERO_DAILY_SEND_LIMIT`, so strangers can't use up your ability to answer.
+- Out-of-office replies marked with `Precedence: bulk`, `junk` or `list`, `X-Autoreply` or `X-Autorespond` are no longer sent to customers.
+- Start mails keep only threading ids the customer can know. Ids from your mail provider are dropped, also when your mailbox is on a domain of your own hosted by a big provider.
+- The SMTP client greets with your domain instead of `localhost`. It gives each command its own deadline and waits up to five minutes for the provider's answer after the message. The server no longer cuts a slow send short after 60 seconds.
+- A retry that reaches the relay while a slow first send of the same message is still under way is told to try again later, instead of being sent a second time. The retry after that finds the first send recorded.
+- No header line the relay writes is longer than 998 characters.
+- The Worker bounces mail for good only on the relay's own refusals, 413 and 422. Before, any other 4xx, such as a 403 or 404 from Cloudflare, Caddy or a proxy in front of the relay, bounced customer mail for good. Now it goes to `ALIASZERO_FALLBACK`, which by default tells the sender's server to try again later.
+- The Worker stops waiting for the relay after 90 seconds and handles that like a relay that is down. The new optional Worker setting `ALIASZERO_TIMEOUT_MS` changes the wait.
+
+### More hidden copies caught, and unchecked replies refused
+
+- Your name is rewritten in HTML quote lines, where Gmail and Apple Mail write `Name &lt;<a href="mailto:...">...</a>&gt; wrote:`. This also works when the name holds a no-break space or HTML entities such as `&eacute;`, and in Latin-1, Windows-1252 and UTF-16 text.
+- Your address is rewritten with a sub-address (`you+tag@`), in the punycode or Unicode spelling of its domain, as `&commat;`, `&#064;` or `&#x0040;`, right after a percent escape such as `mailto%3A`, and when a file extension such as `.vcf` follows it.
+- File names are read whole before they are matched, also when split by RFC 2231 or written in RFC 2047 encoded words. Your name in a file name, such as `Your Name.vcf`, becomes the support name. A vCard's `N` field is rewritten as well as `FN`.
+- The Subject, and the file name in the top-level Content-Type and Content-Disposition, are rewritten too. A single-part reply keeps its Content-Disposition.
+- In attached emails, names and addresses in encoded words are rewritten. `Received` and `X-Originating-IP` lines, which name your computer and network, are dropped.
+- A Content-ID made under your mail domain, as Thunderbird writes for inline images, and the `cid:` link to it now use the support domain.
+- An address split by a `format=flowed` line break, uuencoded text and base64 without padding are read and rewritten. Five nested forwards are all checked.
+- A preamble or epilogue that names you is dropped.
+- A reply with a part that can't be decoded is refused instead of sent unchecked. That covers a broken MIME structure, a missing closing line, invalid base64, an unknown transfer encoding and nesting deeper than 20 levels. A reply with Outlook's `winmail.dat` is refused too. Each bounce says what to do.
+- A signed reply (PGP/MIME, inline PGP, or S/MIME with a separate signature) now goes out unsigned. The signature, its certificate and any attached public key are left out, because they named your address. So Proton Mail replies with signing or "Attach public key" turned on go through. An opaque S/MIME message is still refused when it names your private address.
+- A start address no longer tells a stranger whether a guessed address is yours. The sender is checked first. A stranger and a failed signature get the same bounce: "this address only accepts replies from the mailbox owner".
+- Log lines now also mask addresses with a Unicode or quoted local part, and Unicode domains.
+
+### Builds and tests
+
+- The 1.6.0 downloads were rebuilt from the tagged commit with the same build settings as `.goreleaser.yaml`. They carry `SHA256SUMS` but no signed build provenance.
+- Tested end to end with Proton Mail and iCloud Mail. A customer wrote to `support@`. The mail reached the owner's inbox with a `reply+` address. The owner's reply went back to the customer from `support@` in the same thread.
+
+## 1.5.0
+
+Dated 2026-12-02. Tag `v1.5.0`.
+
+AliasZero is out of beta. The full loop was tested with real mail. A customer wrote to `support@`, and AliasZero forwarded it to the owner's inbox with a `reply+` address. The owner's reply reached the customer from `support@` in the same thread. On a test thread, the headers of the relayed reply showed DKIM, SPF and DMARC passing for the domain and no owner address.
+
+- The README, the Pages site and the status badge say live. The beta section is now "Status and limits".
+- The Go, TypeScript and Python clients move from 0.1.0 to 1.5.0 with the server, so every part of a release carries the same number.
+- The installer stamps the binary with the release it was built from, so `aliaszero version` shows it.
+- The README and CONTRIBUTING say which client paths are tested with real mail, and how a client change is carried to the others.
+- Fixes found during setup testing. The installer's closing notes now name the Worker setting `ALIASZERO_URL`. They said `ALIASZERO_ENDPOINT`. They now say that reply addresses reach the Worker through Subaddressing and a `reply@` rule. They said `reply+*`, while the setup guide uses Subaddressing with a `reply@` rule. The README and setup guide quote the real refusal a stranger's reply gets: "this address only accepts replies from the mailbox owner".
+- New troubleshooting notes. A Cloudflare rate-limit rule on every POST also counts the Worker's posts. Some SMTP providers, Resend among them, replace the Message-ID, and threading still works through `In-Reply-To` and `References`. The doctor's DMARC, MTA-STS and TLS-RPT warnings on a new install are expected. Provider footers, Proton's among them, stay in the body until you turn them off at the provider.
+- The 1.5.0 downloads carry `SHA256SUMS` and signed build provenance.
+
+## 1.0.1
+
+Dated 2026-11-30. Tag `v1.0.1`.
+
+- Release binaries print their version with `aliaszero version`. The 1.0.0 binaries printed `dev`.
+
+## 1.0.0
+
+Dated 2026-11-30. Tag `v1.0.0`. The first tagged release, in beta.
+
+- A signed owner reply is bound to its own conversation and must be recently dated. Each reply is sent once.
+- A reply with a second From header, a broken header line or repeated signed headers is refused.
+- Customer addresses, names and tokens are sealed in the database with AES-256-GCM. An existing database is moved over on first start.
+- Your owner addresses are removed from quotes and signatures by default (`ALIASZERO_LEAK_POLICY`).
+- Forwards show the sender's real address, and a label when Cloudflare reports a DMARC failure.
+- A per-customer hourly limit and a daily send cap.
+- Optional PGP/MIME encryption of forwards to your key, and of replies to customers who publish a key through WKD.
+- The Worker marks any copy that skipped the relay with `X-AliasZero-Fallback`. `ALIASZERO_FALLBACK=off` refuses instead.
+- New commands: `doctor`, `init`, `threads`, `revoke`, `reopen`, `revoke-customer` and `wkd`, plus a one-command installer.
+- A Go client (`clients/go`, standard library only) with a ready `net/http` contact-form handler and an example form.
+- TypeScript and Python clients for contact forms, with React, Node and Django examples.
+- Release builds with checksums and signed build provenance, pinned workflows, Dependabot, CodeQL and Go fuzz targets.

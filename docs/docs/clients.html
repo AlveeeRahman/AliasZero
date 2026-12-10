@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="./" data-theme="auto">
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<title>Client libraries | AliasZero documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "auto";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "auto";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+<link href="_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/astryx.css?v=dc53137b" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
+<link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+
+    <script src="_static/documentation_options.js?v=dd7c8171"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'clients';</script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script defer="defer" src="_static/glow.js?v=36f4f1e7"></script>
+    <link rel="canonical" href="https://alveeerahman.github.io/AliasZero/docs/clients.html" />
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="HTTP API" href="http-api.html" />
+    <link rel="prev" title="Command line" href="command-line.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+  
+    
+    <script src="_static/searchtools.js"></script>
+    <script src="_static/language_data.js"></script>
+    <script src="searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="auto">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="_static/aliaszero-mark-light.svg" class="logo__image only-light" alt="AliasZero documentation, home"/>
+    <img src="_static/aliaszero-mark-dark.svg" class="logo__image only-dark pst-js-only" alt="AliasZero documentation, home"/>
+  
+  
+    <p class="title logo__title">AliasZero</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+            <li class="nav-item dropdown">
+                <button class="btn dropdown-toggle nav-item" type="button"
+                data-bs-toggle="dropdown" aria-expanded="false"
+                aria-controls="pst-nav-more-links">
+                    More
+                </button>
+                <ul id="pst-nav-more-links" class="dropdown-menu">
+                    
+<li class=" current active">
+  <a class="nav-link dropdown-item nav-internal" href="#" aria-current="page">
+    Client libraries
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+                </ul>
+            </li>
+            
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Client libraries
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item"><nav class="bd-docs-nav bd-links" aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">AliasZero</p>
+  <div class="bd-toc-item navbar-nav">
+    <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Client libraries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
+</ul>
+
+  </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Client libraries</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section class="tex2jax_ignore mathjax_ignore" id="client-libraries">
+<h1>Client libraries<a class="headerlink" href="#client-libraries" title="Link to this heading">#</a></h1>
+<p>The server takes one signed HTTP call, <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/inbound</span></code>. Each client package makes that call for you, so your own code can send mail into AliasZero. Most people use it for a contact form on their website.</p>
+<a class="reference internal image-reference" href="_images/contact-forms.png"><img alt="A contact form on your own website, in four lanes: visitor, your backend, your server and your mailbox. The visitor fills in the form. The contact handler checks the origin, a 64 KiB body limit and every field. The client builds the mail, signs it and posts it to POST /inbound. AliasZero checks the signature and forwards the mail to you. You press Reply and the visitor gets it from support&#64;. A refused form gets 400 with the field errors, 422 when the relay refuses the mail, or 502 for a server problem." src="_images/contact-forms.png" style="width: 100%;" />
+</a>
+<p>The browser posts the form to your own backend. Your backend holds <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SECRET</span></code>, checks the fields, and sends the message to AliasZero. AliasZero forwards it to you with a reply address, like any other support mail. Your reply reaches the visitor from the support address.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Never put <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SECRET</span></code> or your SMTP key in browser code. The server clients refuse to run in a browser. Only the separate browser entry of the JavaScript package runs there, and it holds no secret.</p>
+</div>
+<p>There are three packages, and they behave the same way. They compute the same signature, run the same field checks and answer a form with the same JSON. One browser form can post to any of them.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Package</p></th>
+<th class="head"><p>Language</p></th>
+<th class="head"><p>Needs</p></th>
+<th class="head"><p>Install</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">github.com/AlveeeRahman/AliasZero/clients/go</span></code></p></td>
+<td><p>Go</p></td>
+<td><p>Go 1.22 or newer, standard library only</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">go</span> <span class="pre">get</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&#64;aliaszero/client</span></code></p></td>
+<td><p>JavaScript and TypeScript</p></td>
+<td><p>Node 20.3 or newer, Bun, Deno or an edge runtime</p></td>
+<td><p>By path, not on npm</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span></code></p></td>
+<td><p>Python, with optional Django support</p></td>
+<td><p>Python 3.10 or newer, standard library only</p></td>
+<td><p>By path with <code class="docutils literal notranslate"><span class="pre">pip</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>All three packages are version 1.7.0. The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the development server, but nobody has reported a run with real mail yet.</p>
+<section id="go">
+<h2>Go<a class="headerlink" href="#go" title="Link to this heading">#</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>go<span class="w"> </span>get<span class="w"> </span>github.com/AlveeeRahman/AliasZero/clients/go@main
+</pre></div>
+</div>
+<p>Version 1.7.0 has no Go module tag yet, so install it from <code class="docutils literal notranslate"><span class="pre">main</span></code>. The tags <code class="docutils literal notranslate"><span class="pre">clients/go/v1.6.0</span></code> and <code class="docutils literal notranslate"><span class="pre">clients/go/v1.5.0</span></code> hold the older versions.</p>
+<p>A contact form in a few lines:</p>
+<div class="highlight-go notranslate"><div class="highlight"><pre><span></span><span class="kn">package</span><span class="w"> </span><span class="nx">main</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="p">(</span>
+<span class="w">	</span><span class="s">"log"</span>
+<span class="w">	</span><span class="s">"net/http"</span>
+<span class="w">	</span><span class="s">"os"</span>
+
+<span class="w">	</span><span class="nx">aliaszero</span><span class="w"> </span><span class="s">"github.com/AlveeeRahman/AliasZero/clients/go"</span>
+<span class="p">)</span>
+
+<span class="kd">func</span><span class="w"> </span><span class="nx">main</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">	</span><span class="nx">client</span><span class="p">,</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">aliaszero</span><span class="p">.</span><span class="nx">New</span><span class="p">(</span><span class="nx">aliaszero</span><span class="p">.</span><span class="nx">Config</span><span class="p">{</span>
+<span class="w">		</span><span class="nx">Endpoint</span><span class="p">:</span><span class="w">       </span><span class="s">"http://127.0.0.1:8090/inbound"</span><span class="p">,</span><span class="w"> </span><span class="c1">// AliasZero on the same host</span>
+<span class="w">		</span><span class="nx">Secret</span><span class="p">:</span><span class="w">         </span><span class="nx">os</span><span class="p">.</span><span class="nx">Getenv</span><span class="p">(</span><span class="s">"ALIASZERO_SECRET"</span><span class="p">),</span>
+<span class="w">		</span><span class="nx">SupportAddress</span><span class="p">:</span><span class="w"> </span><span class="s">"support@example.com"</span><span class="p">,</span>
+<span class="w">	</span><span class="p">})</span>
+<span class="w">	</span><span class="k">if</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">nil</span><span class="w"> </span><span class="p">{</span>
+<span class="w">		</span><span class="nx">log</span><span class="p">.</span><span class="nx">Fatal</span><span class="p">(</span><span class="nx">err</span><span class="p">)</span>
+<span class="w">	</span><span class="p">}</span>
+<span class="w">	</span><span class="nx">http</span><span class="p">.</span><span class="nx">Handle</span><span class="p">(</span><span class="s">"/api/contact"</span><span class="p">,</span><span class="w"> </span><span class="nx">client</span><span class="p">.</span><span class="nx">ContactHandler</span><span class="p">(</span><span class="nx">aliaszero</span><span class="p">.</span><span class="nx">HandlerOptions</span><span class="p">{}))</span>
+<span class="w">	</span><span class="nx">log</span><span class="p">.</span><span class="nx">Fatal</span><span class="p">(</span><span class="nx">http</span><span class="p">.</span><span class="nx">ListenAndServe</span><span class="p">(</span><span class="s">"127.0.0.1:8080"</span><span class="p">,</span><span class="w"> </span><span class="kc">nil</span><span class="p">))</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p>The handler takes JSON or a URL-encoded form with <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">email</span></code>, <code class="docutils literal notranslate"><span class="pre">subject</span></code>, <code class="docutils literal notranslate"><span class="pre">message</span></code> and <code class="docutils literal notranslate"><span class="pre">website</span></code>. Leave <code class="docutils literal notranslate"><span class="pre">website</span></code> out of sight on your page. It is a trap for bots, and a filled one means nothing is sent. In JSON, <code class="docutils literal notranslate"><span class="pre">fields</span></code> adds extra lines under the message.</p>
+<section id="config">
+<h3>Config<a class="headerlink" href="#config" title="Link to this heading">#</a></h3>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Endpoint</span></code></p></td>
+<td><p>The relay’s <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/inbound</span></code> URL, for example <code class="docutils literal notranslate"><span class="pre">http://127.0.0.1:8090/inbound</span></code>. Required.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">Secret</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SECRET</span></code>, at least 32 characters. Required.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">SupportAddress</span></code></p></td>
+<td><p>Where contact mail goes, for example <code class="docutils literal notranslate"><span class="pre">support&#64;example.com</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">HTTPClient</span></code></p></td>
+<td><p>Defaults to a client with a 30 second timeout.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">HealthURL</span></code></p></td>
+<td><p>Defaults to the endpoint with <code class="docutils literal notranslate"><span class="pre">/inbound</span></code> replaced by <code class="docutils literal notranslate"><span class="pre">/healthz</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">Logger</span></code></p></td>
+<td><p>Gets the plain HTTP warning. Defaults to <code class="docutils literal notranslate"><span class="pre">slog.Default()</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Now</span></code></p></td>
+<td><p>The clock for the signature timestamp. Defaults to <code class="docutils literal notranslate"><span class="pre">time.Now</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">New</span></code> refuses an endpoint that isn’t an <code class="docutils literal notranslate"><span class="pre">http</span></code> or <code class="docutils literal notranslate"><span class="pre">https</span></code> URL, and a secret shorter than 32 characters. It logs a warning when the endpoint is plain <code class="docutils literal notranslate"><span class="pre">http</span></code> to another machine, because the message would travel unencrypted.</p>
+</section>
+<section id="handleroptions">
+<h3>HandlerOptions<a class="headerlink" href="#handleroptions" title="Link to this heading">#</a></h3>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">AllowedOrigins</span></code></p></td>
+<td><p>Sites that may post from a browser, for example <code class="docutils literal notranslate"><span class="pre">https://www.example.com</span></code>. Same-site posts and posts with no <code class="docutils literal notranslate"><span class="pre">Origin</span></code> header always pass, also behind a proxy that ends TLS.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">MaxBodyBytes</span></code></p></td>
+<td><p>The largest request body. Defaults to 64 KiB.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">DefaultSubject</span></code></p></td>
+<td><p>Used when the form has no subject.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">OnResult</span></code></p></td>
+<td><p>Called after each attempt, for your own logging. It never gets the secret.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="your-own-handler">
+<h3>Your own handler<a class="headerlink" href="#your-own-handler" title="Link to this heading">#</a></h3>
+<div class="highlight-go notranslate"><div class="highlight"><pre><span></span><span class="nx">res</span><span class="p">,</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">client</span><span class="p">.</span><span class="nx">SubmitContact</span><span class="p">(</span><span class="nx">r</span><span class="p">.</span><span class="nx">Context</span><span class="p">(),</span><span class="w"> </span><span class="nx">aliaszero</span><span class="p">.</span><span class="nx">Contact</span><span class="p">{</span>
+<span class="w">	</span><span class="nx">Name</span><span class="p">:</span><span class="w"> </span><span class="nx">name</span><span class="p">,</span><span class="w"> </span><span class="nx">Email</span><span class="p">:</span><span class="w"> </span><span class="nx">email</span><span class="p">,</span><span class="w"> </span><span class="nx">Subject</span><span class="p">:</span><span class="w"> </span><span class="nx">subject</span><span class="p">,</span><span class="w"> </span><span class="nx">Message</span><span class="p">:</span><span class="w"> </span><span class="nx">message</span><span class="p">,</span>
+<span class="p">},</span><span class="w"> </span><span class="nx">aliaszero</span><span class="p">.</span><span class="nx">SubmitOptions</span><span class="p">{})</span>
+<span class="kd">var</span><span class="w"> </span><span class="nx">bad</span><span class="w"> </span><span class="o">*</span><span class="nx">aliaszero</span><span class="p">.</span><span class="nx">ValidationError</span>
+<span class="k">switch</span><span class="w"> </span><span class="p">{</span>
+<span class="k">case</span><span class="w"> </span><span class="nx">errors</span><span class="p">.</span><span class="nx">As</span><span class="p">(</span><span class="nx">err</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="nx">bad</span><span class="p">):</span>
+<span class="w">	</span><span class="c1">// bad.Errors maps a field name to a message for the visitor</span>
+<span class="k">case</span><span class="w"> </span><span class="nx">errors</span><span class="p">.</span><span class="nx">Is</span><span class="p">(</span><span class="nx">err</span><span class="p">,</span><span class="w"> </span><span class="nx">aliaszero</span><span class="p">.</span><span class="nx">ErrRejected</span><span class="p">):</span>
+<span class="w">	</span><span class="c1">// refused for good, don't retry</span>
+<span class="k">case</span><span class="w"> </span><span class="nx">errors</span><span class="p">.</span><span class="nx">Is</span><span class="p">(</span><span class="nx">err</span><span class="p">,</span><span class="w"> </span><span class="nx">aliaszero</span><span class="p">.</span><span class="nx">ErrTemporary</span><span class="p">):</span>
+<span class="w">	</span><span class="c1">// network or 5xx, safe to retry later</span>
+<span class="k">case</span><span class="w"> </span><span class="nx">errors</span><span class="p">.</span><span class="nx">Is</span><span class="p">(</span><span class="nx">err</span><span class="p">,</span><span class="w"> </span><span class="nx">aliaszero</span><span class="p">.</span><span class="nx">ErrAuth</span><span class="p">):</span>
+<span class="w">	</span><span class="c1">// wrong secret, or the clocks are more than five minutes apart</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">SubmitContact</span></code> returns a <code class="docutils literal notranslate"><span class="pre">SubmitResult</span></code> with the <code class="docutils literal notranslate"><span class="pre">Status</span></code> and the <code class="docutils literal notranslate"><span class="pre">MessageID</span></code> it set. <code class="docutils literal notranslate"><span class="pre">SubmitOptions.To</span></code> sends to another support address, and <code class="docutils literal notranslate"><span class="pre">SubmitOptions.DefaultSubject</span></code> fills an empty subject.</p>
+<p>Other parts of the package:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">client.Send(ctx,</span> <span class="pre">raw,</span> <span class="pre">to,</span> <span class="pre">envelopeFrom)</span></code> posts a raw RFC 5322 message you built yourself.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">client.Health(ctx)</span></code> checks <code class="docutils literal notranslate"><span class="pre">/healthz</span></code> on the relay’s host.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">aliaszero.Sign</span></code> and <code class="docutils literal notranslate"><span class="pre">aliaszero.VerifySignature</span></code> expose the signature. See <a class="reference internal" href="http-api.html"><span class="std std-doc">HTTP API</span></a>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">aliaszero.BuildContactMessage</span></code> builds the mail that <code class="docutils literal notranslate"><span class="pre">SubmitContact</span></code> sends.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">aliaszero.StartAddress(prefix,</span> <span class="pre">supportDomain,</span> <span class="pre">customer)</span></code> returns the start address for a customer, for example <code class="docutils literal notranslate"><span class="pre">reply+new.jane=example.org&#64;example.com</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">aliaszero.CleanLine</span></code> trims a one-line value and removes line breaks, so it can’t start a new mail header.</p></li>
+</ul>
+</section>
+</section>
+<section id="javascript-and-typescript">
+<h2>JavaScript and TypeScript<a class="headerlink" href="#javascript-and-typescript" title="Link to this heading">#</a></h2>
+<p>The package is not on npm. Build it once, then install it by path:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/AlveeeRahman/AliasZero.git
+<span class="nb">cd</span><span class="w"> </span>AliasZero/clients/js<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>ci<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>run<span class="w"> </span>build
+<span class="nb">cd</span><span class="w"> </span>/path/to/your-app<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>install<span class="w"> </span>/path/to/AliasZero/clients/js
+</pre></div>
+</div>
+<p>Building and testing the package needs Node 22.22.2 or a later 22, 24.15 or newer, or 26 or newer, because its test tools do. The built package runs on Node 20.3 or newer.</p>
+<p>It has three entry points:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Import</p></th>
+<th class="head"><p>Use it for</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&#64;aliaszero/client</span></code></p></td>
+<td><p>Server code. The client, the error classes, <code class="docutils literal notranslate"><span class="pre">createContactHandler</span></code> for a <code class="docutils literal notranslate"><span class="pre">Request</span></code> and <code class="docutils literal notranslate"><span class="pre">Response</span></code> runtime, and the helpers.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&#64;aliaszero/client/node</span></code></p></td>
+<td><p>Express or plain <code class="docutils literal notranslate"><span class="pre">node:http</span></code>, through <code class="docutils literal notranslate"><span class="pre">createNodeContactHandler</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&#64;aliaszero/client/browser</span></code></p></td>
+<td><p>Browser code. <code class="docutils literal notranslate"><span class="pre">submitContact</span></code> posts JSON to your backend. It holds no secret.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A Next.js route handler, <code class="docutils literal notranslate"><span class="pre">app/api/contact/route.ts</span></code>:</p>
+<div class="highlight-ts notranslate"><div class="highlight"><pre><span></span><span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">AliasZeroClient</span><span class="p">,</span><span class="w"> </span><span class="nx">createContactHandler</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s2">"@aliaszero/client"</span><span class="p">;</span>
+
+<span class="kd">const</span><span class="w"> </span><span class="nx">client</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">AliasZeroClient</span><span class="p">({</span>
+<span class="w">  </span><span class="nx">endpoint</span><span class="o">:</span><span class="w"> </span><span class="kt">process.env.ALIASZERO_ENDPOINT</span><span class="o">!</span><span class="p">,</span><span class="w"> </span><span class="c1">// http://127.0.0.1:8090/inbound on the same host</span>
+<span class="w">  </span><span class="nx">secret</span><span class="o">:</span><span class="w"> </span><span class="kt">process.env.ALIASZERO_SECRET</span><span class="o">!</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">supportAddress</span><span class="o">:</span><span class="w"> </span><span class="s2">"support@example.com"</span><span class="p">,</span>
+<span class="p">});</span>
+
+<span class="k">export</span><span class="w"> </span><span class="kd">const</span><span class="w"> </span><span class="nx">POST</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">createContactHandler</span><span class="p">({</span><span class="w"> </span><span class="nx">client</span><span class="w"> </span><span class="p">});</span>
+</pre></div>
+</div>
+<p>In the browser:</p>
+<div class="highlight-ts notranslate"><div class="highlight"><pre><span></span><span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">submitContact</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s2">"@aliaszero/client/browser"</span><span class="p">;</span>
+
+<span class="kd">const</span><span class="w"> </span><span class="nx">result</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">submitContact</span><span class="p">(</span><span class="s2">"/api/contact"</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">name</span><span class="p">,</span><span class="w"> </span><span class="nx">email</span><span class="p">,</span><span class="w"> </span><span class="nx">subject</span><span class="p">,</span><span class="w"> </span><span class="nx">message</span><span class="w"> </span><span class="p">});</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">result</span><span class="p">.</span><span class="nx">ok</span><span class="p">)</span><span class="w"> </span><span class="nx">showThanks</span><span class="p">();</span>
+<span class="k">else</span><span class="w"> </span><span class="nx">showErrors</span><span class="p">(</span><span class="nx">result</span><span class="p">.</span><span class="nx">errors</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">form</span><span class="o">:</span><span class="w"> </span><span class="kt">result.error</span><span class="w"> </span><span class="p">});</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">AliasZeroClient</span></code> takes <code class="docutils literal notranslate"><span class="pre">endpoint</span></code>, <code class="docutils literal notranslate"><span class="pre">secret</span></code>, <code class="docutils literal notranslate"><span class="pre">supportAddress</span></code>, <code class="docutils literal notranslate"><span class="pre">timeoutMs</span></code> (30 seconds by default), <code class="docutils literal notranslate"><span class="pre">healthUrl</span></code>, <code class="docutils literal notranslate"><span class="pre">fetch</span></code> and <code class="docutils literal notranslate"><span class="pre">now</span></code>. Its methods are <code class="docutils literal notranslate"><span class="pre">send(raw,</span> <span class="pre">{</span> <span class="pre">to,</span> <span class="pre">from,</span> <span class="pre">signal</span> <span class="pre">})</span></code>, <code class="docutils literal notranslate"><span class="pre">submitContact(...)</span></code> and <code class="docutils literal notranslate"><span class="pre">health()</span></code>. The handler takes <code class="docutils literal notranslate"><span class="pre">client</span></code>, <code class="docutils literal notranslate"><span class="pre">allowedOrigins</span></code>, <code class="docutils literal notranslate"><span class="pre">maxBodyBytes</span></code> (64 KiB by default), <code class="docutils literal notranslate"><span class="pre">onResult</span></code> and <code class="docutils literal notranslate"><span class="pre">defaultSubject</span></code>.</p>
+<p>It also has the same helpers as the Go client: <code class="docutils literal notranslate"><span class="pre">LIMITS</span></code>, <code class="docutils literal notranslate"><span class="pre">cleanLine</span></code>, <code class="docutils literal notranslate"><span class="pre">normalizeContact</span></code>, <code class="docutils literal notranslate"><span class="pre">validateContact</span></code>, <code class="docutils literal notranslate"><span class="pre">startAddress</span></code>, <code class="docutils literal notranslate"><span class="pre">buildContactMessage</span></code>, <code class="docutils literal notranslate"><span class="pre">sign</span></code>, <code class="docutils literal notranslate"><span class="pre">verifySignature</span></code> and <code class="docutils literal notranslate"><span class="pre">plainHttpWarning</span></code>.</p>
+<p>The repository has two examples. <code class="docutils literal notranslate"><span class="pre">examples/node</span></code> uses Express and plain <code class="docutils literal notranslate"><span class="pre">node:http</span></code>. <code class="docutils literal notranslate"><span class="pre">examples/react-astryx</span></code> is a React contact page with a small <code class="docutils literal notranslate"><span class="pre">useAliasZeroContact</span></code> hook that needs only the browser entry.</p>
+</section>
+<section id="python-and-django">
+<h2>Python and Django<a class="headerlink" href="#python-and-django" title="Link to this heading">#</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/AlveeeRahman/AliasZero.git
+pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"./AliasZero/clients/python[django]"</span>
+</pre></div>
+</div>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">aliaszero</span><span class="w"> </span><span class="kn">import</span> <span class="n">AliasZeroClient</span>
+
+<span class="n">client</span> <span class="o">=</span> <span class="n">AliasZeroClient</span><span class="p">(</span>
+    <span class="s2">"http://127.0.0.1:8090/inbound"</span><span class="p">,</span>
+    <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"ALIASZERO_SECRET"</span><span class="p">],</span>
+    <span class="n">support_address</span><span class="o">=</span><span class="s2">"support@example.com"</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">client</span><span class="o">.</span><span class="n">submit_contact</span><span class="p">({</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Jane"</span><span class="p">,</span> <span class="s2">"email"</span><span class="p">:</span> <span class="s2">"jane@example.com"</span><span class="p">,</span> <span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello"</span><span class="p">})</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">AliasZeroClient(endpoint,</span> <span class="pre">secret,</span> <span class="pre">*,</span> <span class="pre">support_address,</span> <span class="pre">timeout,</span> <span class="pre">health_url,</span> <span class="pre">clock,</span> <span class="pre">opener)</span></code> has a 30 second timeout by default. Its methods:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">send(raw,</span> <span class="pre">*,</span> <span class="pre">to,</span> <span class="pre">envelope_from=&quot;&quot;)</span></code> posts a raw message and returns the status.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">submit_contact(data,</span> <span class="pre">*,</span> <span class="pre">to,</span> <span class="pre">default_subject)</span></code> returns <code class="docutils literal notranslate"><span class="pre">{&quot;status&quot;:</span> <span class="pre">...,</span> <span class="pre">&quot;message_id&quot;:</span> <span class="pre">...}</span></code>, or <code class="docutils literal notranslate"><span class="pre">{&quot;status&quot;:</span> <span class="pre">&quot;ignored&quot;}</span></code> when the honeypot was filled.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">health()</span></code> returns <code class="docutils literal notranslate"><span class="pre">True</span></code> when <code class="docutils literal notranslate"><span class="pre">/healthz</span></code> answers <code class="docutils literal notranslate"><span class="pre">ok</span></code>.</p></li>
+</ul>
+<p>The helpers are <code class="docutils literal notranslate"><span class="pre">Contact.from_mapping</span></code>, <code class="docutils literal notranslate"><span class="pre">Contact.errors</span></code>, <code class="docutils literal notranslate"><span class="pre">start_address</span></code>, <code class="docutils literal notranslate"><span class="pre">build_contact_message</span></code>, <code class="docutils literal notranslate"><span class="pre">sign</span></code> and <code class="docutils literal notranslate"><span class="pre">verify_signature</span></code>.</p>
+<section id="django">
+<h3>Django<a class="headerlink" href="#django" title="Link to this heading">#</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">INSTALLED_APPS</span> <span class="o">=</span> <span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="s2">"aliaszero.django"</span><span class="p">]</span>
+<span class="n">ALIASZERO</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"ENDPOINT"</span><span class="p">:</span> <span class="s2">"http://127.0.0.1:8090/inbound"</span><span class="p">,</span>
+    <span class="s2">"SECRET"</span><span class="p">:</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"ALIASZERO_SECRET"</span><span class="p">],</span>
+    <span class="s2">"SUPPORT_ADDRESS"</span><span class="p">:</span> <span class="s2">"support@example.com"</span><span class="p">,</span>
+<span class="p">}</span>
+<span class="c1"># urls.py</span>
+<span class="n">urlpatterns</span> <span class="o">=</span> <span class="p">[</span><span class="n">path</span><span class="p">(</span><span class="s2">"api/"</span><span class="p">,</span> <span class="n">include</span><span class="p">(</span><span class="s2">"aliaszero.django.urls"</span><span class="p">))]</span>  <span class="c1"># POST /api/contact</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">SECRET</span></code> falls back to the <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SECRET</span></code> environment variable, and <code class="docutils literal notranslate"><span class="pre">TIMEOUT</span></code> is 30 seconds unless you set it. You can also use <code class="docutils literal notranslate"><span class="pre">aliaszero.django.forms.ContactForm</span></code> in your own view and call <code class="docutils literal notranslate"><span class="pre">form.send()</span></code>.</p>
+<p>CSRF protection stays on. A script that posts JSON sends the value of the <code class="docutils literal notranslate"><span class="pre">csrftoken</span></code> cookie in the <code class="docutils literal notranslate"><span class="pre">X-CSRFToken</span></code> header. <code class="docutils literal notranslate"><span class="pre">examples/django_site</span></code> shows both ways.</p>
+</section>
+</section>
+<section id="what-the-form-gets-back">
+<h2>What the form gets back<a class="headerlink" href="#what-the-form-gets-back" title="Link to this heading">#</a></h2>
+<p>The Go handler, the JavaScript handlers and the Django view give these main answers:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>HTTP</p></th>
+<th class="head"><p>Body</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>200</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;ok&quot;:</span> <span class="pre">true,</span> <span class="pre">&quot;status&quot;:</span> <span class="pre">&quot;forwarded&quot;}</span></code></p></td>
+<td><p>Sent. <code class="docutils literal notranslate"><span class="pre">status</span></code> is <code class="docutils literal notranslate"><span class="pre">ignored</span></code> when the honeypot was filled.</p></td>
+</tr>
+<tr class="row-odd"><td><p>400</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;ok&quot;:</span> <span class="pre">false,</span> <span class="pre">&quot;errors&quot;:</span> <span class="pre">{&quot;email&quot;:</span> <span class="pre">&quot;...&quot;}}</span></code></p></td>
+<td><p>A field is wrong. Nothing was sent.</p></td>
+</tr>
+<tr class="row-even"><td><p>422</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;ok&quot;:</span> <span class="pre">false,</span> <span class="pre">&quot;error&quot;:</span> <span class="pre">&quot;...&quot;}</span></code></p></td>
+<td><p>AliasZero refused it for good, for example an unknown support address.</p></td>
+</tr>
+<tr class="row-odd"><td><p>502</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;ok&quot;:</span> <span class="pre">false,</span> <span class="pre">&quot;error&quot;:</span> <span class="pre">&quot;...&quot;}</span></code></p></td>
+<td><p>A problem on the server side. The details stay in your logs.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="field-limits">
+<h2>Field limits<a class="headerlink" href="#field-limits" title="Link to this heading">#</a></h2>
+<p>All three packages check the same limits, in characters:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Limit</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">name</span></code></p></td>
+<td><p>100, required</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">email</span></code></p></td>
+<td><p>254, required, must look like an address</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">subject</span></code></p></td>
+<td><p>200</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">message</span></code></p></td>
+<td><p>20,000, required</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">fields</span></code></p></td>
+<td><p>20 extra fields, each value up to 500</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="errors">
+<h2>Errors<a class="headerlink" href="#errors" title="Link to this heading">#</a></h2>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>JavaScript and Python class</p></th>
+<th class="head"><p>Go</p></th>
+<th class="head"><p>When</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">AliasZeroRejected</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ErrRejected</span></code></p></td>
+<td><p>HTTP 413 or 422. Don’t retry.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">AliasZeroAuthError</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ErrAuth</span></code></p></td>
+<td><p>HTTP 401: a wrong secret, or clocks more than five minutes apart.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">AliasZeroBadRequest</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ErrBadRequest</span></code></p></td>
+<td><p>HTTP 400.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">AliasZeroTemporaryError</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ErrTemporary</span></code></p></td>
+<td><p>A network error, a timeout or any other answer, such as 429 or 5xx. Safe to retry.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">AliasZeroValidationError</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">*ValidationError</span></code></p></td>
+<td><p>The contact input failed the checks. Nothing was sent.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="try-it-with-no-mail-at-all">
+<h2>Try it with no mail at all<a class="headerlink" href="#try-it-with-no-mail-at-all" title="Link to this heading">#</a></h2>
+<p>The repository has a development server that runs the real relay code with a fake mail sender. From the repository root:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>go<span class="w"> </span>run<span class="w"> </span>./cmd/aliaszero-devserver<span class="w"> </span>-listen<span class="w"> </span><span class="m">127</span>.0.0.1:8099<span class="w"> </span><span class="p">&amp;</span>
+<span class="nb">cd</span><span class="w"> </span>clients/go
+<span class="nv">ALIASZERO_ENDPOINT</span><span class="o">=</span>http://127.0.0.1:8099/inbound<span class="w"> </span><span class="se">\</span>
+<span class="nv">ALIASZERO_SECRET</span><span class="o">=</span>aliaszero-dev-secret-do-not-use-in-production<span class="w"> </span><span class="se">\</span>
+<span class="nv">ALIASZERO_SUPPORT</span><span class="o">=</span>support@example.com<span class="w"> </span><span class="se">\</span>
+go<span class="w"> </span>run<span class="w"> </span>./examples/contactform
+</pre></div>
+</div>
+<p>Open <code class="docutils literal notranslate"><span class="pre">http://127.0.0.1:8080</span></code> and send the form. Then <code class="docutils literal notranslate"><span class="pre">curl</span> <span class="pre">http://127.0.0.1:8099/_dev/outbox</span></code> shows the mail AliasZero would have sent you, with its <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address.</p>
+</section>
+<section id="before-a-form-goes-live">
+<h2>Before a form goes live<a class="headerlink" href="#before-a-form-goes-live" title="Link to this heading">#</a></h2>
+<ul class="simple">
+<li><p>Add a captcha and a rate limit. Anyone can type any address into a contact form.</p></li>
+<li><p>Keep your backend on the same host as AliasZero if you can, and post to <code class="docutils literal notranslate"><span class="pre">http://127.0.0.1:8090/inbound</span></code>. The public <code class="docutils literal notranslate"><span class="pre">/aliaszero/inbound</span></code> route lets only Cloudflare in and may be blocked by Bot Fight Mode. Use <code class="docutils literal notranslate"><span class="pre">https://</span></code> for anything that crosses a network.</p></li>
+</ul>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="command-line.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Command line</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="http-api.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">HTTP API</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#go">Go</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#config">Config</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#handleroptions">HandlerOptions</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#your-own-handler">Your own handler</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#javascript-and-typescript">JavaScript and TypeScript</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#python-and-django">Python and Django</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#django">Django</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-form-gets-back">What the form gets back</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#field-limits">Field limits</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#errors">Errors</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#try-it-with-no-mail-at-all">Try it with no mail at all</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#before-a-form-goes-live">Before a form goes live</a></li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/AlveeeRahman/AliasZero/edit/main/docs-src/clients.md">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
+<script defer src="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026 Mr Pirate, MIT licence.
+      <br/>
+    
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+  </body>
+</html>

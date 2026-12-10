@@ -142,7 +142,7 @@ Into one SQLite file on your own server, with addresses and names sealed. No mes
 
 ## How it works
 
-<p align="center"><img src="docs/images/workflow/reply-flow.png" width="900" alt="How a reply moves, in two columns. Left, a customer writes in: the customer writes to support@, Cloudflare Email Routing and the Email Worker pass it on as a signed HTTPS post, AliasZero opens a conversation, and the mail reaches your mailbox over SMTP with TLS, from Jane via Support. Right, you press Reply: your mailbox signs the reply with DKIM, Cloudflare passes it on as a signed HTTPS post, AliasZero checks DKIM and removes your address, and the customer sees only support@."></p>
+<p align="center"><img src="docs/images/workflow/reply-flow.png" width="900" alt="How a reply moves through AliasZero, in eight steps. 1, Jane writes to support@example.com from any mail app. 2, Cloudflare Email Routing receives it and the Email Worker posts it to your server, signed with your secret. 3, AliasZero checks the signature and its age, drops bounces, loops and repeats, and finds or opens Jane&#x27;s conversation with its own reply address. 4, the mail reaches your mailbox from Jane via Support, at a reply+ address, sent over TLS 1.2 or later. 5, you answer, and your mail provider signs the reply with DKIM. 6, AliasZero checks the reply: From is an owner, DKIM passes and signs Date and Message-ID, the reply address is in a signed To or Cc or Microsoft signed it, and the date is at most 7 days back and 1 day ahead. An auto-reply is dropped and anything else that fails bounces with the reason. 7, your address becomes support@ and your name the support name. 8, Jane gets the answer from support@example.com in the same thread."></p>
 
 1. A customer writes to `support@`. The Worker posts the raw message to AliasZero with an HMAC signature.
 2. AliasZero opens a conversation with a random reply token and forwards the mail to you From and Reply-To `reply+<token>@yourdomain`, with the customer's name and address in the display name.
@@ -261,7 +261,7 @@ with $D = 500$ by default (`ALIASZERO_DAILY_SEND_LIMIT`). The two counts are kep
 
 AliasZero makes three promises. Nobody else can send as support, your private address never reaches a customer, and customer data stays private at rest. Each line below is something the code does, with the file that does it.
 
-<p align="center"><img src="docs/images/workflow/trust-boundaries.png" width="900" alt="Trust boundaries, as four stacked zones. The internet, where the customer or anyone writes. Cloudflare, with Email Routing doing spam checks and DMARC, and the Email Worker posting to https only. Your server, where the AliasZero relay takes only HMAC-signed, recent posts from Cloudflare, checks headers, removes your address and keeps a sealed database. Your mail accounts, where the SMTP provider takes mail over TLS 1.2 or later and signs for your domain, and your mailbox uses two-step sign-in. Your reply goes back through Cloudflare and needs aligned DKIM and the right conversation."></p>
+<p align="center"><img src="docs/images/workflow/trust-boundaries.png" width="900" alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support@, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare&#x27;s addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM with aliaszero.key next to it, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support@. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each."></p>
 
 **Only you can send as support** (`internal/relay`)
 
@@ -319,7 +319,7 @@ The first public score was 6.7 out of 10, and it is 7.3 now. Dangerous workflows
 
 The server takes one signed HTTP call, `POST /inbound`, described in [api/openapi.yaml](api/openapi.yaml). The clients make that call from your backend, so a contact form on your site reaches you like any other support mail, threaded and answerable from your mailbox.
 
-<p align="center"><img src="docs/images/workflow/contact-forms.png" width="900" alt="Your website, any language. Left, what happens to one message: the visitor's browser fills in your form and sends JSON or a form post to your backend in Go, Node, Python or Django. Your backend calls the AliasZero client, which checks the fields and builds the mail, then sends a signed HTTPS post to the AliasZero relay at POST /inbound, where the HMAC is checked. The relay sends it to your mailbox over SMTP with TLS, from Jane via Support. Right, one signed call: Go in clients/go with a net/http handler, JavaScript with TypeScript for Node, Bun and Deno, React with a form on Meta's Astryx, Python and Django with a client and a Django app, and any other language signing it per api/openapi.yaml. Every client signs the same way and gets the same JSON answers."></p>
+<p align="center"><img src="docs/images/workflow/contact-forms.png" width="900" alt="A contact form on your own website, in four lanes: visitor, your backend, your server and your mailbox. The visitor fills in the form. The contact handler checks the origin, a 64 KiB body limit and every field. The client builds the mail, signs it and posts it to POST /inbound. AliasZero checks the signature and forwards the mail to you. You press Reply and the visitor gets it from support@. A refused form gets 400 with the field errors, 422 when the relay refuses the mail, or 502 for a server problem."></p>
 
 | Your stack | Use | What you get |
 |---|---|---|
@@ -345,7 +345,7 @@ The Go client is the reference and the one tested with real mail. The TypeScript
 
 You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and an SMTP provider that has verified your domain. Resend's free plan works.
 
-<p align="center"><img src="docs/images/workflow/install-deploy.png" width="900" alt="Install and deploy in eight steps. On your server: get the code, run install.sh to make the user, secret and service, run the doctor, where FAIL stops and WARN only warns, and add the printed web server block. In your Cloudflare dashboard: deploy the Email Worker and paste the secret, add one rule for a test address, send a test and reply from your mailbox, then point support@ at the Worker."></p>
+<p align="center"><img src="docs/images/workflow/install-deploy.png" width="900" alt="Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply@ rule and point support@ at the Worker. To update later, pull the new code and run install.sh again."></p>
 
 On the server, from a clean checkout:
 
@@ -368,6 +368,7 @@ For 1.5.0 and earlier, `gh attestation verify aliaszero_1.5.0_linux_amd64.tar.gz
 
 Add `--pgp-key owner.asc` to encrypt forwards to your PGP public key, and `--wkd` to encrypt replies to customers who publish a key. `./deploy/install.sh --help` lists every option.
 
+- [The AliasZero docs](https://alveeerahman.github.io/AliasZero/docs/) cover setup, every setting, the HTTP API, the clients, troubleshooting and release notes, with search.
 - [docs/SETUP.md](docs/SETUP.md) walks through every step by hand, with the checks to run before real mail goes through.
 - [docs/DEPLOY_CHECKLIST.md](docs/DEPLOY_CHECKLIST.md) lists the Cloudflare and web server settings that are yours, with safe defaults.
 - [docs/ENCRYPTION.md](docs/ENCRYPTION.md) covers PGP in AliasZero and encryption in Gmail, Proton Mail and Apple Mail.

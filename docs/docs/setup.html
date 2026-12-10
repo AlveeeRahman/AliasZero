@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="./" data-theme="auto">
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<title>Full setup | AliasZero documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "auto";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "auto";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+<link href="_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/astryx.css?v=dc53137b" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
+<link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+
+    <script src="_static/documentation_options.js?v=dd7c8171"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'setup';</script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script defer="defer" src="_static/glow.js?v=36f4f1e7"></script>
+    <link rel="canonical" href="https://alveeerahman.github.io/AliasZero/docs/setup.html" />
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Deploy checklist" href="deploy-checklist.html" />
+    <link rel="prev" title="How it works" href="concepts.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+  
+    
+    <script src="_static/searchtools.js"></script>
+    <script src="_static/language_data.js"></script>
+    <script src="searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="auto">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="_static/aliaszero-mark-light.svg" class="logo__image only-light" alt="AliasZero documentation, home"/>
+    <img src="_static/aliaszero-mark-dark.svg" class="logo__image only-dark pst-js-only" alt="AliasZero documentation, home"/>
+  
+  
+    <p class="title logo__title">AliasZero</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+            <li class="nav-item dropdown">
+                <button class="btn dropdown-toggle nav-item" type="button"
+                data-bs-toggle="dropdown" aria-expanded="false"
+                aria-controls="pst-nav-more-links">
+                    More
+                </button>
+                <ul id="pst-nav-more-links" class="dropdown-menu">
+                    
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+                </ul>
+            </li>
+            
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item"><nav class="bd-docs-nav bd-links" aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">AliasZero</p>
+  <div class="bd-toc-item navbar-nav">
+    <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
+<li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
+</ul>
+
+  </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Full setup</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section class="tex2jax_ignore mathjax_ignore" id="full-setup">
+<h1>Full setup<a class="headerlink" href="#full-setup" title="Link to this heading">#</a></h1>
+<p>This guide walks through every step by hand, with the checks to run before real mail goes through. <a class="reference internal" href="get-started.html"><span class="std std-doc">Get started</span></a> is the short version.</p>
+<p>It uses one example setup: a domain on Cloudflare (the Free plan is enough), Cloudflare Email Routing for mail coming in, Resend for mail going out, and a Linux server behind Caddy. Any SMTP provider that verifies your domain and listens on port 465 or 587 works in place of Resend.</p>
+<a class="reference internal image-reference" href="_images/install-deploy.png"><img alt="Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply&#64; rule and point support&#64; at the Worker. To update later, pull the new code and run install.sh again." src="_images/install-deploy.png" style="width: 100%;" />
+</a>
+<p>Work through the steps in order. Nothing changes for real customers until step 6, so you can stop at any point before it.</p>
+<section id="before-you-start">
+<h2>Before you start<a class="headerlink" href="#before-you-start" title="Link to this heading">#</a></h2>
+<p>The server can run on any host. What matters is that your DNS and your mail edge are on Cloudflare.</p>
+<ul class="simple">
+<li><p>Proxy the web record. The DNS record for the host that serves <code class="docutils literal notranslate"><span class="pre">/aliaszero/inbound</span></code> should be proxied (the orange cloud), so the Worker reaches it through Cloudflare. MX records are never proxied.</p></li>
+<li><p>Let only Cloudflare in. Allow only Cloudflare’s addresses at the host, or run a Cloudflare Tunnel and open no port at all. The Caddy block in step 3 does the first. Cloudflare lists its addresses at <a class="reference external" href="https://www.cloudflare.com/ips-v4/">https://www.cloudflare.com/ips-v4/</a> and <a class="reference external" href="https://www.cloudflare.com/ips-v6/">https://www.cloudflare.com/ips-v6/</a>. The lists change, so read them each time you deploy.</p></li>
+<li><p>Set SSL/TLS to Full (strict). Then Cloudflare talks to your host only over a certificate that is valid for the hostname. Flexible would send the signed post in plain HTTP.</p></li>
+<li><p>Forwarded IP headers don’t matter. AliasZero never reads <code class="docutils literal notranslate"><span class="pre">X-Forwarded-For</span></code> or <code class="docutils literal notranslate"><span class="pre">CF-Connecting-IP</span></code>. It trusts only the signature on each post, so a fake IP header changes nothing.</p></li>
+<li><p>Mail on the same domain. Email Routing needs Cloudflare’s MX records. If another provider already receives mail for the domain, only one set of MX records can win. Use Email Routing for the domain, or put AliasZero on a subdomain with its own MX records.</p></li>
+</ul>
+</section>
+<section id="check-the-sending-domain">
+<span id="1-check-the-sending-domain"></span><h2>1. Check the sending domain<a class="headerlink" href="#check-the-sending-domain" title="Link to this heading">#</a></h2>
+<p>Your SMTP provider must be allowed to sign mail for your domain, or replies land in spam.</p>
+<ul class="simple">
+<li><p>In Resend, open Domains and check that your domain shows Verified for DKIM and SPF.</p></li>
+<li><p>Make an API key with sending access only, limited to that domain. It is your SMTP password.</p></li>
+</ul>
+<p>To check from a shell (this needs <code class="docutils literal notranslate"><span class="pre">dig</span></code>):</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>dig<span class="w"> </span>+short<span class="w"> </span>TXT<span class="w"> </span>resend._domainkey.example.com<span class="w">   </span><span class="c1"># DKIM public key</span>
+dig<span class="w"> </span>+short<span class="w"> </span>MX<span class="w"> </span>send.example.com<span class="w">                  </span><span class="c1"># bounce domain</span>
+dig<span class="w"> </span>+short<span class="w"> </span>TXT<span class="w"> </span>send.example.com<span class="w">                 </span><span class="c1"># SPF for the bounce domain</span>
+dig<span class="w"> </span>+short<span class="w"> </span>TXT<span class="w"> </span>_dmarc.example.com<span class="w">               </span><span class="c1"># DMARC policy</span>
+</pre></div>
+</div>
+<p>Leave DMARC at <code class="docutils literal notranslate"><span class="pre">p=none</span></code> until step 7.</p>
+</section>
+<section id="install-the-server">
+<span id="2-install-the-server"></span><h2>2. Install the server<a class="headerlink" href="#install-the-server" title="Link to this heading">#</a></h2>
+<p>You need a Linux server with systemd, Go 1.26 or newer, git, and Node 22.12 or newer for the Worker in step 4. On the server, from a clean checkout:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/AlveeeRahman/AliasZero.git<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>AliasZero
+sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<span class="w"> </span>example.com<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--alias<span class="w"> </span><span class="s2">"Example Support &lt;support@example.com&gt;"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--owners<span class="w"> </span><span class="s2">"you@example.net, you@example.org"</span>
+</pre></div>
+</div>
+<p>The installer asks for the SMTP password without showing it. To run it without a terminal, export <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PASSWORD</span></code> first and keep it through <code class="docutils literal notranslate"><span class="pre">sudo</span></code>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>--preserve-env<span class="o">=</span>ALIASZERO_SMTP_PASSWORD<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<span class="w"> </span>example.com<span class="w"> </span>...
+</pre></div>
+</div>
+<section id="installer-options">
+<h3>Installer options<a class="headerlink" href="#installer-options" title="Link to this heading">#</a></h3>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Option</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--domain</span> <span class="pre">D</span></code></p></td>
+<td><p>The domain of the support address. Needed on the first run.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--alias</span> <span class="pre">&quot;N</span> <span class="pre">&lt;a&#64;D&gt;&quot;</span></code></p></td>
+<td><p>The support address as customers see it. Needed on the first run.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--owners</span> <span class="pre">&quot;a,</span> <span class="pre">b&quot;</span></code></p></td>
+<td><p>The mailboxes you reply from. Needed on the first run.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--forward-to</span> <span class="pre">ADDR</span></code></p></td>
+<td><p>Where customer mail goes. The first owner by default.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-host</span> <span class="pre">H</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">smtp.resend.com</span></code> by default.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-port</span> <span class="pre">P</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">465</span></code> or <code class="docutils literal notranslate"><span class="pre">587</span></code>. <code class="docutils literal notranslate"><span class="pre">465</span></code> by default.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-user</span> <span class="pre">U</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">resend</span></code> by default.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--pgp-key</span> <span class="pre">FILE</span></code></p></td>
+<td><p>Your PGP public key. Forwards are encrypted to it.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--wkd</span></code></p></td>
+<td><p>Encrypt replies to customers who publish a PGP key.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>To build one exact commit, run the installer with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_COMMIT=&lt;full</span> <span class="pre">40-character</span> <span class="pre">commit</span> <span class="pre">id&gt;</span></code>. It stops if the checkout is at another commit. See <a class="reference internal" href="deploy-checklist.html#pin-the-commit-you-deploy"><span class="std std-ref">the deploy checklist</span></a> for how.</p>
+</section>
+<section id="what-the-installer-does">
+<h3>What the installer does<a class="headerlink" href="#what-the-installer-does" title="Link to this heading">#</a></h3>
+<ol class="arabic simple">
+<li><p>It checks that it runs as root, with systemd, Go and git, from a checkout with no local changes. It also looks for Go in <code class="docutils literal notranslate"><span class="pre">/usr/local/go/bin</span></code>, because <code class="docutils literal notranslate"><span class="pre">sudo</span></code> drops that folder from the path.</p></li>
+<li><p>It prints the commit it builds and a version taken from the nearest <code class="docutils literal notranslate"><span class="pre">v</span></code> tag before that commit. A build after that tag gets a longer name. For example, 12 commits after <code class="docutils literal notranslate"><span class="pre">v1.6.0</span></code> the version reads like <code class="docutils literal notranslate"><span class="pre">1.6.0-12-gabc1234</span></code>, where the last part is the start of the commit id.</p></li>
+<li><p>It builds <code class="docutils literal notranslate"><span class="pre">/usr/local/bin/aliaszero</span></code> and creates the <code class="docutils literal notranslate"><span class="pre">aliaszero</span></code> user.</p></li>
+<li><p>On the first run, it writes <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> with a new secret. The file is owned by <code class="docutils literal notranslate"><span class="pre">root:aliaszero</span></code> with mode <code class="docutils literal notranslate"><span class="pre">0640</span></code>. On later runs it says “keeping /etc/aliaszero/env” and changes nothing in it.</p></li>
+<li><p>It runs <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">check</span></code>. A settings problem stops the install here.</p></li>
+<li><p>It installs the systemd service, starts it and waits for the health check.</p></li>
+<li><p>It runs the doctor. If the doctor prints a <code class="docutils literal notranslate"><span class="pre">FAIL</span></code> line, the installer stops the service.</p></li>
+<li><p>It prints the steps left for you: backing up the key, the Caddy block, the Worker commands and the Email Routing rules.</p></li>
+</ol>
+<p>The installer never changes Cloudflare, your DNS or your web server.</p>
+</section>
+<section id="back-up-the-database-key">
+<h3>Back up the database key<a class="headerlink" href="#back-up-the-database-key" title="Link to this heading">#</a></h3>
+<p>The database key is made on the first start, next to the database, as <code class="docutils literal notranslate"><span class="pre">/var/lib/aliaszero/aliaszero.key</span></code>. Without it the stored conversations can’t be read. Copy it somewhere safe now:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>cp<span class="w"> </span>/var/lib/aliaszero/aliaszero.key<span class="w"> </span>/path/to/your/backup/
+</pre></div>
+</div>
+<p>You can set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY</span></code> yourself instead. See <a class="reference internal" href="configuration.html"><span class="std std-doc">Configuration</span></a>.</p>
+</section>
+<section id="check-the-server">
+<h3>Check the server<a class="headerlink" href="#check-the-server" title="Link to this heading">#</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+curl<span class="w"> </span>-s<span class="w"> </span>http://127.0.0.1:8090/healthz
+</pre></div>
+</div>
+<p>The health check answers <code class="docutils literal notranslate"><span class="pre">ok</span></code>. DNS warnings from the doctor are normal at this point.</p>
+</section>
+</section>
+<section id="expose-the-endpoint">
+<span id="3-expose-the-endpoint"></span><h2>3. Expose the endpoint<a class="headerlink" href="#expose-the-endpoint" title="Link to this heading">#</a></h2>
+<p>The installer printed a Caddy block with Cloudflare’s current address ranges filled in. Paste it into your site’s block in the Caddyfile, above any catch-all <code class="docutils literal notranslate"><span class="pre">handle</span></code>:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>@aliaszero path /aliaszero/inbound
+handle @aliaszero {
+	@not_cloudflare not remote_ip CLOUDFLARE_RANGES
+	route {
+		abort @not_cloudflare
+		rewrite * /inbound
+		reverse_proxy 127.0.0.1:8090
+	}
+}
+</pre></div>
+</div>
+<p>It passes on only <code class="docutils literal notranslate"><span class="pre">/aliaszero/inbound</span></code>, and only from Cloudflare. The health check stays on localhost. Then check and reload Caddy:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>caddy<span class="w"> </span>validate<span class="w"> </span>--config<span class="w"> </span>/etc/caddy/Caddyfile<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>systemctl<span class="w"> </span>reload<span class="w"> </span>caddy
+</pre></div>
+</div>
+<p>From outside, this should answer 400 with <code class="docutils literal notranslate"><span class="pre">missing</span> <span class="pre">headers</span></code>, which shows the route reaches AliasZero:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>https://example.com/aliaszero/inbound
+</pre></div>
+</div>
+<section id="cloudflare-rules-on-your-own-zone">
+<h3>Cloudflare rules on your own zone<a class="headerlink" href="#cloudflare-rules-on-your-own-zone" title="Link to this heading">#</a></h3>
+<p>The Worker calls your own zone, and Cloudflare can apply that zone’s rules to the call. Check three things:</p>
+<ul class="simple">
+<li><p>Rate limiting rules. Calls from a Worker on the same zone count toward them. Add <code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">cf.worker.upstream_zone</span> <span class="pre">eq</span> <span class="pre">&quot;example.com&quot;</span></code> to the rule’s expression, or leave out the path <code class="docutils literal notranslate"><span class="pre">/aliaszero/inbound</span></code>.</p></li>
+<li><p>WAF custom rules. Make sure none blocks or challenges <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/aliaszero/inbound</span></code>. Add a skip for that one path if needed.</p></li>
+<li><p>Bot Fight Mode. No rule can skip it. If the test in step 5 shows the fallback was used and the server log shows no request, Bot Fight Mode is the likely cause, and you have to turn it off.</p></li>
+</ul>
+</section>
+</section>
+<section id="deploy-the-email-worker">
+<span id="4-deploy-the-email-worker"></span><h2>4. Deploy the Email Worker<a class="headerlink" href="#deploy-the-email-worker" title="Link to this heading">#</a></h2>
+<p>The Worker needs Node 22.12 or newer for wrangler 4.171.0. From the top of your checkout:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>workers/inbound<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>cp<span class="w"> </span>wrangler.toml.example<span class="w"> </span>wrangler.toml
+</pre></div>
+</div>
+<p>Set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_URL</span></code> in <code class="docutils literal notranslate"><span class="pre">wrangler.toml</span></code> to <code class="docutils literal notranslate"><span class="pre">https://example.com/aliaszero/inbound</span></code>, and <code class="docutils literal notranslate"><span class="pre">FALLBACK_TO</span></code> to your own inbox. Then deploy it and give it the server’s secret:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>npx<span class="w"> </span>wrangler@4.171.0<span class="w"> </span>deploy
+sudo<span class="w"> </span>sed<span class="w"> </span>-n<span class="w"> </span><span class="s1">'s/^ALIASZERO_SECRET=//p'</span><span class="w"> </span>/etc/aliaszero/env<span class="w"> </span><span class="p">|</span><span class="w"> </span>npx<span class="w"> </span>wrangler@4.171.0<span class="w"> </span>secret<span class="w"> </span>put<span class="w"> </span>ALIASZERO_SECRET
+</pre></div>
+</div>
+<p>You can also make a Worker named <code class="docutils literal notranslate"><span class="pre">aliaszero-inbound</span></code> in the Cloudflare dashboard, paste <code class="docutils literal notranslate"><span class="pre">workers/inbound/worker.js</span></code> into it, and set the variables under Settings, Variables and Secrets.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Name</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Value</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_URL</span></code></p></td>
+<td><p>text</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">https://example.com/aliaszero/inbound</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SECRET</span></code></p></td>
+<td><p>secret</p></td>
+<td><p>The same value as on the server.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">FALLBACK_TO</span></code></p></td>
+<td><p>text</p></td>
+<td><p>Your inbox, already a verified destination in Email Routing.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">REPLY_PREFIX</span></code></p></td>
+<td><p>text</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">reply+</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_FALLBACK</span></code></p></td>
+<td><p>text</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">retry</span></code> (the default), <code class="docutils literal notranslate"><span class="pre">off</span></code> or <code class="docutils literal notranslate"><span class="pre">forward-unsafe</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASES</span></code></p></td>
+<td><p>text</p></td>
+<td><p>Optional, for example <code class="docutils literal notranslate"><span class="pre">support&#64;example.com</span></code>. Only these addresses can fall back to <code class="docutils literal notranslate"><span class="pre">FALLBACK_TO</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_TIMEOUT_MS</span></code></p></td>
+<td><p>text</p></td>
+<td><p>Optional. How long the Worker waits for the relay, in milliseconds. <code class="docutils literal notranslate"><span class="pre">90000</span></code> by default.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><a class="reference internal" href="configuration.html#worker-variables"><span class="std std-ref">Configuration</span></a> explains the three fallback modes. Set <code class="docutils literal notranslate"><span class="pre">ALIASES</span></code> if you use a catch-all rule, so random addresses never fall back to your inbox.</p>
+</section>
+<section id="test-with-an-address-that-isn-t-live">
+<span id="5-test-with-an-address-that-isnt-live"></span><h2>5. Test with an address that isn’t live<a class="headerlink" href="#test-with-an-address-that-isn-t-live" title="Link to this heading">#</a></h2>
+<p>Before you touch <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>, add one Email Routing rule for a test address, for example <code class="docutils literal notranslate"><span class="pre">aliaszero-test&#64;example.com</span></code>, with the action “Send to a Worker” and <code class="docutils literal notranslate"><span class="pre">aliaszero-inbound</span></code>. Add the test address to <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code> in <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> too. Entries there are separated by <code class="docutils literal notranslate"><span class="pre">;</span></code>, for example:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>ALIASZERO_ALIASES=Example Support &lt;support@example.com&gt;;Example Support &lt;aliaszero-test@example.com&gt;
+</pre></div>
+</div>
+<p>Then restart the service:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aliaszero
+</pre></div>
+</div>
+<p>Then let reply addresses reach the Worker. Pick one of these:</p>
+<ul class="simple">
+<li><p>Subaddressing, the narrower choice. In the Email Routing settings, turn on Subaddressing. Add a rule for <code class="docutils literal notranslate"><span class="pre">reply&#64;example.com</span></code> with “Send to a Worker” and <code class="docutils literal notranslate"><span class="pre">aliaszero-inbound</span></code>. Cloudflare ignores the part after <code class="docutils literal notranslate"><span class="pre">+</span></code>, so <code class="docutils literal notranslate"><span class="pre">reply+&lt;token&gt;&#64;example.com</span></code> matches it. The catch-all stays as it is.</p></li>
+<li><p>Catch-all. Set the catch-all to “Send to a Worker” and <code class="docutils literal notranslate"><span class="pre">aliaszero-inbound</span></code>. AliasZero refuses every address it doesn’t know, so unknown addresses are still rejected. Your other rules, such as one for <code class="docutils literal notranslate"><span class="pre">accounts&#64;</span></code>, keep working, because Cloudflare matches them first.</p></li>
+</ul>
+<p>Now test from a mailbox you control that is not one of your owners:</p>
+<ol class="arabic simple">
+<li><p>Send a message to <code class="docutils literal notranslate"><span class="pre">aliaszero-test&#64;example.com</span></code>.</p></li>
+<li><p>It should reach your inbox from “test sender name (test sender address) via support name”. Open the original and check that Reply-To is a <code class="docutils literal notranslate"><span class="pre">reply+...&#64;example.com</span></code> address.</p></li>
+<li><p>Reply from an owner mailbox.</p></li>
+<li><p>The test mailbox should get your reply from the support address, in the same thread. In its original, check for <code class="docutils literal notranslate"><span class="pre">dkim=pass</span> <span class="pre">header.d=example.com</span></code>, <code class="docutils literal notranslate"><span class="pre">spf=pass</span></code> and <code class="docutils literal notranslate"><span class="pre">dmarc=pass</span></code>, and that no header names your personal address.</p></li>
+<li><p>Reply again from the test mailbox. It should join the same thread in your inbox.</p></li>
+<li><p>From the test mailbox, send a message to the <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address itself. It should bounce with “this address only accepts replies from the mailbox owner”.</p></li>
+</ol>
+<p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">journalctl</span> <span class="pre">-u</span> <span class="pre">aliaszero</span></code> shows at least one line per message, with the outcome and a masked token. Customer and owner addresses are masked. The support address is shown as it is.</p>
+</section>
+<section id="switch-the-support-address">
+<span id="6-switch-the-support-address"></span><h2>6. Switch the support address<a class="headerlink" href="#switch-the-support-address" title="Link to this heading">#</a></h2>
+<p>Change the Email Routing rule for <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> from “Send to an email” to “Send to a Worker” with <code class="docutils literal notranslate"><span class="pre">aliaszero-inbound</span></code>. Remove the rule for the test address, take the test address out of <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code>, and restart the service.</p>
+<p>From now on, reply to customer mail that came “via” your support name. Older mail that reached you straight from a customer still replies from your personal address. Answer those with a <a class="reference internal" href="concepts.html#start-addresses"><span class="std std-ref">start address</span></a>, or ask the customer to write to support again.</p>
+</section>
+<section id="tighten-dmarc-and-transport">
+<span id="7-tighten-dmarc-and-transport"></span><h2>7. Tighten DMARC and transport<a class="headerlink" href="#tighten-dmarc-and-transport" title="Link to this heading">#</a></h2>
+<p>After a week of passing DMARC reports, move the DMARC record to <code class="docutils literal notranslate"><span class="pre">p=quarantine</span></code>, then to <code class="docutils literal notranslate"><span class="pre">p=reject</span></code>. Your personal replies no longer use the domain, so nothing real fails, and nobody else can send mail that passes as your domain.</p>
+<p>Then set up MTA-STS and TLS-RPT, so other servers must use TLS to reach you. <a class="reference internal" href="encryption.html#level-1-make-senders-use-tls-to-reach-you"><span class="std std-ref">Encryption</span></a> has the steps.</p>
+</section>
+<section id="reply-from-more-mail-apps">
+<h2>Reply from more mail apps<a class="headerlink" href="#reply-from-more-mail-apps" title="Link to this heading">#</a></h2>
+<p>Only the mailboxes in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> can reply as support. Every other sender gets a bounce. To reply from more of your own mailboxes, add them to the list, separated by commas, and restart:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>nano<span class="w"> </span>/etc/aliaszero/env
+<span class="c1"># ALIASZERO_OWNERS=you@example.net, you@example.org, me@example.net</span>
+sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aliaszero
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>Customer mail still goes to the first address on the list, or to <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code> if you set it. To answer from another app, reply to the forward’s <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address from that app. The reply address must be in To or Cc.</p></li>
+<li><p>Outlook.com, Hotmail, Live, MSN and Microsoft 365 work with no extra setting, because <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_OUTLOOK</span></code> is on by default. <a class="reference internal" href="security.html#proving-a-reply-is-yours"><span class="std std-ref">Security</span></a> says what that accepts.</p></li>
+<li><p>Add only your own mailboxes. Never add a customer’s address, and never one on your support domain, which would make a loop.</p></li>
+</ul>
+</section>
+<section id="update">
+<h2>Update<a class="headerlink" href="#update" title="Link to this heading">#</a></h2>
+<p>Pull the new code and run the installer again. It keeps <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> and the database, and only rebuilds:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>AliasZero<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>git<span class="w"> </span>pull<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>./deploy/install.sh
+</pre></div>
+</div>
+</section>
+<section id="roll-back">
+<h2>Roll back<a class="headerlink" href="#roll-back" title="Link to this heading">#</a></h2>
+<p>Point the <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> rule back to “Send to an email” with your inbox. Remove the <code class="docutils literal notranslate"><span class="pre">reply&#64;</span></code> rule, or set the catch-all back to Drop. Mail flows exactly as before. The server can keep running.</p>
+</section>
+<section id="uninstall">
+<h2>Uninstall<a class="headerlink" href="#uninstall" title="Link to this heading">#</a></h2>
+<p>Point the Email Routing rule for <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> back at your inbox first, so no mail is lost. Then:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>systemctl<span class="w"> </span>disable<span class="w"> </span>--now<span class="w"> </span>aliaszero
+sudo<span class="w"> </span>rm<span class="w"> </span>/etc/systemd/system/aliaszero.service<span class="w"> </span>/usr/local/bin/aliaszero
+sudo<span class="w"> </span>rm<span class="w"> </span>-r<span class="w"> </span>/etc/aliaszero<span class="w"> </span>/var/lib/aliaszero
+sudo<span class="w"> </span>userdel<span class="w"> </span>aliaszero
+</pre></div>
+</div>
+<p>Remove the Caddy block, and delete the Worker in the Cloudflare dashboard.</p>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="concepts.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">How it works</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="deploy-checklist.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Deploy checklist</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#before-you-start">Before you start</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#check-the-sending-domain">1. Check the sending domain</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install-the-server">2. Install the server</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#installer-options">Installer options</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-installer-does">What the installer does</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#back-up-the-database-key">Back up the database key</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#check-the-server">Check the server</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#expose-the-endpoint">3. Expose the endpoint</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#cloudflare-rules-on-your-own-zone">Cloudflare rules on your own zone</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#deploy-the-email-worker">4. Deploy the Email Worker</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#test-with-an-address-that-isn-t-live">5. Test with an address that isn’t live</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#switch-the-support-address">6. Switch the support address</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tighten-dmarc-and-transport">7. Tighten DMARC and transport</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reply-from-more-mail-apps">Reply from more mail apps</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#update">Update</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#roll-back">Roll back</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#uninstall">Uninstall</a></li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/AlveeeRahman/AliasZero/edit/main/docs-src/setup.md">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
+<script defer src="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026 Mr Pirate, MIT licence.
+      <br/>
+    
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+  </body>
+</html>

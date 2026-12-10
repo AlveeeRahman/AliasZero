@@ -1,0 +1,1055 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="./" data-theme="auto">
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<title>Security | AliasZero documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "auto";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "auto";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+<link href="_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/astryx.css?v=dc53137b" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
+<link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+
+    <script src="_static/documentation_options.js?v=dd7c8171"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'security';</script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script defer="defer" src="_static/glow.js?v=36f4f1e7"></script>
+    <link rel="canonical" href="https://alveeerahman.github.io/AliasZero/docs/security.html" />
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Encryption" href="encryption.html" />
+    <link rel="prev" title="Troubleshooting" href="troubleshooting.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+  
+    
+    <script src="_static/searchtools.js"></script>
+    <script src="_static/language_data.js"></script>
+    <script src="searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="auto">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="_static/aliaszero-mark-light.svg" class="logo__image only-light" alt="AliasZero documentation, home"/>
+    <img src="_static/aliaszero-mark-dark.svg" class="logo__image only-dark pst-js-only" alt="AliasZero documentation, home"/>
+  
+  
+    <p class="title logo__title">AliasZero</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+            <li class="nav-item dropdown">
+                <button class="btn dropdown-toggle nav-item" type="button"
+                data-bs-toggle="dropdown" aria-expanded="false"
+                aria-controls="pst-nav-more-links">
+                    More
+                </button>
+                <ul id="pst-nav-more-links" class="dropdown-menu">
+                    
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class=" current active">
+  <a class="nav-link dropdown-item nav-internal" href="#" aria-current="page">
+    Security
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+                </ul>
+            </li>
+            
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Security
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item"><nav class="bd-docs-nav bd-links" aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">AliasZero</p>
+  <div class="bd-toc-item navbar-nav">
+    <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
+<li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
+</ul>
+
+  </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Security</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section class="tex2jax_ignore mathjax_ignore" id="security">
+<h1>Security<a class="headerlink" href="#security" title="Link to this heading">#</a></h1>
+<p>AliasZero makes three promises:</p>
+<ol class="arabic simple">
+<li><p>Nobody else can send as support. Only your mailboxes, proven by an aligned DKIM signature, can make the relay send.</p></li>
+<li><p>Your private address never reaches a customer. It stays out of headers, quotes, signatures and logs.</p></li>
+<li><p>Customer data stays private at rest. Addresses and names are sealed in the database.</p></li>
+</ol>
+<p>This page says how the code keeps each promise, and where it stops. The repository’s <code class="docutils literal notranslate"><span class="pre">SECURITY.md</span></code> says how to report a problem privately.</p>
+<a class="reference internal image-reference" href="_images/trust-boundaries.png"><img alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support&#64;, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare's addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM with aliaszero.key next to it, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support&#64;. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each." src="_images/trust-boundaries.png" style="width: 100%;" />
+</a>
+<section id="who-it-plans-for">
+<h2>Who it plans for<a class="headerlink" href="#who-it-plans-for" title="Link to this heading">#</a></h2>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Who</p></th>
+<th class="head"><p>What they can do</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Any outsider</p></td>
+<td><p>Send mail to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> or to a reply address they learned, and post to your website’s contact form.</p></td>
+</tr>
+<tr class="row-odd"><td><p>A customer</p></td>
+<td><p>Keep copies of your signed replies and try to send them again.</p></td>
+</tr>
+<tr class="row-even"><td><p>Someone on a network hop</p></td>
+<td><p>Read or change traffic on any hop that isn’t TLS.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Someone who takes over your mailbox, Cloudflare, the SMTP provider or the host</p></td>
+<td><p>Out of scope for the relay. Turn on two-step sign-in everywhere and keep your keys private.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="what-the-code-does">
+<h2>What the code does<a class="headerlink" href="#what-the-code-does" title="Link to this heading">#</a></h2>
+<p>Each line below is something the code does, with the folder that does it.</p>
+<section id="only-you-can-send-as-support">
+<h3>Only you can send as support<a class="headerlink" href="#only-you-can-send-as-support" title="Link to this heading">#</a></h3>
+<p>In <code class="docutils literal notranslate"><span class="pre">internal/relay</span></code>:</p>
+<ul class="simple">
+<li><p>A reply goes out only when its From is one of your owner mailboxes and it carries a valid DKIM signature from that mailbox’s own domain.</p></li>
+<li><p>A reply must have exactly one From and no repeated signed headers, so a second From can’t ride on someone else’s signature.</p></li>
+<li><p>Your provider’s DKIM signature must cover Date, Message-ID and To. The reply address or start address must be in the signed To, or in a Cc the signature covers. So nobody can move a signed copy to another conversation by adding an unsigned To or Cc.</p></li>
+<li><p>Outlook.com and Microsoft 365 don’t sign To. Their replies are accepted with the reply address in To or Cc alone, and only when Microsoft made the signature. That gives up the protection above for Outlook replies. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_OUTLOOK=0</span></code> refuses them. Their mail to a start address waits for your confirmation.</p></li>
+<li><p>Each owner mail goes out once. Its Message-ID is recorded right before the send, so two copies arriving at the same moment can’t both pass. The record is kept 30 days, longer than the 7 day window, even when <code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code> is shorter.</p></li>
+<li><p>A reply older than 7 days, or dated more than a day ahead, is refused.</p></li>
+<li><p>The server reads only the <code class="docutils literal notranslate"><span class="pre">Authentication-Results</span></code> header that Cloudflare adds, from <code class="docutils literal notranslate"><span class="pre">mx.cloudflare.net</span></code>. A copy the sender wrote in is ignored.</p></li>
+</ul>
+</section>
+<section id="your-address-stays-private">
+<h3>Your address stays private<a class="headerlink" href="#your-address-stays-private" title="Link to this heading">#</a></h3>
+<p>In <code class="docutils literal notranslate"><span class="pre">internal/relay</span></code>:</p>
+<ul class="simple">
+<li><p>The message a customer gets is rebuilt from scratch. Only the MIME headers survive, and threading ids are mapped to ids the customer has already seen.</p></li>
+<li><p>Your owner addresses are replaced with the support address in quotes and signatures, and your name in quote lines with the support name. This covers attached contact cards, calendar files and attached emails too. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY=block</span></code> refuses such a reply instead.</p></li>
+<li><p>A signed reply goes out unsigned. That covers PGP/MIME, inline PGP and S/MIME with a separate signature. The signature, its certificate and any attached public key are left out, because they would tie the reply to your address. The signed text is checked and rewritten like any other. Proton Mail’s “Attach public key” file is left out the same way.</p></li>
+<li><p>An opaque S/MIME message (<code class="docutils literal notranslate"><span class="pre">smime.p7m</span></code>) can’t be taken apart, so it is refused when it names your private address.</p></li>
+<li><p>A reply with a part AliasZero can’t decode, or with Outlook’s <code class="docutils literal notranslate"><span class="pre">winmail.dat</span></code>, is refused. An encrypted reply is the one exception. Nobody but the customer can read it, so it passes through unchanged and unchecked. See <a class="reference internal" href="encryption.html"><span class="std std-doc">Encryption</span></a>.</p></li>
+</ul>
+</section>
+<section id="every-hop-is-checked">
+<h3>Every hop is checked<a class="headerlink" href="#every-hop-is-checked" title="Link to this heading">#</a></h3>
+<p>In <code class="docutils literal notranslate"><span class="pre">internal/server</span></code>, <code class="docutils literal notranslate"><span class="pre">workers/inbound</span></code> and <code class="docutils literal notranslate"><span class="pre">internal/smtpout</span></code>:</p>
+<ul class="simple">
+<li><p>The Worker signs each post with HMAC-SHA256 over a timestamp, the envelope and a hash of the body. The server accepts it only within 5 minutes and remembers each signature, so a captured post can’t be sent again.</p></li>
+<li><p>The Worker posts only to an <code class="docutils literal notranslate"><span class="pre">https</span></code> address, with a secret of 32 characters or more. It never follows a redirect.</p></li>
+<li><p>When the server can’t be reached, the Worker by default tells the sender’s server to try again later. No copy reaches your inbox without a <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address unless you choose <code class="docutils literal notranslate"><span class="pre">forward-unsafe</span></code>.</p></li>
+<li><p>Outgoing SMTP needs TLS 1.2 or later.</p></li>
+<li><p>Posts that are too large or badly formed are refused before or while the body is read.</p></li>
+<li><p>A per-customer hourly limit and a daily send cap stop floods.</p></li>
+</ul>
+</section>
+<section id="stored-data-is-sealed">
+<h3>Stored data is sealed<a class="headerlink" href="#stored-data-is-sealed" title="Link to this heading">#</a></h3>
+<p>In <code class="docutils literal notranslate"><span class="pre">internal/seal</span></code>, <code class="docutils literal notranslate"><span class="pre">internal/store</span></code> and <code class="docutils literal notranslate"><span class="pre">internal/redact</span></code>:</p>
+<ul class="simple">
+<li><p>Customer addresses, names and reply tokens are sealed in SQLite with AES-256-GCM, using keys made with HKDF, and found again by a blind index.</p></li>
+<li><p>No message bodies or subjects are stored. The one exception is a start mail held for your confirmation. It stays sealed. It is deleted when it is sent, or at the next daily clean-up after its 24 hour hold ends.</p></li>
+<li><p>Logs mask addresses and tokens.</p></li>
+</ul>
+</section>
+<section id="contact-forms-are-safe-by-default">
+<h3>Contact forms are safe by default<a class="headerlink" href="#contact-forms-are-safe-by-default" title="Link to this heading">#</a></h3>
+<p>In <code class="docutils literal notranslate"><span class="pre">clients/</span></code>:</p>
+<ul class="simple">
+<li><p>The secret never reaches the browser. The test run builds the React example and fails if the secret shows up in the bundle.</p></li>
+<li><p>Every client strips line breaks and control characters from names, addresses and subjects, so a form can’t add mail headers.</p></li>
+<li><p>Forms carry a hidden honeypot field, and the Go handler refuses posts from other sites unless you list them.</p></li>
+</ul>
+</section>
+<section id="the-code-itself-is-watched">
+<h3>The code itself is watched<a class="headerlink" href="#the-code-itself-is-watched" title="Link to this heading">#</a></h3>
+<p>In <code class="docutils literal notranslate"><span class="pre">.github/</span></code> and <code class="docutils literal notranslate"><span class="pre">scripts/ci.sh</span></code>:</p>
+<ul class="simple">
+<li><p>Every GitHub Action is pinned to a commit. Dependabot watches the Go modules, the client packages and the Actions. CodeQL and the OpenSSF Scorecard run on every push to <code class="docutils literal notranslate"><span class="pre">main</span></code>.</p></li>
+<li><p>gitleaks scans the whole git history. Go fuzz tests cover the relay, the PGP code and log masking.</p></li>
+<li><p>Releases carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code>. Releases 1.0.0 to 1.5.0 also carry signed build provenance. The 1.6.0 downloads have checksums only. See <a class="reference internal" href="release-notes.html"><span class="std std-doc">Release notes</span></a> for 1.7.0.</p></li>
+</ul>
+<p>The <a class="reference external" href="https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/AliasZero">OpenSSF Scorecard</a> grades how safely a project is built and kept. The repository README records a first public score of 6.7 out of 10 and a later one of 7.3. For today’s score, open the viewer. Checks that stay at 0 need project history rather than code: the repository’s age, reviewed pull requests, and an OpenSSF Best Practices badge.</p>
+</section>
+</section>
+<section id="the-maths-behind-it">
+<h2>The maths behind it<a class="headerlink" href="#the-maths-behind-it" title="Link to this heading">#</a></h2>
+<p>Each formula below is what the code computes, with the file that computes it.</p>
+<p>Some notation first. <span class="math notranslate nohighlight">\(\Vert\)</span> joins two byte strings end to end. <span class="math notranslate nohighlight">\(\text{hex}\)</span>, <span class="math notranslate nohighlight">\(\text{b32}\)</span> and <span class="math notranslate nohighlight">\(\text{b64}\)</span> write bytes as text. <span class="math notranslate nohighlight">\(R_n\)</span> is <span class="math notranslate nohighlight">\(n\)</span> fresh bits from the operating system’s random source (Go’s <code class="docutils literal notranslate"><span class="pre">crypto/rand</span></code>). <span class="math notranslate nohighlight">\(\langle\text{LF}\rangle\)</span> is a newline.</p>
+<section id="the-reply-token">
+<span id="1-the-reply-token"></span><h3>1. The reply token<a class="headerlink" href="#the-reply-token" title="Link to this heading">#</a></h3>
+<p>File: <code class="docutils literal notranslate"><span class="pre">internal/relay/relay.go</span></code></p>
+<p>Each conversation gets its own reply address, <span class="math notranslate nohighlight">\(\texttt{reply+}t\texttt{&#64;example.com}\)</span>, with</p>
+<div class="math notranslate nohighlight">
+\[t = \text{b32}_{\text{lower}}\big(R_{104}\big)\big[1..20\big]\]</div>
+<p>The server draws 13 random bytes, which is 104 bits. Base32 spends 5 bits per letter, so the first 20 letters keep exactly <span class="math notranslate nohighlight">\(20 \times 5 = 100\)</span> bits. The letters are lower case, because some mail systems change the case of the part before the <code class="docutils literal notranslate"><span class="pre">&#64;</span></code>.</p>
+<p>The token is how a reply finds its customer, so two conversations must never share one. With <span class="math notranslate nohighlight">\(N\)</span> conversations, the birthday bound gives the chance that any two tokens are equal:</p>
+<div class="math notranslate nohighlight">
+\[P_{\text{same}} \le \binom{N}{2} \cdot 2^{-100} &lt; \frac{N^2}{2^{101}}\]</div>
+<p>For a million conversations that is below <span class="math notranslate nohighlight">\(4 \times 10^{-19}\)</span>. Guessing a token gains a stranger nothing either, because a reply also has to pass the check in part 3.</p>
+</section>
+<section id="the-worker-s-signature">
+<span id="2-the-workers-signature"></span><h3>2. The Worker’s signature<a class="headerlink" href="#the-worker-s-signature" title="Link to this heading">#</a></h3>
+<p>Files: <code class="docutils literal notranslate"><span class="pre">workers/inbound/worker.js</span></code> and <code class="docutils literal notranslate"><span class="pre">internal/server/server.go</span></code></p>
+<p>The Worker posts every message to the server with this signature:</p>
+<div class="math notranslate nohighlight">
+\[\sigma = \text{HMAC-SHA256}\Big(K,\ ts \Vert \langle\text{LF}\rangle \Vert f \Vert \langle\text{LF}\rangle \Vert r \Vert \langle\text{LF}\rangle \Vert \text{hex}\big(\text{SHA-256}(B)\big)\Big)\]</div>
+<p><span class="math notranslate nohighlight">\(K\)</span> is the shared secret <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SECRET</span></code>, 32 characters or more. <span class="math notranslate nohighlight">\(ts\)</span> is the Unix time in seconds. <span class="math notranslate nohighlight">\(f\)</span> and <span class="math notranslate nohighlight">\(r\)</span> are the envelope sender and recipient, and <span class="math notranslate nohighlight">\(B\)</span> is the raw message. The server accepts the post only when all three of these hold:</p>
+<div class="math notranslate nohighlight">
+\[\big|t_{\text{now}} - ts\big| \le 300\ \text{s}, \qquad \sigma = \sigma_{\text{expected}}, \qquad \sigma \notin S\]</div>
+<p>The HMAC ties the body, the sender and the recipient together. Changing any byte of them changes <span class="math notranslate nohighlight">\(\sigma\)</span>, and without <span class="math notranslate nohighlight">\(K\)</span> nobody can make a valid one. The comparison uses <code class="docutils literal notranslate"><span class="pre">hmac.Equal</span></code>, which takes the same time no matter how many characters match, so timing tells an attacker nothing.</p>
+<p>The 300 second window makes an old captured post useless. <span class="math notranslate nohighlight">\(S\)</span> is the set of signatures seen recently, and it closes the window itself. A signature stays in <span class="math notranslate nohighlight">\(S\)</span> until it is at least 600 seconds old, twice the window, so a copy sent again inside the window is already in <span class="math notranslate nohighlight">\(S\)</span>. It is answered as a duplicate and nothing more is done. <span class="math notranslate nohighlight">\(S\)</span> holds at most 20,000 signatures. When it is full of fresh ones, the server answers “busy” rather than forget one early, and the Worker falls back as it does when the server is down.</p>
+</section>
+<section id="proving-a-reply-is-yours">
+<span id="3-proving-a-reply-is-yours"></span><h3>3. Proving a reply is yours<a class="headerlink" href="#proving-a-reply-is-yours" title="Link to this heading">#</a></h3>
+<p>Files: <code class="docutils literal notranslate"><span class="pre">internal/relay/auth.go</span></code> and <code class="docutils literal notranslate"><span class="pre">internal/relay/relay.go</span></code></p>
+<p>A reply from mailbox <span class="math notranslate nohighlight">\(m\)</span>, whose From domain is <span class="math notranslate nohighlight">\(d_F\)</span>, goes out only when</p>
+<div class="math notranslate nohighlight">
+\[m \in O \ \wedge\ \exists\, v :\ \text{valid}(v)\ \wedge\ \texttt{from} \in h(v)\ \wedge\ \text{aligned}(d_v, d_F)\]</div>
+<p><span class="math notranslate nohighlight">\(O\)</span> is your list of owner mailboxes, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code>. <span class="math notranslate nohighlight">\(v\)</span> runs over the DKIM signatures on the message. <span class="math notranslate nohighlight">\(h(v)\)</span> is the list of headers that <span class="math notranslate nohighlight">\(v\)</span> signs, and <span class="math notranslate nohighlight">\(d_v\)</span> is its signing domain. Alignment follows DMARC’s relaxed rule:</p>
+<div class="math notranslate nohighlight">
+\[\text{aligned}(a, b) \iff a = b\ \ \vee\ \ \big(\text{the shorter of } a, b \text{ contains a dot}\ \wedge\ \text{the longer ends in &quot;.&quot; followed by the shorter}\big)\]</div>
+<p>So <code class="docutils literal notranslate"><span class="pre">mail.example.com</span></code> aligns with <code class="docutils literal notranslate"><span class="pre">example.com</span></code>, and <code class="docutils literal notranslate"><span class="pre">com</span></code> aligns with nothing.</p>
+<p>Your mail provider makes a DKIM signature with a private key that only it holds. The server checks it against the public key the provider publishes in DNS for <span class="math notranslate nohighlight">\(d_v\)</span>. A stranger can copy your From address but can’t make a valid signature for your domain, so <span class="math notranslate nohighlight">\(\text{valid}(v)\)</span> fails for them. This check is on by default, with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_REQUIRE_DKIM=true</span></code>.</p>
+<p>Three more rules stop a signed reply from being used twice or in the wrong place.</p>
+<p>The right conversation. The signature must cover Date, Message-ID and To:</p>
+<div class="math notranslate nohighlight">
+\[\texttt{date}, \texttt{message-id}, \texttt{to} \in h(v)\]</div>
+<p>This conversation’s reply address must sit in a header the signature covers: the To, or a Cc when <span class="math notranslate nohighlight">\(\texttt{cc} \in h(v)\)</span>. A reply must also hold exactly one From, and none of Sender, Reply-To, To, Cc, Bcc, Date, Message-ID, In-Reply-To, References, Subject, Mime-Version, Content-Type or Content-Transfer-Encoding more than once. So To and Cc each appear once, and a name in <span class="math notranslate nohighlight">\(h(v)\)</span> covers that one copy.</p>
+<p>How the big providers sign:</p>
+<ul class="simple">
+<li><p>Gmail and Proton sign To and Cc.</p></li>
+<li><p>iCloud signs To but not Cc. An iCloud reply with a Cc goes out as long as the reply address is in To.</p></li>
+<li><p>Outlook.com and Microsoft 365 sign Date and Message-ID but never To. Outlook.com signs <code class="docutils literal notranslate"><span class="pre">From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-SenderADCheck</span></code>.</p></li>
+</ul>
+<p>Replies from Microsoft are accepted by default when Microsoft made the signature. That means the signing domain is <code class="docutils literal notranslate"><span class="pre">outlook</span></code>, <code class="docutils literal notranslate"><span class="pre">hotmail</span></code>, <code class="docutils literal notranslate"><span class="pre">live</span></code> or <code class="docutils literal notranslate"><span class="pre">msn</span></code> at <code class="docutils literal notranslate"><span class="pre">.com</span></code> or a country domain, or it ends in <code class="docutils literal notranslate"><span class="pre">.onmicrosoft.com</span></code>, or its selector record <code class="docutils literal notranslate"><span class="pre">s._domainkey.d</span></code> is a CNAME into <code class="docutils literal notranslate"><span class="pre">.onmicrosoft.com</span></code> or <code class="docutils literal notranslate"><span class="pre">.dkim.mail.microsoft</span></code>. The last one is how Microsoft 365 signs for your own domain. For those replies the reply address only has to be in To or Cc. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_OUTLOOK=0</span></code> turns this off.</p>
+<p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_UNSIGNED_TO=1</span></code> gives every other provider that doesn’t sign To the same rule. Either way there is a risk. Someone who holds a recent signed mail of yours from such a provider and one of your secret reply addresses can send that mail there while its Date is inside the 7 day window. Start addresses aren’t secret, so a start mail from such a provider is held until you answer a note about it. See <a class="reference internal" href="concepts.html#outlook-and-start-addresses"><span class="std std-ref">Concepts</span></a>.</p>
+<p>A signature with no <code class="docutils literal notranslate"><span class="pre">t=</span></code> tag is fine. When it has one, the signature must be no older than 7 days too.</p>
+<p>Recent. The reply’s Date header must fall inside this window:</p>
+<div class="math notranslate nohighlight">
+\[-24\ \text{h} \le t_{\text{now}} - t_{\text{Date}} \le 7\ \text{d}\]</div>
+<p>Once only. The key is <span class="math notranslate nohighlight">\(k = \text{Message-ID}\)</span>. When the reply has none, the key is</p>
+<div class="math notranslate nohighlight">
+\[k = \texttt{sha256:} \Vert \text{hex}\big(\text{SHA-256}(\text{raw message})\big)\]</div>
+<p>A reply whose <span class="math notranslate nohighlight">\(k\)</span> is already stored for this conversation is not sent again. One stored under another conversation is refused.</p>
+</section>
+<section id="threading-without-your-ids">
+<span id="4-threading-without-your-ids"></span><h3>4. Threading without your ids<a class="headerlink" href="#threading-without-your-ids" title="Link to this heading">#</a></h3>
+<p>Files: <code class="docutils literal notranslate"><span class="pre">internal/relay/relay.go</span></code> and <code class="docutils literal notranslate"><span class="pre">internal/relay/message.go</span></code></p>
+<p>Every reply AliasZero sends to a customer gets a fresh id, <span class="math notranslate nohighlight">\(\langle \text{hex}(R_{128}) \texttt{&#64;example.com} \rangle\)</span>, so your provider’s ids never leave. The store keeps a map <span class="math notranslate nohighlight">\(\mu\)</span> from each id it has seen to the id the customer got, filed under the conversation’s token <span class="math notranslate nohighlight">\(t\)</span>. When your reply lists ids <span class="math notranslate nohighlight">\(m_1, \dots, m_k\)</span> in References and In-Reply-To, the customer’s copy carries</p>
+<div class="math notranslate nohighlight">
+\[\text{References}' = \big(\, \mu(m_i)\ :\ \text{token}(m_i) = t \,\big)\]</div>
+<p>in the same order, with repeats removed. Ids from other conversations, and ids the customer never saw, are dropped. In-Reply-To becomes <span class="math notranslate nohighlight">\(\mu\)</span> of the id you answered. When that id is unknown, it becomes the last id this conversation sent, and that id is added to the end of References too. The customer’s mail app sees only ids it has seen before, so the answer joins the thread.</p>
+</section>
+<section id="sealing-the-database">
+<span id="5-sealing-the-database"></span><h3>5. Sealing the database<a class="headerlink" href="#sealing-the-database" title="Link to this heading">#</a></h3>
+<p>Files: <code class="docutils literal notranslate"><span class="pre">internal/seal/seal.go</span></code> and <code class="docutils literal notranslate"><span class="pre">internal/store/store.go</span></code></p>
+<p>One 32 byte master key <span class="math notranslate nohighlight">\(M\)</span> sits in a file that only the server’s user can read, or in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY</span></code>. It gives two keys through HKDF (<a class="reference external" href="https://www.rfc-editor.org/rfc/rfc5869">RFC 5869</a>) with SHA-256. No salt is passed, which HKDF treats as 32 zero bytes:</p>
+<div class="math notranslate nohighlight">
+\[K_{\text{enc}} = \text{HKDF}\big(M,\ \text{&quot;aliaszero column encryption v1&quot;}\big), \qquad K_{\text{idx}} = \text{HKDF}\big(M,\ \text{&quot;aliaszero blind index v1&quot;}\big)\]</div>
+<p>The two labels give two independent 32 byte keys, so the encryption key and the index key are never the same. Reply tokens, customer names, customer addresses and outgoing Message-IDs are each stored as</p>
+<div class="math notranslate nohighlight">
+\[\texttt{az1:} \Vert\ \text{b64}\Big(n \Vert \text{AES-256-GCM}_{K_{\text{enc}}}\big(n,\ p,\ ad\big)\Big), \qquad n = R_{96}\]</div>
+<p><span class="math notranslate nohighlight">\(p\)</span> is the value. <span class="math notranslate nohighlight">\(ad\)</span> names its row and column, for example <code class="docutils literal notranslate"><span class="pre">thread:&lt;row</span> <span class="pre">id&gt;:customer_addr</span></code>. GCM checks <span class="math notranslate nohighlight">\(ad\)</span> when it decrypts, without storing it, so a value copied into another row or column fails to open.</p>
+<p>The server still has to find a conversation by its token or by a customer’s address without decrypting every row. Those columns also get a blind index:</p>
+<div class="math notranslate nohighlight">
+\[I(\kappa, v) = \text{hex}\Big(\text{HMAC-SHA256}\big(K_{\text{idx}},\ \kappa \Vert \texttt{0x00} \Vert v\big)\Big)\]</div>
+<p><span class="math notranslate nohighlight">\(\kappa\)</span> names the kind of value, such as <code class="docutils literal notranslate"><span class="pre">token</span></code>, so the same text in two columns never gives the same index. Someone with only the database file sees random-looking strings, and testing a guess needs <span class="math notranslate nohighlight">\(K_{\text{idx}}\)</span>. Someone with the running server and its key can read everything, as the server itself must.</p>
+<p>Because <span class="math notranslate nohighlight">\(n\)</span> is random, two seals could in theory draw the same nonce. NIST <a class="reference external" href="https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf">SP 800-38D</a>, section 8.3, keeps that risk negligible by capping random-nonce GCM at <span class="math notranslate nohighlight">\(2^{32}\)</span> encryptions per key. Even at 10,000 sealed values a day, <span class="math notranslate nohighlight">\(2^{32}\)</span> is more than a thousand years away.</p>
+</section>
+<section id="limits">
+<span id="6-limits"></span><h3>6. Limits<a class="headerlink" href="#limits" title="Link to this heading">#</a></h3>
+<p>Files: <code class="docutils literal notranslate"><span class="pre">internal/relay/relay.go</span></code>, <code class="docutils literal notranslate"><span class="pre">internal/config/config.go</span></code> and <code class="docutils literal notranslate"><span class="pre">internal/store/store.go</span></code></p>
+<p>A new message from customer <span class="math notranslate nohighlight">\(c\)</span> is accepted while</p>
+<div class="math notranslate nohighlight">
+\[\#\{\text{messages from } c \text{ forwarded in the last hour}\} &lt; r\]</div>
+<p>It is counted by the blind index of <span class="math notranslate nohighlight">\(c\)</span>’s address, with <span class="math notranslate nohighlight">\(r = 20\)</span> by default (<code class="docutils literal notranslate"><span class="pre">ALIASZERO_RATE_PER_HOUR</span></code>). Only forwarded messages count, so retries of one message during an outage don’t use the limit up. A message over the limit gets HTTP 429, and the sender’s server tries again later.</p>
+<p>The relay forwards customer mail only while</p>
+<div class="math notranslate nohighlight">
+\[\#\{\text{forwards in the last 24 h}\} &lt; D\]</div>
+<p>and sends your replies and start mails only while</p>
+<div class="math notranslate nohighlight">
+\[\#\{\text{replies and starts in the last 24 h}\} &lt; D\]</div>
+<p>with <span class="math notranslate nohighlight">\(D = 500\)</span> by default (<code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code>). The two counts are kept apart, so strangers writing to the support address can’t use up your ability to answer. Setting <span class="math notranslate nohighlight">\(r\)</span> or <span class="math notranslate nohighlight">\(D\)</span> to 0 turns that limit off. A conversation with no activity for 180 days (<code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code>) is deleted.</p>
+</section>
+</section>
+<section id="defences-mapped-to-att-ck-and-d3fend">
+<span id="defences-mapped-to-attck-and-d3fend"></span><h2>Defences, mapped to ATT&amp;CK and D3FEND<a class="headerlink" href="#defences-mapped-to-att-ck-and-d3fend" title="Link to this heading">#</a></h2>
+<p>Technique ids follow ATT&amp;CK Enterprise v20 and D3FEND 1.6.0.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>ATT&amp;CK technique</p></th>
+<th class="head"><p>Defence</p></th>
+<th class="head"><p>D3FEND</p></th>
+<th class="head"><p>Status</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>T1684.002 Social Engineering: Email Spoofing</p></td>
+<td><p>Exactly one From, aligned DKIM, repeated signed headers refused</p></td>
+<td><p>D3-MAN, D3-TAAN</p></td>
+<td><p>In place</p></td>
+</tr>
+<tr class="row-odd"><td><p>T1684.001 Social Engineering: Impersonation</p></td>
+<td><p>The real sender address and a DMARC label on every forward</p></td>
+<td><p>D3-SRA, D3-HD</p></td>
+<td><p>In place, warns only</p></td>
+</tr>
+<tr class="row-even"><td><p>T1566.001, T1566.002 Phishing: Attachment, Link</p></td>
+<td><p>Forwards labelled, not filtered</p></td>
+<td><p>D3-EF</p></td>
+<td><p>Partly, spam filtering is Cloudflare’s</p></td>
+</tr>
+<tr class="row-odd"><td><p>T1598 Phishing for Information</p></td>
+<td><p>Your address removed from replies, quotes and signatures</p></td>
+<td><p>D3-MH</p></td>
+<td><p>In place</p></td>
+</tr>
+<tr class="row-even"><td><p>T1557 Adversary-in-the-Middle</p></td>
+<td><p>TLS on every hop, no redirects, HMAC-signed posts with a replay window</p></td>
+<td><p>D3-ET, D3-MAN</p></td>
+<td><p>In place, the origin TLS mode is your setting</p></td>
+</tr>
+<tr class="row-odd"><td><p>T1040 Network Sniffing</p></td>
+<td><p>https only from the Worker, TLS required for SMTP</p></td>
+<td><p>D3-ET</p></td>
+<td><p>In place</p></td>
+</tr>
+<tr class="row-even"><td><p>T1190 Exploit Public-Facing Application</p></td>
+<td><p>Strict header parsing, size checks before the body is read</p></td>
+<td><p>D3-ITF</p></td>
+<td><p>In place</p></td>
+</tr>
+<tr class="row-odd"><td><p>T1190 (server-side request forgery through a customer’s domain)</p></td>
+<td><p>Key lookups reach only public addresses, https only, size and time limits</p></td>
+<td><p>D3-OTF</p></td>
+<td><p>In place</p></td>
+</tr>
+<tr class="row-even"><td><p>T1114.002 Email Collection: Remote Email Collection</p></td>
+<td><p>Optional PGP/MIME, so a copy taken from a provider is ciphertext</p></td>
+<td><p>D3-MENCR</p></td>
+<td><p>In place, opt-in</p></td>
+</tr>
+<tr class="row-odd"><td><p>T1114.003 Email Collection: Forwarding Rule</p></td>
+<td><p>Conversations expire and can be closed</p></td>
+<td><p>D3-ACH</p></td>
+<td><p>Partly</p></td>
+</tr>
+<tr class="row-even"><td><p>T1528 Steal Application Access Token</p></td>
+<td><p>Logs mask tokens, keys and addresses</p></td>
+<td><p>D3-CRO</p></td>
+<td><p>In place</p></td>
+</tr>
+<tr class="row-odd"><td><p>T1552.001 Unsecured Credentials: Credentials In Files</p></td>
+<td><p>Settings and key files private to the service user, secret scanning of the whole history</p></td>
+<td><p>D3-LFP</p></td>
+<td><p>In place</p></td>
+</tr>
+<tr class="row-even"><td><p>T1059.004 Command and Scripting Interpreter: Unix Shell</p></td>
+<td><p>The installer reads settings as plain text, never as shell</p></td>
+<td><p>D3-ACH</p></td>
+<td><p>In place</p></td>
+</tr>
+<tr class="row-odd"><td><p>T1195.001 Supply Chain Compromise: Software Dependencies</p></td>
+<td><p>Pinned dependencies and Actions, clean pinned builds, release checksums, release provenance up to 1.5.0</p></td>
+<td><p>D3-SU</p></td>
+<td><p>In place</p></td>
+</tr>
+<tr class="row-even"><td><p>T1583.001 Acquire Infrastructure: Domains</p></td>
+<td><p>The real sender address is shown. No look-alike domain check</p></td>
+<td><p>D3-HD</p></td>
+<td><p>Partly</p></td>
+</tr>
+<tr class="row-odd"><td><p>T1586.002 Compromise Accounts: Email Accounts</p></td>
+<td><p>Out of scope: a taken-over mailbox passes every check</p></td>
+<td><p>D3-CH</p></td>
+<td><p>Your setting, two-step sign-in</p></td>
+</tr>
+<tr class="row-even"><td><p>T1078 Valid Accounts</p></td>
+<td><p>Out of scope: Cloudflare, SMTP provider and host logins</p></td>
+<td><p>D3-CH</p></td>
+<td><p>Your setting</p></td>
+</tr>
+<tr class="row-odd"><td><p>T1584.001 Compromise Infrastructure: Domains</p></td>
+<td><p>Out of scope: registrar and DNS takeover</p></td>
+<td><p>D3-CH</p></td>
+<td><p>Your setting</p></td>
+</tr>
+<tr class="row-even"><td><p>T1499 Endpoint Denial of Service</p></td>
+<td><p>A byte budget for unsigned posts, read deadlines, per-customer and daily limits</p></td>
+<td><p>None, D3FEND has no rate-limit technique</p></td>
+<td><p>In place</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="block-or-warn">
+<h2>Block or warn<a class="headerlink" href="#block-or-warn" title="Link to this heading">#</a></h2>
+<p>AliasZero blocks only what a real mail app would never send. Anything that depends on an outside service only warns, so normal mail keeps flowing.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Check</p></th>
+<th class="head"><p>What happens</p></th>
+<th class="head"><p>Switch</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>One From and aligned DKIM on your reply</p></td>
+<td><p>Blocks</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_REQUIRE_DKIM</span></code>, for testing only</p></td>
+</tr>
+<tr class="row-odd"><td><p>Repeated signed headers, broken header lines</p></td>
+<td><p>Blocks</p></td>
+<td><p>Always on</p></td>
+</tr>
+<tr class="row-even"><td><p>Date, Message-ID and To signed, the reply or start address in a signed To or Cc, and a recent date</p></td>
+<td><p>Blocks</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_OUTLOOK</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_UNSIGNED_TO</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OUTLOOK_START</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Worker signature and clock window</p></td>
+<td><p>Blocks</p></td>
+<td><p>Always on</p></td>
+</tr>
+<tr class="row-even"><td><p>Your address in your reply text</p></td>
+<td><p>Rewrites by default</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY</span></code>: rewrite, block or off</p></td>
+</tr>
+<tr class="row-odd"><td><p>Your name in quote lines, contact cards and calendar files</p></td>
+<td><p>Rewrites by default</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNER_NAMES</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Your address inside an opaque S/MIME reply, a signed part nested in the reply, or its S/MIME certificate</p></td>
+<td><p>Blocks, and the bounce says which</p></td>
+<td><p>On unless <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY=off</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Per-customer hourly limit and daily send caps</p></td>
+<td><p>Asks the sender to try again later</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Sender address and DMARC label on forwards</p></td>
+<td><p>Warns</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SENDER_NOTICE</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Worker fallback when the relay is down</p></td>
+<td><p>Tells the sender to try again. A raw forward happens only with <code class="docutils literal notranslate"><span class="pre">forward-unsafe</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_FALLBACK</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASES</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Owner PGP key that runs out</p></td>
+<td><p>Forwards go out plain with a note, and the doctor warns 30 days ahead</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Customer key lookup fails or finds nothing</p></td>
+<td><p>The reply goes out plain</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_WKD</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="settings-that-are-yours">
+<h2>Settings that are yours<a class="headerlink" href="#settings-that-are-yours" title="Link to this heading">#</a></h2>
+<p>Some defences live in your own accounts, so the code can’t turn them on: the web server’s Cloudflare-only rule, the Cloudflare TLS mode, Authenticated Origin Pulls and the Worker’s fallback. The <a class="reference internal" href="deploy-checklist.html"><span class="std std-doc">deploy checklist</span></a> gives each one a safe default, a check and an undo.</p>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="troubleshooting.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Troubleshooting</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="encryption.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Encryption</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#who-it-plans-for">Who it plans for</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-code-does">What the code does</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#only-you-can-send-as-support">Only you can send as support</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#your-address-stays-private">Your address stays private</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#every-hop-is-checked">Every hop is checked</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#stored-data-is-sealed">Stored data is sealed</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#contact-forms-are-safe-by-default">Contact forms are safe by default</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-code-itself-is-watched">The code itself is watched</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-maths-behind-it">The maths behind it</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-reply-token">1. The reply token</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-worker-s-signature">2. The Worker’s signature</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#proving-a-reply-is-yours">3. Proving a reply is yours</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#threading-without-your-ids">4. Threading without your ids</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#sealing-the-database">5. Sealing the database</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#limits">6. Limits</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#defences-mapped-to-att-ck-and-d3fend">Defences, mapped to ATT&amp;CK and D3FEND</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#block-or-warn">Block or warn</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#settings-that-are-yours">Settings that are yours</a></li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/AlveeeRahman/AliasZero/edit/main/docs-src/security.md">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
+<script defer src="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026 Mr Pirate, MIT licence.
+      <br/>
+    
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+  </body>
+</html>
