@@ -34,7 +34,7 @@ Python versions are pinned in `clients/python/requirements-dev.lock`. After you 
 
 ## Clients stay in step
 
-The Go client in `clients/go` is the reference, because it is the one the maintainer runs with real mail. The TypeScript client in `clients/js` and the Python client in `clients/python` must behave the same way. When you change one client, carry the change to the others in the same pull request:
+The Go client in `clients/go` is the reference, because it is the one tested with real mail. The TypeScript client in `clients/js` and the Python client in `clients/python` must behave the same way. When you change one client, carry the change to the others in the same pull request:
 
 - [ ] The signature still matches `internal/server/testdata/signature.json` in Go, TypeScript and Python.
 - [ ] Field limits, email checks, header cleaning and the honeypot are the same in all three.

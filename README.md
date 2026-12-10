@@ -332,7 +332,7 @@ The server takes one signed HTTP call, `POST /inbound`, described in [api/openap
 
 [clients/README.md](clients/README.md) shows each one, with the responses and errors.
 
-The Go client is the path the maintainer runs with real mail, because the site AliasZero was built for is written in Go. The TypeScript and Python clients pass the same signature test and the same CI run against the dev server, but nobody has run them in production yet. If you build with Node, React, Python or Django, try your client on a test address and [tell us how it went](https://github.com/AlveeeRahman/AliasZero/issues/new/choose).
+The Go client is the reference and the one tested with real mail. The TypeScript and Python clients pass the same signature test and the same CI run against the dev server, but have not been tested with real mail yet. If you build with Node, React, Python or Django, try your client on a test address and [tell us how it went](https://github.com/AlveeeRahman/AliasZero/issues/new/choose).
 
 ### How every language gets the same result
 
@@ -482,9 +482,9 @@ No message bodies or subjects are stored, except a start mail held for your conf
 
 ## Status and limits
 
-AliasZero is live and stable from 1.5, and it has been tested end to end with Azure, Go and Cloudflare. Release 1.6.0 was tested end to end on 6 December 2026 with Proton Mail as the owner's mailbox and iCloud Mail as the outside sender, including the reply back out. Owner replies from Gmail and Outlook pass the test suite but have not had a live test yet. The server and the Email Worker run in production for buildforpeople.dev's `support@`, and the mail loop was tested there with real mail: customer to `support@`, forward to the owner's inbox with a `reply+` address, and the owner's reply back to the customer from `support@` in the same thread. On a test thread, the relayed reply's headers showed `dkim=pass`, `spf=pass` and `dmarc=pass` for the domain and no owner address. The site's contact-form copies go through the Go client, which is connected there and tested against the dev server. The relay, the Worker and every client also pass the checks in `scripts/ci.sh`. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) or `main`, and send one test mail before you move `support@`.
+AliasZero is stable from 1.5. Release 1.6.0 was tested end to end with Proton Mail and iCloud Mail: customer to `support@`, forward to the owner's inbox with a `reply+` address, and the owner's reply back to the customer from `support@` in the same thread. On a test thread, the relayed reply's headers showed `dkim=pass`, `spf=pass` and `dmarc=pass` for the domain and no owner address. Owner replies from Gmail and Outlook pass the test suite but have not had a live test yet. The relay, the Worker and every client also pass the checks in `scripts/ci.sh`. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) or `main`, and send one test mail before you move `support@`.
 
-The Go path is the one the maintainer checks with real mail. The TypeScript and Python clients pass the same tests against the dev server, and reports from people who run them with real mail are welcome.
+The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the dev server, and reports from people who run them with real mail are welcome.
 
 What this version does not do yet:
 
