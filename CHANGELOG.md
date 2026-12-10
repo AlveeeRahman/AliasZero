@@ -6,6 +6,17 @@ Changes that matter to someone running AliasZero. Every release is built from `m
 
 - Encrypted replies through the alias are in progress. Until then, an encrypted reply passes through unchanged and can't be cleaned, and an opaque S/MIME reply that names your private address is refused.
 
+## 1.7.0 (unreleased)
+
+A copied Outlook mail can no longer start a conversation with someone you never wrote to.
+
+- Outlook.com and Microsoft 365 sign From, Date, Subject and Message-ID but never To. In 1.6.0 anyone holding a recent Outlook mail of yours could change its To to a start address of their choice, and AliasZero sent it from the support address. Now such a mail is held and you get a note naming the person and the subject, and the first lines when the mail has a plain text part in UTF-8 or ASCII. A reply to the note sends your mail as written. The note's address (`reply+ok.<code>@`) holds 128 random bits, works once, for 24 hours, and only from the mailbox that wrote the held mail. An out-of-office reply doesn't count.
+- One Outlook mail can be held for one start address only, and at most 20 notes go out a day (`ALIASZERO_CONFIRM_DAILY_LIMIT`). `ALIASZERO_OUTLOOK_START=refuse` refuses such mail instead of holding it. Gmail, Proton, iCloud and Apple Mail start mail goes out at once, as before, and so do replies from every provider.
+- One owner mail delivered to two `reply+` addresses at the same moment could go out in both conversations. Its Message-ID is now reserved right before the send, so only one delivery sends it.
+- The record that a reply or start was sent now lasts 30 days, longer than the 7 day Date window, even when `ALIASZERO_KEEP_DAYS` deletes the conversation sooner. Before, a copy of a start mail could go out again once its conversation was pruned.
+- The database gets one new table for held mail. Its schema version stays 2, so 1.6.0 can still open it.
+- SECURITY.md, the README, docs/REPLY-ROUTING.md and docs/SECURITY_MODEL.md no longer say that each Outlook mail can be sent only once (copies arriving together could both go out) or that a start address only reaches someone you wrote to (anyone can type one).
+
 ## 1.6.0 (2026-12-06)
 
 Your own mailbox address can no longer reach a customer by way of the support address.

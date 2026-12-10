@@ -179,3 +179,54 @@ func TestVersionOneDatabaseIsConverted(t *testing.T) {
 		t.Fatalf("last %q", last)
 	}
 }
+
+// A held start can be claimed by one confirmation only, keeps the held mail
+// sealed, and drops it once sent.
+func TestHeldStartIsClaimedOnceAndDropsTheMailWhenSent(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "h.db")
+	st := open(t, path)
+	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	raw := []byte("From: owner@mail.example\r\nSubject: a private subject\r\n\r\nprivate body\r\n")
+	h := HeldStart{Token: "tok", MailID: "<m1@mail.example>", Owner: "Owner@Mail.example", Customer: "dan@dan.example",
+		Rcpt: "reply+new.dan=dan.example@example.com", Raw: raw, CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour)}
+	if err := st.Hold(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Held(ctx, "tok")
+	if err != nil || got.Owner != "owner@mail.example" || got.Status != HeldPending || !bytes.Equal(got.Raw, raw) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if byMail, err := st.HeldForMail(ctx, "<m1@mail.example>"); err != nil || byMail.Customer != "dan@dan.example" {
+		t.Fatalf("by mail: %+v %v", byMail, err)
+	}
+	disk, _ := os.ReadFile(path)
+	wal, _ := os.ReadFile(path + "-wal")
+	for _, secret := range []string{"private body", "a private subject", "dan@dan.example"} {
+		if bytes.Contains(disk, []byte(secret)) || bytes.Contains(wal, []byte(secret)) {
+			t.Fatalf("%q readable on disk", secret)
+		}
+	}
+	if ok, err := st.ClaimHeld(ctx, "tok", "<c1@x>", now.Add(25*time.Hour)); err != nil || ok {
+		t.Fatalf("expired claim: %v %v", ok, err)
+	}
+	if ok, err := st.ClaimHeld(ctx, "tok", "<c1@x>", now); err != nil || !ok {
+		t.Fatalf("claim: %v %v", ok, err)
+	}
+	if ok, _ := st.ClaimHeld(ctx, "tok", "<c2@x>", now); ok {
+		t.Fatal("claimed twice")
+	}
+	if err := st.SetHeldStatus(ctx, "tok", HeldSent); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Held(ctx, "tok"); err != nil || got.Status != HeldSent || got.Raw != nil || got.ConfirmKey != st.ConfirmKey("<c1@x>") {
+		t.Fatalf("after send: %+v %v", got, err)
+	}
+	if first, _ := st.FirstTime(ctx, "k"); !first {
+		t.Fatal("first")
+	}
+	_ = st.Forget(ctx, "k")
+	if first, _ := st.FirstTime(ctx, "k"); !first {
+		t.Fatal("Forget did not free the key")
+	}
+}

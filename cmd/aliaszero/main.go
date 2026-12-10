@@ -103,6 +103,13 @@ func main() {
 		if cfg.AllowOutlook {
 			fmt.Println("Outlook replies: accepted when Microsoft signed them (ALIASZERO_ALLOW_OUTLOOK=0 turns this off)")
 		}
+		if cfg.AllowOutlook || cfg.AllowUnsignedTo {
+			if cfg.OutlookStart == "refuse" {
+				fmt.Println("Outlook start mail: refused (ALIASZERO_OUTLOOK_START=refuse)")
+			} else {
+				fmt.Printf("Outlook start mail: held until you answer a note, at most %d notes a day (ALIASZERO_OUTLOOK_START, ALIASZERO_CONFIRM_DAILY_LIMIT)\n", cfg.ConfirmDailyLimit)
+			}
+		}
 		if !cfg.RequireDKIM {
 			fmt.Println("WARNING: ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
 		}
@@ -205,8 +212,8 @@ func serve(log *slog.Logger) error {
 	rl := relay.New(relay.Config{
 		Domain: cfg.Domain, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
 		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
-		RefuseOutlook: !cfg.AllowOutlook,
-		LeakPolicy:    relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
+		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
+		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc,
 	}, st, smtpout.Relay{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, HelloName: cfg.Domain}, log)
 

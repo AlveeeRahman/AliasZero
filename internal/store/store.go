@@ -86,6 +86,19 @@ CREATE TABLE IF NOT EXISTS seen (
 	key TEXT PRIMARY KEY,          -- a blind index
 	created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS held_starts (
+	id TEXT PRIMARY KEY,           -- blind index of the confirm token
+	mail_key TEXT NOT NULL,        -- blind index of the held mail's Message-ID
+	owner TEXT NOT NULL,           -- sealed: the owner address that wrote it
+	customer TEXT NOT NULL,        -- sealed
+	rcpt TEXT NOT NULL,            -- sealed: the start address it arrived at
+	raw TEXT NOT NULL,             -- sealed: the whole held mail, '' once sent or expired
+	status TEXT NOT NULL DEFAULT 'pending', -- pending, sending or sent
+	confirm_key TEXT NOT NULL DEFAULT '',   -- blind index of the confirming mail's id
+	created_at TEXT NOT NULL,
+	expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS held_starts_mail ON held_starts(mail_key);
 CREATE TABLE IF NOT EXISTS pgp_keys (
 	customer_key TEXT PRIMARY KEY,
 	source TEXT NOT NULL,          -- wkd or autocrypt
@@ -454,6 +467,128 @@ func (s *Store) FirstTime(ctx context.Context, key string) (bool, error) {
 	return n == 1, err
 }
 
+// Forget removes a record made by FirstTime, so a send that failed for a
+// passing reason can be tried again.
+func (s *Store) Forget(ctx context.Context, key string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM seen WHERE key = ?`, key)
+	return err
+}
+
+// Held start statuses.
+const (
+	HeldPending = "pending" // waiting for the owner's confirmation
+	HeldSending = "sending" // confirmed, being sent now
+	HeldSent    = "sent"
+)
+
+// HeldStart is an owner's mail to a start address that waits for the owner
+// to confirm it, because its DKIM signature does not cover To.
+type HeldStart struct {
+	Token      string // the confirm token, only known to the owner's mailbox
+	MailID     string // the held mail's Message-ID
+	Owner      string // the owner address that wrote it
+	Customer   string
+	Rcpt       string // the start address it arrived at
+	Raw        []byte
+	Status     string
+	ConfirmKey string // blind index of the confirming mail's id, once confirmed
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+}
+
+func (s *Store) heldID(token string) string { return s.seal.Index("confirm", strings.ToLower(token)) }
+
+// Hold stores a held start.
+func (s *Store) Hold(ctx context.Context, h HeldStart) error {
+	id := s.heldID(h.Token)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO held_starts (id, mail_key, owner, customer, rcpt, raw, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+		id, s.msgKey(h.MailID),
+		s.seal.Seal(strings.ToLower(h.Owner), "held:"+id+":owner"),
+		s.seal.Seal(strings.ToLower(h.Customer), "held:"+id+":customer"),
+		s.seal.Seal(strings.ToLower(h.Rcpt), "held:"+id+":rcpt"),
+		s.seal.Seal(string(h.Raw), "held:"+id+":raw"),
+		h.CreatedAt.UTC().Format(stamp), h.ExpiresAt.UTC().Format(stamp))
+	return err
+}
+
+const heldCols = `id, owner, customer, rcpt, raw, status, confirm_key, created_at, expires_at`
+
+func (s *Store) scanHeld(sc interface{ Scan(...any) error }) (HeldStart, error) {
+	var h HeldStart
+	var id, owner, cust, rcpt, raw, c, e string
+	if err := sc.Scan(&id, &owner, &cust, &rcpt, &raw, &h.Status, &h.ConfirmKey, &c, &e); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return h, ErrNotFound
+		}
+		return h, err
+	}
+	var err error
+	open := func(v, col string) string {
+		if err != nil {
+			return ""
+		}
+		var out string
+		out, err = s.seal.Open(v, "held:"+id+":"+col)
+		return out
+	}
+	h.Owner, h.Customer, h.Rcpt = open(owner, "owner"), open(cust, "customer"), open(rcpt, "rcpt")
+	if raw != "" { // cleared once sent or expired
+		h.Raw = []byte(open(raw, "raw"))
+	}
+	h.CreatedAt, h.ExpiresAt = parseTime(c), parseTime(e)
+	return h, err
+}
+
+// Held loads a held start by its confirm token.
+func (s *Store) Held(ctx context.Context, token string) (HeldStart, error) {
+	h, err := s.scanHeld(s.db.QueryRowContext(ctx, `SELECT `+heldCols+` FROM held_starts WHERE id = ?`, s.heldID(token)))
+	h.Token = token
+	return h, err
+}
+
+// HeldForMail loads the held start made for a mail, by its Message-ID.
+func (s *Store) HeldForMail(ctx context.Context, mailID string) (HeldStart, error) {
+	return s.scanHeld(s.db.QueryRowContext(ctx, `SELECT `+heldCols+` FROM held_starts WHERE mail_key = ? ORDER BY created_at LIMIT 1`, s.msgKey(mailID)))
+}
+
+// ClaimHeld moves a pending held start that has not expired by now to
+// sending, for the confirming mail confirmID. It reports false when another
+// confirmation got there first or the hold expired, so only one send can
+// ever start.
+func (s *Store) ClaimHeld(ctx context.Context, token, confirmID string, now time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE held_starts SET status = 'sending', confirm_key = ? WHERE id = ? AND status = 'pending' AND expires_at > ?`,
+		s.msgKey(confirmID), s.heldID(token), now.UTC().Format(stamp))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// ConfirmKey is the blind index ClaimHeld records for a confirming mail.
+func (s *Store) ConfirmKey(confirmID string) string { return s.msgKey(confirmID) }
+
+// SetHeldStatus sets the status of a held start. Back to pending also clears
+// the confirming mail, so a later confirmation can claim it. Sent also
+// deletes the held mail itself, which is no longer needed.
+func (s *Store) SetHeldStatus(ctx context.Context, token, status string) error {
+	q := `UPDATE held_starts SET status = ? WHERE id = ?`
+	switch status {
+	case HeldPending:
+		q = `UPDATE held_starts SET status = ?, confirm_key = '' WHERE id = ?`
+	case HeldSent:
+		q = `UPDATE held_starts SET status = ?, raw = '' WHERE id = ?`
+	}
+	_, err := s.db.ExecContext(ctx, q, status, s.heldID(token))
+	return err
+}
+
+// DropHeld deletes a held start.
+func (s *Store) DropHeld(ctx context.Context, token string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM held_starts WHERE id = ?`, s.heldID(token))
+	return err
+}
+
 // PutKey stores a customer's OpenPGP public key.
 func (s *Store) PutKey(ctx context.Context, addr, source, armored string) error {
 	k := s.customerKey(addr)
@@ -479,7 +614,8 @@ func (s *Store) Key(ctx context.Context, addr string) (source, armored string, u
 }
 
 // Prune deletes conversations idle for longer than keep, rate limit events
-// older than two days and replay records older than thirty days, and returns
+// older than two days, held mails whose hold ended, and replay records and
+// held starts older than thirty days, and returns
 // how many conversations went.
 func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	cut := time.Now().UTC().Add(-keep).Format(stamp)
@@ -490,5 +626,10 @@ func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM events WHERE created_at < ?`, time.Now().UTC().Add(-48*time.Hour).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM seen WHERE created_at < ?`, time.Now().UTC().Add(-30*24*time.Hour).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM pgp_keys WHERE updated_at < ?`, cut)
+	// A held mail that was never confirmed is deleted once its hold ends.
+	// The row without the mail is kept for 30 days, like replay records, so
+	// a late retry of the same mail gets the same answer.
+	_, _ = s.db.ExecContext(ctx, `UPDATE held_starts SET raw = '' WHERE raw != '' AND expires_at < ?`, time.Now().UTC().Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM held_starts WHERE created_at < ?`, time.Now().UTC().Add(-30*24*time.Hour).Format(stamp))
 	return res.RowsAffected()
 }

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,11 +27,14 @@ type sent struct {
 }
 
 type fakeSender struct {
+	mu  sync.Mutex
 	out []sent
 	err error // when set, Send fails with it and sends nothing
 }
 
 func (f *fakeSender) Send(_ context.Context, from, rcpt string, raw []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.err != nil {
 		return f.err
 	}
