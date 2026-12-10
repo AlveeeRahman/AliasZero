@@ -156,8 +156,11 @@ func (r *RelayKey) Rotate(ctx context.Context) (bool, error) {
 	defer r.mu.Unlock()
 	now := r.Now()
 	changed := false
-	kept := r.e.Subkeys[:0]
-	for _, s := range r.e.Subkeys {
+	// Work on a new list and put the old one back if the save fails, so a
+	// subkey that was never saved is never published.
+	old := r.e.Subkeys
+	kept := make([]openpgp.Subkey, 0, len(old)+1)
+	for _, s := range old {
 		end := expiry(&s)
 		if end.IsZero() || now.After(end.Add(r.Lifetime)) {
 			changed = true
@@ -174,6 +177,7 @@ func (r *RelayKey) Rotate(ctx context.Context) (bool, error) {
 	}
 	if newest.Sub(now) < r.Lifetime/2 {
 		if err := r.e.AddEncryptionSubkey(r.config(now, r.Lifetime)); err != nil {
+			r.e.Subkeys = old
 			return false, fmt.Errorf("add relay subkey: %w", err)
 		}
 		changed = true
@@ -183,9 +187,11 @@ func (r *RelayKey) Rotate(ctx context.Context) (bool, error) {
 	}
 	var b bytes.Buffer
 	if err := r.e.SerializePrivateWithoutSigning(&b, nil); err != nil {
+		r.e.Subkeys = old
 		return false, err
 	}
 	if err := r.store.PutRelayKey(ctx, b.Bytes()); err != nil {
+		r.e.Subkeys = old
 		return false, fmt.Errorf("save relay key: %w", err)
 	}
 	return true, nil
@@ -198,12 +204,11 @@ func (r *RelayKey) Fingerprint() string {
 
 // SubkeyInfo describes one encryption subkey, for doctor.
 type SubkeyInfo struct {
-	ID        string
-	Created   time.Time
-	Expires   time.Time
-	WipedAt   time.Time // when the secret part is deleted
-	Expired   bool
-	HasSecret bool
+	ID      string
+	Created time.Time
+	Expires time.Time
+	WipedAt time.Time // when the secret part is deleted
+	Expired bool
 }
 
 // Subkeys lists the encryption subkeys, oldest first.
@@ -215,12 +220,11 @@ func (r *RelayKey) Subkeys() []SubkeyInfo {
 	for _, s := range r.e.Subkeys {
 		end := expiry(&s)
 		out = append(out, SubkeyInfo{
-			ID:        s.PublicKey.KeyIdString(),
-			Created:   s.PublicKey.CreationTime,
-			Expires:   end,
-			WipedAt:   end.Add(r.Lifetime),
-			Expired:   !now.Before(end),
-			HasSecret: s.PrivateKey != nil,
+			ID:      s.PublicKey.KeyIdString(),
+			Created: s.PublicKey.CreationTime,
+			Expires: end,
+			WipedAt: end.Add(r.Lifetime),
+			Expired: !now.Before(end),
 		})
 	}
 	return out

@@ -1,12 +1,12 @@
 # Post-quantum AliasZero: build outline
 
-Status: research only, written 2026-12-10. No product code is part of this file. Nothing here is built yet.
+Status: research note written on 2026-12-10, before the build. Version 2 builds the stored-data, backup and release-signing parts. The network items in section 5 (`doctor` key exchange report, `ALIASZERO_SMTP_REQUIRE_PQ`) are not built, and some command names changed in the build. For what shipped and how to use it, see [RECOVERY.md](RECOVERY.md).
 
 ## The result in two sentences
 
-AliasZero can honestly become post-quantum safe for what it stores and signs: AES-256-GCM keeps encrypting the database (NIST puts AES-256 in its top post-quantum category), ML-KEM-1024 wraps the AES-256 keys inside recovery files and backups so that only an offline key can open them, and ML-DSA-87 signs releases and backups. The mail on the wire is a different story, because only the hops AliasZero itself dials can use hybrid post-quantum key exchange, and most big mail providers do not support it yet, so the marketing must say "post-quantum stored data, keys, backups and releases", never "post-quantum email".
+AliasZero can honestly become post-quantum safe for what it stores and signs: AES-256-GCM keeps encrypting the database (NIST puts AES-256 in its top post-quantum category), ML-KEM-1024 wraps the AES-256 keys inside recovery files and backups so that only an offline key can open them, and ML-DSA-87 signs releases and backups. The mail on the wire is a different story, because only the hops AliasZero itself dials can use hybrid post-quantum key exchange, and most big mail providers do not support it yet, so any description must say "post-quantum stored data, keys, backups and releases", never "post-quantum email".
 
-One correction to the approved idea comes first. Wrapping the live database key with ML-KEM while the ML-KEM private key sits on the same server adds nothing, because anyone who can read one can read the other. So this outline uses ML-KEM where its private key lives somewhere else (the operator's offline recovery key), and keeps the live key in an encrypted system credential away from the database. That still matches the approved architecture: ML-KEM wraps an AES-256 key, and ML-DSA signs.
+One correction to the first idea comes first. Wrapping the live database key with ML-KEM while the ML-KEM private key sits on the same server adds nothing, because anyone who can read one can read the other. So this outline uses ML-KEM where its private key lives somewhere else (the operator's offline recovery key), and keeps the live key in an encrypted system credential away from the database. That still matches the planned architecture: ML-KEM wraps an AES-256 key, and ML-DSA signs.
 
 ## How facts were checked
 
@@ -142,7 +142,7 @@ Build items for this section:
 - New opt-in setting `ALIASZERO_SMTP_REQUIRE_PQ=1`: the SMTP client then sets `CurvePreferences` to the three hybrid groups and TLS 1.3 only, and refuses to send otherwise. Off by default, because a provider without it would stop all mail.
 - Docs show how to check the origin from outside with a TLS client that supports X25519MLKEM768. Which OpenSSL version first supports it was not checked here.
 
-## 6. Marketing claims
+## 6. What can be claimed
 
 ### True once this is built
 
@@ -151,23 +151,20 @@ Build items for this section:
 3. "Backups and releases are signed with ML-DSA-87 (NIST FIPS 204), so you can check they were not changed."
 4. "AliasZero's own outgoing connections offer hybrid post-quantum key exchange (X25519MLKEM768) and use it whenever the other side supports it. `aliaszero doctor` shows which one your mail provider used."
 5. "Mail between other providers, for example your inbox provider and your customer's, uses whatever those providers support."
-6. For buildforpeople.dev, only if checked live in a browser first: "Connections to buildforpeople.dev support post-quantum key exchange in browsers that offer it."
 
 Short headline that stays true: "Post-quantum protection for stored data, keys, backups and releases."
 
 ### Must not be said
 
 - "Post-quantum email" or "end-to-end post-quantum". Most hops belong to other providers, and several big ones do not support it.
-- "Every hop is post-quantum" or anything that implies the SES SMTP hop is.
+- "Every hop is post-quantum", or that the hop to an SMTP provider is post-quantum when that provider does not say so.
 - "Can't be penetrated", "unbreakable", "quantum-proof" or "hack-proof". A running server that is taken over can read what passes through it.
 - "FIPS validated" or "NIST certified". AliasZero uses NIST algorithms, which is not the same as a FIPS 140-3 validation.
 - "Post-quantum signed mail". Mail signatures (DKIM) are set by the provider.
-- Anything that says the website's own stored data is post-quantum encrypted. This work covers AliasZero, not the website's database.
-- Any line about BuildForPeople's own setup: its server, hosting, Worker, mail provider, versions or owner details.
 
 ## 7. Build plan
 
-All on branch `feat/v2-encrypted-replies` (pull request 28). Checkpoints pushed after each step. Nothing goes to main without the owner's go.
+The steps in the order they were planned, each with its own tests.
 
 1. **Go 1.27.** Raise `go.mod` and the Go version in `repro/Dockerfile`. Run the full checks in the cloud environment. Test: `go vet`, `go test ./...`, the repro script.
 2. **Key ids and `az2:`.** `seal` reads `az1:` and `az2:<id>:`, writes `az2:`. Tests: old fixture database opens, mixed `az1` and `az2` rows open, a value moved to another row still refuses.
@@ -188,7 +185,7 @@ All on branch `feat/v2-encrypted-replies` (pull request 28). Checkpoints pushed 
 - **HPKE post-quantum KEM IDs** come from documents that are still IETF drafts (draft-ietf-hpke-pq-05, July 2026), though IANA already lists them. Every file stores its KEM ID, so a later change can be handled.
 - **Go 1.27 requirement** drops anyone building with Go 1.26. Plan B is circl.
 - **systemd 250 or later** is needed for encrypted credentials. Other systems use the fallback file.
-- **Overclaiming** in marketing. Section 6 is the guard.
+- **Overclaiming.** Section 6 is the guard.
 
 ## Hallucination Hunter check
 
@@ -197,8 +194,8 @@ Run on this file on 2026-12-10. Checked: every `store.go`, `config.go` and `seal
 ## Not covered here
 
 - Post-quantum OpenPGP keys for the version 2 relay key (ML-KEM in OpenPGP). Not checked.
-- The Signal-style end-to-end encryption with forward secrecy the owner asked for. Separate research.
-- Live checks of the origin, the SMTP provider and buildforpeople.dev from a real browser. This cloud environment reaches the web through a proxy, so a key exchange measured here is with the proxy, not the real server.
+- Signal-style end-to-end encryption with forward secrecy. Separate research.
+- Live checks of a running origin and SMTP provider. This cloud environment reaches the web through a proxy, so a key exchange measured here is with the proxy, not the real server.
 
 ## Sources
 

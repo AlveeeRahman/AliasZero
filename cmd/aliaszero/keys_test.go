@@ -426,3 +426,45 @@ func TestRotateReSealsAsTheDatabaseOwner(t *testing.T) {
 		t.Fatalf("%d values left on the old key", n)
 	}
 }
+
+// A key file named in the settings comes before the credential. Rotating it
+// would leave the credential with the old ring, so rotate refuses.
+func TestRotateRefusesWhenTheKeyIsInTwoPlaces(t *testing.T) {
+	withCreds(t)
+	dir := t.TempDir()
+	makeDB(t, dir, jane)
+	if err := key(t, io.Discard, "migrate", "--env", writeEnv(t, dir)); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(places.CredFile)
+	env := writeEnv(t, dir, "ALIASZERO_DATA_KEY_FILE="+filepath.Join(dir, "aliaszero.key"))
+	if err := key(t, io.Discard, "rotate", "--env", env); err == nil || !strings.Contains(err.Error(), "Remove ALIASZERO_DATA_KEY_FILE") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+	after, _ := os.ReadFile(places.CredFile)
+	if !bytes.Equal(before, after) {
+		t.Fatal("the credential changed")
+	}
+}
+
+// A credential that is there but can't be read (after a TPM reset, say)
+// is still a key in place, so migrate does not write over it.
+func TestMigrateNeverReplacesAKeyItCannotRead(t *testing.T) {
+	withCreds(t)
+	dir := t.TempDir()
+	env := writeEnv(t, dir)
+	if err := key(t, io.Discard, "init", "--env", env); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(places.CredFile, []byte("not a credential this machine can open"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "other.key")
+	keystore.WriteFile(other, seal.NewRandomRing(), -1, -1)
+	if err := key(t, io.Discard, "migrate", "--env", env, "--from", other); err == nil || !strings.Contains(err.Error(), "could not be read") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+	if got, _ := os.ReadFile(places.CredFile); string(got) != "not a credential this machine can open" {
+		t.Fatal("the unreadable credential was replaced")
+	}
+}

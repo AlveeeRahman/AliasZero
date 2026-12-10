@@ -67,8 +67,19 @@ func (s *Store) checkKey(ctx context.Context) error {
 			return fmt.Errorf("%w (%v)", ErrWrongKey, err)
 		}
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO key_check (id, value) VALUES (1, ?)`, s.seal.Seal(keyCheckText, "key-check"))
-	return err
+	// Two processes can open a database without a check row at the same
+	// moment (the service and a command such as doctor). The first insert
+	// wins, and every process then proves the stored row opens.
+	if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO key_check (id, value) VALUES (1, ?)`, s.seal.Seal(keyCheckText, "key-check")); err != nil {
+		return err
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT value FROM key_check WHERE id = 1`).Scan(&v); err != nil {
+		return err
+	}
+	if got, err := s.seal.Open(v, "key-check"); err != nil || got != keyCheckText {
+		return fmt.Errorf("%w (%v)", ErrWrongKey, err)
+	}
+	return nil
 }
 
 // Reseal seals every value again with the newest key of the ring, inside one
@@ -82,8 +93,11 @@ func (s *Store) Reseal(ctx context.Context) (int, error) {
 	defer tx.Rollback()
 	n := 0
 	for _, c := range sealedColumns {
-		type row struct{ id, val string }
-		q := fmt.Sprintf(`SELECT CAST(%s AS TEXT), %s FROM %s WHERE %s != ''`, c.idCol, c.col, c.table, c.col)
+		type row struct {
+			rowid   int64
+			id, val string
+		}
+		q := fmt.Sprintf(`SELECT rowid, CAST(%s AS TEXT), %s FROM %s WHERE %s != ''`, c.idCol, c.col, c.table, c.col)
 		rows, err := tx.QueryContext(ctx, q)
 		if err != nil {
 			return 0, fmt.Errorf("%s.%s: %w", c.table, c.col, err)
@@ -91,7 +105,7 @@ func (s *Store) Reseal(ctx context.Context) (int, error) {
 		var todo []row
 		for rows.Next() {
 			var r row
-			if err := rows.Scan(&r.id, &r.val); err != nil {
+			if err := rows.Scan(&r.rowid, &r.id, &r.val); err != nil {
 				rows.Close()
 				return 0, err
 			}
@@ -103,13 +117,14 @@ func (s *Store) Reseal(ctx context.Context) (int, error) {
 		if err := rows.Err(); err != nil {
 			return 0, err
 		}
-		up := fmt.Sprintf(`UPDATE %s SET %s = ? WHERE CAST(%s AS TEXT) = ?`, c.table, c.col, c.idCol)
+		// rowid is the table's own index, so each update finds its row at once.
+		up := fmt.Sprintf(`UPDATE %s SET %s = ? WHERE rowid = ?`, c.table, c.col)
 		for _, r := range todo {
 			pt, err := s.seal.Open(r.val, c.ad(r.id))
 			if err != nil {
 				return 0, fmt.Errorf("%s.%s row %s: %w", c.table, c.col, r.id, err)
 			}
-			if _, err := tx.ExecContext(ctx, up, s.seal.Seal(pt, c.ad(r.id)), r.id); err != nil {
+			if _, err := tx.ExecContext(ctx, up, s.seal.Seal(pt, c.ad(r.id)), r.rowid); err != nil {
 				return 0, err
 			}
 			n++

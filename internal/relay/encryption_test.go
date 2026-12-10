@@ -71,3 +71,26 @@ func TestAnAutocryptHeaderFromTheOwnerIsDropped(t *testing.T) {
 		t.Fatalf("owner key header reached the customer:\n%s", out)
 	}
 }
+
+// A plain reply that quotes an earlier encrypted mail is not encrypted
+// itself. With the default refuse setting and no relay key it must still
+// go out, as it did in 1.7.
+func TestAPlainReplyQuotingAPGPBlockGoesOut(t *testing.T) {
+	f := newFixture(t)
+	if f.relay.cfg.EncryptedReplies == "pass" {
+		t.Fatal("the fixture must refuse encrypted replies, as the default does")
+	}
+	token := f.forward(t)
+	quote := "> -----BEGIN PGP MESSAGE-----\r\n> hQEMA1234\r\n> -----END PGP MESSAGE-----\r\n"
+	raw := strings.Replace(ownerReply(token), "> Hello, does it work on ESP32?\r\n", "> Hello, does it work on ESP32?\r\n"+quote, 1)
+	if !strings.Contains(raw, quote) {
+		t.Fatal("test reply was not built")
+	}
+	if res, err := f.reply(t, token, f.sign(t, raw)); err != nil || res != Replied {
+		t.Fatalf("got %v %v", res, err)
+	}
+	out := string(f.sender.out[len(f.sender.out)-1].raw)
+	if !strings.Contains(out, "Yes, it runs on ESP32-S3.") {
+		t.Fatalf("reply body missing:\n%s", out)
+	}
+}

@@ -148,9 +148,9 @@ def trust_boundaries():
     f.label(615, 716, "HMAC-SHA256 with your secret, made in the last 5 minutes, each signature")
     f.label(615, 736, "used once, and Caddy lets in Cloudflare's addresses only")
     x, y, w = f.card(3, 60, 746, 1080, 210, "blue", "Your server", "Your server",
-                     ref="internal/server/server.go, internal/seal/")
+                     ref="internal/server/server.go, internal/seal/, internal/keystore/")
     f.bullets(x, y, ["AliasZero listens on 127.0.0.1:8090. Only /aliaszero/inbound is open to the web.",
-                     "The database is sealed with AES-256-GCM. The key is aliaszero.key, next to it.",
+                     "The database is sealed with AES-256-GCM. Its key is in an encrypted system credential, away from it.",
                      "Settings and the secret are in /etc/aliaszero/env, mode 0640."], w, color="blue")
 
     f.line([(600, 962), (600, 1010)])

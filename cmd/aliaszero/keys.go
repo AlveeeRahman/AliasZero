@@ -276,6 +276,8 @@ func keyMigrate(cfg config.Config, o keystore.Options, from string, removeOld, r
 	existing := keystore.Options{CredFile: o.CredFile, DefaultFile: o.DefaultFile, Creds: o.Creds}
 	if have, err := keystore.Locate(existing); err == nil && !covers(have.Ring, src.Ring) && !replace {
 		return fmt.Errorf("%s %s already holds a different key. Nothing changed. Add --replace only if you are restoring that key on purpose", have.Kind, have.Path)
+	} else if err != nil && !errors.Is(err, keystore.ErrNoKey) && !replace {
+		return fmt.Errorf("a key is already in place but could not be read (%w). Nothing changed. Add --replace only if you are restoring the key on purpose", err)
 	}
 
 	r := src.Ring
@@ -361,6 +363,14 @@ func keyRotate(cfg config.Config, o keystore.Options, out io.Writer) error {
 	}
 	if f.Kind != keystore.KindCredential && f.Kind != keystore.KindFile {
 		return fmt.Errorf("the key is in %s. Move it first: sudo aliaszero key migrate", f.Kind)
+	}
+	// Rotating one place while another also holds a key leaves the other
+	// with the old ring, and a service that later reads it could not open
+	// the database. So rotate only when one place holds the key.
+	if f.Kind == keystore.KindFile && f.Path == o.KeyFile {
+		if _, err := os.Stat(o.CredFile); err == nil {
+			return fmt.Errorf("the key is in %s (ALIASZERO_DATA_KEY_FILE) and also in %s. Remove ALIASZERO_DATA_KEY_FILE from the settings first, then rotate. Nothing changed", f.Path, o.CredFile)
+		}
 	}
 	if _, err := os.Stat(cfg.DBPath); err != nil {
 		return fmt.Errorf("no database at %s: %w", cfg.DBPath, errNoDatabase)
