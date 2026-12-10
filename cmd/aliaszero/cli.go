@@ -19,6 +19,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/keystore"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
+	"github.com/AlveeeRahman/AliasZero/internal/pqc"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
@@ -209,12 +210,13 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 	if fi, err := os.Stat(env); err == nil && fi.Mode().Perm()&0o007 != 0 {
 		say("FAIL", "%s can be read by every user (mode %v), run: chmod 640 %s", env, fi.Mode().Perm(), env)
 	}
-	st, err := openStore(cfg, log)
+	st, found, err := openStoreRing(cfg, log)
 	if errors.Is(err, errNoDatabase) && filepath.IsAbs(cfg.DBPath) {
 		say("ok", "no database at %s yet, the service makes it and its key on first start", cfg.DBPath)
 	} else if err != nil {
 		say("FAIL", "database: %v", err)
 	} else {
+		keyReport(cfg, st, found, say)
 		list, err := st.List(context.Background(), 1)
 		if err != nil {
 			say("FAIL", "database: %v", err)
@@ -282,6 +284,61 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		fmt.Fprintln(out, "No blocking problems. WARN lines do not stop mail.")
 	}
 	return failed
+}
+
+// keyReport says where the database key is, which keys it holds, and how
+// the recovery copy and backups stand.
+func keyReport(cfg config.Config, st *store.Store, f keystore.Found, say func(level, msg string, a ...any)) {
+	where := string(f.Kind)
+	if f.Path != "" {
+		where += " " + f.Path
+	}
+	say("ok", "database key: %s, keys %s", where, strings.Join(f.Ring.IDs(), " "))
+	switch f.Kind {
+	case keystore.KindLegacy:
+		say("WARN", "the database key is still in the 1.x place next to the database. Move it with: sudo aliaszero key migrate")
+	case keystore.KindEnv:
+		say("WARN", "the database key comes from ALIASZERO_DATA_KEY. Any process that can read this service's environment can read it")
+	}
+	if f.Kind != keystore.KindLegacy {
+		if lp := keyOptions(cfg).LegacyPath(); lp != f.Path {
+			if _, err := os.Stat(lp); err == nil {
+				say("WARN", "%s still holds the old key. Once the service runs from the new place, remove it with: sudo aliaszero key migrate --remove-old", lp)
+			}
+		}
+	}
+	if n, err := st.Stale(context.Background()); err == nil && n > 0 {
+		say("WARN", "%d stored values are sealed with an older key. Re-seal them with: sudo aliaszero key rotate", n)
+	}
+	if len(f.Ring.Signing) == 0 {
+		say("WARN", "the key has no backup signing key yet, so backups and the recovery copy are off. Add one with: sudo aliaszero key migrate")
+	} else if k, err := pqc.SigningKeyFromSeed(f.Ring.Signing); err == nil {
+		say("ok", "backups are signed with ML-DSA-87 key %s", k.Public().ID())
+	}
+	rec, err := recoveryPublic(cfg)
+	switch {
+	case err != nil:
+		say("FAIL", "%v", err)
+		return
+	case rec == nil:
+		say("WARN", "ALIASZERO_RECOVERY_PUBLIC_KEY is not set, so there are no backups and no recovery copy of the key. See docs/RECOVERY.md")
+		return
+	}
+	say("ok", "backups and the recovery copy are sealed to ML-KEM-1024+P-384 key %s", rec.ID())
+	if _, err := os.Stat(recoveryCopyPath(cfg)); err != nil {
+		say("WARN", "no recovery copy at %s yet, the service writes it when it starts", recoveryCopyPath(cfg))
+	}
+	if cfg.BackupEvery == 0 {
+		say("WARN", "ALIASZERO_BACKUP_EVERY=0, timed backups are off")
+		return
+	}
+	if t, ok := newestBackup(cfg.BackupDir); !ok {
+		say("WARN", "no backup in %s yet. Make one now with: sudo aliaszero backup", cfg.BackupDir)
+	} else if age := time.Since(t); age > 2*cfg.BackupEvery+time.Hour {
+		say("WARN", "the newest backup in %s is %s old", cfg.BackupDir, age.Round(time.Minute))
+	} else {
+		say("ok", "newest backup is %s old", age.Round(time.Minute))
+	}
 }
 
 type dnsLookup interface {

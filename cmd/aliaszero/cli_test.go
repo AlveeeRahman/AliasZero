@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
+	"github.com/AlveeeRahman/AliasZero/internal/keystore"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
@@ -205,8 +206,27 @@ func TestDoctorOnlyWarnsWhenDNSCannotBeReached(t *testing.T) {
 }
 
 func TestDoctorPassesAFinishedSetup(t *testing.T) {
+	withCreds(t)
 	dir := t.TempDir()
-	makeDB(t, dir)
+	makeDB(t, dir, jane)
+	recKey := filepath.Join(t.TempDir(), "recovery.key")
+	if err := keyCmd([]string{"recovery-new", "--out", recKey}, io.Discard, quiet); err != nil {
+		t.Fatal(err)
+	}
+	env := writeEnv(t, dir, "ALIASZERO_RECOVERY_PUBLIC_KEY="+recKey+".pub")
+	for _, args := range [][]string{{"migrate"}, {"rotate"}, {"migrate", "--remove-old"}} {
+		if err := keyCmd(append(args, "--env", env), io.Discard, quiet); err != nil {
+			t.Fatal(args, err)
+		}
+	}
+	if err := backupNow([]string{"--env", env}, io.Discard, quiet); err != nil {
+		t.Fatal(err)
+	}
+	cfg := mustCfg(t, env)
+	f, _ := keystore.Locate(keyOptions(cfg))
+	if err := keepSafe(context.Background(), withNoBackups(cfg), nil, f, quiet); err != nil {
+		t.Fatal(err)
+	}
 	dns := fakeDNS{
 		mx: []string{"route1.mx.cloudflare.net."},
 		txt: map[string][]string{
@@ -216,8 +236,28 @@ func TestDoctorPassesAFinishedSetup(t *testing.T) {
 		},
 	}
 	var out bytes.Buffer
-	if doctor([]string{"--env", writeEnv(t, dir)}, &out, quiet, dns) || strings.Contains(out.String(), "\nWARN ") {
+	if doctor([]string{"--env", env}, &out, quiet, dns) || strings.Contains(out.String(), "\nWARN ") {
 		t.Fatalf("a finished setup should be all ok:\n%s", out.String())
+	}
+	for _, want := range []string{"encrypted system credential", "signed with ML-DSA-87", "sealed to ML-KEM-1024+P-384", "newest backup is"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("doctor does not say %q:\n%s", want, out.String())
+		}
+	}
+}
+
+// A 1.x install keeps working, and the doctor says what to do next.
+func TestDoctorWarnsAboutA1xKey(t *testing.T) {
+	dir := t.TempDir()
+	makeDB(t, dir)
+	var out bytes.Buffer
+	if doctor([]string{"--env", writeEnv(t, dir)}, &out, quiet, fakeDNS{err: errors.New("offline")}) {
+		t.Fatalf("a 1.x key should not fail the doctor:\n%s", out.String())
+	}
+	for _, want := range []string{"WARN the database key is still in the 1.x place", "sudo aliaszero key migrate", "ALIASZERO_RECOVERY_PUBLIC_KEY is not set"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("doctor does not say %q:\n%s", want, out.String())
+		}
 	}
 }
 
