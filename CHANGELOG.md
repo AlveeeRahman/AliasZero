@@ -6,6 +6,12 @@ Changes that matter to someone running AliasZero. Every release is built from `m
 
 - Encrypted replies through the alias are in progress. Until then, an encrypted reply passes through unchanged and can't be cleaned, and an opaque S/MIME reply that names your private address is refused.
 
+## Unreleased
+
+- `ALIASZERO_ALIAS_INBOXES` gives single support addresses an inbox of their own, for example `founder@example.com=you@mail.example`. That address's mail goes to its mailbox, and only its mailboxes may answer its conversations or start one as it. Without the setting nothing changes.
+- A start address mail now goes out as the support address the writing mailbox answers for. Without `ALIASZERO_ALIAS_INBOXES` that is still the first address, as before.
+- A customer's mail to one address no longer continues a conversation of an address with another inbox.
+
 ## 1.7.0 (2026-12-10)
 
 A copied Outlook mail can no longer start a conversation with someone you never wrote to.

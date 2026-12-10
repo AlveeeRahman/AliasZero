@@ -226,6 +226,24 @@ sudo systemctl restart aliaszero
 - Outlook.com, Hotmail, Live, MSN and Microsoft 365 work with no extra setting, because `ALIASZERO_ALLOW_OUTLOOK` is on by default. [Security](security.md#3-proving-a-reply-is-yours) says what that accepts.
 - Add only your own mailboxes. Never add a customer's address, and never one on your support domain, which would make a loop.
 
+## A separate inbox for one address
+
+Every support address shares one inbox by default. To give one address a mailbox of its own, for example `founder@` in your Outlook while `support@` stays in Proton, list it in `ALIASZERO_ALIAS_INBOXES`:
+
+```bash
+sudo nano /etc/aliaszero/env
+# ALIASZERO_ALIASES=Example Support <support@example.com>; Founder <founder@example.com>
+# ALIASZERO_OWNERS=you@example.net
+# ALIASZERO_ALIAS_INBOXES=founder@example.com=you@example.org
+sudo -u aliaszero aliaszero doctor
+sudo systemctl restart aliaszero
+```
+
+- Mail to `founder@` goes to `you@example.org`. Mail to `support@` still goes to `ALIASZERO_FORWARD_TO`, or the first owner.
+- Only `you@example.org` can answer `founder@` conversations or start one as `founder@`, and only `ALIASZERO_OWNERS` can answer `support@`. A reply from the wrong inbox bounces.
+- A mailbox can be in one place only, so neither inbox can ever write as the other address. Two addresses with the same list share it.
+- Point the new address's Email Routing rule at the Worker, as for `support@`.
+
 ## Update
 
 Pull the new code and run the installer again. It keeps `/etc/aliaszero/env` and the database, and only rebuilds:

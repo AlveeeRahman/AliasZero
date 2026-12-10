@@ -31,6 +31,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_SMTP_PORT` | `587` | The SMTP port. Use `465` or `587`. The installer and `env.example` write `465`. TLS 1.2 or later is always required. |
 | `ALIASZERO_SMTP_USERNAME` | empty | The SMTP user name. For Resend it is `resend`. |
 | `ALIASZERO_FORWARD_TO` | the first owner | Where customer mail goes. One plain address, not on your own domain. |
+| `ALIASZERO_ALIAS_INBOXES` | empty | Gives single support addresses an inbox of their own: `founder@example.com=you@mail.example`, entries separated by `;`, more mailboxes for one address separated by `,`. The first mailbox gets that address's mail, and only the listed mailboxes answer as it. Addresses not listed use `ALIASZERO_FORWARD_TO` and `ALIASZERO_OWNERS`. A mailbox may be in one place only. When every address is listed, `ALIASZERO_OWNERS` may be empty. |
 | `ALIASZERO_LISTEN` | `127.0.0.1:8090` | Where the server listens. Keep it on localhost behind your web server. |
 | `ALIASZERO_DB_PATH` | `aliaszero.db` | The SQLite file. The installer sets `/var/lib/aliaszero/aliaszero.db`, so the command line finds the same file. |
 | `ALIASZERO_DATA_KEY` | empty | The database key as 64 hex characters (`openssl rand -hex 32`). When empty, the key file below is used. |

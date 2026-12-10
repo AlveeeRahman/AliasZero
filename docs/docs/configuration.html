@@ -608,27 +608,31 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <td><p>the first owner</p></td>
 <td><p>Where customer mail goes. One plain address, not on your own domain.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_LISTEN</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIAS_INBOXES</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>Gives single support addresses an inbox of their own: <code class="docutils literal notranslate"><span class="pre">founder&#64;example.com=you&#64;mail.example</span></code>, entries separated by <code class="docutils literal notranslate"><span class="pre">;</span></code>, more mailboxes for one address separated by <code class="docutils literal notranslate"><span class="pre">,</span></code>. The first mailbox gets that address’s mail, and only the listed mailboxes answer as it. Addresses not listed use <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code>. A mailbox may be in one place only. When every address is listed, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> may be empty.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_LISTEN</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">127.0.0.1:8090</span></code></p></td>
 <td><p>Where the server listens. Keep it on localhost behind your web server.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DB_PATH</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DB_PATH</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">aliaszero.db</span></code></p></td>
 <td><p>The SQLite file. The installer sets <code class="docutils literal notranslate"><span class="pre">/var/lib/aliaszero/aliaszero.db</span></code>, so the command line finds the same file.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY</span></code></p></td>
 <td><p>empty</p></td>
 <td><p>The database key as 64 hex characters (<code class="docutils literal notranslate"><span class="pre">openssl</span> <span class="pre">rand</span> <span class="pre">-hex</span> <span class="pre">32</span></code>). When empty, the key file below is used.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY_FILE</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY_FILE</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">aliaszero.key</span></code> next to the database</p></td>
 <td><p>Where the database key lives. It is made on first start. Back it up.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">180</span></code></p></td>
 <td><p>How many days a quiet conversation is kept. At least <code class="docutils literal notranslate"><span class="pre">1</span></code>.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_REPLY_PREFIX</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_REPLY_PREFIX</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">reply+</span></code></p></td>
 <td><p>The start of every reply address. No <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> or space. It must match the Worker’s <code class="docutils literal notranslate"><span class="pre">REPLY_PREFIX</span></code>.</p></td>
 </tr>
