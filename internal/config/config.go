@@ -65,6 +65,20 @@ type Config struct {
 	// PGPWKD looks up customers' keys in their Web Key Directory and
 	// encrypts replies to them. A failed lookup only warns.
 	PGPWKD bool
+	// PGPRelayKey gives the relay its own OpenPGP key, published in a Web Key
+	// Directory for each alias and reply address, so mail encrypted to those
+	// addresses can be opened, cleaned and passed on.
+	PGPRelayKey bool
+	// PGPRotate is how long each encryption subkey of the relay key is
+	// used. Its secret part is deleted the same length of time after it
+	// expires.
+	PGPRotate time.Duration
+	// PGPReplyFallback is plain or refuse: what to do with a reply that
+	// arrived encrypted when the customer has no known key.
+	PGPReplyFallback string
+	// EncryptedReplies is refuse or pass: what to do with an encrypted reply
+	// the relay can't open.
+	EncryptedReplies string
 
 	SMTPHost, SMTPPort, SMTPUsername, SMTPPassword string
 }
@@ -199,8 +213,22 @@ func Load(getenv func(string) string) (Config, error) {
 	c.PGP = onOff("ALIASZERO_PGP", "off")
 	c.PGPOwnerKey = get("ALIASZERO_PGP_OWNER_KEY", "")
 	c.PGPWKD = onOff("ALIASZERO_PGP_WKD", "off")
-	if c.PGP && c.PGPOwnerKey == "" && !c.PGPWKD {
-		errs = append(errs, errors.New("ALIASZERO_PGP=on needs ALIASZERO_PGP_OWNER_KEY, ALIASZERO_PGP_WKD=on, or both"))
+	c.PGPRelayKey = onOff("ALIASZERO_PGP_RELAY_KEY", "off")
+	if c.PGP && c.PGPOwnerKey == "" && !c.PGPWKD && !c.PGPRelayKey {
+		errs = append(errs, errors.New("ALIASZERO_PGP=on needs ALIASZERO_PGP_OWNER_KEY, ALIASZERO_PGP_WKD=on or ALIASZERO_PGP_RELAY_KEY=on"))
+	}
+	if rd, err := strconv.Atoi(get("ALIASZERO_PGP_ROTATE_DAYS", "10")); err != nil || rd < 2 || rd > 365 {
+		errs = append(errs, errors.New("ALIASZERO_PGP_ROTATE_DAYS must be a whole number of days from 2 to 365"))
+	} else {
+		c.PGPRotate = time.Duration(rd) * 24 * time.Hour
+	}
+	c.PGPReplyFallback = strings.ToLower(get("ALIASZERO_PGP_REPLY_FALLBACK", "plain"))
+	if c.PGPReplyFallback != "plain" && c.PGPReplyFallback != "refuse" {
+		errs = append(errs, errors.New("ALIASZERO_PGP_REPLY_FALLBACK must be plain or refuse"))
+	}
+	c.EncryptedReplies = strings.ToLower(get("ALIASZERO_ENCRYPTED_REPLIES", "refuse"))
+	if c.EncryptedReplies != "refuse" && c.EncryptedReplies != "pass" {
+		errs = append(errs, errors.New("ALIASZERO_ENCRYPTED_REPLIES must be refuse or pass"))
 	}
 	if c.PGPOwnerKey != "" && !filepath.IsAbs(c.PGPOwnerKey) {
 		errs = append(errs, errors.New("ALIASZERO_PGP_OWNER_KEY must be a full path, for example /etc/aliaszero/owner.asc"))

@@ -254,7 +254,7 @@ func TestPGPIsOffByDefaultAndNeedsSomethingToDo(t *testing.T) {
 	if err != nil || cfg.PGP {
 		t.Fatalf("PGP should be off by default: %v %v", cfg.PGP, err)
 	}
-	if enc, err := pgpPolicy(cfg); enc != nil || err != nil {
+	if enc, _, err := pgpPolicy(context.Background(), cfg, nil); enc != nil || err != nil {
 		t.Fatalf("no policy when off, got %v %v", enc, err)
 	}
 	file, _ = config.ReadEnvFile(writeEnv(t, dir, "ALIASZERO_PGP=on"))
@@ -267,7 +267,7 @@ func TestPGPIsOffByDefaultAndNeedsSomethingToDo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if enc, _ := pgpPolicy(cfg); enc != nil {
+	if enc, _, _ := pgpPolicy(context.Background(), cfg, nil); enc != nil {
 		t.Fatal("ALIASZERO_PGP=off must turn everything off")
 	}
 }
@@ -283,11 +283,55 @@ func TestABadOwnerKeyStopsTheStartAndFailsTheDoctor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pgpPolicy(cfg); err == nil {
+	if _, _, err := pgpPolicy(context.Background(), cfg, nil); err == nil {
 		t.Fatal("an unusable owner key should stop the start")
 	}
 	var out bytes.Buffer
 	if !doctor([]string{"--env", env}, &out, quiet, fakeDNS{err: errors.New("no network")}) || !strings.Contains(out.String(), "FAIL owner PGP key") {
 		t.Fatalf("the doctor should fail on the key:\n%s", out.String())
+	}
+}
+
+func TestRelayKeyCommandAndDoctor(t *testing.T) {
+	dir := t.TempDir()
+	makeDB(t, dir)
+	env := writeEnv(t, dir, "ALIASZERO_PGP=on", "ALIASZERO_PGP_RELAY_KEY=on")
+	var out bytes.Buffer
+	if err := relayKey([]string{"--env", env}, &out, quiet); err == nil || !strings.Contains(err.Error(), "no relay key yet") {
+		t.Fatalf("before the first start: %v", err)
+	}
+	file, _ := config.ReadEnvFile(env)
+	cfg, err := config.Load(func(k string) string { return file[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := openStore(cfg, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, rk, err := pgpPolicy(context.Background(), cfg, st); err != nil || rk == nil {
+		t.Fatalf("relay key not made: %v", err)
+	}
+	st.Close()
+
+	for _, addr := range []string{"", "support@example.com", "reply+abcdefghijklmnopqrst@example.com"} {
+		out.Reset()
+		args := []string{"--env", env}
+		if addr != "" {
+			args = append(args, addr)
+		}
+		if err := relayKey(args, &out, quiet); err != nil || !strings.Contains(out.String(), "BEGIN PGP PUBLIC KEY BLOCK") {
+			t.Fatalf("%q: %v\n%s", addr, err, out.String())
+		}
+	}
+	for _, addr := range []string{"owner@mail.example", "reply+short@example.com", "reply+abcdefghijklmnopqrst@other.example"} {
+		if err := relayKey([]string{"--env", env, addr}, &out, quiet); err == nil {
+			t.Fatalf("%s should be refused", addr)
+		}
+	}
+	out.Reset()
+	doctor([]string{"--env", env}, &out, quiet, fakeDNS{err: errors.New("no network")})
+	if !strings.Contains(out.String(), "ok   relay key ") || !strings.Contains(out.String(), "reaches you decrypted") {
+		t.Fatalf("doctor:\n%s", out.String())
 	}
 }

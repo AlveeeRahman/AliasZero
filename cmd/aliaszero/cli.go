@@ -20,6 +20,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
+	"github.com/AlveeeRahman/AliasZero/internal/relay"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
@@ -210,12 +211,21 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		say("FAIL", "database: %v", err)
 	} else {
 		list, err := st.List(context.Background(), 1)
-		st.Close()
 		if err != nil {
 			say("FAIL", "database: %v", err)
 		} else {
 			say("ok", "database opens with its key (%s)", plural(len(list) > 0, "has conversations", "empty so far"))
 		}
+		if cfg.PGP && cfg.PGPRelayKey {
+			relayKeyCheck(cfg, st, say)
+		}
+		st.Close()
+	}
+	if cfg.PGP && cfg.PGPRelayKey && cfg.PGPOwnerKey == "" {
+		say("WARN", "the relay key is on but ALIASZERO_PGP_OWNER_KEY is not set, so mail customers encrypt to the relay reaches you decrypted, as plain text")
+	}
+	if cfg.EncryptedReplies == "pass" {
+		say("WARN", "ALIASZERO_ENCRYPTED_REPLIES=pass: encrypted replies the relay can't open go out unchanged, and the relay can't check them for your private address")
 	}
 
 	if cfg.PGP && cfg.PGPOwnerKey != "" {
@@ -379,4 +389,81 @@ func wkdLookup(addr string, out io.Writer, w *pgp.WKD) bool {
 	}
 	fmt.Fprintf(out, "%s publishes key %s (%s), replies to it are encrypted\n", addr, k.Fingerprint(), exp)
 	return true
+}
+
+// relayKeyCheck reports the relay key's state without changing it.
+func relayKeyCheck(cfg config.Config, st *store.Store, say func(level, msg string, a ...any)) {
+	rk, found, err := pgp.ReadRelayKey(context.Background(), st, cfg.PGPRotate, nil)
+	switch {
+	case err != nil:
+		say("FAIL", "relay key: %v", err)
+		return
+	case !found:
+		say("ok", "no relay key yet, the service makes one on first start")
+		return
+	}
+	var live int
+	var newest time.Time
+	for _, s := range rk.Subkeys() {
+		if !s.Expired {
+			live++
+		}
+		if s.Expires.After(newest) {
+			newest = s.Expires
+		}
+	}
+	if live == 0 {
+		say("WARN", "relay key %s has no working encryption subkey, start the service to make one", rk.Fingerprint())
+		return
+	}
+	say("ok", "relay key %s, %d working subkey(s), newest runs to %s. Check the Web Key Directory with: gpg --auto-key-locate clear,wkd --locate-external-keys %s",
+		rk.Fingerprint(), live, newest.Format("2006-01-02"), cfg.Aliases[0].Address)
+}
+
+// relayKey prints the relay's public key for one of its addresses, in
+// ASCII armor, for a mail app that can't look keys up.
+func relayKey(args []string, out io.Writer, log *slog.Logger) error {
+	env, rest, err := flags("relay-key", args)
+	if err != nil {
+		return err
+	}
+	cfg, err := loadConfig(env)
+	if err != nil {
+		return err
+	}
+	if !cfg.PGP || !cfg.PGPRelayKey {
+		return errors.New("the relay key is off, set ALIASZERO_PGP=on and ALIASZERO_PGP_RELAY_KEY=on")
+	}
+	addr := cfg.Aliases[0].Address
+	if len(rest) == 1 {
+		addr = strings.ToLower(rest[0])
+	} else if len(rest) > 1 {
+		return errors.New("usage: aliaszero relay-key [ADDRESS]")
+	}
+	local, domain, _ := strings.Cut(addr, "@")
+	ok := domain == cfg.Domain && relay.IsReplyLocal(cfg.ReplyPrefix, local)
+	for _, a := range cfg.Aliases {
+		ok = ok || strings.EqualFold(a.Address, addr)
+	}
+	if !ok {
+		return fmt.Errorf("%s is not a support address or a reply address on %s", addr, cfg.Domain)
+	}
+	st, err := openStore(cfg, log)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	rk, found, err := pgp.ReadRelayKey(context.Background(), st, cfg.PGPRotate, nil)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return errors.New("no relay key yet, the service makes one on first start")
+	}
+	a, err := rk.Armored(addr)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "# %s, fingerprint %s\n%s", addr, rk.Fingerprint(), a)
+	return nil
 }

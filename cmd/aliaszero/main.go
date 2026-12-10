@@ -9,6 +9,7 @@
 //	aliaszero reopen ID         open it again
 //	aliaszero revoke-customer ADDRESS
 //	aliaszero wkd ADDRESS       look up a customer's published PGP key
+//	aliaszero relay-key [ADDRESS] print the relay's public key for an address
 //	aliaszero version
 package main
 
@@ -21,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -45,6 +47,7 @@ const usage = `usage: aliaszero COMMAND
   reopen ID                              open a closed conversation again
   revoke-customer ADDRESS                close every conversation with one customer
   wkd ADDRESS                            look up the PGP key an address publishes
+  relay-key [ADDRESS]                    print the relay's public key for an address
   serve                                  run the relay
   version
 
@@ -97,6 +100,11 @@ func main() {
 			fmt.Printf("database key: %s (made on first start if missing, back it up)\n", cfg.DataKeyFile)
 		}
 		fmt.Println(pgpSummary(cfg))
+		if cfg.EncryptedReplies == "pass" {
+			fmt.Println("encrypted replies the relay can't open: sent on unchanged (ALIASZERO_ENCRYPTED_REPLIES=pass)")
+		} else {
+			fmt.Println("encrypted replies the relay can't open: refused, the owner gets a bounce (ALIASZERO_ENCRYPTED_REPLIES=refuse)")
+		}
 		if cfg.AllowUnsignedTo {
 			fmt.Println("WARNING: ALIASZERO_ALLOW_UNSIGNED_TO is on, anyone holding a recent signed mail of yours could send it to a customer as support")
 		}
@@ -119,6 +127,11 @@ func main() {
 			os.Exit(2)
 		}
 		if !wkdLookup(os.Args[2], os.Stdout, pgp.NewWKD()) {
+			os.Exit(1)
+		}
+	case "relay-key":
+		if err := relayKey(os.Args[2:], os.Stdout, log); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 	case "serve":
@@ -153,23 +166,48 @@ func dataKey(cfg config.Config, log *slog.Logger) ([]byte, error) {
 
 // pgpPolicy builds the encryption the settings ask for, or nil when it is
 // off. An owner key that can't be used stops the start, so a setup mistake
-// shows up at once rather than as plain forwards.
-func pgpPolicy(cfg config.Config) (relay.Encryption, error) {
+// shows up at once rather than as plain forwards. The relay key is returned
+// too, for the Web Key Directory and the rotation timer.
+func pgpPolicy(ctx context.Context, cfg config.Config, st *store.Store) (relay.Encryption, *pgp.RelayKey, error) {
 	if !cfg.PGP {
-		return nil, nil
+		return nil, nil, nil
 	}
-	p := &pgp.Policy{}
+	p := &pgp.Policy{Keys: st, RefusePlain: cfg.PGPReplyFallback == "refuse"}
 	if cfg.PGPOwnerKey != "" {
 		k, err := pgp.LoadKeyFile(cfg.PGPOwnerKey, time.Now())
 		if err != nil {
-			return nil, fmt.Errorf("ALIASZERO_PGP_OWNER_KEY %s: %w", cfg.PGPOwnerKey, err)
+			return nil, nil, fmt.Errorf("ALIASZERO_PGP_OWNER_KEY %s: %w", cfg.PGPOwnerKey, err)
 		}
 		p.OwnerKey = k
 	}
 	if cfg.PGPWKD {
 		p.WKD = pgp.NewWKD()
 	}
-	return p, nil
+	if cfg.PGPRelayKey {
+		rk, err := pgp.OpenRelayKey(ctx, st, "aliaszero@"+cfg.Domain, cfg.PGPRotate, nil)
+		if err != nil {
+			return nil, nil, fmt.Errorf("relay key: %w", err)
+		}
+		p.Relay = rk
+	}
+	return p, p.Relay, nil
+}
+
+// wkdFor serves the relay key for the aliases and the reply addresses.
+func wkdFor(cfg config.Config, rk *pgp.RelayKey) *server.WKD {
+	if rk == nil {
+		return nil
+	}
+	aliases := map[string]bool{}
+	fixed := map[string]string{}
+	for _, a := range cfg.Aliases {
+		l := strings.ToLower(strings.SplitN(a.Address, "@", 2)[0])
+		aliases[l] = true
+		fixed[pgp.Hash(l)] = l
+	}
+	return &server.WKD{Keys: rk, Domain: cfg.Domain, Fixed: fixed, Serve: func(l string) bool {
+		return aliases[l] || relay.IsReplyLocal(cfg.ReplyPrefix, l)
+	}}
 }
 
 func pgpSummary(cfg config.Config) string {
@@ -182,6 +220,10 @@ func pgpSummary(cfg config.Config) string {
 	}
 	if cfg.PGPWKD {
 		s += ", replies encrypted when the customer publishes a key (WKD), plain otherwise"
+	}
+	if cfg.PGPRelayKey {
+		s += fmt.Sprintf(", relay key on (subkeys used %d days, then deleted %d days after), reply fallback %s",
+			int(cfg.PGPRotate.Hours()/24), int(cfg.PGPRotate.Hours()/24), cfg.PGPReplyFallback)
 	}
 	return s
 }
@@ -205,7 +247,10 @@ func serve(log *slog.Logger) error {
 	}
 	defer st.Close()
 
-	enc, err := pgpPolicy(cfg)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	enc, rk, err := pgpPolicy(ctx, cfg, st)
 	if err != nil {
 		return err
 	}
@@ -214,18 +259,34 @@ func serve(log *slog.Logger) error {
 		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
 		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
-		PlainSender: !cfg.SenderNotice, PGP: enc,
+		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 	}, st, smtpout.Relay{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, HelloName: cfg.Domain}, log)
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: rl, Log: log}).Routes(),
+		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: rl, Log: log, WKD: wkdFor(cfg, rk)}).Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
+	if rk != nil {
+		go func() {
+			t := time.NewTicker(time.Hour)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+				if changed, err := rk.Rotate(ctx); err != nil {
+					log.Error("relay key rotation", "err", err)
+				} else if changed {
+					log.Info("relay key rotated", "fingerprint", rk.Fingerprint())
+				}
+			}
+		}()
+	}
 
 	go func() {
 		t := time.NewTicker(24 * time.Hour)

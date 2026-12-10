@@ -66,6 +66,8 @@ type Server struct {
 	Relay  Handler
 	Log    *slog.Logger
 	Now    func() time.Time
+	// WKD, when set, serves the relay key under /.well-known/openpgpkey/.
+	WKD *WKD
 
 	once sync.Once
 	mu   sync.Mutex
@@ -165,6 +167,9 @@ func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("POST /inbound", s.inbound)
+	if s.WKD != nil {
+		mux.HandleFunc("GET /.well-known/openpgpkey/", s.wkd)
+	}
 	return mux
 }
 

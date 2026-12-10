@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -45,6 +46,11 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"bad daily limit":     {"ALIASZERO_DAILY_SEND_LIMIT", "lots"},
 		"bad outlook start":   {"ALIASZERO_OUTLOOK_START", "send"},
 		"bad confirm limit":   {"ALIASZERO_CONFIRM_DAILY_LIMIT", "-1"},
+		"bad relay key":       {"ALIASZERO_PGP_RELAY_KEY", "maybe"},
+		"rotate too short":    {"ALIASZERO_PGP_ROTATE_DAYS", "1"},
+		"rotate too long":     {"ALIASZERO_PGP_ROTATE_DAYS", "400"},
+		"bad reply fallback":  {"ALIASZERO_PGP_REPLY_FALLBACK", "drop"},
+		"bad encrypted":       {"ALIASZERO_ENCRYPTED_REPLIES", "keep"},
 	}
 	for name, kv := range cases {
 		m := base()
@@ -109,5 +115,24 @@ func TestOutlookStartIsConfirmUnlessRefused(t *testing.T) {
 	m["ALIASZERO_CONFIRM_DAILY_LIMIT"] = "0"
 	if c, err = Load(env(m)); err != nil || c.OutlookStart != "refuse" || c.ConfirmDailyLimit != 0 {
 		t.Fatalf("set: %v %q %d", err, c.OutlookStart, c.ConfirmDailyLimit)
+	}
+}
+
+func TestEncryptionDefaults(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PGPRelayKey || c.PGPRotate != 10*24*time.Hour || c.PGPReplyFallback != "plain" || c.EncryptedReplies != "refuse" {
+		t.Fatalf("%+v", c)
+	}
+	m := base()
+	m["ALIASZERO_PGP"] = "on"
+	if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "ALIASZERO_PGP_RELAY_KEY") {
+		t.Fatalf("PGP on with nothing to do should name the relay key setting: %v", err)
+	}
+	m["ALIASZERO_PGP_RELAY_KEY"] = "on"
+	if c, err := Load(env(m)); err != nil || !c.PGPRelayKey {
+		t.Fatalf("relay key alone should be enough: %v", err)
 	}
 }

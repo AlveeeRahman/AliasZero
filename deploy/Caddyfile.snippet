@@ -16,3 +16,13 @@ handle @aliaszero {
 		reverse_proxy 127.0.0.1:8090
 	}
 }
+
+# Optional, only with ALIASZERO_PGP_RELAY_KEY=on: publish the relay's key in a
+# Web Key Directory so mail apps can encrypt to your support and reply
+# addresses. Put this in the site block for your mail domain (the direct
+# method). Apps also try https://openpgpkey.<your domain>/ first (the advanced
+# method); a site block for that name with the same handle serves it too.
+# Anyone may read these keys, so this block has no address check.
+handle /.well-known/openpgpkey/* {
+	reverse_proxy 127.0.0.1:8090
+}

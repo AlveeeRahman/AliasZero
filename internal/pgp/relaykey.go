@@ -57,33 +57,44 @@ type RelayKey struct {
 	e     *openpgp.Entity
 }
 
-// OpenRelayKey loads the relay's key, makes one if there is none, and
-// rotates it. uid is the address the stored key is made for, for example
-// the first support address.
-func OpenRelayKey(ctx context.Context, st KeyStore, uid string, lifetime time.Duration, now func() time.Time) (*RelayKey, error) {
+// ReadRelayKey loads the stored relay key without making or changing one,
+// for doctor and the command line. found is false when there is none yet.
+func ReadRelayKey(ctx context.Context, st KeyStore, lifetime time.Duration, now func() time.Time) (r *RelayKey, found bool, err error) {
 	if now == nil {
 		now = time.Now
 	}
 	if lifetime < 48*time.Hour {
-		return nil, errors.New("the key lifetime must be at least two days")
+		return nil, false, errors.New("the key lifetime must be at least two days")
 	}
-	r := &RelayKey{Lifetime: lifetime, Now: now, store: st}
+	r = &RelayKey{Lifetime: lifetime, Now: now, store: st}
 	data, found, err := st.RelayKey(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("load relay key: %w", err)
+		return nil, false, fmt.Errorf("load relay key: %w", err)
 	}
-	if found {
-		e, err := openpgp.ReadEntity(packet.NewReader(bytes.NewReader(data)))
-		if err != nil {
-			return nil, fmt.Errorf("read relay key: %w", err)
-		}
-		if e.PrivateKey == nil || e.PrivateKey.Encrypted {
-			return nil, errors.New("the stored relay key has no usable private part")
-		}
-		r.e = e
-	} else {
-		t := now()
-		e, err := openpgp.NewEntity("", "", uid, r.config(t, 0))
+	if !found {
+		return r, false, nil
+	}
+	e, err := openpgp.ReadEntity(packet.NewReader(bytes.NewReader(data)))
+	if err != nil {
+		return nil, true, fmt.Errorf("read relay key: %w", err)
+	}
+	if e.PrivateKey == nil || e.PrivateKey.Encrypted {
+		return nil, true, errors.New("the stored relay key has no usable private part")
+	}
+	r.e = e
+	return r, true, nil
+}
+
+// OpenRelayKey loads the relay's key, makes one if there is none, and
+// rotates it. uid is the user ID the stored key is made with. It is never
+// published: Cert and Autocrypt put the address asked for in its place.
+func OpenRelayKey(ctx context.Context, st KeyStore, uid string, lifetime time.Duration, now func() time.Time) (*RelayKey, error) {
+	r, found, err := ReadRelayKey(ctx, st, lifetime, now)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		e, err := openpgp.NewEntity("", "", uid, r.config(r.Now(), 0))
 		if err != nil {
 			return nil, fmt.Errorf("make relay key: %w", err)
 		}
@@ -95,6 +106,24 @@ func OpenRelayKey(ctx context.Context, st KeyStore, uid string, lifetime time.Du
 		return nil, err
 	}
 	return r, nil
+}
+
+// Armored is Cert in ASCII armor, for people to import by hand.
+func (r *RelayKey) Armored(addr string) (string, error) {
+	c, err := r.Cert(addr)
+	if err != nil {
+		return "", err
+	}
+	var b bytes.Buffer
+	w, err := armor.Encode(&b, "PGP PUBLIC KEY BLOCK", nil)
+	if err != nil {
+		return "", err
+	}
+	w.Write(c)
+	if err := w.Close(); err != nil {
+		return "", err
+	}
+	return b.String(), nil
 }
 
 func (r *RelayKey) config(t time.Time, lifetime time.Duration) *packet.Config {
@@ -234,8 +263,9 @@ func (r *RelayKey) certEntity(addr string, newest bool) (*openpgp.Entity, error)
 
 // Cert is the public key for addr, in binary, as a Web Key Directory
 // serves it: one user ID, the address asked for, and the subkeys that work
-// now. A key that names other addresses would tell anyone who looks them up
-// that they belong together.
+// now. Every address shares one primary key, so the fingerprint is the
+// same everywhere, but a key that listed the other user IDs would show
+// every customer's reply address to anyone who looked one up.
 func (r *RelayKey) Cert(addr string) ([]byte, error) {
 	c, err := r.certEntity(addr, false)
 	if err != nil {

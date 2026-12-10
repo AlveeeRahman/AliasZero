@@ -203,6 +203,22 @@ func newToken() string {
 	return tokenEnc.EncodeToString(b)[:20]
 }
 
+// IsReplyLocal reports whether local is a reply address local part: the
+// prefix and a token of the shape newToken makes. It does not say whether
+// the conversation exists.
+func IsReplyLocal(prefix, local string) bool {
+	t, ok := strings.CutPrefix(local, prefix)
+	if !ok || len(t) != 20 {
+		return false
+	}
+	for _, c := range t {
+		if !('a' <= c && c <= 'z' || '2' <= c && c <= '7') {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *Relay) replyAddress(token string) string {
 	return r.cfg.ReplyPrefix + token + "@" + r.cfg.Domain
 }
