@@ -46,7 +46,7 @@ In `internal/relay`:
 - Your owner addresses are replaced with the support address in quotes and signatures, and your name in quote lines with the support name. This covers attached contact cards, calendar files and attached emails too. `ALIASZERO_LEAK_POLICY=block` refuses such a reply instead.
 - A signed reply goes out unsigned. That covers PGP/MIME, inline PGP and S/MIME with a separate signature. The signature, its certificate and any attached public key are left out, because they would tie the reply to your address. The signed text is checked and rewritten like any other. Proton Mail's "Attach public key" file is left out the same way.
 - An opaque S/MIME message (`smime.p7m`) can't be taken apart, so it is refused when it names your private address.
-- A reply with a part AliasZero can't decode, or with Outlook's `winmail.dat`, is refused. An encrypted reply is the one exception. Nobody but the customer can read it, so it passes through unchanged and unchecked. See [Encryption](encryption.md).
+- A reply with a part AliasZero can't decode, or with Outlook's `winmail.dat`, is refused. An encrypted reply the relay can't open is refused too, since version 2, because it can't be checked. `ALIASZERO_ENCRYPTED_REPLIES=pass` lets it through unchanged. A reply encrypted to the relay's own key is opened and checked like any other. See [Encryption](encryption.md).
 
 ### Every hop is checked
 

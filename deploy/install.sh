@@ -26,6 +26,8 @@
 #   --smtp-user U         default resend
 #   --pgp-key FILE        your PGP public key: forwards are encrypted to it
 #   --wkd                 encrypt replies to customers who publish a key
+#   --relay-key           give the relay its own key, published for your
+#                         support and reply addresses (see the Caddyfile snippet)
 #
 # ALIASZERO_COMMIT=<full commit id> refuses to build unless the checkout is
 # at that commit. The commit that was built is always printed.
@@ -33,7 +35,7 @@ set -euo pipefail
 
 die() { echo "install: $*" >&2; exit 1; }
 
-DOMAIN="" ALIAS="" OWNERS="" FORWARD="" PGP_KEY="" WKD=off
+DOMAIN="" ALIAS="" OWNERS="" FORWARD="" PGP_KEY="" WKD=off RELAY_KEY=off
 SMTP_HOST=smtp.resend.com SMTP_PORT=465 SMTP_USER=resend
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -46,7 +48,8 @@ while [ $# -gt 0 ]; do
     --smtp-user) SMTP_USER=${2:?}; shift 2 ;;
     --pgp-key) PGP_KEY=${2:?}; shift 2 ;;
     --wkd) WKD=on; shift ;;
-    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --relay-key) RELAY_KEY=on; shift ;;
+    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -126,6 +129,10 @@ else
   if [ "$WKD" = on ]; then
     grep -q '^ALIASZERO_PGP=on' "$TMPD/env" || put ALIASZERO_PGP on >>"$TMPD/env"
     put ALIASZERO_PGP_WKD on >>"$TMPD/env"
+  fi
+  if [ "$RELAY_KEY" = on ]; then
+    grep -q '^ALIASZERO_PGP=on' "$TMPD/env" || put ALIASZERO_PGP on >>"$TMPD/env"
+    put ALIASZERO_PGP_RELAY_KEY on >>"$TMPD/env"
   fi
   install -m 0640 -o root -g aliaszero "$TMPD/env" "$ENV"
   echo "wrote $ENV (secret and SMTP password not shown)"

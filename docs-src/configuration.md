@@ -71,9 +71,13 @@ All three are off by default. [Encryption](encryption.md) covers them in full.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ALIASZERO_PGP` | `off` | The main switch. `on` needs `ALIASZERO_PGP_OWNER_KEY`, `ALIASZERO_PGP_WKD=on`, or both. |
+| `ALIASZERO_PGP` | `off` | The main switch. `on` needs at least one of `ALIASZERO_PGP_OWNER_KEY`, `ALIASZERO_PGP_WKD=on` and `ALIASZERO_PGP_RELAY_KEY=on`. |
 | `ALIASZERO_PGP_OWNER_KEY` | empty | The full path to your public key, for example `/etc/aliaszero/owner.asc`. Forwards to you are encrypted to it. Version 4 keys only. |
 | `ALIASZERO_PGP_WKD` | `off` | Encrypts replies to customers who publish a key through WKD. When no key is found, the reply goes out plain. |
+| `ALIASZERO_PGP_RELAY_KEY` | `off` | Gives the relay its own key, published in a Web Key Directory for each support and reply address. Mail encrypted to it is opened, cleaned and passed on. The relay can read that mail, so this is not end-to-end encryption. See [Encryption](encryption.md). |
+| `ALIASZERO_PGP_ROTATE_DAYS` | `10` | Days each subkey of the relay key is used, from 2 to 365. Its secret part is deleted the same number of days after it runs out. |
+| `ALIASZERO_PGP_REPLY_FALLBACK` | `plain` | A reply that reached the relay encrypted, for a customer with no known key. `plain` sends it unencrypted. `refuse` bounces it back to you. |
+| `ALIASZERO_ENCRYPTED_REPLIES` | `refuse` | An encrypted reply the relay can't open, such as S/MIME. `refuse` bounces it back to you with the reason, because the relay can't check it for your private address. `pass` sends it on unchanged, as version 1 did. This applies with PGP on or off. |
 
 ## Worker variables
 

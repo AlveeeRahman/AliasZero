@@ -2,9 +2,15 @@
 
 These are the changes that matter to someone running AliasZero, newest first. Every release is built from `main`. The tagged ones are on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
-## Planned for 2.0
+## 2.0.0 (unreleased)
 
-Encrypted replies through the alias are in progress. Until then, an encrypted reply passes through unchanged and can't be cleaned. An opaque S/MIME reply that names your private address is refused. See [Encryption](encryption.md).
+Replies can now be encrypted through the alias, and the relay still removes your private address from them.
+
+- Breaking: an encrypted reply the relay can't open, such as S/MIME or PGP encrypted to the customer's own key, is now refused and bounced back to you with the reason. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends it on unchanged, as 1.7.0 did. This applies with PGP on or off.
+- `ALIASZERO_PGP_RELAY_KEY=on` gives the relay its own OpenPGP key, published in a Web Key Directory for each support and reply address and sent as an Autocrypt header. Mail encrypted to it is opened, cleaned and passed on, encrypted again where a key is known. The relay can read this mail, so it is not end-to-end encryption. See [Encryption](encryption.md).
+- The relay key's subkeys change every `ALIASZERO_PGP_ROTATE_DAYS` days (10 by default), and each secret part is deleted the same number of days after its subkey runs out.
+- `ALIASZERO_PGP_REPLY_FALLBACK`, the `aliaszero relay-key` command, new doctor checks and the installer's `--relay-key` flag.
+- One new database table. The schema version stays 2. The Email Worker, the HTTP API and the clients are unchanged.
 
 ## 1.7.0
 

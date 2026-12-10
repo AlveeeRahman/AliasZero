@@ -169,6 +169,9 @@ func TestEncryptedReplyTheRelayCantOpenIsRefusedByDefault(t *testing.T) {
 		if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "can't open this encrypted reply") {
 			t.Fatalf("relay key %v: want a refusal, got %v", relayKey, err)
 		}
+		if strings.Contains(rej.Reason, "key AliasZero publishes") != relayKey {
+			t.Fatalf("relay key %v: the bounce should mention the published key only when there is one: %s", relayKey, rej.Reason)
+		}
 		if len(f.sender.out) != sent {
 			t.Fatal("a refused reply was sent")
 		}

@@ -810,6 +810,12 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 
 // refuseEncrypted is the bounce for an encrypted reply the relay can't open.
 const refuseEncrypted = "AliasZero can't open this encrypted reply, so it can't remove your own address from it, and the encryption itself can name your key. " +
+	"Send it without encryption. " +
+	"The server owner can let such replies through unchanged with ALIASZERO_ENCRYPTED_REPLIES=pass"
+
+// refuseEncryptedKey is refuseEncrypted when the relay publishes a key the
+// owner's mail app could have used instead.
+const refuseEncryptedKey = "AliasZero can't open this encrypted reply, so it can't remove your own address from it, and the encryption itself can name your key. " +
 	"Send it without encryption, or encrypt it only to the key AliasZero publishes for the reply address. " +
 	"The server owner can let such replies through unchanged with ALIASZERO_ENCRYPTED_REPLIES=pass"
 
@@ -851,6 +857,9 @@ func (r *Relay) openReply(msg *Message, logID string) (*Message, bool, error) {
 		return msg, false, nil
 	}
 	r.log.Warn("encrypted reply refused", "thread", logID)
+	if r.cfg.PGP != nil && r.cfg.PGP.Autocrypt("support@"+r.cfg.Domain) != "" {
+		return nil, false, Rejected{refuseEncryptedKey}
+	}
 	return nil, false, Rejected{refuseEncrypted}
 }
 

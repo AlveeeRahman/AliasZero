@@ -493,7 +493,7 @@ What this version does not do yet:
 - Your typed signature and your provider's footer stay in the body. Your addresses are removed. Proton's own footer line, for one, stays until you turn it off in Proton's settings.
 - A start address (`reply+new.name=example.org@` your domain) starts a conversation from the support address, but someone who keeps mailing your own address directly reaches you there, and a reply from your mailbox app to that mail still goes out from your own address.
 
-Planned for version 2, and in progress: encrypted replies through the alias. Today AliasZero passes an encrypted reply through unchanged, so it can't remove your address from inside it, and it refuses an opaque S/MIME reply that names your private address. Version 2 aims to make encrypted replies as safe as plain ones.
+Version 2 (not released yet) adds encrypted replies through the alias. With `ALIASZERO_PGP_RELAY_KEY=on` the relay publishes its own OpenPGP key, opens mail encrypted to it, removes your address and encrypts it again for the customer when their key is known. The relay can read that mail, so it is not end-to-end encryption. An encrypted reply the relay can't open is refused by default. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 
 ## Repository layout
 

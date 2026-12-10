@@ -2,9 +2,19 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
-## Planned for 2.0
+## 2.0.0 (unreleased)
 
-- Encrypted replies through the alias are in progress. Until then, an encrypted reply passes through unchanged and can't be cleaned, and an opaque S/MIME reply that names your private address is refused.
+Replies can now be encrypted through the alias, and the relay still removes your private address from them.
+
+- **Breaking:** an encrypted reply the relay can't open, such as S/MIME or PGP encrypted to the customer's own key, is now refused and bounced back to you with the reason, because the relay can't check it for your private address. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends such replies on unchanged, as 1.7.0 did. This applies with PGP on or off.
+- New `ALIASZERO_PGP_RELAY_KEY=on` gives the relay its own OpenPGP key. The server publishes it in a Web Key Directory for each support address and reply address, and adds it as an Autocrypt header to forwards and replies. Mail encrypted to it is opened, cleaned like any other mail, and passed on: to the customer encrypted to their key and signed by the relay when their key is known, to you encrypted to your key when `ALIASZERO_PGP_OWNER_KEY` is set. The relay can read this mail, so it is not end-to-end encryption. [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has a table of who can read what.
+- The relay key's encryption subkeys change every `ALIASZERO_PGP_ROTATE_DAYS` days (10 by default). Each secret part is deleted the same number of days after its subkey runs out, so a later copy of the database can't open older mail. Database backups made before a deletion still can.
+- A customer's Autocrypt key is kept only when Cloudflare reports that their mail passed DMARC and the header names their own From address.
+- `ALIASZERO_PGP_REPLY_FALLBACK=refuse` bounces a reply that reached the relay encrypted when the customer has no known key. The default, `plain`, sends it unencrypted.
+- New command `aliaszero relay-key [ADDRESS]` prints the relay's public key for a support or reply address. `aliaszero doctor` shows the relay key's state and warns when mail encrypted to the relay would reach you as plain text. The installer has a `--relay-key` flag, and `deploy/Caddyfile.snippet` has the block that sends `/.well-known/openpgpkey/` to the server.
+- The database gets one new table for the relay key. Its schema version stays 2, so 1.7.0 can still open it.
+- The Email Worker, the HTTP API and the Go, TypeScript and Python clients are unchanged.
+- [docs/V2-ENCRYPTED-REPLIES.md](docs/V2-ENCRYPTED-REPLIES.md) has the research and the design.
 
 ## 1.7.0 (2026-12-10)
 

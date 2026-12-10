@@ -21,7 +21,7 @@ Say what you found, which commit or release you looked at (`aliaszero version` p
 - **TLS on every hop.** The Worker posts only to https and never follows a redirect. The SMTP sender refuses to send without TLS 1.2 or later.
 - **Minimal, sealed storage.** No message bodies or subjects are kept, and conversations expire. Customer addresses, names and tokens are sealed with AES-256-GCM. Logs mask addresses and tokens.
 - **Limits.** A per-customer hourly limit and a daily send cap keep abuse and bills down. The daily cap counts forwards of customer mail and your own replies separately, so strangers can't use up your ability to answer. Both can be changed or turned off.
-- **Optional PGP encryption.** Forwards can be encrypted to your public key, and replies to customers who publish a key through WKD. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
+- **Optional PGP encryption.** Forwards can be encrypted to your public key, and replies to customers whose key is known. From version 2 the relay can also hold its own key, so mail encrypted to the support and reply addresses is opened, cleaned and encrypted again. Its subkeys change on a timer and old secret parts are deleted. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 - **Key lookups can't be turned against your network.** A WKD lookup uses https only and refuses private, local and reserved addresses, checked on the address actually dialled.
 - **The Worker never sends mail around the relay silently.** If the relay is down, misconfigured or doesn't answer in time, the Worker by default tells the sender's server to retry later. Only with `ALIASZERO_FALLBACK=forward-unsafe` does a copy go straight to your inbox, and it says why in an `X-AliasZero-Fallback` header. `ALIASZERO_FALLBACK=off` refuses the mail instead. Only the relay's own refusals (413 and 422) bounce for good, never another 4xx from a proxy in front of it.
 
@@ -29,9 +29,9 @@ A check that depends on an outside service (DNS, WKD, DMARC results) only warns.
 
 ## What AliasZero does not do
 
-- **It only removes your addresses from the body.** Your typed name, phone number, "Sent from my iPhone" and your provider's footer go to the customer as written. Inside an encrypted part it can't remove anything.
+- **It only removes your addresses from the body.** Your typed name, phone number, "Sent from my iPhone" and your provider's footer go to the customer as written. Inside a part encrypted to a key other than the relay's it can't remove anything, so from version 2 such a reply is refused by default (`ALIASZERO_ENCRYPTED_REPLIES`).
 - **It doesn't hide that the customer wrote to you.** Your mailbox provider and Cloudflare see every message, as they do today.
-- **Without PGP, mail is not encrypted end to end.** The SMTP provider sees outgoing mail in clear unless you encrypt it in your mail app.
+- **AliasZero's own encryption is not end to end.** Without PGP, the SMTP provider sees outgoing mail in clear. With the relay key, the server running AliasZero opens the mail to clean it, so whoever runs that server can read it. Mail is end to end only when you encrypt to the customer's own key in your mail app and set `ALIASZERO_ENCRYPTED_REPLIES=pass`, and then AliasZero can't clean it.
 - **It doesn't filter spam.** Cloudflare Email Routing's own checks run first, and everything that passes them is forwarded.
 - **It trusts your mailbox provider's DKIM.** Someone who signs in to your mailbox can reply as support.
 - **It doesn't send Cc or Bcc.** A reply goes only to the customer of that conversation.

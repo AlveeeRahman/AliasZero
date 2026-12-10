@@ -6,7 +6,7 @@ This page is the research and the design behind AliasZero 2.0. It says what reac
 
 - **Today (1.7.0)** an encrypted reply from you goes to the customer unchanged. The relay can't read it, so it can't remove your address from it, and the encrypted message itself can name your key.
 - **Version 2 gives the relay a key of its own.** Your mail app finds it for `support@` and for each `reply+` address, encrypts to it, and the relay opens the message, cleans it like any plain reply, and encrypts it again for the customer when the customer has a published key.
-- **The relay's encryption keys rotate.** A new one comes every few days and the old private key is wiped after a grace period. After that, a copy of mail encrypted to it can't be opened, even by someone who takes the server.
+- **The relay's encryption keys rotate.** A new one comes every few days and the old private key is wiped after a grace period. After that, a copy of mail encrypted to it can't be opened, even by someone who takes the server, unless an older database backup still holds the key.
 - **This is not end-to-end encryption.** The relay you run reads each message for a moment, because cleaning your address out of it is its job. Whoever runs the relay can read the mail that passes through it.
 - **An encrypted reply the relay can't open is refused** with a note that says why, instead of going out unchecked. The old behaviour is one setting away.
 
@@ -45,7 +45,7 @@ Version 2 goes further than both: the relay key is found automatically by WKD fo
 
 ## Rules from the standards that shape the design
 
-- **WKD** (draft-koch-openpgp-webkey-service-22): a client asks `https://openpgpkey.<domain>/.well-known/openpgpkey/<domain>/hu/<hash>?l=<local-part>` first and falls back to `https://<domain>/.well-known/openpgpkey/hu/<hash>`. The key must be binary, not armored. "Other User ID packets and their associated binding signatures MUST be removed before publication", so each answer may carry only the asked address. A policy file "MUST" be served, and an empty one is enough.
+- **WKD** (draft-koch-openpgp-webkey-service-22): a client asks `https://openpgpkey.<domain>/.well-known/openpgpkey/<domain>/hu/<hash>?l=<local-part>` first and falls back to `https://<domain>/.well-known/openpgpkey/hu/<hash>?l=<local-part>`. The key must be binary, not armored. "Other User ID packets and their associated binding signatures MUST be removed before publication", so each answer may carry only the asked address. A policy file "MUST" be served, and an empty one is enough.
 - **Autocrypt Level 1**: `addr` must equal the `From` address or the header is ignored. More than one valid header is an error. The key data is exactly five packets: signing primary key, user ID, self-signature, encryption subkey, binding signature. Headers stay under 10 KiB.
 - **Proton** uses WKD for outside domains on its own. Proton's web client takes the WKD key when nothing is pinned and shows a warning only if the key's address doesn't match. The relay answers with exactly the asked address, so there is no warning.
 
@@ -98,7 +98,7 @@ AliasZero is self-hosted. Each operator runs their own relay and holds their own
 | `ALIASZERO_PGP_RELAY_KEY=off` (default) | No relay key. Encrypted replies follow `ALIASZERO_ENCRYPTED_REPLIES` |
 | `ALIASZERO_PGP_RELAY_KEY=on` | The relay makes and keeps its own key, publishes it by WKD and Autocrypt, opens mail encrypted to it, and wipes old encryption keys on schedule |
 | `ALIASZERO_PGP_ROTATE_DAYS=10` | How long each encryption key is offered. A new one starts when half that time is left, and the private part is wiped the same number of days after it runs out |
-| `ALIASZERO_ENCRYPTED_REPLIES=refuse` (default) | An encrypted reply the relay can't open is refused with a note to send it plain or let the app encrypt it to the support address |
+| `ALIASZERO_ENCRYPTED_REPLIES=refuse` (default) | An encrypted reply the relay can't open is refused with a note to send it plain, or, with the relay key on, to encrypt it only to the key published for the reply address |
 | `ALIASZERO_ENCRYPTED_REPLIES=pass` | The 1.7.0 behaviour: such a reply goes out unchanged |
 | `ALIASZERO_PGP_REPLY_FALLBACK=plain` (default) | An opened reply to a customer with no published key goes out plain |
 | `ALIASZERO_PGP_REPLY_FALLBACK=refuse` | The same reply is refused, so nothing you encrypted ever leaves as plain mail |

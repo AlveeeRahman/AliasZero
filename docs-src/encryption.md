@@ -18,7 +18,7 @@ This level uses MTA-STS and TLS-RPT. Without MTA-STS, a sending server may fall 
 
 Cloudflare's MTA-STS page gives these steps:
 
-1. Add a CNAME `_mta-sts.example.com` pointing to `_mta-sts.mx.cloudflare.net`, with the proxy off.
+1. **AliasZero can't read inside a message encrypted to someone else's key, so it can't clean one.** It normally removes your private address from quotes and signatures. Since version 2, an encrypted reply the relay can't open is refused by default, and the bounce says why. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends such replies on unchanged, as version 1 did. With `pass`, delete the quoted text and your signature before you encrypt. The relay's own key (Level 4) is the other way: encrypt to the relay, and it cleans the reply before it encrypts it again for the customer.
 2. Create a Worker on `mta-sts.example.com` that serves Cloudflare's policy file from `https://mta-sts.mx.cloudflare.net/.well-known/mta-sts.txt`. The page has the Worker code.
 3. Start in `mode: testing`, as the page advises. Watch the TLS-RPT reports for a few weeks before you switch to `enforce`.
 
@@ -37,17 +37,19 @@ Two things apply whichever provider you use.
 1. AliasZero can't read inside an encrypted message, so it can't clean one. It normally removes your private address from quotes and signatures. Inside an encrypted part it can't. Delete the quoted text and your signature before you encrypt a reply. The test `TestEncryptedRepliesPassThroughUnchanged` shows that an encrypted reply reaches the customer byte for byte.
 2. A signature names the key or certificate that made it. If you sign with a key or certificate made for your personal address, the customer can see that address in the signature details. Use one made for the support address instead. Whether your mail app lets you sign mail from your personal address with a key for another address depends on the app. That was not checked.
 
-What AliasZero does with encrypted and signed mail today:
+What AliasZero does with encrypted and signed mail:
 
 | What you or the customer send | What happens | Test |
 | --- | --- | --- |
-| You send an encrypted reply, PGP/MIME or S/MIME | Passed through unchanged | `TestEncryptedRepliesPassThroughUnchanged` |
-| A customer sends mail encrypted to the support key | Forwarded to you unchanged. Your mail app needs the private half of the support key to open it | `TestEncryptedCustomerMailIsForwardedUnchanged` |
+| You send a reply encrypted to the customer's own key, PGP/MIME or S/MIME | Refused by default, because the relay can't check it for your address. With `ALIASZERO_ENCRYPTED_REPLIES=pass`, passed through unchanged | `TestEncryptedReplyTheRelayCantOpenIsRefusedByDefault`, `TestEncryptedRepliesPassThroughUnchanged` |
+| You send a reply encrypted to the relay key (Level 4) | Opened and cleaned, then encrypted and signed for the customer when their key is known, plain otherwise | `TestReplyEncryptedToTheRelayIsOpenedAndCleaned`, `TestReplyIsEncryptedAndSignedForAKnownCustomerKey` |
+| A customer sends mail encrypted to a key AliasZero doesn't hold | Forwarded to you unchanged. Your mail app needs the private half of the support key to open it | `TestEncryptedCustomerMailIsForwardedUnchanged` |
+| A customer sends mail encrypted to the relay key (Level 4) | Opened and forwarded to you, encrypted to your key when `ALIASZERO_PGP_OWNER_KEY` is set | `TestCustomerMailEncryptedToTheRelayReachesTheOwnerReadable` |
 | Your mail app adds an Autocrypt header with your own address | Dropped, so it never reaches the customer | `TestAnAutocryptHeaderFromTheOwnerIsDropped` |
 | You send a signed reply: PGP/MIME, inline PGP, or S/MIME with a separate signature | Sent on unsigned. The signature, its certificate and any attached public key are left out, because they name your key and with it your address. The text is rewritten like any other reply | `TestAPGPSignedReplyGoesOutUnsigned`, `TestASignedProtonReplyWithItsPublicKeyGoesOut`, `TestAnInlinePGPSignatureIsStripped` |
 | You send an opaque S/MIME signed reply (`smime.p7m`) that names your address | Refused. The bounce tells you to send it again without signing, because it can't be taken apart | `TestASignedPartWithAHiddenLeakIsRewrittenOrRefused` |
 
-Encrypted replies through the alias are planned for version 2. See the [release notes](release-notes.md).
+Version 2 adds the relay's own key. See Level 4.
 
 ### Gmail
 
@@ -79,11 +81,11 @@ S/MIME works in new Outlook, classic Outlook and Outlook on the web for work or 
 
 ## Level 3: AliasZero encrypts for you with PGP
 
-AliasZero can do the encryption itself, so you don't need a PGP mail app for the customer's side. It is off until you turn it on. It only ever warns: if a key can't be used, the mail goes out plain, as it would with PGP off.
+AliasZero can do the encryption itself, so you don't need a PGP mail app for the customer's side. It is off until you turn it on. When a key can't be used, the mail goes out plain, as it would with PGP off. The one exception is `ALIASZERO_PGP_REPLY_FALLBACK=refuse` in Level 4.
 
 | Setting | What it does |
 | --- | --- |
-| `ALIASZERO_PGP=on` | The main switch. `off`, the default, turns everything below off. With `on`, you also need one or both of the two settings below. |
+| `ALIASZERO_PGP=on` | The main switch. `off`, the default, turns everything below off. With `on`, you also need at least one of the settings below or `ALIASZERO_PGP_RELAY_KEY=on` (Level 4). |
 | `ALIASZERO_PGP_OWNER_KEY=/etc/aliaszero/owner.asc` | Forwards to you are encrypted to this public key, so your mail provider stores only the encrypted copy. It must be a full path. |
 | `ALIASZERO_PGP_WKD=on` | Before a reply goes out, AliasZero looks for a key the customer publishes through WKD (Web Key Directory). If it finds one, the reply is encrypted to it. If not, the reply goes out plain. |
 
@@ -132,12 +134,49 @@ sudo -u aliaszero aliaszero wkd jane@example.org
 - Only version 4 keys are used, because every OpenPGP mail app reads them. A newer version 6 key is skipped, and that mail goes out plain.
 - Subject, From, To and the date stay readable. All PGP/MIME mail works this way (RFC 3156), so servers can deliver and thread it.
 - Your private address is still removed first. AliasZero cleans a reply and then encrypts it.
-- Mail that is already encrypted is passed through and never wrapped twice.
+- Mail that is already encrypted to another key is never wrapped twice. Mail encrypted to the relay key is opened first, as Level 4 explains.
 - The lookup follows the WKD draft, revision 22. It tries the `openpgpkey.` host first, and the domain itself only when that host doesn't exist. It uses https only and follows redirects only to https. It refuses private, loopback and link-local addresses, reads at most 256 KB, gives up after 5 seconds and keeps each answer for an hour. Of a published key it keeps only the user ID for the customer's exact address, as the draft requires.
 - The lookup tells the customer's domain that someone looked up the address. That domain learns this anyway when the reply arrives.
 - The library is gopenpgp v3.5.2 (MIT) on ProtonMail go-crypto v1.5.2 (BSD-3), the code Proton uses.
 
-AliasZero doesn't publish a key for the support address itself, and doesn't add or check ARC headers.
+AliasZero doesn't add or check ARC headers.
+
+## Level 4: the relay's own key
+
+With `ALIASZERO_PGP=on` and `ALIASZERO_PGP_RELAY_KEY=on`, the relay makes its own OpenPGP key and publishes it in a Web Key Directory for each support address and each reply address. Mail apps that look keys up find it and encrypt to it. Proton Mail looks up keys for outside domains this way, per its 2019 security update, so with the relay key on it encrypts your replies to reply addresses with no setting on your side. Each forward to you and each reply to a customer also carries an Autocrypt header with the key, for apps that read Autocrypt. Gmail, Outlook and Apple Mail don't use OpenPGP keys, so for them nothing changes.
+
+What the relay does with mail encrypted to its key:
+
+- **Your reply** is opened, cleaned of your private address like any other reply, and sent to the customer. If the customer's key is known, the reply is encrypted to it and signed by the relay for the support address. If no key is known, it goes out plain, or is bounced back to you with `ALIASZERO_PGP_REPLY_FALLBACK=refuse`.
+- **A customer's mail** to the support address is opened and forwarded to you, encrypted to your key when `ALIASZERO_PGP_OWNER_KEY` is set and plain otherwise. The `X-AliasZero-PGP` header on the forward says which.
+- **A customer's key** comes from their Web Key Directory (with `ALIASZERO_PGP_WKD=on`) or from the Autocrypt header in their mail. An Autocrypt key is kept only when Cloudflare reports that the mail passed DMARC and the header names the customer's own From address. A reply is encrypted to a kept Autocrypt key when the customer's header asked for it (`prefer-encrypt=mutual`) or when your reply reached the relay encrypted.
+
+**This is not end-to-end encryption.** The relay opens the mail, so whoever runs the server can read it while it passes, as with no encryption at all. What the relay key adds:
+
+| Who | Can they read the mail? |
+| --- | --- |
+| Mail providers and networks between the customer and the relay | No, when the customer encrypted to the relay |
+| Your mail provider, for forwards | No, when `ALIASZERO_PGP_OWNER_KEY` is set |
+| The customer's mail provider, for replies | No, when the customer's key is known |
+| The server running AliasZero, while the mail passes | Yes |
+| Someone who copies the database later | Not mail encrypted to a subkey whose secret part was already deleted, unless an older backup still holds that part |
+| Someone who controls the server while it runs | Yes, everything that passes in that time |
+
+**Keys change on a timer.** Each encryption subkey is used for `ALIASZERO_PGP_ROTATE_DAYS` days, 10 by default. A new one is made when the newest has less than half its time left. After a subkey runs out, its secret part is kept for the same number of days, so mail sent just before the change still opens. Then it is deleted from the database and from the database's write-ahead log. This is limited forward secrecy: a copy of the database taken today can't open mail encrypted to subkeys that were already deleted. It is not the forward secrecy of a chat app such as Signal, where keys change with every message and only the two phones hold them. Backups of the database made before a deletion still hold the old secret part. If you keep backups, keep them for less time than this, or accept that older mail can be opened from them.
+
+**To turn it on:**
+
+1. Add `ALIASZERO_PGP=on` and `ALIASZERO_PGP_RELAY_KEY=on` to `/etc/aliaszero/env`. Set `ALIASZERO_PGP_OWNER_KEY` as well, so mail a customer encrypts to the relay reaches you encrypted. The installer's `--relay-key` flag adds the first two lines.
+2. Send `/.well-known/openpgpkey/` on your mail domain to the server. `deploy/Caddyfile.snippet` has the block. Then run `sudo systemctl restart aliaszero`.
+3. Run `sudo -u aliaszero aliaszero doctor`. It shows the relay key's fingerprint and a GnuPG command that looks the support address up.
+4. For an app that can't look keys up, `aliaszero relay-key` prints the public key for the support address, and `aliaszero relay-key reply+TOKEN@yourdomain` prints it for a reply address.
+
+**Limits:**
+
+- A reply address can only be looked up with the `l=` part of the lookup address, which carries the address itself, because its hash can't be turned back into it. The WKD draft puts `l=` in every lookup address, and GnuPG and AliasZero's own lookup send it. Whether every mail app sends it was not checked. Support addresses work without it.
+- The relay key is OpenPGP only. The relay can't open S/MIME mail. A reply you encrypt with S/MIME to the customer's own certificate is refused by default, as above.
+- The key is a version 4 key (Ed25519 with Curve25519 subkeys), which every OpenPGP mail app reads.
+- When the encrypted part carries its own Subject and the outside one is hidden (empty, `...` or `Encrypted Message`), the forward uses the inside one.
 
 ## Pages read
 
