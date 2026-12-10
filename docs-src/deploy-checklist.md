@@ -116,7 +116,7 @@ Undo: change the variable back and deploy the Worker.
 Run the doctor once more:
 
 ```bash
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 ```
 
 It checks the settings file, the database and its key, and warns about MX, DMARC, MTA-STS and TLS-RPT.

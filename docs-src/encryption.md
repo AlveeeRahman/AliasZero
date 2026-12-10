@@ -9,7 +9,7 @@ The provider facts here were read on each provider's own help pages on 2026-11-3
 You don't set anything up for these.
 
 - Every hop uses TLS. The Email Worker posts only to an `https://` address. The server sends through your SMTP provider with implicit TLS on port 465 or STARTTLS on port 587, needs TLS 1.2 or later and checks the certificate.
-- The database is sealed. Customer addresses, names and reply tokens are stored with AES-256-GCM. The key comes from `ALIASZERO_DATA_KEY`, or from the key file next to the database, which is made on first start. Back that key up. Without it nobody can read the stored conversations, and replies to old threads stop working.
+- The database is sealed. Customer addresses, names and reply tokens are stored with AES-256-GCM. Since version 2 the key is kept away from the database, in an encrypted system credential, so a copy of the database folder can't be opened. Backups are sealed to an offline recovery key with ML-KEM-1024 + P-384 and signed with ML-DSA-87. Without the key nobody can read the stored conversations, and replies to old threads stop working.
 - Mail bodies are not stored. The one exception is an Outlook start mail held for your confirmation. It is sealed. It is deleted once it is sent, or at the next daily clean-up after its 24 hour hold ends. The ids needed to thread replies are kept, and they expire after `ALIASZERO_KEEP_DAYS`.
 
 ## Level 1: make senders use TLS to reach you
@@ -114,7 +114,7 @@ AliasZero can do the encryption itself, so you don't need a PGP mail app for the
 4. Run the doctor:
 
    ```bash
-   sudo -u aliaszero aliaszero doctor
+   sudo aliaszero doctor
    ```
 
    It shows `ok owner PGP key <fingerprint> can encrypt`, or what is wrong.
@@ -126,7 +126,7 @@ Each forward then carries an `X-AliasZero-PGP` header that says whether it was e
 Add `ALIASZERO_PGP=on` and `ALIASZERO_PGP_WKD=on`. To see what a customer's address publishes, run:
 
 ```bash
-sudo -u aliaszero aliaszero wkd jane@example.org
+sudo aliaszero wkd jane@example.org
 ```
 
 ### What to know
@@ -168,7 +168,7 @@ What the relay does with mail encrypted to its key:
 
 1. Add `ALIASZERO_PGP=on` and `ALIASZERO_PGP_RELAY_KEY=on` to `/etc/aliaszero/env`. Set `ALIASZERO_PGP_OWNER_KEY` as well, so mail a customer encrypts to the relay reaches you encrypted. The installer's `--relay-key` flag adds the first two lines.
 2. Send `/.well-known/openpgpkey/` on your mail domain to the server. `deploy/Caddyfile.snippet` has the block. Then run `sudo systemctl restart aliaszero`.
-3. Run `sudo -u aliaszero aliaszero doctor`. It shows the relay key's fingerprint and a GnuPG command that looks the support address up.
+3. Run `sudo aliaszero doctor`. It shows the relay key's fingerprint and a GnuPG command that looks the support address up.
 4. For an app that can't look keys up, `aliaszero relay-key` prints the public key for the support address, and `aliaszero relay-key reply+TOKEN@yourdomain` prints it for a reply address.
 
 **Limits:**

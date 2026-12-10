@@ -7,7 +7,7 @@ Provider facts on this page were read on the providers' own help pages on 2026-1
 ## What is already on, with nothing to set up
 
 - **Every hop uses TLS.** The Email Worker only posts to an `https://` address. The server only sends through SMTP with STARTTLS and TLS 1.2 or later, and checks the certificate.
-- **The database is sealed.** Customer addresses, names and reply tokens are stored with AES-256-GCM. The key comes from `ALIASZERO_DATA_KEY` or the key file next to the database, made on first start. Back that key up. Without it the stored conversations cannot be read, and replies to old threads stop working.
+- **The database is sealed.** Customer addresses, names and reply tokens are stored with AES-256-GCM. Since version 2 the key is kept away from the database, in an encrypted system credential, so a copy of the database folder can't be opened. Backups are sealed to an offline recovery key with ML-KEM-1024 + P-384 and signed with ML-DSA-87. Without the key the stored conversations cannot be read, and replies to old threads stop working. [RECOVERY.md](RECOVERY.md) has the details.
 - **Mail bodies are not stored**, except an Outlook start mail held for the owner's confirmation, which is sealed and deleted once sent or after its 24 hour hold. Only the ids needed to thread replies are kept, and they expire after `ALIASZERO_KEEP_DAYS`.
 
 ## Level 1: make senders use TLS to reach you (MTA-STS and TLS-RPT)
@@ -90,7 +90,7 @@ AliasZero can do the encryption itself, so you don't need a PGP mail app for the
 1. Export your public key, never the private one: `gpg --export --armor you@proton.me > owner.asc`. In Proton Mail, the public key is under Settings > Encryption and keys.
 2. Copy it to the server: `sudo install -m 0640 -o root -g aliaszero owner.asc /etc/aliaszero/owner.asc`.
 3. Add `ALIASZERO_PGP=on` and `ALIASZERO_PGP_OWNER_KEY=/etc/aliaszero/owner.asc` to `/etc/aliaszero/env`, then `sudo systemctl restart aliaszero`.
-4. Run `sudo -u aliaszero aliaszero doctor`. It shows `ok owner PGP key ... can encrypt`, or what is wrong.
+4. Run `sudo aliaszero doctor`. It shows `ok owner PGP key ... can encrypt`, or what is wrong.
 
 Each forward then carries an `X-AliasZero-PGP` header that says whether it was encrypted and to which key. If your key has run out or was revoked, the forward arrives plain with the reason in that header, and the doctor warns 30 days before the end date.
 
@@ -135,7 +135,7 @@ What the relay does with mail encrypted to its key:
 
 1. Add `ALIASZERO_PGP=on` and `ALIASZERO_PGP_RELAY_KEY=on` to `/etc/aliaszero/env`. Set `ALIASZERO_PGP_OWNER_KEY` as well, so mail a customer encrypts to the relay reaches you encrypted. The installer's `--relay-key` flag adds the first two lines.
 2. Send `/.well-known/openpgpkey/` on your mail domain to the server. `deploy/Caddyfile.snippet` has the block. Then run `sudo systemctl restart aliaszero`.
-3. Run `sudo -u aliaszero aliaszero doctor`. It shows the relay key's fingerprint and a GnuPG command that looks the support address up.
+3. Run `sudo aliaszero doctor`. It shows the relay key's fingerprint and a GnuPG command that looks the support address up.
 4. For an app that can't look keys up, `aliaszero relay-key` prints the public key for the support address, and `aliaszero relay-key reply+TOKEN@yourdomain` prints it for a reply address.
 
 **Limits:**

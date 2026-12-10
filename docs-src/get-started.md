@@ -37,9 +37,9 @@ The installer then does this:
 
 It never changes Cloudflare, DNS or your web server. Run it again later to update. It keeps your settings and database. `./deploy/install.sh --help` lists every option.
 
-```{admonition} Back up the database key now
+```{admonition} Keep a recovery key
 :class: warning
-The service makes `/var/lib/aliaszero/aliaszero.key` when it first starts. Customer addresses and names are sealed with it. Without it the database can't be read, and replies to old conversations stop working.
+The installer makes the database key and keeps it in an encrypted system credential, away from the database. Customer addresses and names are sealed with it. Without it the database can't be read, and replies to old conversations stop working. Make a recovery key on your own computer with `aliaszero key recovery-new --out recovery.key` and run the installer with `--recovery-key recovery.key.pub`, so the service keeps signed, sealed backups.
 ```
 
 ## Finish the outside parts
@@ -57,7 +57,7 @@ The [setup guide](setup.md) walks through each one.
 Check the server first:
 
 ```bash
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 curl -s http://127.0.0.1:8090/healthz
 ```
 

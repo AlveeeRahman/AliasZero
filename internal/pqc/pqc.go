@@ -29,11 +29,12 @@ type Suite struct {
 	AEAD hpke.AEAD
 }
 
-// KEM ID 0x0051 is the number draft-ietf-hpke-pq gives ML-KEM-1024 with
-// P-384. The draft is not final, so the number could change before an RFC.
-// Envelopes record the number they were made with, and this table keeps the
-// meaning of every number that ever went into a file. A future number for the
-// same KEM gets a row of its own, and 0x0051 stays readable.
+// KEM ID 0x0051 is MLKEM1024-P384 in the IANA HPKE registry, which cites
+// draft-ietf-hpke-pq. That draft is not an RFC yet, so the way the two keys
+// are combined could still change, possibly under a new number. Envelopes
+// record the number they were made with, and this table keeps the meaning of
+// every number that ever went into a file. A changed KEM gets a row of its
+// own, and 0x0051 stays readable as long as Go's crypto/hpke still offers it.
 const kemMLKEM1024P384 = 0x0051
 
 var suites = map[uint16]Suite{

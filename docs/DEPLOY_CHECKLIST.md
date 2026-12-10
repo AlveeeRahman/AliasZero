@@ -94,7 +94,7 @@ Set both in Worker > Settings > Variables and Secrets, or in `wrangler.toml` and
 
 ## After all five
 
-Run `sudo -u aliaszero aliaszero doctor` once more. It checks the settings file, the database and key, and warns on MX, DMARC (p=reject), MTA-STS and TLS-RPT.
+Run `sudo aliaszero doctor` once more. It checks the settings file, the database and key, and warns on MX, DMARC (p=reject), MTA-STS and TLS-RPT.
 
 ## Pages read
 

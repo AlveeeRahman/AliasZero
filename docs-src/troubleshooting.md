@@ -3,7 +3,7 @@
 Start with these two commands. Most problems show up in one of them.
 
 ```bash
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 sudo journalctl -u aliaszero -n 50 --no-pager
 ```
 
@@ -136,6 +136,6 @@ If the Worker used the fallback and the server log shows no request at all, Clou
 
 On a new install these warnings are expected. They are DNS checks and never stop mail. Tighten them after the first week, as [step 7 of the setup guide](setup.md#7-tighten-dmarc-and-transport) shows.
 
-## The doctor says the key file is missing
+## The doctor says the database key is missing
 
-The database is sealed with a key, kept in `aliaszero.key` next to the database unless you set `ALIASZERO_DATA_KEY`. Without that key the stored conversations can't be read. Restore the file from your backup.
+The database is sealed with a key. Since version 2 it is kept in the encrypted system credential `/etc/aliaszero/data-key.cred`, or in `/etc/aliaszero/data.key`, and 1.x kept it in `aliaszero.key` next to the database. Without that key the stored conversations can't be read. Get it back from the recovery copy or a backup with your recovery key, as [Keys, backups and recovery](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md) shows. The service never makes a new key for a database that already exists.

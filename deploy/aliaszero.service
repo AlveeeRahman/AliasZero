@@ -28,6 +28,9 @@ UMask=0077
 # outbound https only when ALIASZERO_PGP_WKD=on (WKD key lookups, which refuse
 # private and local addresses themselves), and a localhost listener.
 # /etc/aliaszero is read-only to the service, which is all the owner key needs.
+# The database key reaches the service through LoadCredentialEncrypted= in the
+# drop-in aliaszero.service.d/10-aliaszero-data-key.conf, which
+# aliaszero key init or key migrate writes. Backups go to the state directory.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

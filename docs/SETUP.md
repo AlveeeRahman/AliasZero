@@ -42,11 +42,11 @@ Follow [Install](../README.md#install). In `/etc/aliaszero/env`:
 - `ALIASZERO_FORWARD_TO`: where customer mail should land.
 - `ALIASZERO_SMTP_*`: `smtp.resend.com`, `465`, `resend`, the API key.
 - `ALIASZERO_DB_PATH=/var/lib/aliaszero/aliaszero.db`
-- The database key is made on first start next to the database (`aliaszero.key`). Back it up, or set `ALIASZERO_DATA_KEY` yourself. Without it the stored conversations can't be read.
+- The installer makes the database key and keeps it away from the database, in the encrypted system credential `/etc/aliaszero/data-key.cred` (or `/etc/aliaszero/data.key` without `systemd-creds`). Without it the stored conversations can't be read. Make a recovery key on your own computer first and pass its public half with `--recovery-key`, so the service keeps signed, sealed backups and a recovery copy of the key. See [RECOVERY.md](RECOVERY.md).
 
 To build one exact commit instead of the latest on the branch, run the installer with `ALIASZERO_COMMIT=<full 40-character commit id>`. It checks that the commit is on the branch.
 
-Then `sudo -u aliaszero aliaszero doctor`, start the service and `curl -s http://127.0.0.1:8090/healthz`. It answers `ok`.
+Then `sudo aliaszero doctor`, start the service and `curl -s http://127.0.0.1:8090/healthz`. It answers `ok`.
 
 ## 3. Expose the endpoint
 

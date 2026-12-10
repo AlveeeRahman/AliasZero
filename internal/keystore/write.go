@@ -96,7 +96,8 @@ const DropIn = "/etc/systemd/system/aliaszero.service.d/10-aliaszero-data-key.co
 func DropInText(credPath string) string {
 	return "# Written by aliaszero key init or key migrate.\n" +
 		"# systemd decrypts the database key and hands it to the service in\n" +
-		"# $CREDENTIALS_DIRECTORY. The key never sits in a plain file on disk.\n" +
+		"# $CREDENTIALS_DIRECTORY, in memory that is not swapped out where the system\n" +
+		"# allows it. The key is never written to disk unencrypted.\n" +
 		"[Service]\n" +
 		"LoadCredentialEncrypted=" + CredName + ":" + credPath + "\n"
 }

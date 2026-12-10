@@ -12,23 +12,27 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 | `aliaszero reopen ID` | Opens a closed conversation again. |
 | `aliaszero revoke-customer ADDRESS` | Closes every open conversation with one customer. |
 | `aliaszero wkd ADDRESS` | Shows the PGP key an address publishes through WKD, if any. |
+| `aliaszero key ...` | Makes, moves, rotates and recovers the database key. See [Keys, backups and recovery](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md). |
+| `aliaszero backup` | Makes a signed, sealed backup now. |
+| `aliaszero restore` | Opens a backup with your offline recovery key. |
+| `aliaszero verify-release` | Checks a release's `SHA256SUMS.sig`. |
 | `aliaszero serve` | Runs the server. This is what systemd starts. |
 | `aliaszero version` | Prints the version. |
 
 Commands that read settings take `--env FILE`. The default is `/etc/aliaszero/env`.
 
-Run them as the service user, so files stay owned by it:
+Run them with `sudo`:
 
 ```bash
-sudo -u aliaszero aliaszero threads
+sudo aliaszero threads
 ```
 
-Run as root, a command that opens the database refuses to start when the database is not owned by root, and tells you the line to use instead.
+Since version 2 the database key is an encrypted system credential that only root can open. A command that opens the database reads the key as root, then switches to the owner of the database before it opens it, so files there stay owned by the service user.
 
 ## doctor
 
 ```bash
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 ```
 
 The doctor prints one line per check. Each line starts with `ok`, `WARN` or `FAIL`. A `FAIL` line means the service should not run until you fix it, and the command exits with status 1. A `WARN` line never stops mail. The installer runs the doctor after every install and stops the service on any `FAIL`.
@@ -56,7 +60,7 @@ On a new install, the DMARC, MTA-STS and TLS-RPT warnings are expected. Tighten 
 ## check
 
 ```bash
-sudo -u aliaszero aliaszero check
+sudo aliaszero check
 ```
 
 `check` loads the settings and prints what they will do, without opening the database. It shows each support address and where its mail goes, the owner mailboxes and whether DKIM is required, the SMTP provider, how long conversations are kept, the leak policy and limits, where the database key comes from, and the PGP state. It also says whether Outlook replies are accepted and how Outlook start mail is handled. If `ALIASZERO_ALLOW_UNSIGNED_TO` is on or `ALIASZERO_REQUIRE_DKIM` is off, it prints a `WARNING` line.
@@ -64,7 +68,7 @@ sudo -u aliaszero aliaszero check
 ## threads, revoke and reopen
 
 ```bash
-sudo -u aliaszero aliaszero threads
+sudo aliaszero threads
 ```
 
 `threads` lists up to 200 conversations, newest first, with these columns:
@@ -92,7 +96,7 @@ Prints a settings file to standard output with a fresh secret, your domain, supp
 ## wkd
 
 ```bash
-sudo -u aliaszero aliaszero wkd jane@customer.example
+sudo aliaszero wkd jane@customer.example
 ```
 
 Looks up the PGP key a customer publishes through WKD, the same way the server does before it encrypts a reply. See [Encryption](encryption.md).

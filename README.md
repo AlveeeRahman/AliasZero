@@ -261,7 +261,7 @@ with $D = 500$ by default (`ALIASZERO_DAILY_SEND_LIMIT`). The two counts are kep
 
 AliasZero makes three promises. Nobody else can send as support, your private address never reaches a customer, and customer data stays private at rest. Each line below is something the code does, with the file that does it.
 
-<p align="center"><img src="docs/images/workflow/trust-boundaries.png" width="900" alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support@, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare&#x27;s addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM with aliaszero.key next to it, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support@. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each."></p>
+<p align="center"><img src="docs/images/workflow/trust-boundaries.png" width="900" alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support@, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare&#x27;s addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support@. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each."></p>
 
 **Only you can send as support** (`internal/relay`)
 
@@ -378,7 +378,7 @@ Add `--pgp-key owner.asc` to encrypt forwards to your PGP public key, and `--wkd
 `aliaszero doctor` checks the settings, the file's permissions, the database key and the database, then looks up your MX, DMARC, MTA-STS and TLS-RPT records. Settings problems are `FAIL` lines. DNS results are only `WARN` lines and never stop mail.
 
 ```
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 curl -s http://127.0.0.1:8090/healthz
 ```
 
@@ -391,7 +391,7 @@ Only the mailboxes in `ALIASZERO_OWNERS` can reply as support. Every other sende
 ```
 sudo nano /etc/aliaszero/env
 # ALIASZERO_OWNERS=you@proton.me, you@gmail.com, you@icloud.com, you@outlook.com
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 sudo systemctl restart aliaszero
 ```
 
@@ -454,7 +454,7 @@ aliaszero serve                    run the server (what systemd starts)
 aliaszero version                  print the version
 ```
 
-Run them as the service user, `sudo -u aliaszero aliaszero threads`, so files stay owned by it. There's no web dashboard on purpose, because it would be one more login on the internet, next to every customer's mail. Over the network it answers only the Worker's signed post, plus a health check on localhost.
+Run them with `sudo`, for example `sudo aliaszero threads`. They read the database key as root and open the database as its owner, so files stay owned by the service user. There's no web dashboard on purpose, because it would be one more login on the internet, next to every customer's mail. Over the network it answers only the Worker's signed post, plus a health check on localhost.
 
 ## What it keeps
 
@@ -465,7 +465,7 @@ One SQLite file, `/var/lib/aliaszero/aliaszero.db`, and its key next to it:
 - **Limits and replay checks**: blind indexes only, never an address.
 - **Customer PGP keys**, when WKD is on.
 
-No message bodies or subjects are stored, except a start mail held for your confirmation: it is kept sealed until it is sent or its 24 hour hold ends, and deleted then (at the next daily clean-up for an expired hold). Quiet conversations are deleted once a day after `ALIASZERO_KEEP_DAYS`. Back up the key: without it the database can't be read.
+No message bodies or subjects are stored, except a start mail held for your confirmation: it is kept sealed until it is sent or its 24 hour hold ends, and deleted then (at the next daily clean-up for an expired hold). Quiet conversations are deleted once a day after `ALIASZERO_KEEP_DAYS`. Without the database key the database can't be read. Set a recovery key, so the service keeps a sealed copy of the key and signed, sealed backups. [docs/RECOVERY.md](docs/RECOVERY.md) has the steps.
 
 ## If something looks wrong
 

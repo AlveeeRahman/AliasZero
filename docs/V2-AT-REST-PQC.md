@@ -29,7 +29,7 @@ Facts were read on the sources listed at the end on 2026-12-10, or checked in th
 | Support addresses, thread status and timestamps | Plain text. The support addresses are public |
 | A queue of mail | There is none. Each forward and reply is handled in memory during its HTTP request. When the server can't take a message, the Worker answers with a temporary SMTP error by default, and the sending server keeps the mail and tries again |
 | Logs | Plain text in the system journal, not encrypted. Customer and owner addresses are masked (first letter and domain), tokens show at most four characters, and support addresses appear in full |
-| Backups | AliasZero makes none itself. A copy of the database keeps the sealed columns sealed. The master key file defaults to `aliaszero.key` in the same folder as the database, so a backup of that whole folder holds the key too, and everything in it can be opened |
+| Backups | Before version 2, AliasZero made none itself, and the key file `aliaszero.key` sat in the same folder as the database, so a backup of that folder held the key too. Version 2 keeps the key in an encrypted system credential away from the database, and makes its own backups, sealed to an offline recovery key with ML-KEM-1024 + P-384 and signed with ML-DSA-87. See [RECOVERY.md](RECOVERY.md) |
 
 The database uses `secure_delete`, so deleted rows are overwritten.
 

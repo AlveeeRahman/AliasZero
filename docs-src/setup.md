@@ -85,20 +85,21 @@ To build one exact commit, run the installer with `ALIASZERO_COMMIT=<full 40-cha
 
 The installer never changes Cloudflare, your DNS or your web server.
 
-### Back up the database key
+### Keep a recovery key
 
-The database key is made on the first start, next to the database, as `/var/lib/aliaszero/aliaszero.key`. Without it the stored conversations can't be read. Copy it somewhere safe now:
+The installer keeps the database key away from the database, in the encrypted system credential `/etc/aliaszero/data-key.cred` (or `/etc/aliaszero/data.key` without `systemd-creds`). Without it the stored conversations can't be read. On your own computer, make a recovery key and give the installer its public half:
 
 ```bash
-sudo cp /var/lib/aliaszero/aliaszero.key /path/to/your/backup/
+aliaszero key recovery-new --out recovery.key
+sudo ./deploy/install.sh --recovery-key recovery.key.pub
 ```
 
-You can set `ALIASZERO_DATA_KEY` yourself instead. See [Configuration](configuration.md).
+The service then keeps a sealed copy of the key and makes signed, sealed backups. Keep `recovery.key` off the server. [Keys, backups and recovery](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md) has every step.
 
 ### Check the server
 
 ```bash
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 curl -s http://127.0.0.1:8090/healthz
 ```
 
@@ -218,7 +219,7 @@ Only the mailboxes in `ALIASZERO_OWNERS` can reply as support. Every other sende
 ```bash
 sudo nano /etc/aliaszero/env
 # ALIASZERO_OWNERS=you@example.net, you@example.org, me@example.net
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 sudo systemctl restart aliaszero
 ```
 

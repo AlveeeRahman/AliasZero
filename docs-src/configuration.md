@@ -7,7 +7,7 @@ The file is plain `KEY=value` lines, one per line, read the way systemd reads it
 After a change, check and restart:
 
 ```bash
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 sudo systemctl restart aliaszero
 ```
 
@@ -33,8 +33,12 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_FORWARD_TO` | the first owner | Where customer mail goes. One plain address, not on your own domain. |
 | `ALIASZERO_LISTEN` | `127.0.0.1:8090` | Where the server listens. Keep it on localhost behind your web server. |
 | `ALIASZERO_DB_PATH` | `aliaszero.db` | The SQLite file. The installer sets `/var/lib/aliaszero/aliaszero.db`, so the command line finds the same file. |
-| `ALIASZERO_DATA_KEY` | empty | The database key as 64 hex characters (`openssl rand -hex 32`). When empty, the key file below is used. |
-| `ALIASZERO_DATA_KEY_FILE` | `aliaszero.key` next to the database | Where the database key lives. It is made on first start. Back it up. |
+| `ALIASZERO_DATA_KEY` | empty | The database key, a 1.x key as 64 hex characters or a version 2 key ring. Any process that can read the service's environment can read it, so prefer the encrypted credential. |
+| `ALIASZERO_DATA_KEY_FILE` | empty | A key file of your choice. When empty, the key comes from the encrypted credential `/etc/aliaszero/data-key.cred`, then `/etc/aliaszero/data.key`, then `aliaszero.key` next to the database (1.x). |
+| `ALIASZERO_RECOVERY_PUBLIC_KEY` | empty | Your offline recovery key's public half. Turns on backups and the recovery copy of the key. |
+| `ALIASZERO_BACKUP_DIR` | `backups` next to the database | Where backups go. |
+| `ALIASZERO_BACKUP_EVERY` | `24h` | How often to back up. `0` turns timed backups off. At least `1m`. |
+| `ALIASZERO_BACKUP_KEEP` | `7` | How many backups to keep. At least `1`. |
 | `ALIASZERO_KEEP_DAYS` | `180` | How many days a quiet conversation is kept. At least `1`. |
 | `ALIASZERO_REPLY_PREFIX` | `reply+` | The start of every reply address. No `@` or space. It must match the Worker's `REPLY_PREFIX`. |
 

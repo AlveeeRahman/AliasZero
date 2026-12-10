@@ -26,7 +26,9 @@ type Systemd struct{}
 
 // Encrypt runs: systemd-creds encrypt --name=NAME --with-key=auto - OUT.
 // "auto" seals to the TPM2 chip and the host key when the machine has a TPM2,
-// and to the host key alone when it has none.
+// and to the host key alone when it has none or runs in a container
+// (systemd-creds(1), systemd 255). The host key is
+// /var/lib/systemd/credential.secret, readable by root only.
 func (Systemd) Encrypt(name string, plain []byte, out string) error {
 	cmd := exec.Command("systemd-creds", "encrypt", "--name="+name, "--with-key=auto", "-", out)
 	cmd.Stdin = bytes.NewReader(plain)
