@@ -203,7 +203,7 @@ So `mail.example.com` aligns with `example.com`, and `com` aligns with nothing. 
 
 Three more rules stop a signed reply from being used twice or in the wrong place:
 
-- **Right conversation.** $\texttt{date}, \texttt{message-id}, \texttt{to} \in h(v)$, and this conversation's reply address must be in a header the signature covers: the To, or a Cc when $\texttt{cc} \in h(v)$. A reply must also hold exactly one From and no repeated Sender, Reply-To, To, Cc, Bcc, Date, Message-ID, In-Reply-To, References or Subject, so each of To and Cc appears once and a name in $h(v)$ covers that one copy. Gmail and Proton sign To and Cc. iCloud signs To but not Cc, so an iCloud reply with a Cc goes out as long as the reply address is in To. Outlook.com and Microsoft 365 sign Date and Message-ID but never To (Outlook.com signs `From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-SenderADCheck`). Their replies are accepted by default when Microsoft made the signature: $d$ is `outlook`, `hotmail`, `live` or `msn` at `.com` or a country domain, $d$ ends in `.onmicrosoft.com`, or the selector record `s._domainkey.d` is a CNAME into `.onmicrosoft.com` or `.dkim.mail.microsoft`, which is how Microsoft 365 signs for a custom domain. For those replies only the reply address must be in To or Cc. `ALIASZERO_ALLOW_OUTLOOK=0` turns this off. `ALIASZERO_ALLOW_UNSIGNED_TO=1` extends the same rule to every other provider that doesn't sign To. Either way, anyone holding a recent signed mail of yours from such a provider can send it to one of your reply or start addresses while its Date is inside the 7 day window. A missing `t=` tag is fine; when there is one, it must be no older than 7 days too.
+- **Right conversation.** $\texttt{date}, \texttt{message-id}, \texttt{to} \in h(v)$, and this conversation's reply address must be in a header the signature covers: the To, or a Cc when $\texttt{cc} \in h(v)$. A reply must also hold exactly one From and no repeated Sender, Reply-To, To, Cc, Bcc, Date, Message-ID, In-Reply-To, References or Subject, so each of To and Cc appears once and a name in $h(v)$ covers that one copy. Gmail and Proton sign To and Cc. iCloud signs To but not Cc, so an iCloud reply with a Cc goes out as long as the reply address is in To. Outlook.com and Microsoft 365 sign Date and Message-ID but never To (Outlook.com signs `From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-SenderADCheck`). Their replies are accepted by default when Microsoft made the signature: $d$ is `outlook`, `hotmail`, `live` or `msn` at `.com` or a country domain, $d$ ends in `.onmicrosoft.com`, or the selector record `s._domainkey.d` is a CNAME into `.onmicrosoft.com` or `.dkim.mail.microsoft`, which is how Microsoft 365 signs for a custom domain. For those replies only the reply address must be in To or Cc. `ALIASZERO_ALLOW_OUTLOOK=0` turns this off. `ALIASZERO_ALLOW_UNSIGNED_TO=1` extends the same rule to every other provider that doesn't sign To. Either way, anyone holding a recent signed mail of yours from such a provider and one of your secret reply addresses can send the mail there while its Date is inside the 7 day window. Start addresses are not secret, so a start mail from such a provider is held until you answer a note about it (see [Outlook and start addresses](#outlook-and-start-addresses)). A missing `t=` tag is fine; when there is one, it must be no older than 7 days too.
 - **Recent.** $-24\ \text{h} \le t_{\text{now}} - t_{\text{Date}} \le 7\ \text{d}$, read from the reply's Date header.
 - **Once only.** The dedupe key is $k = \text{Message-ID}$, or $k = \texttt{sha256:} \Vert \text{hex}\big(\text{SHA-256}(\text{raw message})\big)$ when the reply has none. A reply whose $k$ is already stored for this conversation is not sent again, and one stored under another conversation is refused.
 
@@ -267,7 +267,8 @@ AliasZero makes three promises. Nobody else can send as support, your private ad
 
 - A reply goes out only when its From is one of your owner mailboxes and it carries a valid DKIM signature from that mailbox's own domain.
 - It must have exactly one From and no repeated signed headers, so a second From can't ride on someone else's signature.
-- Your provider's DKIM signature must cover Date, Message-ID and To, and the reply or start address must be in the signed To, or in a Cc the signature covers. A signed copy can't be moved to another conversation or start address by adding an unsigned To or Cc. Outlook.com and Microsoft 365 don't sign To, so their replies are accepted on the reply address in To or Cc alone, and only when Microsoft signed them. That gives up this protection for Outlook mail (see the reply rules above). `ALIASZERO_ALLOW_OUTLOOK=0` refuses them.
+- Your provider's DKIM signature must cover Date, Message-ID and To, and the reply or start address must be in the signed To, or in a Cc the signature covers. A signed copy can't be moved to another conversation or start address by adding an unsigned To or Cc. Outlook.com and Microsoft 365 don't sign To, so their replies are accepted on the reply address in To or Cc alone, and only when Microsoft signed them. That gives up this protection for Outlook replies (see the reply rules above). `ALIASZERO_ALLOW_OUTLOOK=0` refuses them. Their mail to a start address waits for your confirmation instead.
+- Each owner mail goes out once. Its Message-ID is recorded right before the send, so copies that arrive at the same moment can't both pass, and the record is kept 30 days, longer than the 7 day window, even when `ALIASZERO_KEEP_DAYS` is shorter.
 - A reply older than 7 days or dated more than a day ahead is refused, and a reply already sent is never sent twice.
 - Only the `Authentication-Results` header that Cloudflare adds (`mx.cloudflare.net`) is read. Any copy the sender wrote in is ignored.
 
@@ -395,6 +396,10 @@ sudo systemctl restart aliaszero
 
 - Customer mail still goes to the first address on the list, or to `ALIASZERO_FORWARD_TO` if you set it. To answer from another app, reply to the forward's `reply+` address from that app. The reply address must be in To or Cc.
 - Outlook.com, Hotmail, Live, MSN and Microsoft 365 work with no extra setting. `ALIASZERO_ALLOW_OUTLOOK` is on by default (the Right conversation rule in [Proving a reply is yours](#3-proving-a-reply-is-yours) says what that accepts).
+
+#### Outlook and start addresses
+
+A mail from Outlook or Microsoft 365 to a start address is held, because Microsoft's signature doesn't cover To and anyone can type a start address. You get a note from the support name with "confirmation" after it, asking "Confirm: send your mail to jane@customer.example?". Reply to it within 24 hours and your mail goes out as written. Your reply's own text is not sent. If you didn't just write to that person, ignore the note. One mail starts one conversation, so write a separate mail for each person. Replies to `reply+` addresses are not held.
 - Add only your own mailboxes. Never add a customer's address, and never one on your support domain, which would loop.
 
 ### Settings
@@ -415,6 +420,8 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` | Per-customer and daily limits. Default `20` and `500`, `0` is off. |
 | `ALIASZERO_SENDER_NOTICE` | Show the sender's real address on forwards. Default `on`. |
 | `ALIASZERO_ALLOW_OUTLOOK` | `1` accepts replies Microsoft signed (Outlook.com, Hotmail, Live, MSN, Microsoft 365), which don't sign the To header. The replay risk is in SECURITY.md. Default `1`. Set `0` to refuse them. |
+| `ALIASZERO_OUTLOOK_START` | What happens to your mail to a start address when its signature doesn't cover To (Outlook, Microsoft 365, or `ALIASZERO_ALLOW_UNSIGNED_TO=1`). `confirm` holds it until you answer a note. `refuse` refuses it. Default `confirm`. |
+| `ALIASZERO_CONFIRM_DAILY_LIMIT` | Most confirmation notes sent in 24 hours. Default `20`. `0` turns the cap off. |
 | `ALIASZERO_ALLOW_UNSIGNED_TO` | `1` accepts replies from any other provider that doesn't sign the To header, with the same replay risk. Default `0`. |
 | `ALIASZERO_PGP`, `_PGP_OWNER_KEY`, `_PGP_WKD` | Optional PGP. Off by default. |
 
@@ -457,7 +464,7 @@ One SQLite file, `/var/lib/aliaszero/aliaszero.db`, and its key next to it:
 - **Limits and replay checks**: blind indexes only, never an address.
 - **Customer PGP keys**, when WKD is on.
 
-No message bodies or subjects are stored. Quiet conversations are deleted once a day after `ALIASZERO_KEEP_DAYS`. Back up the key: without it the database can't be read.
+No message bodies or subjects are stored, except a start mail held for your confirmation: it is kept sealed until it is sent or its 24 hour hold ends, and deleted then (at the next daily clean-up for an expired hold). Quiet conversations are deleted once a day after `ALIASZERO_KEEP_DAYS`. Back up the key: without it the database can't be read.
 
 ## If something looks wrong
 
