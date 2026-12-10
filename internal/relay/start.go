@@ -62,7 +62,7 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	}
 	// The sender is checked first, so only the owner learns whether a
 	// start address names the owner's own mailbox.
-	toSigned, err := r.checkOwnerMail(msg, raw, rcpt, "start")
+	toSigned, err := r.checkOwnerMail(msg, raw, rcpt, "start", r.allOwners())
 	if errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
@@ -71,8 +71,13 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	if r.isOurs(customer) || r.isOwner(customer) {
 		return "", Rejected{"a start address can't name the support domain or your own mailbox"}
 	}
-	if len(r.cfg.Aliases) == 0 {
-		return "", Rejected{"no support address is set up"}
+	// A start goes out as the support address the writing mailbox
+	// answers for, never as another one.
+	from, _ := mail.ParseAddress(msg.Header.Get("From")) // checked by checkOwnerMail
+	owner := strings.ToLower(from.Address)
+	alias := r.aliasFor(owner)
+	if alias == nil {
+		return "", Rejected{"no support address is set up for your mailbox"}
 	}
 	ownerID := firstID(msg.Header.Get("Message-Id"))
 	dedupe := ownerID
@@ -90,20 +95,18 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 		return Replied, nil
 	}
 	if !toSigned {
-		from, _ := mail.ParseAddress(msg.Header.Get("From")) // checked by checkOwnerMail
-		return r.holdStart(ctx, rcpt, customer, strings.ToLower(from.Address), ownerID, msg, raw)
+		return r.holdStart(ctx, alias, rcpt, customer, owner, ownerID, msg, raw)
 	}
-	return r.sendStart(ctx, rcpt, customer, dedupe, msg)
+	return r.sendStart(ctx, alias, rcpt, customer, dedupe, msg)
 }
 
-// sendStart sends an owner's start mail to customer. dedupe is the mail's
-// Message-ID, or the hash of the whole mail when it has none.
-func (r *Relay) sendStart(ctx context.Context, rcpt, customer, dedupe string, msg *Message) (Result, error) {
+// sendStart sends an owner's start mail to customer from alias. dedupe is
+// the mail's Message-ID, or the hash of the whole mail when it has none.
+func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, rcpt, customer, dedupe string, msg *Message) (Result, error) {
 	perCustomer := dedupe + " " + customer
 	if err := r.underDailyLimit(ctx, eventOwnerSent); err != nil {
 		return "", err
 	}
-	alias := r.cfg.Aliases[0]
 
 	token, err := r.store.LatestThread(ctx, alias.String(), customer)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -244,7 +247,7 @@ func (r *Relay) ownerMadeID(id string) bool {
 		return false
 	}
 	dom := strings.ToLower(strings.Trim(id[at+1:], "<>"))
-	for _, o := range append(append([]string(nil), r.cfg.Owners...), r.cfg.ForwardTo) {
+	for _, o := range r.privateAddresses() {
 		if _, od, ok := strings.Cut(o, "@"); ok && od != "" && (dom == od || strings.HasSuffix(dom, "."+od)) {
 			return true
 		}

@@ -71,13 +71,16 @@ const (
 
 // Config is how one relay is set up.
 type Config struct {
-	Domain      string          // domain of the support addresses and reply addresses
-	Aliases     []*mail.Address // support addresses, for example "Example Support <support@example.com>"
-	Owners      []string        // owner mailboxes allowed to reply, lower case
-	OwnerNames  []string        // extra names of the owner to rewrite in quote lines
-	ForwardTo   string          // where customer mail goes, normally Owners[0]
-	ReplyPrefix string          // local part prefix of reply addresses, for example "reply+"
-	RequireDKIM bool            // check the owner's DKIM signature (keep on outside tests)
+	Domain     string          // domain of the support addresses and reply addresses
+	Aliases    []*mail.Address // support addresses, for example "Example Support <support@example.com>"
+	Owners     []string        // owner mailboxes allowed to reply, lower case
+	OwnerNames []string        // extra names of the owner to rewrite in quote lines
+	ForwardTo  string          // where customer mail goes, normally Owners[0]
+	// Inboxes give single support addresses a mailbox of their own. An
+	// address without one uses ForwardTo and Owners. See Inbox.
+	Inboxes     []Inbox
+	ReplyPrefix string // local part prefix of reply addresses, for example "reply+"
+	RequireDKIM bool   // check the owner's DKIM signature (keep on outside tests)
 	// AllowUnsignedTo accepts an owner reply whose DKIM signature doesn't
 	// cover To, as Outlook.com and Microsoft 365 sign. Anyone holding a
 	// recent signed mail of the owner's can then send it to a reply or
@@ -392,8 +395,12 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		return "", err
 	}
 	if token != "" {
-		if t, err := r.store.Thread(ctx, token); err != nil || !strings.EqualFold(t.CustomerAddr, customer.Address) || t.Status != store.StatusOpen {
-			token = "" // someone else's thread, or a closed one: start fresh
+		// A conversation of an address with other mailboxes is not
+		// continued, so mail to one address never reaches the mailboxes of
+		// another.
+		if t, err := r.store.Thread(ctx, token); err != nil || !strings.EqualFold(t.CustomerAddr, customer.Address) || t.Status != store.StatusOpen ||
+			r.groupFor(aliasAddress(t.Alias)).key != r.groupFor(alias.Address).key {
+			token = "" // someone else's thread, another inbox's, or a closed one: start fresh
 		}
 	}
 	// An answer whose ids are all unknown, for example because the SMTP
@@ -423,9 +430,10 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// all answer the relay, never the customer directly. The display name
 	// says the answer goes through the support address.
 	shown := r.senderName(from, customer, msg) + " via " + aliasName(alias)
+	inbox := r.groupFor(alias.Address).forwardTo
 	out := Outgoing{
 		From:       &mail.Address{Name: shown, Address: r.replyAddress(token)},
-		To:         &mail.Address{Address: r.cfg.ForwardTo},
+		To:         &mail.Address{Address: inbox},
 		ReplyTo:    &mail.Address{Name: shown, Address: r.replyAddress(token)},
 		Subject:    msg.Header.Get("Subject"),
 		Date:       date,
@@ -449,7 +457,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		src = &Message{Header: h, Body: b}
 	}
-	if err := r.send.Send(ctx, alias.Address, r.cfg.ForwardTo, out.Build(src)); err != nil {
+	if err := r.send.Send(ctx, alias.Address, inbox, out.Build(src)); err != nil {
 		return "", sendFailed("forward", err, false)
 	}
 	r.sent(ctx, eventSent)
@@ -612,7 +620,14 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if err != nil {
 		return "", err
 	}
-	if _, err := r.checkOwnerMail(msg, raw, r.replyAddress(token), redact.Token(token)); errors.Is(err, errAutomatic) {
+	alias, err := mail.ParseAddress(t.Alias)
+	if err != nil {
+		return "", fmt.Errorf("stored alias: %w", err)
+	}
+	// Only the mailboxes of the conversation's own support address may
+	// answer it, so one address's mailbox can never write as another.
+	owners := r.groupFor(alias.Address).owners
+	if _, err := r.checkOwnerMail(msg, raw, r.replyAddress(token), redact.Token(token), owners); errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
 		return "", err
@@ -640,10 +655,6 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	}
 	if err := r.underDailyLimit(ctx, eventOwnerSent); err != nil {
 		return "", err
-	}
-	alias, err := mail.ParseAddress(t.Alias)
-	if err != nil {
-		return "", fmt.Errorf("stored alias: %w", err)
 	}
 
 	// Map every id the owner's mail app put in the header to the id the
@@ -743,8 +754,9 @@ var errAutomatic = errors.New("automatic reply")
 // is fresh. logID names the conversation in the log. toSigned reports
 // whether rcpt is in a To or Cc header the signature covers. It is false for
 // mail let through by the Outlook exception or ALIASZERO_ALLOW_UNSIGNED_TO,
-// and true when DKIM checks are off.
-func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) (toSigned bool, err error) {
+// and true when DKIM checks are off. owners are the mailboxes allowed to
+// write to rcpt.
+func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, owners []string) (toSigned bool, err error) {
 	toSigned = true
 	// DKIM verifies every header line and the bottom copy of each signed
 	// header, while these checks read what the header reader returned and
@@ -772,7 +784,7 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string) (to
 	}
 	// A stranger and a failed signature get the same answer, so the answer
 	// does not tell whether a guessed address is the owner's.
-	if !r.isOwner(from.Address) {
+	if !(group{owners: owners}).has(from.Address) {
 		r.log.Warn("reply from a stranger refused", "thread", logID)
 		return false, Rejected{notOwner}
 	}
@@ -879,10 +891,7 @@ func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr string) 
 	if r.cfg.LeakPolicy == LeakOff {
 		return msg.Header, msg.Body, nil
 	}
-	owners := append([]string{}, r.cfg.Owners...)
-	if r.cfg.ForwardTo != "" {
-		owners = append(owners, r.cfg.ForwardTo)
-	}
+	owners := r.privateAddresses()
 	s := newScrubber(append([]string{replyAddr}, owners...), alias.Address)
 	if s == nil {
 		return msg.Header, msg.Body, nil
@@ -930,14 +939,9 @@ func ownerNames(msg *Message) []string {
 	return names
 }
 
+// isOwner reports whether addr may answer as any support address.
 func (r *Relay) isOwner(addr string) bool {
-	addr = strings.ToLower(addr)
-	for _, o := range r.cfg.Owners {
-		if addr == o {
-			return true
-		}
-	}
-	return false
+	return group{owners: r.allOwners()}.has(addr)
 }
 
 func firstID(v string) string {

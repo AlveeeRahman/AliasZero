@@ -15,14 +15,17 @@ import (
 
 // Config is everything aliaszero needs.
 type Config struct {
-	Listen      string
-	DBPath      string
-	Secret      string
-	Domain      string
-	Aliases     []*mail.Address
-	Owners      []string
-	OwnerNames  []string
-	ForwardTo   string
+	Listen     string
+	DBPath     string
+	Secret     string
+	Domain     string
+	Aliases    []*mail.Address
+	Owners     []string
+	OwnerNames []string
+	ForwardTo  string
+	// Inboxes give single support addresses a mailbox of their own, from
+	// ALIASZERO_ALIAS_INBOXES. Addresses not listed use ForwardTo and Owners.
+	Inboxes     []Inbox
 	ReplyPrefix string
 	RequireDKIM bool
 	// AllowUnsignedTo accepts owner replies whose DKIM signature does not
@@ -67,6 +70,13 @@ type Config struct {
 	PGPWKD bool
 
 	SMTPHost, SMTPPort, SMTPUsername, SMTPPassword string
+}
+
+// Inbox is one ALIASZERO_ALIAS_INBOXES entry: customer mail to Alias goes to
+// Owners[0], and only Owners may answer as Alias.
+type Inbox struct {
+	Alias  string
+	Owners []string
 }
 
 // Load reads the environment. getenv is os.Getenv outside tests.
@@ -140,7 +150,8 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		c.Owners = append(c.Owners, v)
 	}
-	if len(c.Owners) == 0 {
+	c.Inboxes, errs = loadInboxes(get("ALIASZERO_ALIAS_INBOXES", ""), c, errs)
+	if len(c.Owners) == 0 && len(c.Inboxes) < len(c.Aliases) {
 		errs = append(errs, errors.New("ALIASZERO_OWNERS must list the personal mailboxes allowed to reply"))
 	}
 	c.ForwardTo = strings.ToLower(get("ALIASZERO_FORWARD_TO", ""))
@@ -241,4 +252,88 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	c.Keep = time.Duration(days) * 24 * time.Hour
 	return c, errors.Join(errs...)
+}
+
+// loadInboxes reads ALIASZERO_ALIAS_INBOXES, a list of entries separated by
+// ";". Each is a support address from ALIASZERO_ALIASES, "=", and one or more
+// mailboxes separated by ",": founder@example.com=you@mail.example. The
+// first mailbox gets that address's customer mail, and only the listed
+// mailboxes may answer as it. A mailbox may belong to one group only: the
+// mailboxes of ALIASZERO_OWNERS, or one list here (addresses with the same
+// list share it), so it can never write as another group's address.
+func loadInboxes(v string, c Config, errs []error) ([]Inbox, []error) {
+	var out []Inbox
+	known := map[string]bool{}
+	for _, a := range c.Aliases {
+		known[strings.ToLower(a.Address)] = true
+	}
+	listed := map[string]bool{}
+	for _, entry := range strings.Split(v, ";") {
+		if entry = strings.TrimSpace(entry); entry == "" {
+			continue
+		}
+		left, right, ok := strings.Cut(entry, "=")
+		alias := strings.ToLower(strings.TrimSpace(left))
+		if !ok || alias == "" || strings.TrimSpace(right) == "" {
+			errs = append(errs, fmt.Errorf("ALIASZERO_ALIAS_INBOXES entry %q must be a support address, =, and a mailbox, for example founder@example.com=you@mail.example", entry))
+			continue
+		}
+		if !known[alias] {
+			errs = append(errs, fmt.Errorf("ALIASZERO_ALIAS_INBOXES entry %q names %s, which is not in ALIASZERO_ALIASES", entry, alias))
+			continue
+		}
+		if listed[alias] {
+			errs = append(errs, fmt.Errorf("ALIASZERO_ALIAS_INBOXES lists %s more than once", alias))
+			continue
+		}
+		listed[alias] = true
+		in := Inbox{Alias: alias}
+		for _, o := range strings.Split(right, ",") {
+			if o = strings.ToLower(strings.TrimSpace(o)); o == "" {
+				continue
+			}
+			a, err := mail.ParseAddress(o)
+			switch {
+			case err != nil || a.Name != "" || strings.ToLower(a.Address) != o:
+				errs = append(errs, fmt.Errorf("ALIASZERO_ALIAS_INBOXES entry for %s: %q must be one plain address such as you@mail.example", alias, o))
+				continue
+			case c.Domain != "" && strings.HasSuffix(o, "@"+c.Domain):
+				errs = append(errs, fmt.Errorf("ALIASZERO_ALIAS_INBOXES entry for %s: %q is on the relay's own domain, which would loop", alias, o))
+				continue
+			}
+			if !contains(in.Owners, o) {
+				in.Owners = append(in.Owners, o)
+			}
+		}
+		if len(in.Owners) == 0 {
+			errs = append(errs, fmt.Errorf("ALIASZERO_ALIAS_INBOXES entry for %s names no mailbox", alias))
+			continue
+		}
+		out = append(out, in)
+	}
+	// Each mailbox answers for one group only.
+	group := map[string]string{}
+	for _, o := range c.Owners {
+		group[o] = "ALIASZERO_OWNERS"
+	}
+	for _, in := range out {
+		name := "the ALIASZERO_ALIAS_INBOXES list " + strings.Join(in.Owners, ",")
+		for _, o := range in.Owners {
+			if g, ok := group[o]; ok && g != name {
+				errs = append(errs, fmt.Errorf("%s is in %s and in the ALIASZERO_ALIAS_INBOXES entry for %s (a mailbox can answer for one group of addresses only, so list it in one place)", o, g, in.Alias))
+				continue
+			}
+			group[o] = name
+		}
+	}
+	return out, errs
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }

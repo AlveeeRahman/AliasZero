@@ -193,7 +193,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		say("FAIL", "settings: %v", err)
 		return
 	}
-	say("ok", "settings load, %d support address(es), %d owner mailbox(es)", len(cfg.Aliases), len(cfg.Owners))
+	say("ok", "settings load, %d support address(es), %d owner mailbox(es), %d address(es) with an inbox of their own", len(cfg.Aliases), len(cfg.Owners), len(cfg.Inboxes))
 	if !cfg.RequireDKIM {
 		say("WARN", "ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
 	}

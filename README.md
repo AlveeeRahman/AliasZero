@@ -398,6 +398,22 @@ sudo systemctl restart aliaszero
 - Customer mail still goes to the first address on the list, or to `ALIASZERO_FORWARD_TO` if you set it. To answer from another app, reply to the forward's `reply+` address from that app. The reply address must be in To or Cc.
 - Outlook.com, Hotmail, Live, MSN and Microsoft 365 work with no extra setting. `ALIASZERO_ALLOW_OUTLOOK` is on by default (the Right conversation rule in [Proving a reply is yours](#3-proving-a-reply-is-yours) says what that accepts).
 
+#### A separate inbox for one address
+
+Every support address shares one inbox by default. To give one address a mailbox of its own, list it in `ALIASZERO_ALIAS_INBOXES` as the address, `=`, and the mailbox:
+
+```
+ALIASZERO_ALIASES=Example Support <support@example.com>; Founder <founder@example.com>
+ALIASZERO_OWNERS=you@proton.me
+ALIASZERO_ALIAS_INBOXES=founder@example.com=you@mail.example
+```
+
+- Mail to `founder@` goes to the first mailbox listed for it. Mail to `support@` still goes to `ALIASZERO_FORWARD_TO`, or the first owner.
+- Only the mailboxes listed for `founder@` can answer its conversations or start one as `founder@`. Only `ALIASZERO_OWNERS` can answer `support@`. A reply from the other inbox bounces with the usual "only accepts replies from the mailbox owner".
+- A start address mail goes out as the address your mailbox answers for.
+- A mailbox can be in one place only: `ALIASZERO_OWNERS`, or one list in `ALIASZERO_ALIAS_INBOXES`. The server refuses to start otherwise. Two addresses with the same list share it.
+- Outlook mailboxes follow the same Outlook rules here as anywhere else.
+
 #### Outlook and start addresses
 
 A mail from Outlook or Microsoft 365 to a start address is held, because Microsoft's signature doesn't cover To and anyone can type a start address. You get a note from the support name with "confirmation" after it, asking "Confirm: send your mail to jane@customer.example?". Reply to it within 24 hours and your mail goes out as written. Your reply's own text is not sent. If you didn't just write to that person, ignore the note. One mail starts one conversation, so write a separate mail for each person. Replies to `reply+` addresses are not held.
@@ -414,6 +430,7 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_ALIASES` | Support addresses, separated by `;`, each with a display name. |
 | `ALIASZERO_OWNERS` | Mailboxes allowed to reply, separated by `,`. |
 | `ALIASZERO_FORWARD_TO` | Where customer mail goes. Default: the first owner. |
+| `ALIASZERO_ALIAS_INBOXES` | Optional. Gives single support addresses an inbox of their own, as `address=mailbox`, separated by `;`. Those mailboxes alone answer as that address. See [A separate inbox for one address](#a-separate-inbox-for-one-address). |
 | `ALIASZERO_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD` | The outgoing SMTP provider. TLS is required. |
 | `ALIASZERO_KEEP_DAYS` | How long a quiet conversation is kept. Default `180`. |
 | `ALIASZERO_LEAK_POLICY` | Your address in reply text: `rewrite` (default), `block` or `off`. |

@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -86,9 +87,15 @@ func main() {
 			os.Exit(1)
 		}
 		for _, a := range cfg.Aliases {
-			fmt.Printf("alias %s: customer mail is forwarded to %s, replies come back to %s<token>@%s\n", a, cfg.ForwardTo, cfg.ReplyPrefix, cfg.Domain)
+			to, owners := cfg.ForwardTo, cfg.Owners
+			for _, in := range cfg.Inboxes {
+				if strings.EqualFold(in.Alias, a.Address) {
+					to, owners = in.Owners[0], in.Owners
+				}
+			}
+			fmt.Printf("alias %s: customer mail is forwarded to %s, replies come back to %s<token>@%s, answered by %v\n", a, to, cfg.ReplyPrefix, cfg.Domain, owners)
 		}
-		fmt.Printf("owners allowed to reply: %v (DKIM check %v)\n", cfg.Owners, cfg.RequireDKIM)
+		fmt.Printf("DKIM check of owner replies: %v\n", cfg.RequireDKIM)
 		fmt.Printf("outgoing SMTP: %s:%s, conversations kept %v after the last message\n", cfg.SMTPHost, cfg.SMTPPort, cfg.Keep)
 		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d forwards and %d replies per day (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit, cfg.DailySendLimit)
 		if cfg.DataKey != "" {
@@ -211,6 +218,7 @@ func serve(log *slog.Logger) error {
 	}
 	rl := relay.New(relay.Config{
 		Domain: cfg.Domain, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
+		Inboxes:     relayInboxes(cfg.Inboxes),
 		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
 		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
@@ -257,4 +265,12 @@ func serve(log *slog.Logger) error {
 	shut, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return srv.Shutdown(shut)
+}
+
+func relayInboxes(in []config.Inbox) []relay.Inbox {
+	out := make([]relay.Inbox, 0, len(in))
+	for _, i := range in {
+		out = append(out, relay.Inbox{Alias: i.Alias, Owners: i.Owners})
+	}
+	return out
 }
