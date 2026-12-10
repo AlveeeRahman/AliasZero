@@ -269,6 +269,16 @@ func keyMigrate(cfg config.Config, o keystore.Options, from string, removeOld, r
 	dest := o.DefaultFile
 	if from == "" && (src.Kind == keystore.KindCredential || (src.Kind == keystore.KindFile && src.Path == o.DefaultFile)) {
 		say(out, "the database key is already away from the database (%s %s)", src.Kind, src.Path)
+		// Going back to 1.x removes the drop-in. Without it the service can't
+		// open the credential, so a second upgrade puts it back.
+		if src.Kind == keystore.KindCredential && src.Path == o.CredFile {
+			if _, err := os.Stat(places.DropIn); errors.Is(err, os.ErrNotExist) {
+				if err := keystore.WriteDropIn(o.Creds, places.DropIn, o.CredFile); err != nil {
+					return err
+				}
+				say(out, "wrote the unit drop-in again, %s. Restart the service to use it: sudo systemctl restart aliaszero", places.DropIn)
+			}
+		}
 		return removeLegacy(o, src.Ring, removeOld, out)
 	}
 

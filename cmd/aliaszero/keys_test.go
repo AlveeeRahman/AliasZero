@@ -468,3 +468,35 @@ func TestMigrateNeverReplacesAKeyItCannotRead(t *testing.T) {
 		t.Fatal("the unreadable credential was replaced")
 	}
 }
+
+// Going back to 1.x removes the drop-in but leaves the credential. Upgrading
+// again must put the drop-in back, or the service can't open the key.
+func TestMigrateAgainAfterGoingBackRewritesDropIn(t *testing.T) {
+	withCreds(t)
+	dir := t.TempDir()
+	makeDB(t, dir, jane)
+	env := writeEnv(t, dir)
+	seal.LoadOrCreateKeyFile(filepath.Join(dir, "aliaszero.key"))
+	if err := key(t, io.Discard, "migrate", "--env", env); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(places.DropIn); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := key(t, &out, "migrate", "--env", env); err != nil {
+		t.Fatal(err)
+	}
+	d, err := os.ReadFile(places.DropIn)
+	if err != nil || !strings.Contains(string(d), "LoadCredentialEncrypted=aliaszero-data-key:"+places.CredFile) {
+		t.Fatalf("drop-in not written again (%v), migrate said: %s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "wrote the unit drop-in again") {
+		t.Fatalf("migrate said: %s", out.String())
+	}
+	// A third run with the drop-in in place changes nothing.
+	out.Reset()
+	if err := key(t, &out, "migrate", "--env", env); err != nil || strings.Contains(out.String(), "drop-in again") {
+		t.Fatalf("third run: %v %s", err, out.String())
+	}
+}
