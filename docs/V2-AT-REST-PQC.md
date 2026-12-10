@@ -1,6 +1,6 @@
 # Post-quantum encryption inside AliasZero: research note
 
-Short answer: AliasZero already encrypts what it stores with AES-256-GCM, and NIST expects AES-256 to stay safe against quantum computers. A lattice layer (ML-KEM) on stored mail would add nothing while the server has to read that mail back itself. The places where post-quantum cryptography helps are the network hops, where Go already uses the hybrid X25519MLKEM768 key exchange by default, and any future archive that the server writes but never reads, which could be encrypted to an offline ML-KEM key with Go's standard library. Nothing here is built yet.
+Short answer: AliasZero already encrypts the sensitive data it stores with AES-256-GCM, and NIST expects AES-256 to stay safe against quantum computers. Its logs are masked but not encrypted, and a backup that includes the key file can be opened. A lattice layer (ML-KEM) on stored mail would add nothing while the server has to read that mail back itself. The places where post-quantum cryptography helps are the network hops, where Go already uses the hybrid X25519MLKEM768 key exchange by default, and any future archive that the server writes but never reads, which could be encrypted to an offline ML-KEM key with Go's standard library. Nothing here is built yet.
 
 Facts were read on the sources listed at the end on 2026-12-10, or checked in the Go 1.26.0 toolchain on that day. Anything not confirmed there is marked "not checked".
 
@@ -17,18 +17,23 @@ Facts were read on the sources listed at the end on 2026-12-10, or checked in th
 
 ## What AliasZero already does at rest
 
-The `seal` package encrypts sensitive SQLite columns with AES-256-GCM. The key comes from one 32-byte master key through HKDF-SHA256, every value gets a random nonce, and each value is bound to its row and column. Sealed today:
+`internal/seal/seal.go` (`seal.New`, `Sealer.Seal`, `Sealer.Open`, `Sealer.Index`), added in commit `d04519c` and shipped in 1.0.0, encrypts sensitive SQLite columns with AES-256-GCM. The key comes from one 32-byte master key through HKDF-SHA256, every value gets a random nonce, and each value is bound to its row and column. `internal/store/store.go` calls it for every sensitive column.
 
-- reply tokens, customer names and customer addresses
-- outward Message-IDs
-- held Outlook starts, including the whole held mail (`raw`), wiped once sent or expired
-- customers' OpenPGP keys and the relay's own private key
+| Stored data | How it is kept |
+| --- | --- |
+| Reply tokens, customer names, customer addresses | Sealed with AES-256-GCM |
+| Outward Message-IDs | Sealed. Searched by an HMAC blind index |
+| Held Outlook starts: owner, customer, start address and the whole held mail | Sealed. The held mail is wiped once it is sent or expires |
+| Confirmation tokens for held starts | Not stored at all. Only an HMAC blind index of each token is kept, as the row's id |
+| Customers' OpenPGP keys and the relay's own private key | Sealed |
+| Support addresses, thread status and timestamps | Plain text. The support addresses are public |
+| A queue of mail | There is none. Each forward and reply is handled in memory during its HTTP request. When the server can't take a message, the Worker answers with a temporary SMTP error by default, and the sending server keeps the mail and tries again |
+| Logs | Plain text in the system journal, not encrypted. Customer and owner addresses are masked (first letter and domain), tokens show at most four characters, and support addresses appear in full |
+| Backups | AliasZero makes none itself. A copy of the database keeps the sealed columns sealed. The master key file defaults to `aliaszero.key` in the same folder as the database, so a backup of that whole folder holds the key too, and everything in it can be opened |
 
-Searchable columns hold HMAC blind indexes, never addresses. The database uses `secure_delete`, so deleted rows are overwritten.
+The database uses `secure_delete`, so deleted rows are overwritten.
 
-Forwards and replies are not stored. Each one passes through memory during its HTTP request and is gone after it is sent.
-
-This protects a copy of the database taken without the key file: a backup, a stray copy, a disk image without the key. It does not protect against someone who controls the running server, because the server has to decrypt to forward. That holds for any cipher, lattice-based or not.
+This protects a copy of the database taken without the key file. It does not protect a backup that includes the key file, or anyone who controls the running server, because the server has to decrypt to forward. That holds for any cipher, lattice-based or not.
 
 ## Where each option helps
 
@@ -62,7 +67,7 @@ Go 1.26 also adds `SecP256r1MLKEM768` to the default list, per the `crypto/tls` 
 
 1. Keep AES-256-GCM for stored data. Don't add ML-KEM to it.
 2. Make sure every hop offers X25519MLKEM768, and have `aliaszero doctor` report the key exchange each outgoing connection used, so an operator can see it instead of trusting it.
-3. Document how to keep the master key file off backups, and look at sealing it to the machine (for example with a TPM) as an option for operators.
+3. Move the default master key file out of the database folder, or at least document keeping it out of backups, and look at sealing it to the machine (for example with a TPM) as an option for operators.
 4. If AliasZero ever keeps an archive of mail, encrypt it with `crypto/hpke` and `MLKEM768X25519` to a public key whose private half the operator keeps offline.
 5. Post-quantum keys for encrypted mail itself (OpenPGP with ML-KEM) are a separate question for user-side encryption, and depend on mail apps supporting them. Not checked here.
 
