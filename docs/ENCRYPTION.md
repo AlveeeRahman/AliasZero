@@ -140,7 +140,7 @@ What the relay does with mail encrypted to its key:
 
 **Limits:**
 
-- A reply address can only be looked up with the `l=` part of the lookup address, which carries the address itself, because its hash can't be turned back into it. The WKD draft puts `l=` in every lookup address, and GnuPG and AliasZero's own lookup send it. Whether every mail app sends it was not checked. Support addresses work without it.
+- A reply address can only be looked up with the `l=` part of the lookup address, which carries the address itself, because its hash can't be turned back into it. The WKD draft puts `l=` in every lookup address, and AliasZero's own lookup sends it. Whether each mail app sends it, GnuPG and Proton included, was not checked. Support addresses work without it.
 - The relay key is OpenPGP only. The relay can't open S/MIME mail. A reply you encrypt with S/MIME to the customer's own certificate is refused by default, as above.
 - The key is a version 4 key (Ed25519 with Curve25519 subkeys), which every OpenPGP mail app reads.
 - When the encrypted part carries its own Subject and the outside one is hidden (empty, `...` or `Encrypted Message`), the forward uses the inside one.
