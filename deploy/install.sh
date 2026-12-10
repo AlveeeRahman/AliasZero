@@ -187,6 +187,9 @@ if ! started; then
   # you look at what went wrong. Mail keeps flowing.
   if [ "$HAD_DROPIN" = no ] && [ -e "$DROPIN" ] && [ -e "$LEGACY" ]; then
     rm -f "$DROPIN"
+    # The service reads the credential file only through systemd, so it is
+    # set aside too. Running this script again tries the move once more.
+    mv -f /etc/aliaszero/data-key.cred /etc/aliaszero/data-key.cred.unused
     systemctl daemon-reload
     started && die "the service did not start with the encrypted credential, so it is running on the old key file again. See the lines above and docs/RECOVERY.md"
   fi
