@@ -6,7 +6,7 @@ Changes that matter to someone running AliasZero. Every release is built from `m
 
 - Encrypted replies through the alias are in progress. Until then, an encrypted reply passes through unchanged and can't be cleaned, and an opaque S/MIME reply that names your private address is refused.
 
-## 1.7.0 (unreleased)
+## 1.7.0 (2026-12-10)
 
 A copied Outlook mail can no longer start a conversation with someone you never wrote to.
 
@@ -15,6 +15,9 @@ A copied Outlook mail can no longer start a conversation with someone you never 
 - One owner mail delivered to two `reply+` addresses at the same moment could go out in both conversations. Its Message-ID is now reserved right before the send, so only one delivery sends it.
 - The record that a reply or start was sent now lasts 30 days, longer than the 7 day Date window, even when `ALIASZERO_KEEP_DAYS` deletes the conversation sooner. Before, a copy of a start mail could go out again once its conversation was pruned.
 - The database gets one new table for held mail. Its schema version stays 2, so 1.6.0 can still open it.
+- The Go, TypeScript and Python clients move to 1.7.0, and the Go client README installs `@v1.7.0`.
+- The 1.7.0 downloads are built from the tagged commit with the same settings as `.goreleaser.yaml` and carry `SHA256SUMS` but no signed build provenance.
+- Tested live with Proton Mail and Outlook.com: mail from Outlook reached the owner, the owner's reply and a new conversation reached Outlook from `support@` with no owner address in the headers, and a start mail from an Outlook mailbox that isn't the owner's was refused.
 - SECURITY.md, the README, docs/REPLY-ROUTING.md and docs/SECURITY_MODEL.md no longer say that each Outlook mail can be sent only once (copies arriving together could both go out) or that a start address only reaches someone you wrote to (anyone can type one).
 
 ## 1.6.0 (2026-12-06)
