@@ -68,7 +68,7 @@ func TestSecurityDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.LeakPolicy != "rewrite" || c.RatePerHour != 20 || c.DailySendLimit != 500 || c.DataKeyFile != "/var/lib/aliaszero/aliaszero.key" || !c.SenderNotice {
+	if c.LeakPolicy != "rewrite" || c.RatePerHour != 20 || c.DailySendLimit != 500 || c.DataKeyFile != "" || c.BackupDir != "/var/lib/aliaszero/backups" || c.BackupEvery != 24*time.Hour || c.BackupKeep != 7 || c.RecoveryPublicKey != "" || !c.SenderNotice {
 		t.Fatalf("%+v", c)
 	}
 }

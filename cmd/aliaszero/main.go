@@ -10,6 +10,10 @@
 //	aliaszero revoke-customer ADDRESS
 //	aliaszero wkd ADDRESS       look up a customer's published PGP key
 //	aliaszero relay-key [ADDRESS] print the relay's public key for an address
+//	aliaszero key ...            move, rotate and recover the database key
+//	aliaszero backup            write one sealed, signed backup now
+//	aliaszero restore ...       open a backup with the offline recovery key
+//	aliaszero release-key-new, release-sign, verify-release
 //	aliaszero version
 package main
 
@@ -17,16 +21,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
+	"github.com/AlveeeRahman/AliasZero/internal/keystore"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
@@ -48,11 +55,20 @@ const usage = `usage: aliaszero COMMAND
   revoke-customer ADDRESS                close every conversation with one customer
   wkd ADDRESS                            look up the PGP key an address publishes
   relay-key [ADDRESS]                    print the relay's public key for an address
+  key COMMAND                            move, rotate and recover the database key
+                                         (aliaszero key for the list)
+  backup                                 write one sealed, signed backup now
+  restore --recovery-key F --signer F BACKUP FOLDER
+                                         open a backup with your offline key
+  release-key-new --out FILE             make a release signing key (ML-DSA-87)
+  release-sign --key FILE SHA256SUMS     sign a release
+  verify-release --pub FILE SHA256SUMS   check a release signature
   serve                                  run the relay
   version
 
 Commands that read settings take --env FILE (default /etc/aliaszero/env).
-Run them as the service user: sudo -u aliaszero aliaszero doctor
+Run them with sudo: they read the database key as root, then run as the
+database's owner, for example: sudo aliaszero doctor
 `
 
 func main() {
@@ -94,10 +110,22 @@ func main() {
 		fmt.Printf("owners allowed to reply: %v (DKIM check %v)\n", cfg.Owners, cfg.RequireDKIM)
 		fmt.Printf("outgoing SMTP: %s:%s, conversations kept %v after the last message\n", cfg.SMTPHost, cfg.SMTPPort, cfg.Keep)
 		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d forwards and %d replies per day (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit, cfg.DailySendLimit)
-		if cfg.DataKey != "" {
+		switch {
+		case cfg.DataKey != "":
 			fmt.Println("database key: from ALIASZERO_DATA_KEY")
+		case cfg.DataKeyFile != "":
+			fmt.Printf("database key: %s (ALIASZERO_DATA_KEY_FILE)\n", cfg.DataKeyFile)
+		default:
+			fmt.Printf("database key: the encrypted system credential %s, or %s, or the 1.x place next to the database (sudo aliaszero doctor shows which)\n", keystore.CredFile, keystore.DefaultFile)
+		}
+		if cfg.RecoveryPublicKey != "" {
+			every := "off"
+			if cfg.BackupEvery > 0 {
+				every = "every " + cfg.BackupEvery.String()
+			}
+			fmt.Printf("recovery key: %s. Recovery copy of the key kept, backups %s into %s, newest %d kept\n", cfg.RecoveryPublicKey, every, cfg.BackupDir, cfg.BackupKeep)
 		} else {
-			fmt.Printf("database key: %s (made on first start if missing, back it up)\n", cfg.DataKeyFile)
+			fmt.Println("recovery key: not set, so no recovery copy and no backups (see docs/RECOVERY.md)")
 		}
 		fmt.Println(pgpSummary(cfg))
 		if cfg.EncryptedReplies == "pass" {
@@ -134,6 +162,27 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+	case "key":
+		if err := keyCmd(os.Args[2:], os.Stdout, log); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "backup":
+		if err := backupNow(os.Args[2:], os.Stdout, log); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "restore":
+		if err := restoreCmd(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "release-key-new", "release-sign", "verify-release":
+		run := map[string]func([]string, io.Writer) error{"release-key-new": releaseKeyNew, "release-sign": releaseSign, "verify-release": verifyRelease}[os.Args[1]]
+		if err := run(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "serve":
 		if err := serve(log); err != nil {
 			log.Error("aliaszero stopped", "err", err)
@@ -146,22 +195,6 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
-}
-
-// dataKey returns the database key from the environment, or from the key
-// file, making the file on first start.
-func dataKey(cfg config.Config, log *slog.Logger) ([]byte, error) {
-	if cfg.DataKey != "" {
-		return seal.ParseKey(cfg.DataKey)
-	}
-	key, created, err := seal.LoadOrCreateKeyFile(cfg.DataKeyFile)
-	if err != nil {
-		return nil, fmt.Errorf("database key %s: %w", cfg.DataKeyFile, err)
-	}
-	if created {
-		log.Warn("made a new database key, back it up, without it the database cannot be read", "file", cfg.DataKeyFile)
-	}
-	return key, nil
 }
 
 // pgpPolicy builds the encryption the settings ask for, or nil when it is
@@ -233,22 +266,46 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	key, err := dataKey(cfg, log)
+	creds, _ := keystore.DetectSystemd()
+	found, created, err := keystore.LoadForServe(keystore.Standard(cfg.DBPath, cfg.DataKey, cfg.DataKeyFile, creds))
 	if err != nil {
 		return err
 	}
-	sl, err := seal.New(key)
+	switch {
+	case created:
+		log.Warn("made a new database key. Make an offline recovery key and set ALIASZERO_RECOVERY_PUBLIC_KEY, see docs/RECOVERY.md", "file", found.Path)
+	case found.Kind == keystore.KindLegacy:
+		log.Warn("the database key is still next to the database, where 1.x kept it. Move it: sudo aliaszero key migrate", "file", found.Path)
+	case found.Kind == keystore.KindEnv:
+		log.Warn("the database key is in the settings (ALIASZERO_DATA_KEY). Move it: sudo aliaszero key migrate")
+	}
+	sl, err := seal.NewRing(found.Ring)
 	if err != nil {
 		return err
+	}
+	if os.MkdirAll(filepath.Dir(cfg.DBPath), 0o750) == nil {
+		release, err := keystore.Lock(cfg.DBPath)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
 	st, err := store.Open(cfg.DBPath, sl)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
+	if n, err := st.Stale(context.Background()); err == nil && n > 0 && len(found.Ring.Keys) > 0 {
+		log.Warn("some values are sealed with an older data key, run key rotate again to finish", "count", n)
+	}
+	log.Info("database key", "place", string(found.Kind), "key_ids", strings.Join(found.Ring.IDs(), " "))
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	if err := keepSafe(ctx, cfg, st, found, log); err != nil {
+		return err
+	}
 
 	enc, rk, err := pgpPolicy(ctx, cfg, st)
 	if err != nil {

@@ -40,11 +40,23 @@ type Config struct {
 	ConfirmDailyLimit int
 	Keep              time.Duration
 
-	// DataKey is the 64-hex-character key that seals customer data in the
-	// database. When empty, the key is read from DataKeyFile, which is
-	// created on first start.
+	// DataKey is the key ring that seals customer data in the database,
+	// given in the settings: 64 hex characters (a 1.x key) or a version 2
+	// ring. DataKeyFile is a file to read it from. Both are optional. When
+	// neither is set, internal/keystore looks in the systemd credential,
+	// /etc/aliaszero/data.key and the 1.x place next to the database.
 	DataKey     string
 	DataKeyFile string
+
+	// RecoveryPublicKey is the path of the offline recovery key's public
+	// half (aliaszero key recovery-new). With it set the service keeps a
+	// sealed recovery copy of the key ring and writes backups.
+	RecoveryPublicKey string
+	// BackupDir is where backups go, BackupEvery how often (0 turns them
+	// off) and BackupKeep how many are kept.
+	BackupDir   string
+	BackupEvery time.Duration
+	BackupKeep  int
 	// LeakPolicy is rewrite, block or off. See internal/relay.
 	LeakPolicy string
 	// RatePerHour caps new messages from one customer address per hour.
@@ -171,7 +183,19 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 	c.DataKey = get("ALIASZERO_DATA_KEY", "")
-	c.DataKeyFile = get("ALIASZERO_DATA_KEY_FILE", filepath.Join(filepath.Dir(c.DBPath), "aliaszero.key"))
+	c.DataKeyFile = get("ALIASZERO_DATA_KEY_FILE", "")
+	c.RecoveryPublicKey = get("ALIASZERO_RECOVERY_PUBLIC_KEY", "")
+	c.BackupDir = get("ALIASZERO_BACKUP_DIR", filepath.Join(filepath.Dir(c.DBPath), "backups"))
+	if d, err := time.ParseDuration(get("ALIASZERO_BACKUP_EVERY", "24h")); err != nil || d < 0 || (d > 0 && d < time.Minute) {
+		errs = append(errs, errors.New("ALIASZERO_BACKUP_EVERY must be a duration such as 24h or 6h, at least 1m, or 0 to turn backups off"))
+	} else {
+		c.BackupEvery = d
+	}
+	if n, err := strconv.Atoi(get("ALIASZERO_BACKUP_KEEP", "7")); err != nil || n < 1 {
+		errs = append(errs, errors.New("ALIASZERO_BACKUP_KEEP must be a whole number, at least 1"))
+	} else {
+		c.BackupKeep = n
+	}
 	for _, v := range strings.Split(get("ALIASZERO_OWNER_NAMES", ""), ",") {
 		if v = strings.TrimSpace(v); v != "" {
 			c.OwnerNames = append(c.OwnerNames, v)

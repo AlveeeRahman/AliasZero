@@ -13,11 +13,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"text/tabwriter"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
+	"github.com/AlveeeRahman/AliasZero/internal/keystore"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
@@ -58,40 +58,45 @@ func flags(name string, args []string) (string, []string, error) {
 // openStore opens the database the service already made. It never makes a
 // new database or key: a typo in the path, or running from the wrong
 // directory, would otherwise start an empty database that the service never
-// reads. As root it refuses when the database belongs to another user, because
-// SQLite would leave root-owned files next to it that the service then cannot
-// write.
+// reads. As root it reads the key first, which may be an encrypted credential
+// only root can open, then becomes the database's owner before it opens the
+// database, so SQLite never leaves root-owned files the service can't write.
 func openStore(cfg config.Config, log *slog.Logger) (*store.Store, error) {
-	fi, err := os.Stat(cfg.DBPath)
-	if err != nil {
+	st, _, err := openStoreRing(cfg, log)
+	return st, err
+}
+
+func openStoreRing(cfg config.Config, log *slog.Logger) (*store.Store, keystore.Found, error) {
+	if _, err := os.Stat(cfg.DBPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			hint := "the service makes it on first start"
 			if !filepath.IsAbs(cfg.DBPath) {
 				hint = "the path is relative to this directory. Set ALIASZERO_DB_PATH=/var/lib/aliaszero/aliaszero.db in the settings file"
 			}
-			return nil, fmt.Errorf("no database at %s yet, %s: %w", cfg.DBPath, hint, errNoDatabase)
+			return nil, keystore.Found{}, fmt.Errorf("no database at %s yet, %s: %w", cfg.DBPath, hint, errNoDatabase)
 		}
-		return nil, err
+		return nil, keystore.Found{}, err
+	}
+	f, err := keystore.Locate(keyOptions(cfg))
+	if errors.Is(err, keystore.ErrNoKey) {
+		return nil, keystore.Found{}, fmt.Errorf("database key: %w. Restore it from your backup or the recovery copy (docs/RECOVERY.md), without it the database cannot be read", err)
+	}
+	if err != nil {
+		return nil, keystore.Found{}, err
 	}
 	if os.Geteuid() == 0 {
-		if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Uid != 0 {
-			return nil, errors.New("run this as the service user, for example: sudo -u aliaszero aliaszero " + strings.Join(os.Args[1:], " "))
+		if uid, gid, ok := fileOwner(cfg.DBPath); ok && uid != 0 {
+			if err := dropTo(uid, gid); err != nil {
+				return nil, keystore.Found{}, fmt.Errorf("become the database owner: %w", err)
+			}
 		}
 	}
-	if cfg.DataKey == "" {
-		if _, err := os.Stat(cfg.DataKeyFile); err != nil {
-			return nil, fmt.Errorf("database key %s: %w. Restore it from your backup, without it the database cannot be read", cfg.DataKeyFile, err)
-		}
-	}
-	key, err := dataKey(cfg, log)
+	sl, err := seal.NewRing(f.Ring)
 	if err != nil {
-		return nil, err
+		return nil, keystore.Found{}, err
 	}
-	sl, err := seal.New(key)
-	if err != nil {
-		return nil, err
-	}
-	return store.Open(cfg.DBPath, sl)
+	st, err := store.Open(cfg.DBPath, sl)
+	return st, f, err
 }
 
 var errNoDatabase = errors.New("no database")
