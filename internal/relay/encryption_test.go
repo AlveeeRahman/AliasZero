@@ -6,8 +6,9 @@ import (
 	"testing"
 )
 
-// An encrypted reply is opaque to the relay: it must reach the customer with
-// its body and its encryption headers unchanged, so the customer can decrypt it.
+// With ALIASZERO_ENCRYPTED_REPLIES=pass, a reply the relay can't open must
+// reach the customer with its body and its encryption headers unchanged, so
+// the customer can decrypt it. This was the only behaviour before 2.0.0.
 func TestEncryptedRepliesPassThroughUnchanged(t *testing.T) {
 	for _, tc := range []struct{ name, ct, body string }{
 		{"pgp-mime", `multipart/encrypted; protocol="application/pgp-encrypted"; boundary="enc"`,
@@ -17,6 +18,7 @@ func TestEncryptedRepliesPassThroughUnchanged(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
+			f.relay.cfg.EncryptedReplies = "pass"
 			token := f.forward(t)
 			raw := strings.Replace(ownerReply(token), `multipart/alternative; boundary="b1"`, tc.ct, 1)
 			raw = raw[:strings.Index(raw, "\r\n\r\n")+4] + crlf(tc.body)

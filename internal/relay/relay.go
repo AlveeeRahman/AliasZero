@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 	"github.com/emersion/go-msgauth/dkim"
@@ -119,15 +120,29 @@ type Config struct {
 	PlainSender bool
 	// PGP encrypts forwards and replies when set. Nil leaves mail as it is.
 	PGP Encryption
+	// EncryptedReplies is refuse or pass: what happens to an owner's reply
+	// that is encrypted in a way the relay can't open. Empty means refuse.
+	// Such a reply can't be cleaned, and it may name the owner's own key
+	// or address, so by default it bounces with a note saying why.
+	EncryptedReplies string
 }
 
 // Encryption encrypts relayed mail. Each method gets the content headers and
 // body of a message and returns the ones to send, with a short note on what
 // it did. An error means encryption was wanted and failed: the relay then
 // sends the message plain and logs why, so encryption never stops mail.
+//
+// Open decrypts mail encrypted to the relay's own key, and returns nil when
+// the mail is not. Autocrypt gives the Autocrypt header for mail sent as an
+// address, or "". Learn keeps a customer's Autocrypt key and returns a note
+// for the log. ForCustomer's wanted says the owner's reply arrived
+// encrypted; pgp.ErrRefusePlain from it means the reply must not go out.
 type Encryption interface {
 	ForOwner(h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader, []byte, string, error)
-	ForCustomer(ctx context.Context, addr string, h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader, []byte, string, error)
+	ForCustomer(ctx context.Context, from, to string, h textproto.MIMEHeader, body []byte, wanted bool) (textproto.MIMEHeader, []byte, string, error)
+	Open(h textproto.MIMEHeader, body []byte) (*pgp.Opened, error)
+	Autocrypt(addr string) string
+	Learn(ctx context.Context, from string, h textproto.MIMEHeader) string
 }
 
 // content keeps only the headers that describe a message's body.
@@ -439,13 +454,39 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	}
 	src := msg
 	if r.cfg.PGP != nil {
-		h, b, note, err := r.cfg.PGP.ForOwner(content(msg.Header), msg.Body)
+		ch, cb := content(msg.Header), msg.Body
+		opened := false
+		if o, err := r.cfg.PGP.Open(ch, cb); err != nil {
+			r.log.Warn("mail encrypted to the relay key not opened", "thread", redact.Token(token), "why", redact.Err(err))
+		} else if o != nil {
+			ch, cb, opened = o.Header, o.Body, true
+			if hiddenSubject(out.Subject) && o.Subject != "" {
+				out.Subject = mime.QEncoding.Encode("utf-8", o.Subject)
+			}
+		}
+		h, b, note, err := r.cfg.PGP.ForOwner(ch, cb)
 		if err != nil {
 			r.log.Warn("forward not encrypted", "thread", redact.Token(token), "why", redact.Err(err))
-			h, b = content(msg.Header), msg.Body
+			h, b = ch, cb
+		}
+		switch {
+		case opened && (note == "off" || err != nil):
+			note = "decrypted by the relay and forwarded as plain mail, because no owner key is set or it failed"
+		case opened:
+			note = "decrypted by the relay, then " + note
 		}
 		if note != "off" {
 			out.Extra = append(out.Extra, [2]string{"X-AliasZero-PGP", note})
+		}
+		if v := r.cfg.PGP.Autocrypt(r.replyAddress(token)); v != "" {
+			out.Extra = append(out.Extra, [2]string{"Autocrypt", v})
+		}
+		// A key is learnt only from mail whose sender Cloudflare's DMARC
+		// check proved, and only when replies go to that same address.
+		if dmarcPassed(msg) && strings.EqualFold(from.Address, customer.Address) {
+			if n := r.cfg.PGP.Learn(ctx, from.Address, msg.Header); n != "" {
+				r.log.Info("customer key", "thread", redact.Token(token), "result", n)
+			}
 		}
 		src = &Message{Header: h, Body: b}
 	}
@@ -511,24 +552,34 @@ const cloudflareAuthServ = "mx.cloudflare.net"
 // and gives a DMARC result other than pass. A missing header, another
 // server's header or no DMARC result reports false, so nothing is labelled.
 func dmarcFailed(msg *Message) bool {
+	v := dmarcResult(msg)
+	return v != "" && v != "pass"
+}
+
+// dmarcPassed reports whether Cloudflare's topmost header says DMARC pass.
+func dmarcPassed(msg *Message) bool { return dmarcResult(msg) == "pass" }
+
+// dmarcResult is the DMARC result in the topmost Authentication-Results
+// header when Cloudflare added it, or "".
+func dmarcResult(msg *Message) string {
 	vals := msg.Header.Values("Authentication-Results")
 	if len(vals) == 0 {
-		return false
+		return ""
 	}
 	parts := strings.Split(strings.ToLower(vals[0]), ";")
 	id := strings.Fields(parts[0])
 	if len(id) == 0 || id[0] != cloudflareAuthServ {
-		return false
+		return ""
 	}
 	for _, p := range parts[1:] {
 		p = strings.TrimSpace(p)
 		if v, ok := strings.CutPrefix(p, "dmarc="); ok {
 			if f := strings.FieldsFunc(v, func(c rune) bool { return c == ' ' || c == '\t' || c == '(' }); len(f) > 0 {
-				return f[0] != "pass"
+				return f[0]
 			}
 		}
 	}
-	return false
+	return ""
 }
 
 func aliasName(a *mail.Address) string {
@@ -677,6 +728,10 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if ownerID == "" {
 		ownerID = dedupe
 	}
+	msg, wanted, err := r.openReply(msg, redact.Token(token))
+	if err != nil {
+		return "", err
+	}
 	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token))
 	if err != nil {
 		return "", err
@@ -692,13 +747,20 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	}
 	reply := &Message{Header: head, Body: body}
 	if r.cfg.PGP != nil {
-		h, b, note, err := r.cfg.PGP.ForCustomer(ctx, t.CustomerAddr, content(head), body)
-		if err != nil {
+		h, b, note, err := r.cfg.PGP.ForCustomer(ctx, alias.Address, t.CustomerAddr, content(head), body, wanted)
+		switch {
+		case errors.Is(err, pgp.ErrRefusePlain):
+			r.log.Warn("encrypted reply refused, the customer has no key", "thread", redact.Token(token))
+			return "", Rejected{"you sent this reply encrypted, but the customer has no OpenPGP key, and AliasZero is set not to send encrypted replies as plain mail (ALIASZERO_PGP_REPLY_FALLBACK=refuse)"}
+		case err != nil:
 			// Only a warning: the reply still goes out, as plain mail.
 			r.log.Warn("reply not encrypted", "thread", redact.Token(token), "why", redact.Err(err))
-		} else if note != "off" {
+		case note != "off":
 			r.log.Info("reply encryption", "thread", redact.Token(token), "result", note)
 			reply = &Message{Header: h, Body: b}
+		}
+		if v := r.cfg.PGP.Autocrypt(alias.Address); v != "" {
+			out.Extra = append(out.Extra, [2]string{"Autocrypt", v})
 		}
 	}
 	// The check above and the send are not one step, so one mail delivered
@@ -728,6 +790,59 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	_ = r.store.Touch(ctx, token)
 	r.log.Info("replied", "thread", redact.Token(token), "alias", alias.Address)
 	return Replied, nil
+}
+
+// refuseEncrypted is the bounce for an encrypted reply the relay can't open.
+const refuseEncrypted = "AliasZero can't open this encrypted reply, so it can't remove your own address from it, and the encryption itself can name your key. " +
+	"Send it without encryption, or encrypt it only to the key AliasZero publishes for the reply address. " +
+	"The server owner can let such replies through unchanged with ALIASZERO_ENCRYPTED_REPLIES=pass"
+
+// openReply decrypts an owner's reply that is encrypted to the relay key,
+// so it can be cleaned like any other reply. wanted reports that it arrived
+// encrypted. A reply encrypted in a way the relay can't open (to the
+// customer's key, with S/MIME, or with an inline block inside a multipart
+// mail) is refused, or with ALIASZERO_ENCRYPTED_REPLIES=pass sent unchanged.
+func (r *Relay) openReply(msg *Message, logID string) (*Message, bool, error) {
+	ch := content(msg.Header)
+	if !pgp.Encrypted(ch, msg.Body) {
+		return msg, false, nil
+	}
+	if r.cfg.PGP != nil {
+		o, err := r.cfg.PGP.Open(ch, msg.Body)
+		if err != nil {
+			r.log.Warn("encrypted reply not opened", "thread", logID, "why", redact.Err(err))
+		}
+		if o != nil {
+			h := textproto.MIMEHeader{}
+			for k, v := range msg.Header {
+				h[k] = v
+			}
+			for _, k := range append(contentHeaders, "Content-Disposition") {
+				h.Del(k)
+			}
+			for k, v := range o.Header {
+				h[k] = v
+			}
+			if hiddenSubject(h.Get("Subject")) && o.Subject != "" {
+				h.Set("Subject", mime.QEncoding.Encode("utf-8", o.Subject))
+			}
+			r.log.Info("encrypted reply opened with the relay key", "thread", logID)
+			return &Message{Header: h, Body: o.Body}, true, nil
+		}
+	}
+	if r.cfg.EncryptedReplies == "pass" {
+		r.log.Info("encrypted reply passed through unchanged", "thread", logID)
+		return msg, false, nil
+	}
+	r.log.Warn("encrypted reply refused", "thread", logID)
+	return nil, false, Rejected{refuseEncrypted}
+}
+
+// hiddenSubject reports a Subject that a mail app put in place of the real
+// one, which it moved inside the encrypted part.
+func hiddenSubject(s string) bool {
+	s = strings.TrimSpace(s)
+	return s == "" || s == "..." || s == "…" || s == "Encrypted Message" || s == "Encrypted message"
 }
 
 // notOwner is the refusal for mail that is not proven to come from the
