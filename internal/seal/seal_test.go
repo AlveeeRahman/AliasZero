@@ -20,7 +20,7 @@ func newTest(t *testing.T) *Sealer {
 func TestSealedValuesRoundTripAndStayBoundToTheirRow(t *testing.T) {
 	s := newTest(t)
 	c := s.Seal("jane@customer.example", "thread:1:addr")
-	if strings.Contains(c, "jane") || !strings.HasPrefix(c, prefix) {
+	if strings.Contains(c, "jane") || !strings.HasPrefix(c, prefixV1) {
 		t.Fatalf("not sealed: %s", c)
 	}
 	if c == s.Seal("jane@customer.example", "thread:1:addr") {

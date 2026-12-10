@@ -111,6 +111,10 @@ CREATE TABLE IF NOT EXISTS relay_key (
 	secret TEXT NOT NULL,          -- sealed: the relay's own OpenPGP private key
 	updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS key_check (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	value TEXT NOT NULL            -- sealed: a fixed text, so a wrong key is caught at once
+);
 `
 
 // Open opens or creates the database at path. Databases written by the first
@@ -126,6 +130,10 @@ func Open(path string, s *seal.Sealer) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	st := &Store{db: db, seal: s}
 	if err := st.migrate(context.Background()); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := st.checkKey(context.Background()); err != nil {
 		db.Close()
 		return nil, err
 	}

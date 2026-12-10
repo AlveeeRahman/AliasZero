@@ -82,13 +82,11 @@ func TestWrongKeyIsRefused(t *testing.T) {
 	st.Close()
 	other, _ := seal.ParseKey("ff0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
 	s2, _ := seal.New(other)
-	st2, err := Open(path, s2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st2.Close()
-	if _, err := st2.List(ctx, 10); !errors.Is(err, seal.ErrTampered) {
-		t.Fatalf("want ErrTampered, got %v", err)
+	if st2, err := Open(path, s2); !errors.Is(err, ErrWrongKey) {
+		if st2 != nil {
+			st2.Close()
+		}
+		t.Fatalf("want ErrWrongKey at open, got %v", err)
 	}
 }
 
