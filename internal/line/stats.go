@@ -139,7 +139,10 @@ func (p PeerStatus) FallbackRate() float64 {
 func (s *Stats) Snapshot() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := Status{Since: s.since, Written: time.Now().UTC(), NotLinePeer: s.notLinePeer, Peers: map[string]PeerStatus{}}
+	if s.since.IsZero() {
+		s.since = time.Now()
+	}
+	st := Status{Since: s.since.UTC(), Written: time.Now().UTC(), NotLinePeer: s.notLinePeer, Peers: map[string]PeerStatus{}}
 	for d, p := range s.peers {
 		ps := PeerStatus{
 			Delivered: p.Delivered, Failed: p.Failed, NotAdvertised: p.NotAdvertised,

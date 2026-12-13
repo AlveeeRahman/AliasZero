@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/line"
@@ -146,8 +147,21 @@ func lineSend(addr, keys string) (sendFn, func(), error) {
 
 // tcpSend pipelines frames on one TLS connection and matches replies in
 // order.
-func tcpSend(addr string) (sendFn, func(), error) {
-	conn, err := tls.Dial("tcp", addr, &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true, CurvePreferences: hybrid})
+func tcpSend(addr, cc string) (sendFn, func(), error) {
+	d := &net.Dialer{}
+	if cc != "" {
+		// TCP_CONGESTION picks the congestion control for this connection only.
+		d.Control = func(_, _ string, rc syscall.RawConn) error {
+			var serr error
+			if err := rc.Control(func(fd uintptr) {
+				serr = syscall.SetsockoptString(int(fd), syscall.IPPROTO_TCP, syscall.TCP_CONGESTION, cc)
+			}); err != nil {
+				return err
+			}
+			return serr
+		}
+	}
+	conn, err := tls.DialWithDialer(d, "tcp", addr, &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true, CurvePreferences: hybrid})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -192,9 +206,11 @@ func benchClient(args []string) error {
 	n := fs.Int("n", 1000, "messages, or rounds for v2 and v3")
 	size := fs.Int("size", 16<<10, "bytes per message")
 	window := fs.Int("window", 8, "messages in flight")
-	pattern := fs.String("pattern", "loss", "loss, v2 or v3")
+	pattern := fs.String("pattern", "loss", "loss (8 in flight), steady, v2 or v3")
 	label := fs.String("label", "", "loss_pct,delay_ms,rate_mbit for the CSV")
 	out := fs.String("out", "", "CSV to append to")
+	cc := fs.String("tcp-cc", "cubic", "TCP congestion control for the baseline")
+	interval := fs.Duration("interval", 50*time.Millisecond, "time between messages for the steady pattern")
 	fs.Parse(args)
 
 	var send sendFn
@@ -203,7 +219,8 @@ func benchClient(args []string) error {
 	if *proto == "line" {
 		send, closeFn, err = lineSend(*lineAddr, *keys)
 	} else {
-		send, closeFn, err = tcpSend(*tcpAddr)
+		send, closeFn, err = tcpSend(*tcpAddr, *cc)
+		*proto = "tcp-" + *cc
 	}
 	if err != nil {
 		return err
@@ -235,6 +252,25 @@ func benchClient(args []string) error {
 			wg.Add(1)
 			go func() {
 				defer func() { <-sem; wg.Done() }()
+				d, err := send(job{from: benchFrom, raw: small})
+				if err != nil {
+					fmt.Fprintln(os.Stderr, "send:", err)
+					return
+				}
+				record(i, "msg", d, *size)
+			}()
+		}
+		wg.Wait()
+	case "steady":
+		// Messages arrive at a steady rate whatever happens to earlier ones,
+		// as mail does, so a loss shows up as delay for the messages behind it.
+		var wg sync.WaitGroup
+		t0 := time.Now()
+		for i := range *n {
+			time.Sleep(time.Until(t0.Add(time.Duration(i) * *interval)))
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
 				d, err := send(job{from: benchFrom, raw: small})
 				if err != nil {
 					fmt.Fprintln(os.Stderr, "send:", err)
