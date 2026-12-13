@@ -1,0 +1,11 @@
+Authentication-Results: mx.cloudflare.net; dkim=pass header.d=webflow.com; spf=pass smtp.mailfrom=webflow.com; dmarc=pass header.from=webflow.com
+From: Webflow Forms <no-reply-forms@webflow.com>
+Reply-To: Jane Doe <jane@customer.example>
+To: support@example.com
+Subject: You have a new form submission on your Webflow site!
+Date: Sun, 13 Dec 2026 07:00:00 +0000
+Message-ID: <wf-1@webflow.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Name: Jane Doe\r\nEmail: jane@customer.example\r\nMessage: Do you have a price list?

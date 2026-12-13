@@ -43,6 +43,15 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - A customer's mail to one address no longer continues a conversation of an address with another inbox.
 - `aliaszero doctor` lists every support address the relay key is published for, not only the first.
 
+### More kinds of websites
+
+- New PHP client, `clients/php`, for PHP 8.1 or newer with no other dependencies. It has a contact endpoint for plain PHP and a Laravel controller and service provider.
+- New WordPress plugin, `integrations/wordpress`: a `[aliaszero_contact]` form, and a switch that sends Contact Form 7 forms through AliasZero, falling back to Contact Form 7's own mail when AliasZero can't be reached. `scripts/build-wp-plugin.sh` builds the zip. It is not on wordpress.org.
+- New Ruby client, `clients/ruby`, for Ruby 3.0 or newer, standard library only, with a Rack app for Rails and Sinatra.
+- A website's own form mail, written From the site's domain with the visitor in Reply-To (WordPress's `wordpress@` address, or a shop sending as the support address), is now forwarded to you when it is authenticated for your domain by DMARC or an aligned DKIM signature. Before, it was dropped as a loop. Unauthenticated mail From your domain, and mail from reply addresses or your own mailbox, is still dropped.
+- Contact form notifications from Shopify, BigCommerce, Wix, Squarespace, Webflow and Netlify are replayed through the dev server in CI.
+- [docs/V2-BACKEND-COMPAT.md](docs/V2-BACKEND-COMPAT.md) sorts websites into eight groups by how AliasZero fits, from Shopify to Rails.
+
 ## 1.7.0 (2026-12-10)
 
 A copied Outlook mail can no longer start a conversation with someone you never wrote to.

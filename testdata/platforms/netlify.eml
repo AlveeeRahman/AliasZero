@@ -1,0 +1,11 @@
+Authentication-Results: mx.cloudflare.net; dkim=pass header.d=netlify.com; spf=pass smtp.mailfrom=netlify.com; dmarc=pass header.from=netlify.com
+From: Netlify Forms <formresponses@netlify.com>
+Reply-To: Jane Doe <jane@customer.example>
+To: support@example.com
+Subject: [Netlify] New form submission from example
+Date: Sun, 13 Dec 2026 07:00:00 +0000
+Message-ID: <nf-1@netlify.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+name: Jane Doe\r\nemail: jane@customer.example\r\nmessage: The download link is broken.
