@@ -1,8 +1,152 @@
-# Version 2 features from the gap list
+# AliasZero version 2 feature register
 
-This file lists only what is built and tested on `zero_v2`, one entry per item from [V2-PRO-GAP.md](V2-PRO-GAP.md). Each entry names the tests that cover it. Items still open stay in the gap list.
+This file lists every feature asked for in version 2, where each one stands, and the proof for that status. It is the record that the user guide ([V2-GUIDE.md](V2-GUIDE.md)) will be rewritten from once the live tests pass. Until then, treat the guide as a draft and this file as the source of truth.
 
-## Bounces and spam complaints (gap 2)
+Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the row says so.
+
+## Status words
+
+| Status | What it means |
+|---|---|
+| Tested live | Real mail or a real connection went through a running server and the result was checked. |
+| In progress | Code exists on its own branch and is not in `zero_v2` yet. |
+| Tested in CI only | The code is in and its automated tests pass. No real mail has been through it yet. |
+| Untested | The code is in, but no test covers the claim in this row. |
+| Planned | Designed or asked for, and not built. |
+| Dropped | No longer a goal. Any code that exists stays off by default. |
+
+## At a glance
+
+| # | Feature | Status | Where |
+|---|---|---|---|
+| 1 | Subject start | Tested in CI only | `zero_v2` 3933268 |
+| 2 | Several support-style addresses per user | Tested in CI only | `zero_v2` b814672 |
+| 3 | Each address lands in its own mailbox, and replies go out as that address | Tested live (return path, Dec 13, 2026) | `main` (PR 29), merged into `zero_v2` |
+| 4 | Pass-through of mail the sender encrypted | Inbound on by default, outbound off unless the owner opts in. Tested in CI only. The live encrypted test is next. | `zero_v2` 60c72fd |
+| 5 | Post-quantum TLS that a man in the middle can't read | Relay to SMTP service: tested live. MTA-STS and TLS-RPT: tested live in testing mode. Other hops: out of AliasZero's hands or planned. | `zero_v2` 60c72fd, a3b51cd |
+| 6 | PGP forwarding | Dropped | `zero_v2` (off by default) |
+| 7 | Relay key and its rotation | Dropped with PGP. Code tested in CI only and off by default. | `zero_v2` 994374c and later |
+| 8 | Post-quantum protection for stored data and backups | Tested in CI only | `zero_v2` 48ae515 to 0870176 |
+| 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
+| 10 | AliasZero Line over QUIC | In progress, not done | `feat/v2-line` |
+| 11 | Tribute README | Written | `docs/v2-docs` |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+
+## 1. Subject start
+
+What it does: the owner writes a new mail to the support-style address itself (for example `support@example.com`) and puts the person's address at the front of the Subject, like `jane@example.org: About your order`. AliasZero sends it to Jane from `support@example.com`. Nothing has to be saved in an address book first.
+
+Checks in the code (`internal/relay/subjectstart.go`): the sender must be an owner, the owner's mailbox must answer for that address, DKIM must cover the Subject, the person can't be the relay's own domain or an owner, the person can't also be in To or Cc, a replayed copy goes out once, and an Outlook mailbox that answers for two addresses gets a confirm mail first.
+
+Evidence: 14 tests in `internal/relay/subjectstart_test.go`, among them `TestASpoofedOwnerSubjectStartIsRefused`, `TestASubjectChangedOnACapturedCopyIsRefused`, `TestAReplayedSubjectStartGoesOutOnce` and `TestProtonSubjectStartGoesOutAsSupport`. `TestSubjectStartMatchesTheOtherClients` in `clients/go` checks the clients build the same Subject. `go test ./...` passed on 3933268 on Dec 13, 2026.
+
+Not yet done: a live send from Outlook, Proton, Gmail and Apple Mail.
+
+## 2. Several support-style addresses per user
+
+What it does: one server answers for as many addresses as the owner wants (`support@`, `founder@`, `billing@` and so on). The installer takes `--alias` and `--inbox` more than once, and a start address can pick which address the mail comes from.
+
+Evidence: commit b814672. `TestAStartCanPickWhichSupportAddressItComesFrom` and the other tests in `internal/relay/inbox_test.go` pass.
+
+Not yet done: a live run with more than two addresses.
+
+## 3. Each address lands in its own mailbox
+
+What it does: `ALIASZERO_ALIAS_INBOXES` sends mail for one address to one mailbox and mail for another address to a different one. A reply from that mailbox goes out as its own address and can't answer as the other one. Without the setting, every address shares one inbox, as in 1.x.
+
+Live test, Dec 13, 2026 (the return path): one address delivered to a Proton mailbox and another to an Outlook mailbox. A reply from Outlook reached a Gmail mailbox from its own alias, with no Outlook address anywhere in it. The server log shows the Proton reply went out as the other alias, and the iCloud mailbox that got it confirmed that. New mail from iCloud to the support address also reached Proton, and nothing bounced.
+
+CI evidence: PR 29 on `main` (07a4b9c), merged into `zero_v2` at 15be133. Tests: `TestFounderMailLandsInItsOwnInboxAndSupportMailInTheShared`, `TestAnOutlookReplyGoesOutAsFounderAndNeverNamesTheOwner`, `TestOneInboxCannotAnswerAsTheOther`, `TestMailToOneAddressDoesNotContinueTheOthersConversation`, plus three tests in `internal/config/inbox_test.go`.
+
+## 4. Pass-through of mail the sender encrypted
+
+Decision: inbound pass-through is on by default. Outbound pass-through stays off unless the owner opts in, because the owner's personal address must never show and an encrypted reply can reveal it.
+
+- Inbound, on by default: mail a customer encrypts reaches the owner untouched. No setting is needed. Tests cover PGP/MIME, S/MIME (enveloped, opaque signed and detached signed), Outlook's Encrypt (`message.rpmsg`) and Proton's password-protected notices: `TestEncryptedCustomerMailIsForwardedUnchanged`, `TestCustomerEncryptionFromOtherProvidersIsForwardedUnchanged`.
+- Outbound, off by default: an owner's encrypted reply that the relay can't open is refused, because AliasZero can't remove the owner's own address from inside it and the encryption can name the owner's key. The bounce tells the owner to send it without encryption. An owner who accepts that risk can opt in with `ALIASZERO_ENCRYPTED_REPLIES=pass`, and the reply then goes out unchanged. Test: `TestEncryptedRepliesPassThroughUnchanged`.
+- A reply locked with Outlook's Encrypt or Do Not Forward is refused, and the bounce gives the reason. Test: `TestAnOwnerReplyLockedByOutlookEncryptIsRefusedWithAReason`.
+
+Not yet done: the live test with a mail encrypted in Outlook or Proton. The iCloud mail sent on Dec 13 was not encrypted by its sender (the lock Proton shows means Proton encrypted it after it arrived), so it doesn't count for this row.
+
+## 5. Post-quantum TLS on every hop
+
+Goal: every hop the mail travels is encrypted so a man in the middle can't read it, with NIST post-quantum key exchange (ML-KEM) and ML-DSA wherever something is signed.
+
+Where it stands, hop by hop:
+
+| Hop | What AliasZero does | Status |
+|---|---|---|
+| Sender's mail server to the domain's inbound mail service | `aliaszero mta-sts` prints the `_mta-sts` and `_smtp._tls` records, the policy file and the settings for a free Worker (`workers/mta-sts`) that serves it, in testing mode unless you pass `--mode enforce`. `aliaszero doctor` fetches the policy, checks it names every MX (a failure in enforce mode) and shows where TLS reports go. The key exchange itself is the two mail services' choice. | Tested in CI (`internal/mtasts`, `cmd/aliaszero/mtasts_test.go`, the Worker's node tests). Checked live on one domain in testing mode, Dec 13, 2026. |
+| Inbound mail service (Worker) to the relay | The relay listens on plain HTTP and expects TLS in front of it. Each post carries an HMAC-SHA256 signature (5 minute window, each signature used once), so a changed or replayed post is refused. Whether that TLS is post-quantum depends on what the operator puts in front. | Planned |
+| Relay to the outbound SMTP service | STARTTLS is required, the certificate is checked, and login happens only after TLS. The relay always offers the hybrid groups X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024, even when GODEBUG turns Go's defaults off. `ALIASZERO_SMTP_PQ=prefer` (default) falls back to a classical group and logs a warning once. `require` sends only over TLS 1.3 with a hybrid group and checks it before logging in. `aliaszero doctor` shows the TLS version and key exchange the service agreed, without logging in or sending. | Tested in CI (`internal/smtpout/pq_test.go`, 6 tests). Tested live, Dec 13, 2026: a hosted SMTP service agreed TLS 1.3 with X25519MLKEM768 on port 465 and on port 587, with no mail sent. |
+| Outbound SMTP service to the person's mail server | Nothing. The services pick the TLS. | Out of AliasZero's hands |
+
+ML-DSA: Go 1.27.4's TLS code lists no ML-DSA signature scheme, so no TLS hop uses ML-DSA today. AliasZero uses ML-DSA-87 only to sign backups (section 8).
+
+Not yet done: a live MTA-STS policy in enforce mode on a test domain, with TLS reports read back, and post-quantum TLS checks for the Worker to relay hop. [ENCRYPTION.md](ENCRYPTION.md) has the full hop table and the setup steps.
+
+## 6. PGP forwarding
+
+Status: dropped from the version 2 goals. Encrypting each hop (section 5) is the plan instead.
+
+The code stays in and is off by default (`ALIASZERO_PGP=off`). With it on, forwards are encrypted to the key of their own mailbox (`ALIASZERO_PGP_INBOX_KEYS`). Tests: `TestForwardsAreEncryptedToTheOwnerKey`, `TestForwardsAreEncryptedToTheKeyOfTheirOwnMailbox`. The user guide will drop it when it is rewritten.
+
+## 7. Relay key and its rotation
+
+Status: dropped along with PGP forwarding (section 6), unless PGP comes back. The code stays in and is off by default.
+
+What it does when turned on: with `ALIASZERO_PGP_RELAY_KEY=on` (which needs `ALIASZERO_PGP=on`), the relay keeps its own OpenPGP key: an Ed25519 primary key with X25519 subkeys, published through Web Key Directory for the support and reply addresses. A subkey lives `ALIASZERO_PGP_ROTATE_DAYS` (default 10, from 2 to 365). A new one is made at half-life, and the old secret is deleted one lifetime after it expires. An owner can encrypt a reply to this key, and the relay opens it, cleans it and sends it on.
+
+Evidence: commits 994374c, 48d1a6c, 7a067ed. Tests: `TestRelayKeyRotatesAndForgets`, `TestReplyEncryptedToTheRelayIsOpenedAndCleaned`, `TestReplyIsEncryptedAndSignedForAKnownCustomerKey`, `TestEncryptedReplyTheRelayCantOpenIsRefusedByDefault`.
+
+The user guide will drop the relay key along with PGP forwarding when it is rewritten.
+
+## 8. Post-quantum protection for stored data and backups
+
+What it does:
+
+- Values stored in the database are sealed with AES-256-GCM under a key ring with key ids. `key rotate` re-seals with a new key and drops the old one.
+- The key lives away from the database, in an encrypted systemd credential (TPM2 when the machine has one).
+- The offline recovery copy of the key and every backup (`.azbackup`) are sealed with ML-KEM-1024 plus P-384, and each backup is signed with ML-DSA-87 (`.sig`). Backups run every 24 hours by default and the last 7 are kept.
+
+ML-KEM protects the backups and the recovery copy. It does not seal the live database, which uses AES-256-GCM.
+
+Evidence: commits 48ae515 to 0870176. Tests: `TestAnEnvelopeOpensOnlyWithTheOfflineKey`, `TestAChangedEnvelopeIsRefused`, `TestRotationReSealsWithTheNewKeyAndDropsTheOld`, `TestABackupRestoresToAWorkingDatabase`, `TestABackupNeedsTheOfflineKey`, `TestBackupRecoverAndRestoreDrill`. The built binary's `key recovery-new --out` wrote the key and its `.pub` file on Dec 13, 2026.
+
+Not yet done: a backup and restore on a real server.
+
+## 9. Works with any site backend
+
+| Backend | How it plugs in | Status |
+|---|---|---|
+| Go | `clients/go`, with a ready contact-form handler | Tested in CI only (`go test` passed Dec 13, 2026) |
+| Python and Django | `clients/python`, with a Django app, form and view | Tested in CI only (`examples/django_site`) |
+| TypeScript, Node and Express | `clients/js` | Tested in CI only (`examples/node`) |
+| React | Front end that posts to one of the backends above | Example only (`examples/react-astryx`) |
+| PHP and Laravel | PHP client, plain PHP endpoint and Laravel controller | In progress on `feat/v2-backend-compat` |
+| WordPress | Plugin with its own form, and a Contact Form 7 switch | In progress on `feat/v2-backend-compat` |
+| Ruby and Rails | Ruby client with a Rack app | In progress on `feat/v2-backend-compat` |
+| Shopify and other hosted shops | Mail route: the shop's contact mail goes to the support address. No code. | Live test with a real store still owed |
+
+A site's own form mailer often writes From the support domain with the visitor in Reply-To. 1.x dropped that mail as a loop. The fix that forwards it is on `feat/v2-backend-compat` (36e7a48), in progress. A replay of 11 recorded site form mails through the relay passed 11 of 11 (reported Dec 13, 2026). The replay files are not in this repo yet.
+
+`docs/V2-BACKEND-COMPAT.md` on that branch puts websites in eight groups by how AliasZero plugs in.
+
+## 10. AliasZero Line over QUIC
+
+What it is: a secure line between AliasZero servers that gives each message its own QUIC stream, so one lost packet holds up only its own message. It answers the head-of-line blocking attack in Dr. Hee-Yong Kwon's paper, which the version 2 README honours.
+
+Status: in progress, not done. The design is in section 7 of `docs/V2-E2EE-PQ-RESEARCH.md` on the `docs/v2-encryption-research` branch. Work on `feat/v2-line` has a QUIC transport with one stream per message, pinned keys and SRV record lookup (273f870), tests for the fallbacks (e479e4f) and settings and commands (8927eb7). None of it is in `zero_v2`.
+
+## 11. Tribute README
+
+The README opens with the tribute to Dr. Hee-Yong Kwon, in the approved words, followed by the paper's citation. A short paragraph under it says AliasZero Line is designed and not built. The citation's DOI and author list still need a check against the published paper.
+
+## 12. Gaps against paid mail services
+
+[V2-PRO-GAP.md](V2-PRO-GAP.md) lists what paid forwarding services offer that AliasZero doesn't yet. Each gap that is built and tested on `zero_v2` gets an entry below, with the tests that cover it. Gaps still open stay in the gap list.
+
+### Bounces and spam complaints (gap 2)
 
 Off by default. `ALIASZERO_EVENTS_SECRET` turns it on.
 
@@ -16,3 +160,14 @@ Off by default. `ALIASZERO_EVENTS_SECRET` turns it on.
 - `aliaszero suppressed` lists them, masked. `aliaszero unsuppress ADDRESS` allows one again.
 
 Tests: `internal/webhook` (signature and parsing), `internal/relay/suppress_test.go`, `internal/server/events_test.go`, `internal/store/suppress_test.go` and the reseal tests in `internal/store/keys_test.go`, `internal/config` (`ALIASZERO_EVENTS_SECRET`).
+
+Not yet done: a live bounce or complaint from the mail provider.
+
+## Already on main (1.7), carried into version 2
+
+- Outlook start confirm: a start from Outlook is held and the owner confirms it within 24 hours (`ALIASZERO_OUTLOOK_START`, `ALIASZERO_CONFIRM_DAILY_LIMIT`).
+- Each Worker post is signed with HMAC-SHA256, and owner replies must carry DKIM that covers Date, Message-ID and To (Microsoft-signed mail is the one exception).
+
+## How to update this file
+
+Change a row only when there is new proof: a commit, a test name, or a dated live check. Put the proof in the feature's section. Use example.com addresses only.
