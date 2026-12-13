@@ -160,6 +160,7 @@ What happens to customer mail:
 - If rspamd is down, slow (over 10 seconds) or answers badly, the mail is forwarded unlabelled and the failure is logged and counted. Support mail is never held up by the scanner.
 - Your replies to customers are not scored.
 - The relay doesn't pass the sending server's IP address to rspamd, because it doesn't know it. Rules that check the connecting IP, such as SPF and IP blocklists, don't fire. Content rules, URL blocklists and rspamd's learning still do.
+- For the same reason the relay asks rspamd to skip its `hfilter` rules, which would otherwise add points to every mail for an unknown host. It does this with rspamd's `Settings` request header, so a settings rule of your own in rspamd is not applied to this mail.
 
 ## Rolling back
 

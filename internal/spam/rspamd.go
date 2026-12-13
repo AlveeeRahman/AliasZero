@@ -22,6 +22,9 @@ import (
 // Timeout bounds one check. A slow scanner must not hold up support mail.
 const Timeout = 10 * time.Second
 
+// noHostRules turns off the rules that judge the connecting host.
+const noHostRules = `{"groups_disabled":["hfilter"]}`
+
 // maxAnswer caps rspamd's JSON answer.
 const maxAnswer = 1 << 20
 
@@ -73,6 +76,11 @@ func (c *Rspamd) Check(ctx context.Context, from, rcpt string, raw []byte) (rela
 		req.Header.Set("From", from)
 	}
 	req.Header.Set("Rcpt", rcpt)
+	// The relay doesn't know the sending server's IP, HELO or host name.
+	// Without them rspamd's hfilter rules score every mail as coming from
+	// an unknown host (2.5 points with rspamd 3.8's defaults), so they are
+	// skipped. This replaces any settings rule rspamd would pick itself.
+	req.Header.Set("Settings", noHostRules)
 	hc := c.HTTP
 	if hc == nil {
 		hc = http.DefaultClient
@@ -89,8 +97,13 @@ func (c *Rspamd) Check(ctx context.Context, from, rcpt string, raw []byte) (rela
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(&a); err != nil {
 		return relay.SpamVerdict{}, errors.New("rspamd answer is not valid JSON")
 	}
-	if a.Skipped {
+	// is_skipped means rspamd stopped early. A pre-filter such as GTUBE or
+	// an antivirus may still have set the action, and that action stands.
+	if a.Skipped && a.Action == "" {
 		return relay.SpamVerdict{Action: relay.SpamNoAction}, nil
+	}
+	if a.Skipped && a.Score == nil {
+		a.Score = new(float64)
 	}
 	if a.Action == "" || a.Score == nil {
 		return relay.SpamVerdict{}, errors.New("rspamd answer has no action or score")

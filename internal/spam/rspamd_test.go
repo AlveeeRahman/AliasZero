@@ -20,7 +20,7 @@ func fake(t *testing.T, status int, answer string) *Rspamd {
 		if r.Method != http.MethodPost || r.URL.Path != "/checkv2" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if r.Header.Get("From") != "jane@customer.example" || r.Header.Get("Rcpt") != "support@example.com" {
+		if r.Header.Get("From") != "jane@customer.example" || r.Header.Get("Rcpt") != "support@example.com" || r.Header.Get("Settings") != `{"groups_disabled":["hfilter"]}` {
 			t.Errorf("headers %v", r.Header)
 		}
 		if b, _ := io.ReadAll(r.Body); string(b) != mail {
@@ -55,6 +55,20 @@ func TestSkippedMailIsClean(t *testing.T) {
 	v, err := check(fake(t, 200, `{"is_skipped":true}`))
 	if err != nil || v.Action != relay.SpamNoAction {
 		t.Fatalf("%+v %v", v, err)
+	}
+}
+
+// rspamd 3.8 answers GTUBE with is_skipped and a passthrough reject. The
+// action stands even though the other rules were skipped.
+func TestASkippedRejectStands(t *testing.T) {
+	v, err := check(fake(t, 200, `{"passthrough_module":"GTUBE","is_skipped":true,"score":15.0,"required_score":15.0,"action":"reject",
+		"symbols":{"GTUBE":{"name":"GTUBE","score":0.0,"metric_score":0.0}},"messages":{"smtp_message":"Gtube pattern"}}`))
+	if err != nil || v.Action != relay.SpamReject || v.Score != 15 {
+		t.Fatalf("%+v %v", v, err)
+	}
+	v, err = check(fake(t, 200, `{"is_skipped":true,"action":"soft reject"}`))
+	if err != nil || v.Action != relay.SpamSoftReject {
+		t.Fatalf("no score: %+v %v", v, err)
 	}
 }
 
