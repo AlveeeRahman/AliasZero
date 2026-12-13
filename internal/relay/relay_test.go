@@ -333,6 +333,46 @@ func TestMailFromOurOwnDomainIsDroppedAsALoop(t *testing.T) {
 	}
 }
 
+// A website's own form mailer (WordPress's wordpress@, a shop's sender
+// address) writes From our domain with the visitor in Reply-To. That is real
+// support mail and must reach the owner, with replies going to the visitor.
+func TestSiteFormMailFromOurDomainIsForwarded(t *testing.T) {
+	f := newFixture(t)
+	site := strings.Replace(customerMail, "From: Jane Doe <jane@customer.example>",
+		"From: WordPress <wordpress@example.com>\nReply-To: Jane Doe <jane@customer.example>", 1)
+	res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(crlf(site)))
+	if err != nil || res != Forwarded || len(f.sender.out) != 1 {
+		t.Fatalf("got %v %v, sent %d", res, err, len(f.sender.out))
+	}
+	out := header(t, f.sender.out[0].raw)
+	if got := out.Header.Get("X-AliasZero-From"); got != "jane@customer.example" {
+		t.Fatalf("forward names %q as the customer, want the Reply-To visitor", got)
+	}
+	if !replyAddr.MatchString(out.Header.Get("Reply-To")) {
+		t.Fatalf("forward Reply-To is not a reply address: %q", out.Header.Get("Reply-To"))
+	}
+}
+
+// Without an outside Reply-To, or when it looks like the relay's own mail,
+// mail From our domain is still a loop.
+func TestOwnDomainMailWithoutAVisitorIsStillALoop(t *testing.T) {
+	cases := map[string]string{
+		"no Reply-To":          "From: WordPress <wordpress@example.com>",
+		"Reply-To our domain":  "From: WordPress <wordpress@example.com>\nReply-To: <info@example.com>",
+		"from the alias":       "From: Support <support@example.com>\nReply-To: <jane@customer.example>",
+		"from a reply address": "From: <reply+abcdefghijklmnopqrst@example.com>\nReply-To: <jane@customer.example>",
+		"a forward came back":  "From: WordPress <wordpress@example.com>\nReply-To: <jane@customer.example>\nX-AliasZero-To: support@example.com",
+	}
+	for name, head := range cases {
+		f := newFixture(t)
+		m := strings.Replace(customerMail, "From: Jane Doe <jane@customer.example>", head, 1)
+		res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(crlf(m)))
+		if err != nil || res != Dropped || len(f.sender.out) != 0 {
+			t.Errorf("%s: got %v %v, sent %d", name, res, err, len(f.sender.out))
+		}
+	}
+}
+
 func TestHeaderValuesCannotInjectHeaders(t *testing.T) {
 	alias, _ := mail.ParseAddress("Support <support@example.com>")
 	out := Outgoing{From: alias, To: alias, Subject: "hi\r\nBcc: x@evil.example"}.Build(&Message{Body: []byte("x")})

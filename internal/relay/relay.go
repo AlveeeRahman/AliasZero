@@ -355,6 +355,35 @@ func (r *Relay) isOurs(addr string) bool {
 	return strings.HasSuffix(addr, "@"+strings.ToLower(r.cfg.Domain))
 }
 
+// siteMailer reports whether mail From our own domain was written by the
+// website's own form mailer and not by the relay. It must name an outside
+// visitor in Reply-To, carry none of the headers the relay puts on a forward,
+// and come from an address the relay never sends from: not a support
+// address and not a reply, start or confirm address.
+func (r *Relay) siteMailer(from string, msg *Message, customer *mail.Address) bool {
+	if customer == nil || r.isOurs(customer.Address) {
+		return false
+	}
+	if msg.Header.Get("X-AliasZero-From") != "" || msg.Header.Get("X-AliasZero-To") != "" {
+		return false
+	}
+	local, _, _ := strings.Cut(strings.ToLower(from), "@")
+	if p := strings.ToLower(r.cfg.ReplyPrefix); p != "" && strings.HasPrefix(local, p) {
+		return false
+	}
+	for _, a := range r.cfg.Aliases {
+		if strings.EqualFold(a.Address, from) {
+			return false
+		}
+	}
+	for _, in := range r.cfg.Inboxes {
+		if strings.EqualFold(in.Alias, from) {
+			return false
+		}
+	}
+	return true
+}
+
 // customerMail forwards a customer's message to the owner. envFrom is the
 // envelope sender.
 func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom string, msg *Message, raw []byte) (Result, error) {
@@ -379,15 +408,21 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		r.log.Info("mail from a mailer daemon dropped", "alias", alias.Address)
 		return Dropped, nil
 	}
-	// Mail from our own domain is a loop: the forward or a reply came back.
-	if r.isOurs(from.Address) {
-		r.log.Warn("loop stopped", "from", redact.Email(from.Address))
-		return Dropped, nil
-	}
 	// Answers go to Reply-To when the customer set one.
 	customer := from
 	if rt, err := mail.ParseAddress(msg.Header.Get("Reply-To")); err == nil && plainAddress(rt.Address) && !r.isOurs(rt.Address) {
 		customer = rt
+	}
+	// Mail from our own domain is a loop: the forward or a reply came back.
+	// The one exception is the website's own form mailer, such as
+	// wordpress@ or a shop's sender address, which writes From our domain
+	// with the visitor in Reply-To. Dropping it would lose real support mail.
+	if r.isOurs(from.Address) {
+		if !r.siteMailer(from.Address, msg, customer) {
+			r.log.Warn("loop stopped", "from", redact.Email(from.Address))
+			return Dropped, nil
+		}
+		r.log.Info("site form mail forwarded", "from", redact.Email(from.Address))
 	}
 
 	// A message without a Message-ID is known again by the hash of the
