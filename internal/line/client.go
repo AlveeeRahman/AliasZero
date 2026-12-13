@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -101,17 +103,78 @@ type Client struct {
 	// HandshakeTimeout overrides HandshakeIdleTimeout (tests).
 	HandshakeTimeout time.Duration
 
+	// groups replaces the offered key exchange groups (tests only).
+	groups []tls.CurveID
+
 	mu    sync.Mutex
 	conns map[string]*quic.Conn
+	tr    *quic.Transport
+}
+
+// transport returns the one UDP socket all dials share. quic.DialAddr binds
+// an IPv4-only socket, so a peer on IPv6 could not be reached through it.
+// A socket on [::] takes both families on Linux. Where IPv6 is switched off
+// it falls back to IPv4 only.
+func (c *Client) transport() (*quic.Transport, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.tr != nil {
+		return c.tr, nil
+	}
+	pc, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv6unspecified})
+	if err != nil {
+		if pc, err = net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero}); err != nil {
+			return nil, err
+		}
+	}
+	c.tr = &quic.Transport{Conn: pc}
+	return c.tr, nil
+}
+
+func resolveUDP(ctx context.Context, addr string) (*net.UDPAddr, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	pn, err := net.DefaultResolver.LookupPort(ctx, "udp", port)
+	if err != nil {
+		return nil, err
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip.Unmap(), uint16(pn))), nil
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("no address for %s", host)
+	}
+	// IPv4 first: the shared socket may be IPv4 only, and every IPv6 host
+	// that publishes an A record also takes IPv4.
+	slices.SortStableFunc(ips, func(a, b netip.Addr) int {
+		if a.Unmap().Is4() == b.Unmap().Is4() {
+			return 0
+		}
+		if a.Unmap().Is4() {
+			return -1
+		}
+		return 1
+	})
+	return net.UDPAddrFromAddrPort(netip.AddrPortFrom(ips[0].Unmap(), uint16(pn))), nil
 }
 
 func (c *Client) tlsConfig(t Target) *tls.Config {
+	groups := c.groups
+	if groups == nil {
+		groups = curves(c.RequirePQ)
+	}
 	return &tls.Config{
 		MinVersion:       tls.VersionTLS13,
 		ServerName:       t.Domain,
 		NextProtos:       []string{ALPN},
 		Certificates:     []tls.Certificate{c.Identity.Cert},
-		CurvePreferences: curves(c.RequirePQ),
+		CurvePreferences: groups,
 		// The peer is trusted by its pinned key, checked below, not by a
 		// certificate authority. The handshake's CertificateVerify proves
 		// the peer holds that key.
@@ -162,13 +225,21 @@ func (c *Client) conn(ctx context.Context, t Target) (*quic.Conn, error) {
 	}
 	dctx, cancel := context.WithTimeout(ctx, 2*hs)
 	defer cancel()
-	qc, err := quic.DialAddr(dctx, t.Addr, c.tlsConfig(t), c.quicConfig())
+	tr, err := c.transport()
+	if err != nil {
+		return nil, &FallbackError{Reason: ReasonUDPUnreachable, Err: err}
+	}
+	raddr, err := resolveUDP(dctx, t.Addr)
+	if err != nil {
+		return nil, &FallbackError{Reason: ReasonDNS, Err: err}
+	}
+	qc, err := tr.Dial(dctx, raddr, c.tlsConfig(t), c.quicConfig())
 	if err != nil {
 		return nil, &FallbackError{Reason: c.classify(err, ctx), Err: err}
 	}
 	st := qc.ConnectionState().TLS
 	if c.RequirePQ && (st.Version != tls.VersionTLS13 || !PostQuantum(st.CurveID)) {
-		qc.CloseWithError(0x10, "post-quantum key exchange required")
+		qc.CloseWithError(codeNeedPQ, "post-quantum key exchange required")
 		return nil, &FallbackError{Reason: ReasonPQ, Err: fmt.Errorf("peer agreed on %v", st.CurveID)}
 	}
 	c.mu.Lock()
@@ -192,11 +263,18 @@ func (c *Client) classify(err error, parent context.Context) string {
 		return ReasonUDPUnreachable
 	case errors.As(err, &idle), errors.As(err, &hst):
 		return ReasonUDPTimeout
+	case errors.As(err, &te) && !te.Remote && te.ErrorCode == quic.InternalError && unreachableText(te.ErrorMessage):
+		// quic-go reports a failed UDP write as a local INTERNAL_ERROR
+		// that keeps only the text of the socket error.
+		return ReasonUDPUnreachable
 	case errors.As(err, &te):
 		// TLS alert 40 (handshake_failure) is what a TLS 1.3 server sends
-		// when no key exchange group is shared. With only hybrid groups
-		// offered, that means the peer has no post-quantum key exchange.
-		if c.RequirePQ && te.ErrorCode == quic.TransportErrorCode(0x100+40) {
+		// when no key exchange group is shared. Both ends of Line fix the
+		// TLS version, ALPN and key type, so the groups are the only thing
+		// that can fail to match, and every Line build offers the hybrid
+		// groups first. No shared group therefore means one side requires
+		// post-quantum key exchange and the other cannot do it.
+		if te.ErrorCode == quic.TransportErrorCode(0x100+40) {
 			return ReasonPQ
 		}
 		return ReasonHandshake
@@ -210,6 +288,46 @@ func (c *Client) classify(err error, parent context.Context) string {
 	return ReasonHandshake
 }
 
+func unreachableText(s string) bool {
+	for _, t := range []string{"network is unreachable", "no route to host", "connection refused",
+		"host is unreachable", "non-IPv4 address", "address family not supported"} {
+		if strings.Contains(s, t) {
+			return true
+		}
+	}
+	return false
+}
+
+// refused reports whether err is the peer closing the connection during or
+// right after the handshake. The server closes with these codes only before
+// it accepts any stream, and a TLS alert means the handshake never finished
+// on its side. In TLS 1.3 the client finishes first, so a server that
+// refuses the client's key or key exchange does it after Dial returned. In
+// every one of these cases the server read nothing, so falling back cannot
+// deliver the message twice.
+func (c *Client) refused(err error) (string, bool) {
+	var te *quic.TransportError
+	var ae *quic.ApplicationError
+	switch {
+	case errors.As(err, &ae) && ae.Remote && ae.ErrorCode == codeNeedPQ:
+		return ReasonPQ, true
+	case errors.As(err, &ae) && ae.Remote && ae.ErrorCode == codeUnknownKey:
+		return ReasonHandshake, true
+	case errors.As(err, &te) && te.Remote && te.ErrorCode.IsCryptoError():
+		if te.ErrorCode == quic.TransportErrorCode(0x100+40) {
+			return ReasonPQ, true
+		}
+		return ReasonHandshake, true
+	}
+	return "", false
+}
+
+// Connection close codes the server sends before accepting streams.
+const (
+	codeNeedPQ     quic.ApplicationErrorCode = 0x10
+	codeUnknownKey quic.ApplicationErrorCode = 0x11
+)
+
 // Deliver sends one message to t on a stream of its own. A *FallbackError
 // means nothing was sent. A Reply is the peer's answer when it was not 2xx.
 // Any other error means the message may or may not have arrived, so the
@@ -218,6 +336,9 @@ func (c *Client) classify(err error, parent context.Context) string {
 // duplicate it drops.
 func (c *Client) Deliver(ctx context.Context, t Target, e Envelope) (Delivery, error) {
 	start := time.Now()
+	if len(e.Raw) > MaxMessage {
+		return Delivery{}, Reply{Code: 552, Text: "message larger than 25 MiB"}
+	}
 	qc, err := c.conn(ctx, t)
 	if err != nil {
 		return Delivery{}, err
@@ -231,6 +352,10 @@ func (c *Client) Deliver(ctx context.Context, t Target, e Envelope) (Delivery, e
 			return Delivery{}, err
 		}
 		if str, err = qc.OpenStreamSync(ctx); err != nil {
+			c.drop(t, qc)
+			if r, ok := c.refused(err); ok {
+				return Delivery{}, &FallbackError{Reason: r, Err: err}
+			}
 			return Delivery{}, &FallbackError{Reason: ReasonHandshake, Err: err}
 		}
 	}
@@ -240,13 +365,26 @@ func (c *Client) Deliver(ctx context.Context, t Target, e Envelope) (Delivery, e
 		str.SetPriority(5, true)
 	}
 	_ = str.SetWriteDeadline(time.Now().Add(transferDeadline(len(e.Raw))))
-	if err := writeEnvelope(str, e); err != nil {
-		str.CancelWrite(1)
-		str.CancelRead(1)
-		return Delivery{}, fmt.Errorf("line: sending to %s: %w", t.Domain, err)
+	werr := writeEnvelope(str, e)
+	if werr == nil {
+		werr = str.Close()
 	}
-	if err := str.Close(); err != nil {
-		return Delivery{}, fmt.Errorf("line: sending to %s: %w", t.Domain, err)
+	if werr != nil {
+		// The peer may have refused the message before reading all of it
+		// (too large, busy, wrong sender domain). It then stops reading
+		// and writes its answer, so the answer is read before giving up.
+		str.CancelWrite(1)
+		_ = str.SetReadDeadline(time.Now().Add(earlyReplyTime))
+		rep, err := readReply(str)
+		str.CancelRead(0)
+		if err == nil && rep.Code >= 300 {
+			return Delivery{}, rep
+		}
+		if r, ok := c.refused(werr); ok {
+			c.drop(t, qc)
+			return Delivery{}, &FallbackError{Reason: r, Err: werr}
+		}
+		return Delivery{}, fmt.Errorf("line: sending to %s: %w", t.Domain, werr)
 	}
 	_ = str.SetReadDeadline(time.Now().Add(ReplyTimeout))
 	rep, err := readReply(str)
@@ -257,6 +395,10 @@ func (c *Client) Deliver(ctx context.Context, t Target, e Envelope) (Delivery, e
 		PacketsSent: st.PacketsSent, PacketsLost: st.PacketsLost, RTT: st.SmoothedRTT,
 	}
 	if err != nil {
+		if r, ok := c.refused(err); ok {
+			c.drop(t, qc)
+			return Delivery{}, &FallbackError{Reason: r, Err: err}
+		}
 		return d, fmt.Errorf("line: %s: %w", t.Domain, err)
 	}
 	if rep.Code >= 300 {
@@ -264,6 +406,10 @@ func (c *Client) Deliver(ctx context.Context, t Target, e Envelope) (Delivery, e
 	}
 	return d, nil
 }
+
+// earlyReplyTime is how long the client waits for an answer after the peer
+// stopped reading a message part way.
+const earlyReplyTime = 5 * time.Second
 
 func (c *Client) drop(t Target, qc *quic.Conn) {
 	key := t.Addr + " " + t.Pin
@@ -281,5 +427,10 @@ func (c *Client) Close() {
 	for k, qc := range c.conns {
 		qc.CloseWithError(0, "closing")
 		delete(c.conns, k)
+	}
+	if c.tr != nil {
+		c.tr.Close()
+		c.tr.Conn.Close()
+		c.tr = nil
 	}
 }

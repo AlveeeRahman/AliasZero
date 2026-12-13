@@ -58,6 +58,9 @@ type Server struct {
 	Stats     *Stats
 	Log       *slog.Logger
 
+	// groups replaces the offered key exchange groups (tests only).
+	groups []tls.CurveID
+
 	mu   sync.Mutex
 	held int64
 	bulk map[string]int
@@ -79,11 +82,15 @@ func (s *Server) lookup(pin string) (who, bool) {
 }
 
 func (s *Server) tlsConfig() *tls.Config {
+	groups := s.groups
+	if groups == nil {
+		groups = curves(s.RequirePQ)
+	}
 	return &tls.Config{
 		MinVersion:       tls.VersionTLS13,
 		NextProtos:       []string{ALPN},
 		Certificates:     []tls.Certificate{s.Identity.Cert},
-		CurvePreferences: curves(s.RequirePQ),
+		CurvePreferences: groups,
 		ClientAuth:       tls.RequireAnyClientCert,
 		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
 			pin, err := pinOf(raw)
@@ -143,17 +150,17 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 func (s *Server) serveConn(ctx context.Context, qc *quic.Conn) {
 	st := qc.ConnectionState().TLS
 	if s.RequirePQ && !PostQuantum(st.CurveID) {
-		qc.CloseWithError(0x10, "post-quantum key exchange required")
+		qc.CloseWithError(codeNeedPQ, "post-quantum key exchange required")
 		return
 	}
 	pin, err := pinOf(rawOf(st.PeerCertificates))
 	if err != nil {
-		qc.CloseWithError(0x11, "no certificate")
+		qc.CloseWithError(codeUnknownKey, "no certificate")
 		return
 	}
 	w, ok := s.lookup(pin)
 	if !ok {
-		qc.CloseWithError(0x11, "unknown key")
+		qc.CloseWithError(codeUnknownKey, "unknown key")
 		return
 	}
 	for {
