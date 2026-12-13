@@ -1,5 +1,7 @@
 # AliasZero version 2: how it works and how to use it
 
+> Draft. This guide will be rewritten once the version 2 live tests pass. For what works today, see [V2-FEATURES.md](V2-FEATURES.md).
+
 This guide is for the person who runs AliasZero for their own domain. It explains what version 2 adds, how mail moves through it, what is encrypted at each step, and what you do day to day. Version 2 is not released yet. Everything here describes the code on the `zero_v2` branch.
 
 The addresses are placeholders. `example.com` is your domain, `support@example.com` and `founder@example.com` are support addresses, `you@mail.example` is your own mailbox, and `jane@customer.example` is a customer.
