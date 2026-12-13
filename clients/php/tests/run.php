@@ -317,14 +317,21 @@ if ($dev !== '') {
 
     test('e2e: site form mail from our own domain reaches the owner', function () use ($dev): void {
         devReset($dev);
-        $raw = "From: WordPress <wordpress@example.com>\r\nReply-To: Jane <jane@customer.example>\r\nTo: support@example.com\r\nSubject: New form entry from PHP\r\nMessage-ID: <" . bin2hex(random_bytes(8)) . "@example.com>\r\n\r\nhello\r\n";
+        // Cloudflare puts its own result on top. DMARC pass shows the mail was sent for our domain.
+        $raw = "Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=example.com\r\nFrom: WordPress <wordpress@example.com>\r\nReply-To: Jane <jane@customer.example>\r\nTo: support@example.com\r\nSubject: New form entry from PHP\r\nMessage-ID: <" . bin2hex(random_bytes(8)) . "@example.com>\r\n\r\nhello\r\n";
         eq('forwarded', devClient($dev)->send($raw, 'support@example.com', 'wordpress@example.com'));
         $out = devOutbox($dev);
         eq(1, count($out));
         ok(str_contains($out[0]['raw'], 'reply+'), 'has a reply address');
     });
+    test('e2e: unauthenticated mail from our own domain is dropped', function () use ($dev): void {
+        devReset($dev);
+        $raw = "Authentication-Results: mx.cloudflare.net; dmarc=fail header.from=example.com\r\nFrom: WordPress <wordpress@example.com>\r\nReply-To: Jane <jane@customer.example>\r\nTo: support@example.com\r\nSubject: Forged\r\nMessage-ID: <" . bin2hex(random_bytes(8)) . "@example.com>\r\n\r\nhello\r\n";
+        eq('dropped', devClient($dev)->send($raw, 'support@example.com', 'wordpress@example.com'));
+        eq(0, count(devOutbox($dev)));
+    });
 } else {
-    $skipped = 4;
+    $skipped = 5;
 }
 
 $fail = 0;

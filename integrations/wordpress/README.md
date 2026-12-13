@@ -36,7 +36,7 @@ The built-in form has a hidden honeypot field and a WordPress nonce, and takes a
 
 ## Without the plugin
 
-A site that already sends its contact form to an address, through Contact Form 7, WPForms or anything else, can point that address at the support address and set Reply-To to the visitor. AliasZero forwards it like mail from a person. The plugin is better because it checks the visitor's input before anything is sent and tells the visitor whether the message went.
+A site that already sends its contact form to an address, through Contact Form 7, WPForms or anything else, can point that address at the support address and set Reply-To to the visitor. AliasZero forwards it like mail from a person. When WordPress sends it From an address on the site's own domain, such as `wordpress@example.com`, the mail must pass DMARC or carry a DKIM signature for that domain, so set up DKIM for whatever sends the site's mail. Unsigned mail From the site's domain is dropped, because anyone could forge it. The plugin is better because it checks the visitor's input before anything is sent and tells the visitor whether the message went.
 
 ## Testing
 

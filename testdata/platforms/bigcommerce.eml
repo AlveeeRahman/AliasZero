@@ -1,0 +1,11 @@
+Authentication-Results: mx.cloudflare.net; dkim=pass header.d=example.com; spf=pass smtp.mailfrom=example.com; dmarc=pass header.from=example.com
+From: Example Store <store@example.com>
+Reply-To: Jane Doe <jane@customer.example>
+To: support@example.com
+Subject: Contact Us form submission
+Date: Sun, 13 Dec 2026 07:00:00 +0000
+Message-ID: <bc-1@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Full name: Jane Doe\r\nEmail: jane@customer.example\r\nComments: Do you ship to Canada?

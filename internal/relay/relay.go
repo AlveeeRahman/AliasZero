@@ -356,32 +356,55 @@ func (r *Relay) isOurs(addr string) bool {
 }
 
 // siteMailer reports whether mail From our own domain was written by the
-// website's own form mailer and not by the relay. It must name an outside
-// visitor in Reply-To, carry none of the headers the relay puts on a forward,
-// and come from an address the relay never sends from: not a support
-// address and not a reply, start or confirm address.
-func (r *Relay) siteMailer(from string, msg *Message, customer *mail.Address) bool {
+// website's own form mailer and not by the relay or by someone forging our
+// domain. It must name an outside visitor in Reply-To, carry none of the
+// headers the relay puts on a forward, come from an address the relay never
+// writes Reply-To for (no reply, start or confirm address, no owner
+// mailbox), and prove it was sent for our domain: Cloudflare's own
+// Authentication-Results header says DMARC pass, or a valid DKIM signature
+// aligned with our domain signs From.
+//
+// A support address is allowed as From. A shop such as Shopify can send its
+// contact form from the support address itself, with the visitor in
+// Reply-To. The relay never sends a support address with an outside
+// Reply-To, and a returned copy of its own mail is dropped by its
+// Message-ID, so this does not open a loop. The reason is logged when the
+// mail is refused.
+func (r *Relay) siteMailer(from string, msg *Message, raw []byte, customer *mail.Address) (bool, string) {
 	if customer == nil || r.isOurs(customer.Address) {
-		return false
+		return false, "no outside Reply-To"
 	}
 	if msg.Header.Get("X-AliasZero-From") != "" || msg.Header.Get("X-AliasZero-To") != "" {
-		return false
+		return false, "carries relay headers"
+	}
+	// A header added on top of a signed mail is not covered by the
+	// signature, which signs the bottom copy. With every header read once,
+	// what the signature covers is what the relay reads.
+	if msg.Incomplete || len(msg.Header.Values("From")) != 1 {
+		return false, "broken or repeated From"
+	}
+	for _, k := range singleHeaders {
+		if len(msg.Header.Values(k)) > 1 {
+			return false, "repeated " + k
+		}
 	}
 	local, _, _ := strings.Cut(strings.ToLower(from), "@")
 	if p := strings.ToLower(r.cfg.ReplyPrefix); p != "" && strings.HasPrefix(local, p) {
-		return false
+		return false, "reply address"
 	}
-	for _, a := range r.cfg.Aliases {
-		if strings.EqualFold(a.Address, from) {
-			return false
-		}
+	if r.isOwner(from) || strings.EqualFold(r.cfg.ForwardTo, from) {
+		return false, "owner mailbox"
 	}
-	for _, in := range r.cfg.Inboxes {
-		if strings.EqualFold(in.Alias, from) {
-			return false
-		}
+	if dmarcFailed(msg) {
+		return false, "DMARC failed"
 	}
-	return true
+	if dmarcPassed(msg) {
+		return true, ""
+	}
+	if _, err := verifyOwner(raw, r.cfg.Domain, r.cfg.LookupTXT); err != nil {
+		return false, "not signed for our domain"
+	}
+	return true, ""
 }
 
 // customerMail forwards a customer's message to the owner. envFrom is the
@@ -413,13 +436,15 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	if rt, err := mail.ParseAddress(msg.Header.Get("Reply-To")); err == nil && plainAddress(rt.Address) && !r.isOurs(rt.Address) {
 		customer = rt
 	}
-	// Mail from our own domain is a loop: the forward or a reply came back.
-	// The one exception is the website's own form mailer, such as
-	// wordpress@ or a shop's sender address, which writes From our domain
-	// with the visitor in Reply-To. Dropping it would lose real support mail.
+	// Mail from our own domain is a loop: the forward or a reply came back,
+	// or someone forged our domain. The one exception is the website's own
+	// form mailer, such as wordpress@ or a shop sending as the support
+	// address, which writes From our domain with the visitor in Reply-To and
+	// is authenticated for our domain. Dropping it would lose real support
+	// mail.
 	if r.isOurs(from.Address) {
-		if !r.siteMailer(from.Address, msg, customer) {
-			r.log.Warn("loop stopped", "from", redact.Email(from.Address))
+		if ok, why := r.siteMailer(from.Address, msg, raw, customer); !ok {
+			r.log.Warn("loop stopped", "from", redact.Email(from.Address), "reason", why)
 			return Dropped, nil
 		}
 		r.log.Info("site form mail forwarded", "from", redact.Email(from.Address))

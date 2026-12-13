@@ -227,6 +227,7 @@ print('api/openapi.yaml is a valid OpenAPI', spec['openapi'], 'document')"
 # dependencies, so its tests are plain PHP. The Laravel check installs real
 # Illuminate packages from clients/php/tests/laravel/composer.lock.
 step php "php tests (+ dev server)" php clients/php/tests/run.php
+step platforms "shop and site form mail replayed (+ dev server)" env ALIASZERO_SECRET="$DEV_SECRET" python3 -I scripts/platform_replay.py "$DEV_URL"
 step wordpress "plugin files parse" bash -c 'for f in $(find integrations/wordpress -name "*.php"); do php -l "$f" >/dev/null || { echo "$f"; exit 1; }; done; echo "plugin files parse"'
 step wordpress "plugin zip builds and loads its client" wp_zip_check
 if command -v composer >/dev/null && php -r 'exit(PHP_VERSION_ID >= 80200 ? 0 : 1);'; then
