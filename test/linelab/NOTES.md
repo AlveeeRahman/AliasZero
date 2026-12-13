@@ -4,8 +4,9 @@ Short working notes for whoever picks this branch up.
 
 ## Done
 - Line transport, tests for each fallback trigger, settings, serve wiring, CLI, doctor.
-- Lab: user-space loss link between two network namespaces (this kernel has no netem), made-up DNS with SRV, SMTP stand-in, QUIC and TCP benchmark.
-- Two real instances (up.sh, two.sh, send.py): A (example.net) and B (example.org) deliver to each other over Line with X25519MLKEM768. Plain, S/MIME and PGP bodies arrive byte for byte. The SMTP leg out of each instance used TLS 1.3 with X25519MLKEM768.
+- Lab: two network namespaces, user-space loss link, made-up DNS with SRV, SMTP stand-in, benchmark.
+- Two real servers deliver to each other over Line. Every fallback case checked. Sweeps done, results in docs/V2-LINE.md.
 
 ## Next
-- Fallback triggers end to end, loss and delay sweep, chart, docs, merge into zero_v2.
+- A live test between two real servers on the internet, when the owner asks for it.
+- Fallback rates from `aliaszero line status` once testers run it.
