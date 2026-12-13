@@ -83,7 +83,7 @@ Where it stands, hop by hop:
 
 ML-DSA: Go 1.27.4's TLS code lists no ML-DSA signature scheme, so no TLS hop uses ML-DSA today. AliasZero uses ML-DSA-87 only to sign backups (section 8).
 
-Planned next: post-quantum TLS checks for the Worker to relay hop, and switching MTA-STS to enforce once the TLS reports come back clean.
+Not yet done: a live MTA-STS policy in enforce mode on a test domain, with TLS reports read back, and post-quantum TLS checks for the Worker to relay hop. [ENCRYPTION.md](ENCRYPTION.md) has the full hop table and the setup steps.
 
 ## 6. PGP forwarding
 
