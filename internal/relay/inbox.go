@@ -45,34 +45,34 @@ func (r *Relay) groupFor(alias string) group {
 }
 
 // aliasFor is the support address an owner mailbox writes as when it starts a
-// conversation: the first one in Aliases whose group lists the mailbox. Nil
-// means the mailbox answers for none.
-func (r *Relay) aliasFor(owner string) *mail.Address {
+// conversation at domain: the first one on that domain in Aliases whose group
+// lists the mailbox. Nil means the mailbox answers for none there.
+func (r *Relay) aliasFor(owner, domain string) *mail.Address {
 	for _, a := range r.cfg.Aliases {
-		if r.groupFor(a.Address).has(owner) {
+		if r.domainOf(a.Address) == strings.ToLower(domain) && r.groupFor(a.Address).has(owner) {
 			return a
 		}
 	}
 	return nil
 }
 
-// aliasLocals is the local part of every support address on the relay's
-// domain, the names a start address can choose from.
-func (r *Relay) aliasLocals() map[string]bool {
+// aliasLocals is the local part of every support address on domain, the
+// names a start address there can choose from.
+func (r *Relay) aliasLocals(domain string) map[string]bool {
 	out := map[string]bool{}
 	for _, a := range r.cfg.Aliases {
-		if local, dom, ok := strings.Cut(strings.ToLower(a.Address), "@"); ok && dom == strings.ToLower(r.cfg.Domain) {
+		if local, dom, ok := strings.Cut(strings.ToLower(a.Address), "@"); ok && dom == strings.ToLower(domain) {
 			out[local] = true
 		}
 	}
 	return out
 }
 
-// aliasByLocal is the support address on the relay's domain with this local
-// part, or nil.
-func (r *Relay) aliasByLocal(local string) *mail.Address {
+// aliasByLocal is the support address on domain with this local part, or
+// nil.
+func (r *Relay) aliasByLocal(local, domain string) *mail.Address {
 	for _, a := range r.cfg.Aliases {
-		if strings.EqualFold(a.Address, local+"@"+r.cfg.Domain) {
+		if strings.EqualFold(a.Address, local+"@"+domain) {
 			return a
 		}
 	}

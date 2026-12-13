@@ -24,12 +24,15 @@ func (f *fakeKeys) Cert(addr string) ([]byte, error) {
 
 func wkdServer(k *fakeKeys) *Server {
 	return &Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), WKD: &WKD{
-		Keys:   k,
-		Domain: "example.com",
-		Serve: func(l string) bool {
+		Keys:    k,
+		Domains: []string{"example.com", "second.example"},
+		Serve: func(l, d string) bool {
+			if d == "second.example" {
+				return l == "help"
+			}
 			return l == "support" || l == "broken" || (strings.HasPrefix(l, "reply+") && len(l) == 26)
 		},
-		Fixed: map[string]string{pgp.Hash("support"): "support"},
+		Fixed: map[string]string{pgp.Hash("support"): "support", pgp.Hash("help"): "help"},
 	}}
 }
 
@@ -48,6 +51,8 @@ func TestWKDServesOnlyTheRelaysAddresses(t *testing.T) {
 		{"l that does not match the hash", "/.well-known/openpgpkey/hu/" + pgp.Hash(reply) + "?l=support", 404, ""},
 		{"someone else's address", "/.well-known/openpgpkey/hu/" + pgp.Hash("owner") + "?l=owner", 404, ""},
 		{"another domain", "/.well-known/openpgpkey/other.example/hu/" + pgp.Hash("support"), 404, ""},
+		{"second domain, advanced", "/.well-known/openpgpkey/second.example/hu/" + pgp.Hash("help"), 200, "help@second.example"},
+		{"address not on that domain", "/.well-known/openpgpkey/second.example/hu/" + pgp.Hash("support"), 404, ""},
 		{"key error", "/.well-known/openpgpkey/hu/" + pgp.Hash("broken") + "?l=broken", 503, ""},
 		{"policy, direct", "/.well-known/openpgpkey/policy", 200, ""},
 		{"policy, advanced", "/.well-known/openpgpkey/example.com/policy", 200, ""},
@@ -67,6 +72,19 @@ func TestWKDServesOnlyTheRelaysAddresses(t *testing.T) {
 		}
 		if tc.code == 200 && w.Header().Get("Access-Control-Allow-Origin") != "*" {
 			t.Errorf("%s: no CORS header", tc.name)
+		}
+	}
+}
+
+func TestWKDDirectLookupFollowsTheHost(t *testing.T) {
+	for host, want := range map[string]string{"second.example": "help@second.example", "SECOND.example:443": "help@second.example", "unknown.example": ""} {
+		k := &fakeKeys{}
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/.well-known/openpgpkey/hu/"+pgp.Hash("help"), nil)
+		req.Host = host
+		wkdServer(k).Routes().ServeHTTP(w, req)
+		if want == "" && w.Code != 404 || want != "" && (w.Code != 200 || k.asked != want) {
+			t.Errorf("%s: code %d, asked %q", host, w.Code, k.asked)
 		}
 	}
 }

@@ -30,7 +30,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
 | 10 | AliasZero Line over QUIC | In progress, not done | `feat/v2-line` |
 | 11 | Tribute README | Written | `docs/v2-docs` |
-| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. Gap 6 (replies to everyone on the conversation): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. Gap 6 (replies to everyone on the conversation): tested in CI only. Gap 4 (many domains on one install): tested in CI only. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 
 ## 1. Subject start
 
@@ -255,6 +255,17 @@ Not yet done: a live test on a running server. A disabled address could also sto
 Tests: `internal/relay/cc_test.go` (off by default, the reply's To, Cc and recipients, no owner or own address, a Cc member continues the conversation, no DMARC or a forged Authentication-Results keeps nobody, a stranger can't join, the cap of 19, a stopped address skipped, one send with a refused Cc), `internal/store/cc_test.go` (cap, order, lookup, deleted on prune), `internal/smtpout/sendto_test.go` (one transaction over TLS, a refused and a non-ASCII Cc, a refused customer stops the send), the key rotation round trip in `internal/store/keys_test.go`, and the config check.
 
 Not yet done: a live test with a real mail provider and real mail apps. Bcc can't be kept, since a customer's Bcc never reaches the relay.
+
+### Many domains on one install (gap 4)
+
+- `ALIASZERO_MORE_DOMAINS` (empty by default) adds domains to `ALIASZERO_DOMAIN`. Support addresses may be on any of them. Owners, `ALIASZERO_FORWARD_TO` and inbox owners may be on none, and a repeat of the main domain is refused.
+- A conversation's reply address and the Message-IDs of its forwards and replies use the domain of its support address. A reply token is only taken at that domain. A start picks a support address on the domain it was sent to. Mail to a domain not on the list is refused.
+- The Web Key Directory serves each domain, at the host asked for the direct method and at the named domain for the advanced one.
+- `aliaszero doctor` checks MX, DMARC, MTA-STS and TLS reporting per domain, and its MTA-STS hints name `--domain`. It does not check SPF or DKIM.
+
+Tests: `internal/relay/domains_test.go` (a forward and reply stay on the second domain, only listed domains take mail, a start goes out from the domain it was sent to), `internal/config/config_test.go` (the list, case and spaces, an alias off every domain, an owner or forward address on a second domain, a bad entry, a repeat), `internal/server/wkd_test.go` (both WKD methods per domain), and `cmd/aliaszero/cli_test.go` (doctor checks every domain).
+
+Not yet done: domains managed in the database without a restart, and a live test with a second real domain.
 
 ## Already on main (1.7), carried into version 2
 

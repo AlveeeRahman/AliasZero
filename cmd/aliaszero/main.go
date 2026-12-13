@@ -156,7 +156,7 @@ func main() {
 					to, owners = in.Owners[0], in.Owners
 				}
 			}
-			fmt.Printf("alias %s: customer mail is forwarded to %s, replies come back to %s<token>@%s, answered by %v\n", a, to, cfg.ReplyPrefix, cfg.Domain, owners)
+			fmt.Printf("alias %s: customer mail is forwarded to %s, replies come back to %s<token>@%s, answered by %v\n", a, to, cfg.ReplyPrefix, addrDomain(a.Address), owners)
 		}
 		fmt.Printf("DKIM check of owner replies: %v\n", cfg.RequireDKIM)
 		fmt.Printf("outgoing SMTP: %s:%s, conversations kept %v after the last message\n", cfg.SMTPHost, cfg.SMTPPort, cfg.Keep)
@@ -323,12 +323,13 @@ func wkdFor(cfg config.Config, rk *pgp.RelayKey) *server.WKD {
 	aliases := map[string]bool{}
 	fixed := map[string]string{}
 	for _, a := range cfg.Aliases {
-		l := strings.ToLower(strings.SplitN(a.Address, "@", 2)[0])
-		aliases[l] = true
+		addr := strings.ToLower(a.Address)
+		aliases[addr] = true
+		l := strings.SplitN(addr, "@", 2)[0]
 		fixed[pgp.Hash(l)] = l
 	}
-	return &server.WKD{Keys: rk, Domain: cfg.Domain, Fixed: fixed, Serve: func(l string) bool {
-		return aliases[l] || relay.IsReplyLocal(cfg.ReplyPrefix, l)
+	return &server.WKD{Keys: rk, Domains: cfg.Domains(), Fixed: fixed, Serve: func(l, d string) bool {
+		return aliases[l+"@"+d] || relay.IsReplyLocal(cfg.ReplyPrefix, l)
 	}}
 }
 
@@ -407,7 +408,7 @@ func serve(log *slog.Logger) error {
 		return err
 	}
 	rl := relay.New(relay.Config{
-		Domain: cfg.Domain, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
+		Domain: cfg.Domain, MoreDomains: cfg.MoreDomains, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
 		Inboxes:     relayInboxes(cfg.Inboxes),
 		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
 		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
@@ -526,4 +527,9 @@ func spamChecker(cfg config.Config) relay.SpamChecker {
 		return nil
 	}
 	return &spam.Rspamd{URL: cfg.SpamURL}
+}
+
+// addrDomain is the lower-case domain of an address.
+func addrDomain(addr string) string {
+	return strings.ToLower(addr[strings.LastIndexByte(addr, '@')+1:])
 }

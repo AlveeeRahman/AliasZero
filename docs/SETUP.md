@@ -225,6 +225,24 @@ ALIASZERO_REPLY_CC=on
 - An address that stopped taking mail (see the events section) is left out. When the provider refuses one of the others, the reply still goes to the rest, and the refused address is listed in `sudo aliaszero failures`. When it refuses the customer, the reply fails as before.
 - The addresses are sealed in the database like the others, and go away with the conversation.
 
+## Optional: more domains on one install
+
+One install can answer for support addresses on several domains, for example `support@example.com` and `help@second.example`. List the extra domains, separated by commas:
+
+```
+ALIASZERO_MORE_DOMAINS=second.example
+ALIASZERO_ALIASES=Example Support <support@example.com>; Second Help <help@second.example>
+```
+
+- Each support address in `ALIASZERO_ALIASES` may be on `ALIASZERO_DOMAIN` or on any of these domains. The owners in `ALIASZERO_OWNERS` and `ALIASZERO_FORWARD_TO` may be on none of them, because that would loop.
+- A conversation stays on the domain of its support address. Its reply addresses and Message-IDs use that domain, so a customer of `second.example` never sees `example.com`.
+- A start address works on each domain, and the start goes out as a support address on the domain you sent it to.
+- Each extra domain needs the same mail setup as the main one: Email Routing in Cloudflare with its support addresses and a `reply@` rule sent to the same `aliaszero-inbound` Worker, Subaddressing turned on, a DMARC record, and the sending records your mail provider asks for. For MTA-STS, run `aliaszero mta-sts --domain second.example`.
+- `sudo aliaszero doctor` checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It does not check SPF or DKIM, since those depend on your mail provider.
+- The Web Key Directory answers for each domain at the host it is asked on.
+
+Restart the service after you change the list.
+
 ## Optional: counts and failed sends
 
 `sudo aliaszero failures` lists the last 50 sends the mail provider did not take, with the address masked and the provider's answer. They are kept 30 days.

@@ -19,8 +19,8 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | --- | --- | --- |
 | `ALIASZERO_SECRET` | The secret shared with the Email Worker. | At least 32 characters. Make one with `openssl rand -hex 32`. |
 | `ALIASZERO_DOMAIN` | The domain of the support addresses and of every reply address. | Stored in lower case. |
-| `ALIASZERO_ALIASES` | Every support address, each with the name customers see, separated by `;`. For example `Example Support <support@example.com>; Founder <founder@example.com>; Sales <sales@example.com>`. | At least one, and no upper limit. Each must be on `ALIASZERO_DOMAIN` and must not start with the reply prefix. |
-| `ALIASZERO_OWNERS` | The mailboxes you reply from, separated by `,`. | At least one. None may be on `ALIASZERO_DOMAIN`, because that would loop. Never list a customer's address. |
+| `ALIASZERO_ALIASES` | Every support address, each with the name customers see, separated by `;`. For example `Example Support <support@example.com>; Founder <founder@example.com>; Sales <sales@example.com>`. | At least one, and no upper limit. Each must be on `ALIASZERO_DOMAIN` or one of `ALIASZERO_MORE_DOMAINS`, and must not start with the reply prefix. |
+| `ALIASZERO_OWNERS` | The mailboxes you reply from, separated by `,`. | At least one. None may be on `ALIASZERO_DOMAIN` or `ALIASZERO_MORE_DOMAINS`, because that would loop. Never list a customer's address. |
 | `ALIASZERO_SMTP_HOST` | Your SMTP provider's host, for example `smtp.resend.com`. | Must be set. |
 | `ALIASZERO_SMTP_PASSWORD` | The SMTP password. For Resend, an API key with sending access. | Kept secret. The installer never prints it. |
 
@@ -78,6 +78,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | --- | --- | --- |
 | `ALIASZERO_DMARC_ACTION` | `label` | What happens to customer mail whose From domain failed DMARC. `label` forwards it with `Unverified:` in front of the sender's name. `hold` keeps it on the server and sends you a note, then `aliaszero release ID` forwards it and `aliaszero drop ID` deletes it. `reject` refuses it. A missing or broken DMARC record is always labelled. |
 | `ALIASZERO_REPLY_CC` | `off` | `on` sends your replies to the other To and Cc addresses of the customer's mail as well, at most 19, when it passed DMARC. Your own addresses and the owners are left out. |
+| `ALIASZERO_MORE_DOMAINS` | empty | More domains on this install, separated by commas. Support addresses may be on any of them, and each conversation keeps the domain of its support address. Owners may be on none of them. Each needs its own Email Routing to the same Worker. See the setup guide. |
 
 ## Counts and failed sends
 

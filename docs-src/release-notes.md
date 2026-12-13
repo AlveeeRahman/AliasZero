@@ -30,6 +30,10 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - With `ALIASZERO_REPLY_CC=on`, your reply also reaches the colleagues the customer wrote to, and they can answer on the same conversation. Off by default. See the setup guide.
 
+### More domains on one install
+
+- Set `ALIASZERO_MORE_DOMAINS` to answer for support addresses on several domains from one install. Customers only ever see the domain they wrote to. See the setup guide.
+
 ### Mail that fits every SMTP server
 
 - Very long lines and 8-bit text are re-encoded when the mail provider needs it, so they arrive intact. Mail to an address with non-ASCII letters gets a clear refusal when the provider can't send it.

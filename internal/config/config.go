@@ -25,10 +25,13 @@ type Config struct {
 	// (whsec_...), from ALIASZERO_EVENTS_SECRET. Empty turns /events off.
 	EventsSecret webhook.Secret
 	Domain       string
-	Aliases      []*mail.Address
-	Owners       []string
-	OwnerNames   []string
-	ForwardTo    string
+	// MoreDomains are other domains served by the same install, from
+	// ALIASZERO_MORE_DOMAINS. Support addresses may be on any of them.
+	MoreDomains []string
+	Aliases     []*mail.Address
+	Owners      []string
+	OwnerNames  []string
+	ForwardTo   string
 	// Inboxes give single support addresses a mailbox of their own, from
 	// ALIASZERO_ALIAS_INBOXES. Addresses not listed use ForwardTo and Owners.
 	Inboxes     []Inbox
@@ -174,6 +177,19 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.Domain == "" {
 		errs = append(errs, errors.New("ALIASZERO_DOMAIN must be set, for example example.com"))
 	}
+	for _, v := range strings.Split(get("ALIASZERO_MORE_DOMAINS", ""), ",") {
+		if v = strings.ToLower(strings.TrimSpace(v)); v == "" {
+			continue
+		}
+		switch {
+		case !domainName(v):
+			errs = append(errs, fmt.Errorf("ALIASZERO_MORE_DOMAINS entry %q is not a domain such as example.org", v))
+		case v == c.Domain || contains(c.MoreDomains, v):
+			errs = append(errs, fmt.Errorf("ALIASZERO_MORE_DOMAINS lists %s twice or repeats ALIASZERO_DOMAIN", v))
+		default:
+			c.MoreDomains = append(c.MoreDomains, v)
+		}
+	}
 	if c.SMTPHost == "" {
 		errs = append(errs, errors.New("ALIASZERO_SMTP_HOST must be set, for example smtp.resend.com"))
 	}
@@ -192,8 +208,8 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q: %w", v, err))
 			continue
 		}
-		if !strings.HasSuffix(strings.ToLower(a.Address), "@"+c.Domain) {
-			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q is not on %s", a.Address, c.Domain))
+		if !c.OnOurDomain(a.Address) {
+			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q is not on %s", a.Address, strings.Join(c.Domains(), " or ")))
 		}
 		if strings.HasPrefix(strings.ToLower(a.Address), c.ReplyPrefix) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q starts with the reply prefix", a.Address))
@@ -211,7 +227,7 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_OWNERS entry %q: %w", v, err))
 			continue
 		}
-		if c.Domain != "" && strings.HasSuffix(v, "@"+c.Domain) {
+		if c.OnOurDomain(v) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_OWNERS entry %q is on the relay's own domain, which would loop", v))
 		}
 		c.Owners = append(c.Owners, v)
@@ -229,7 +245,7 @@ func Load(getenv func(string) string) (Config, error) {
 		switch {
 		case err != nil || a.Name != "" || strings.ToLower(a.Address) != c.ForwardTo:
 			errs = append(errs, fmt.Errorf("ALIASZERO_FORWARD_TO must be one plain address such as you@proton.me, got %q", v))
-		case c.Domain != "" && strings.HasSuffix(c.ForwardTo, "@"+c.Domain):
+		case c.OnOurDomain(c.ForwardTo):
 			errs = append(errs, fmt.Errorf("ALIASZERO_FORWARD_TO %q is on the relay's own domain, which would loop", v))
 		}
 	}
@@ -467,7 +483,7 @@ func loadInboxes(v string, c Config, errs []error) ([]Inbox, []error) {
 			case err != nil || a.Name != "" || strings.ToLower(a.Address) != o:
 				errs = append(errs, fmt.Errorf("ALIASZERO_ALIAS_INBOXES entry for %s: %q must be one plain address such as you@mail.example", alias, o))
 				continue
-			case c.Domain != "" && strings.HasSuffix(o, "@"+c.Domain):
+			case c.OnOurDomain(o):
 				errs = append(errs, fmt.Errorf("ALIASZERO_ALIAS_INBOXES entry for %s: %q is on the relay's own domain, which would loop", alias, o))
 				continue
 			}
@@ -506,4 +522,35 @@ func contains(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// Domains lists every domain the install serves, ALIASZERO_DOMAIN first.
+func (c Config) Domains() []string {
+	if c.Domain == "" {
+		return c.MoreDomains
+	}
+	return append([]string{c.Domain}, c.MoreDomains...)
+}
+
+// OnOurDomain reports whether addr is on one of the install's domains.
+func (c Config) OnOurDomain(addr string) bool {
+	i := strings.LastIndexByte(addr, '@')
+	if i < 0 {
+		return false
+	}
+	return contains(c.Domains(), strings.ToLower(addr[i+1:]))
+}
+
+// domainName reports whether d looks like a domain name: letters, digits,
+// hyphens and dots, with at least one dot.
+func domainName(d string) bool {
+	if len(d) > 253 || !strings.Contains(d, ".") || strings.HasPrefix(d, ".") || strings.HasSuffix(d, ".") || strings.Contains(d, "..") {
+		return false
+	}
+	for _, r := range d {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.') {
+			return false
+		}
+	}
+	return true
 }

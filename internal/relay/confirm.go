@@ -270,7 +270,7 @@ func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Messa
 		dedupe = rawKey(h.Raw)
 	}
 	// The held start goes out as the address its writer answers for now.
-	alias := r.aliasFor(h.Owner)
+	alias := r.aliasFor(h.Owner, r.domainOf(h.Rcpt))
 	if alias == nil {
 		_ = r.store.DropHeld(ctx, token)
 		return "", Rejected{"no support address is set up for your mailbox"}

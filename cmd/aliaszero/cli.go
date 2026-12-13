@@ -459,25 +459,28 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		say("ok", "replies are encrypted when the customer publishes a key, try: aliaszero wkd someone@example.org")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	mx, mxErr := lookup.MX(ctx, cfg.Domain)
-	switch err := mxErr; {
-	case err != nil:
-		say("WARN", "could not look up MX for %s: %v", cfg.Domain, err)
-	case !anySuffix(mx, ".mx.cloudflare.net."):
-		say("WARN", "MX for %s does not point to Cloudflare Email Routing, so mail will not reach the Worker", cfg.Domain)
-	default:
-		say("ok", "MX for %s points to Cloudflare Email Routing", cfg.Domain)
+	// Each domain needs its own MX, DMARC and MTA-STS records.
+	for _, dom := range cfg.Domains() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		mx, mxErr := lookup.MX(ctx, dom)
+		switch err := mxErr; {
+		case err != nil:
+			say("WARN", "could not look up MX for %s: %v", dom, err)
+		case !anySuffix(mx, ".mx.cloudflare.net."):
+			say("WARN", "MX for %s does not point to Cloudflare Email Routing, so mail will not reach the Worker", dom)
+		default:
+			say("ok", "MX for %s points to Cloudflare Email Routing", dom)
+		}
+		if p, err := txtStarting(ctx, lookup, "_dmarc."+dom, "v=DMARC1"); err != nil || p == "" {
+			say("WARN", "no DMARC record at _dmarc.%s, add one with p=none first, see docs/SETUP.md", dom)
+		} else if !strings.Contains(strings.ReplaceAll(p, " ", ""), "p=reject") {
+			say("WARN", "DMARC for %s is not p=reject yet. Once reports pass, tighten it so nobody else can send as your domain", dom)
+		} else {
+			say("ok", "DMARC for %s is p=reject", dom)
+		}
+		mtaSTSCheck(ctx, dom, lookup, mx, mxErr, say)
+		cancel()
 	}
-	if p, err := txtStarting(ctx, lookup, "_dmarc."+cfg.Domain, "v=DMARC1"); err != nil || p == "" {
-		say("WARN", "no DMARC record at _dmarc.%s, add one with p=none first, see docs/SETUP.md", cfg.Domain)
-	} else if !strings.Contains(strings.ReplaceAll(p, " ", ""), "p=reject") {
-		say("WARN", "DMARC for %s is not p=reject yet. Once reports pass, tighten it so nobody else can send as your domain", cfg.Domain)
-	} else {
-		say("ok", "DMARC for %s is p=reject", cfg.Domain)
-	}
-	mtaSTSCheck(ctx, cfg.Domain, lookup, mx, mxErr, say)
 	pctx, pcancel := context.WithTimeout(context.Background(), 20*time.Second)
 	info, err := probeSMTP(pctx, smtpRelay(cfg, log))
 	pcancel()
@@ -568,9 +571,9 @@ func mtaSTSCheck(ctx context.Context, domain string, lookup dnsLookup, mx []stri
 	rec, _ := txtStarting(ctx, lookup, "_mta-sts."+domain, "v=STSv1")
 	switch id, err := mtasts.RecordID(rec); {
 	case rec == "":
-		say("WARN", "no MTA-STS record, senders may fall back to plain SMTP. Run: aliaszero mta-sts")
+		say("WARN", "no MTA-STS record at _mta-sts.%s, senders may fall back to plain SMTP. Run: aliaszero mta-sts --domain %s", domain, domain)
 	case err != nil:
-		say("WARN", "the MTA-STS record at _mta-sts.%s is broken: %v. Run: aliaszero mta-sts", domain, err)
+		say("WARN", "the MTA-STS record at _mta-sts.%s is broken: %v. Run: aliaszero mta-sts --domain %s", domain, err, domain)
 	default:
 		p, err := fetchPolicy(ctx, domain)
 		if err != nil {
@@ -587,7 +590,7 @@ func mtaSTSCheck(ctx context.Context, domain string, lookup dnsLookup, mx []stri
 		}
 		switch {
 		case len(missing) > 0 && p.Mode == mtasts.ModeEnforce:
-			say("FAIL", "the MTA-STS policy is in enforce mode but does not list MX %s, so senders that check MTA-STS will not deliver there. Run: aliaszero mta-sts --mode enforce", strings.Join(missing, ", "))
+			say("FAIL", "the MTA-STS policy is in enforce mode but does not list MX %s, so senders that check MTA-STS will not deliver there. Run: aliaszero mta-sts --domain %s --mode enforce", strings.Join(missing, ", "), domain)
 		case len(missing) > 0:
 			say("WARN", "the MTA-STS policy does not list MX %s. Fix it before you switch to enforce", strings.Join(missing, ", "))
 		case p.Mode == mtasts.ModeNone:
@@ -600,7 +603,7 @@ func mtaSTSCheck(ctx context.Context, domain string, lookup dnsLookup, mx []stri
 	}
 	rpt, _ := txtStarting(ctx, lookup, "_smtp._tls."+domain, "v=TLSRPTv1")
 	if rpt == "" {
-		say("WARN", "no TLS-RPT record at _smtp._tls.%s, you will not hear about TLS failures. Run: aliaszero mta-sts", domain)
+		say("WARN", "no TLS-RPT record at _smtp._tls.%s, you will not hear about TLS failures. Run: aliaszero mta-sts --domain %s", domain, domain)
 	} else if rua, err := mtasts.ReportAddresses(rpt); err != nil {
 		say("WARN", "the TLS-RPT record at _smtp._tls.%s is broken: %v", domain, err)
 	} else {
@@ -825,13 +828,13 @@ func relayKey(args []string, out io.Writer, log *slog.Logger) error {
 	} else if len(rest) > 1 {
 		return errors.New("usage: aliaszero relay-key [ADDRESS]")
 	}
-	local, domain, _ := strings.Cut(addr, "@")
-	ok := domain == cfg.Domain && relay.IsReplyLocal(cfg.ReplyPrefix, local)
+	local, _, _ := strings.Cut(addr, "@")
+	ok := cfg.OnOurDomain(addr) && relay.IsReplyLocal(cfg.ReplyPrefix, local)
 	for _, a := range cfg.Aliases {
 		ok = ok || strings.EqualFold(a.Address, addr)
 	}
 	if !ok {
-		return fmt.Errorf("%s is not a support address or a reply address on %s", addr, cfg.Domain)
+		return fmt.Errorf("%s is not a support address or a reply address on %s", addr, strings.Join(cfg.Domains(), " or "))
 	}
 	st, err := openStore(cfg, log)
 	if err != nil {
