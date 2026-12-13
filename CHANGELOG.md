@@ -37,6 +37,10 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - New `ALIASZERO_SPAM_URL` points the relay at a self-hosted rspamd. Customer mail is scored before it is forwarded, and spam arrives with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and top rules, and `[Spam]` before the Subject. `ALIASZERO_SPAM_ACTION=reject` refuses what rspamd would reject. A failed or slow check (10 second limit) forwards the mail unlabelled. Owner replies are not scored. Off by default. `aliaszero check` shows whether it is on.
 
+### A forward goes out once
+
+- New `ALIASZERO_SMTP_IDEMPOTENCY` (`auto` by default, which is on for `smtp.resend.com`). Each forward carries a `Resend-Idempotency-Key`, and the reply address, Message-ID and Date it uses are saved before the send. A retry after a crash, or after a lost answer from the provider, sends the same message with the same key, so the owner gets one copy. Resend's `invalid_idempotent_request` answer is read as "already sent", and `concurrent_idempotent_requests` as "try again later". `aliaszero check` shows the setting.
+
 ### Counts and failed sends
 
 - New `aliaszero failures` lists the last 50 sends the mail provider did not take: forwards, replies, starts and notes, with the address masked and the provider's answer, addresses masked too. They are sealed in the database and kept 30 days.

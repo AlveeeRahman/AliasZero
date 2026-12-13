@@ -137,6 +137,13 @@ CREATE TABLE IF NOT EXISTS failures (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS failures_time ON failures(created_at);
+CREATE TABLE IF NOT EXISTS sending (
+	id TEXT PRIMARY KEY,           -- blind index of the mailbox and the mail's dedupe key
+	token TEXT NOT NULL,           -- sealed: the reply token the forward used
+	msg_id TEXT NOT NULL,          -- sealed: the Message-ID the forward used
+	date TEXT NOT NULL,            -- the Date the forward used
+	created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS key_check (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	value TEXT NOT NULL            -- sealed: a fixed text, so a wrong key is caught at once
@@ -708,5 +715,6 @@ func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM held_starts WHERE created_at < ?`, time.Now().UTC().Add(-30*24*time.Hour).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM quarantine WHERE created_at < ?`, time.Now().UTC().Add(-QuarantineKeep).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM failures WHERE created_at < ?`, time.Now().UTC().Add(-FailureKeep).Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM sending WHERE created_at < ?`, time.Now().UTC().Add(-SendingKeep).Format(stamp))
 	return res.RowsAffected()
 }

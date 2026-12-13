@@ -57,6 +57,7 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"bad spam action":     {"ALIASZERO_SPAM_ACTION", "drop"},
 		"bad dmarc action":    {"ALIASZERO_DMARC_ACTION", "quarantine"},
 		"short metrics token": {"ALIASZERO_METRICS_TOKEN", "short"},
+		"bad idempotency":     {"ALIASZERO_SMTP_IDEMPOTENCY", "yes"},
 	}
 	for name, kv := range cases {
 		m := base()
@@ -191,6 +192,30 @@ func TestDMARCActionDefaultsToLabel(t *testing.T) {
 		m["ALIASZERO_DMARC_ACTION"] = v
 		if c, err := Load(env(m)); err != nil || c.DMARCAction != strings.ToLower(v) {
 			t.Fatalf("%s: %q %v", v, c.DMARCAction, err)
+		}
+	}
+}
+
+func TestIdempotencyKeysFollowTheSMTPHost(t *testing.T) {
+	cases := []struct {
+		host, set string
+		want      bool
+	}{
+		{"smtp.resend.com", "", true},
+		{"SMTP.Resend.com.", "auto", true},
+		{"smtp.resend.com", "off", false},
+		{"smtp.mail.example", "", false},
+		{"smtp.mail.example", "on", true},
+	}
+	for _, tc := range cases {
+		m := base()
+		m["ALIASZERO_SMTP_HOST"] = tc.host
+		if tc.set != "" {
+			m["ALIASZERO_SMTP_IDEMPOTENCY"] = tc.set
+		}
+		c, err := Load(env(m))
+		if err != nil || c.IdempotencyKeys != tc.want {
+			t.Fatalf("%s %q: %v %v", tc.host, tc.set, c.IdempotencyKeys, err)
 		}
 	}
 }
