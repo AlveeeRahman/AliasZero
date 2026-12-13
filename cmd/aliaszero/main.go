@@ -43,6 +43,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
+	"github.com/AlveeeRahman/AliasZero/internal/spam"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -165,6 +166,11 @@ func main() {
 			} else {
 				fmt.Printf("Outlook start mail: held until you answer a note, at most %d notes a day (ALIASZERO_OUTLOOK_START, ALIASZERO_CONFIRM_DAILY_LIMIT)\n", cfg.ConfirmDailyLimit)
 			}
+		}
+		if cfg.SpamURL == "" {
+			fmt.Println("spam scoring: off (ALIASZERO_SPAM_URL)")
+		} else {
+			fmt.Printf("spam scoring: rspamd, spam is %s (ALIASZERO_SPAM_ACTION)\n", map[string]string{"label": "labelled", "reject": "refused when rspamd says reject, labelled otherwise"}[cfg.SpamAction])
 		}
 		if !cfg.RequireDKIM {
 			fmt.Println("WARNING: ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
@@ -361,6 +367,7 @@ func serve(log *slog.Logger) error {
 		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
+		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction),
 	}, st, smtpRelay(cfg, log), log)
 
 	srv := &http.Server{
@@ -444,4 +451,13 @@ func smtpRelay(cfg config.Config, log *slog.Logger) smtpout.Relay {
 			}
 		},
 	}
+}
+
+// spamChecker is rspamd when ALIASZERO_SPAM_URL is set, and nil otherwise.
+// A nil interface, not a nil *spam.Rspamd, keeps the relay's check off.
+func spamChecker(cfg config.Config) relay.SpamChecker {
+	if cfg.SpamURL == "" {
+		return nil
+	}
+	return &spam.Rspamd{URL: cfg.SpamURL}
 }

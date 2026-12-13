@@ -103,8 +103,13 @@ type Config struct {
 	// ConfirmDailyLimit caps the confirmation notes the relay sends the
 	// owner in 24 hours. Zero means no cap.
 	ConfirmDailyLimit int
-	LookupTXT         LookupTXT   // nil uses the system resolver
-	LookupCNAME       LookupCNAME // nil uses the system resolver
+	// Spam, when set, scores customer mail before it is forwarded.
+	// SpamPolicy says what happens to spam. A failed check forwards the
+	// mail as if it were clean.
+	Spam        SpamChecker
+	SpamPolicy  SpamPolicy
+	LookupTXT   LookupTXT   // nil uses the system resolver
+	LookupCNAME LookupCNAME // nil uses the system resolver
 
 	// LeakPolicy decides what happens when the owner's reply names the
 	// owner's own address in its text. Empty means LeakRewrite.
@@ -484,6 +489,10 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	if err := r.underDailyLimit(ctx, eventSent); err != nil {
 		return "", err
 	}
+	verdict, err := r.checkSpam(ctx, envFrom, alias.Address, raw)
+	if err != nil {
+		return "", err
+	}
 	token, err := r.findThread(ctx, msg)
 	if err != nil {
 		return "", err
@@ -577,6 +586,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		src = &Message{Header: h, Body: b}
 	}
+	verdict.label(&out)
 	if err := r.send.Send(ctx, alias.Address, inbox, out.Build(src)); err != nil {
 		return "", sendFailed("forward", err, false)
 	}

@@ -30,7 +30,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
 | 10 | AliasZero Line over QUIC | In progress, not done | `feat/v2-line` |
 | 11 | Tribute README | Written | `docs/v2-docs` |
-| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 
 ## 1. Subject start
 
@@ -162,6 +162,25 @@ Off by default. `ALIASZERO_EVENTS_SECRET` turns it on.
 Tests: `internal/webhook` (signature and parsing), `internal/relay/suppress_test.go`, `internal/server/events_test.go`, `internal/store/suppress_test.go` and the reseal tests in `internal/store/keys_test.go`, `internal/config` (`ALIASZERO_EVENTS_SECRET`).
 
 Not yet done: a live bounce or complaint from the mail provider.
+
+### Spam scoring with rspamd (gap 1)
+
+Off by default. `ALIASZERO_SPAM_URL` turns it on. Free and self-hosted, no outside service.
+
+- Each customer mail goes to rspamd's `POST /checkv2` with `From` (envelope sender) and `Rcpt` (support address) headers, before it is forwarded. One check has a 10 second limit and a 1 MiB answer limit.
+- `add header`, `rewrite subject`, `soft reject` and `reject` count as spam. The forward gets `X-Spam: Yes`, `X-AliasZero-Spam` with the score, the required score, the action and up to 5 rules that added most, and `[Spam]` before the Subject once. Rule names are kept to letters, digits and `_`, so the scanner can't add text to a header.
+- `ALIASZERO_SPAM_ACTION=reject` refuses mail rspamd says to reject, and the sender gets a bounce. Everything milder is labelled. The default, `label`, refuses nothing.
+- An answer with `is_skipped` and an action, such as GTUBE or another pre-filter, keeps that action.
+- The relay can't tell rspamd the sending host, so it sends `Settings: {"groups_disabled":["hfilter"]}`. Without it every mail got 2.5 points for an unknown host.
+- A failed, slow or bad answer forwards the mail unlabelled and counts `spam-check-failed`. Labelled and refused mail is counted too.
+- Owner replies are not scored.
+- `ALIASZERO_SPAM_URL` takes plain `http` only to `localhost`, `127.0.0.1` or `::1`, and no user name, query or fragment.
+
+Tests: `internal/spam/rspamd_test.go` (a fake rspamd over HTTP: verdict, top rules, skipped mail with and without an action, bad and missing answers, an unreachable scanner, address checks), `internal/relay/spam_test.go`, `internal/config` (`ALIASZERO_SPAM_URL`, `ALIASZERO_SPAM_ACTION`), `cmd/aliaszero/spam_test.go`.
+
+Local check, Dec 13, 2026: rspamd 3.8.1 from Ubuntu's packages on the build machine. The GTUBE test mail came back `reject` with score 15. A plain question came back `no action` with score -0.1. Before the two fixes in 47ccf42, GTUBE read as clean and the plain question scored 3.9.
+
+Not yet done: a run with real customer mail. The sending server's IP is not passed to rspamd, so IP rules such as SPF and IP blocklists don't fire. There is no hold folder on the server.
 
 ## Already on main (1.7), carried into version 2
 
