@@ -27,6 +27,7 @@
 //	aliaszero backup            write one sealed, signed backup now
 //	aliaszero restore ...       open a backup with the offline recovery key
 //	aliaszero release-key-new, release-sign, verify-release
+//	aliaszero line ...          Line keys and status (QUIC between AliasZero instances)
 //	aliaszero version
 package main
 
@@ -64,6 +65,7 @@ const usage = `usage: aliaszero COMMAND
 
   init --domain D --alias A --owners O   print a starting settings file
   doctor                                 check settings, key, database and DNS
+  line keygen FILE | pin FILE | status   Line keys and fallback counts
   mta-sts [--mode testing|enforce]       print the MTA-STS and TLS reporting
                                          records and policy for your domain
   check                                  show what the settings will do
@@ -255,6 +257,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+	case "line":
+		if err := lineCmd(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "serve":
 		if err := serve(log); err != nil {
 			log.Error("aliaszero stopped", "err", err)
@@ -407,6 +414,10 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	sender, lr, err := lineSender(cfg, smtpRelay(cfg, log), log)
+	if err != nil {
+		return err
+	}
 	rl := relay.New(relay.Config{
 		Domain: cfg.Domain, MoreDomains: cfg.MoreDomains, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
 		Inboxes:     relayInboxes(cfg.Inboxes),
@@ -416,7 +427,8 @@ func serve(log *slog.Logger) error {
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
 		IdempotencyKeys: cfg.IdempotencyKeys, ReplyCc: cfg.ReplyCc,
-	}, st, smtpRelay(cfg, log), log)
+	}, st, sender, log)
+	lineErr := lr.start(ctx, cfg, rl, log)
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
@@ -488,6 +500,8 @@ func serve(log *slog.Logger) error {
 		if !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
+	case err := <-lineErr:
+		return err
 	case <-ctx.Done():
 	}
 	shut, cancel := context.WithTimeout(context.Background(), 15*time.Second)

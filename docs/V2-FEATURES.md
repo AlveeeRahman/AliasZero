@@ -28,7 +28,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 7 | Relay key and its rotation | Dropped with PGP. Code tested in CI only and off by default. | `zero_v2` 994374c and later |
 | 8 | Post-quantum protection for stored data and backups | Tested in CI only | `zero_v2` 48ae515 to 0870176 |
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
-| 10 | AliasZero Line over QUIC | In progress, not done | `feat/v2-line` |
+| 10 | AliasZero Line over QUIC | Built, off by default. Tested in CI and with two servers in a cloud lab. Not tested live. | `zero_v2`, merged from `feat/v2-line` |
 | 11 | Tribute README | Written | `docs/v2-docs` |
 | 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. Gap 6 (replies to everyone on the conversation): tested in CI only. Gap 4 (many domains on one install): tested in CI only. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 
@@ -136,11 +136,18 @@ A site's own form mailer often writes From the support domain with the visitor i
 
 What it is: a secure line between AliasZero servers that gives each message its own QUIC stream, so one lost packet holds up only its own message. It answers the head-of-line blocking attack in Dr. Hee-Yong Kwon's paper, which the version 2 README honours.
 
-Status: in progress, not done. The design is in section 7 of `docs/V2-E2EE-PQ-RESEARCH.md` on the `docs/v2-encryption-research` branch. Work on `feat/v2-line` has a QUIC transport with one stream per message, pinned keys and SRV record lookup (273f870), tests for the fallbacks (e479e4f) and settings and commands (8927eb7). None of it is in `zero_v2`.
+Status: built and off by default (`ALIASZERO_LINE=off`). Tested in CI and with two real AliasZero servers side by side in a cloud lab. Not tested live. Full details, settings and numbers are in [V2-LINE.md](V2-LINE.md).
+
+- Each message gets its own QUIC stream. TLS 1.3 with the X25519MLKEM768 hybrid is required unless `ALIASZERO_LINE_PQ=prefer`.
+- Peers are listed with the pin of their key. A peer publishes an SRV record `_aliaszero-line._udp.<domain>`.
+- Fallback to SMTP happens only for a named reason (UDP timeout or unreachable, handshake failure, no post-quantum key exchange, DNS error), is counted per peer and shows in `aliaszero line status` and `aliaszero doctor`. With `ALIASZERO_LINE=require` it never falls back.
+- Two servers in the lab: plain, S/MIME and PGP bodies arrived byte for byte, and every fallback case behaved as designed.
+- The paper's second test (four 1 MiB messages ahead of a small one, 20 Mbit/s): the small one took 37 ms on Line and about 1.76 s on one TCP connection. The third test (a slow message ahead): 23 ms against about 3.0 s.
+- Random loss with a steady flow of messages: Line had the lowest p99 at every loss level from 2% to 10%, for example 94 ms against 208 ms (TCP CUBIC) and 200 ms (TCP BBR) at 2%.
 
 ## 11. Tribute README
 
-The README opens with the tribute to Dr. Hee-Yong Kwon, in the approved words, followed by the paper's citation. A short paragraph under it says AliasZero Line is designed and not built. The citation's DOI and author list still need a check against the published paper.
+The README opens with the tribute to Dr. Hee-Yong Kwon, in the approved words, followed by the paper's citation. A short paragraph under it says AliasZero Line is built and off by default, with its lab numbers. The citation's DOI and author list still need a check against the published paper.
 
 ## 12. Gaps against paid mail services
 
