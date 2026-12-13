@@ -21,10 +21,10 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 1 | Subject start | Tested in CI only | `zero_v2` 3933268 |
 | 2 | Several support-style addresses per user | Tested in CI only | `zero_v2` b814672 |
 | 3 | Each address lands in its own mailbox (for example one in Outlook, one in Proton) | Tested in CI only | `main` (PR 29), merged into `zero_v2` |
-| 4 | Pass-through of mail the sender encrypted (Outlook's encrypt button, Proton) | Tested in CI only for the general case. Untested with Outlook and Proton. | `zero_v2` |
+| 4 | Pass-through of mail the sender encrypted (Outlook's encrypt button, Proton) | Inbound on by default, outbound off unless the owner opts in. Tested in CI only. Untested with Outlook and Proton. | `zero_v2` |
 | 5 | Post-quantum TLS that a man in the middle can't read, on every hop | Planned. One hop untested. | see section 5 |
 | 6 | PGP forwarding | Dropped | `zero_v2` (off by default) |
-| 7 | Relay key and its rotation | Tested in CI only | `zero_v2` 994374c and later |
+| 7 | Relay key and its rotation | Dropped with PGP. Code tested in CI only and off by default. | `zero_v2` 994374c and later |
 | 8 | Post-quantum protection for stored data and backups | Tested in CI only | `zero_v2` 48ae515 to 0870176 |
 | 9 | Works with any site backend (Shopify, WordPress, Django and others) | Tested in CI only for Go, Python and Django, TypeScript and Node. Planned for Shopify and WordPress. | `main` clients and examples |
 | 10 | AliasZero Line over QUIC | Planned | `docs/v2-encryption-research` |
@@ -58,12 +58,10 @@ Not yet done: a recorded end-to-end live test with one address in Outlook and an
 
 ## 4. Pass-through of mail the sender encrypted
 
-What it does today:
+Decision: inbound pass-through is on by default. Outbound pass-through stays off unless the owner opts in, because the owner's personal address must never show and an encrypted reply can reveal it.
 
-- Mail a customer encrypts (S/MIME or PGP) reaches the owner unchanged. Test: `TestEncryptedCustomerMailIsForwardedUnchanged`.
-- An owner's encrypted reply that the relay can't open is refused by default, because AliasZero can't remove the owner's own address from inside it and the encryption can name the owner's key. With `ALIASZERO_ENCRYPTED_REPLIES=pass` it goes out unchanged. Test: `TestEncryptedRepliesPassThroughUnchanged`.
-
-Open decision: pass-through is the goal, but `pass` is not the default, for the privacy reason above. Turning it on by default is a choice for the maintainer, not a code fix.
+- Inbound, on by default: mail a customer encrypts (S/MIME or PGP) reaches the owner untouched. No setting is needed. Test: `TestEncryptedCustomerMailIsForwardedUnchanged`, which runs with the default settings.
+- Outbound, off by default: an owner's encrypted reply that the relay can't open is refused, because AliasZero can't remove the owner's own address from inside it and the encryption can name the owner's key. The bounce tells the owner to send it without encryption. An owner who accepts that risk can opt in with `ALIASZERO_ENCRYPTED_REPLIES=pass`, and the reply then goes out unchanged. Test: `TestEncryptedRepliesPassThroughUnchanged`.
 
 Not yet done: no test uses real Outlook encrypted mail (Microsoft Purview Message Encryption) or real Proton encrypted mail. Those formats are untested.
 
@@ -92,11 +90,13 @@ The code stays in and is off by default (`ALIASZERO_PGP=off`). With it on, forwa
 
 ## 7. Relay key and its rotation
 
-What it does: with `ALIASZERO_PGP_RELAY_KEY=on` (which needs `ALIASZERO_PGP=on`), the relay keeps its own OpenPGP key: an Ed25519 primary key with X25519 subkeys, published through Web Key Directory for the support and reply addresses. A subkey lives `ALIASZERO_PGP_ROTATE_DAYS` (default 10, from 2 to 365). A new one is made at half-life, and the old secret is deleted one lifetime after it expires. An owner can encrypt a reply to this key, and the relay opens it, cleans it and sends it on.
+Status: dropped along with PGP forwarding (section 6), unless PGP comes back. The code stays in and is off by default.
+
+What it does when turned on: with `ALIASZERO_PGP_RELAY_KEY=on` (which needs `ALIASZERO_PGP=on`), the relay keeps its own OpenPGP key: an Ed25519 primary key with X25519 subkeys, published through Web Key Directory for the support and reply addresses. A subkey lives `ALIASZERO_PGP_ROTATE_DAYS` (default 10, from 2 to 365). A new one is made at half-life, and the old secret is deleted one lifetime after it expires. An owner can encrypt a reply to this key, and the relay opens it, cleans it and sends it on.
 
 Evidence: commits 994374c, 48d1a6c, 7a067ed. Tests: `TestRelayKeyRotatesAndForgets`, `TestReplyEncryptedToTheRelayIsOpenedAndCleaned`, `TestReplyIsEncryptedAndSignedForAKnownCustomerKey`, `TestEncryptedReplyTheRelayCantOpenIsRefusedByDefault`.
 
-Note: this feature depends on `ALIASZERO_PGP=on`, which section 6 drops. Whether the relay key stays in version 2 is an open question.
+The user guide will drop the relay key along with PGP forwarding when it is rewritten.
 
 ## 8. Post-quantum protection for stored data and backups
 
