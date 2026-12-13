@@ -30,7 +30,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
 | 10 | AliasZero Line over QUIC | In progress, not done | `feat/v2-line` |
 | 11 | Tribute README | Written | `docs/v2-docs` |
-| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, 1684497, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, 1684497, GAP5COMMIT, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 
 ## 1. Subject start
 
@@ -196,6 +196,16 @@ Off by default. `ALIASZERO_DMARC_ACTION=label` keeps today's behaviour.
 Tests: `internal/relay/dmarc_test.go` (label default, reject only on `fail`, another server's header, hold and note, retry, release, outage, drop, the note cap), `internal/store/quarantine_test.go` (sealed on disk, held once, release list, prune), the reseal tests in `internal/store/keys_test.go`, `internal/config` (`ALIASZERO_DMARC_ACTION`), `cmd/aliaszero/held_test.go`.
 
 Not yet done: a live mail that fails DMARC through Cloudflare.
+
+### Counts and failed sends (gap 5)
+
+- `aliaszero failures` lists the last 50 sends the mail provider did not take, newest first: forwards, owner replies, starts and notes to the owner. Each shows the time, the kind, the address masked and the provider's answer with addresses masked. A send that never reached the provider says `not sent:` and the error. Rows are sealed and kept 30 days. `aliaszero key rotate` re-seals them.
+- `GET /metrics` serves the Prometheus text format when `ALIASZERO_METRICS_TOKEN` is set, and only to `Authorization: Bearer` with that token. Without it the route doesn't exist. It shows `aliaszero_events_last_24h` by kind, `aliaszero_held_mail`, `aliaszero_stopped_addresses` by reason and `aliaszero_up`. The main kinds show at zero from the start. Counts only, no address, subject or per-customer key.
+- Held mail is listed by `aliaszero held` (gap 3).
+
+Tests: `internal/relay/metrics_test.go` (a refused forward and an unreachable provider listed with the address masked, metrics carry counts and no address), `internal/server/metrics_test.go` (token required, wrong scheme and wrong token refused, store error hidden, off without a token), `internal/store/metrics_test.go` (sealed on disk, newest first, limit, prune, counts by kind), the reseal tests in `internal/store/keys_test.go`, `internal/config` (`ALIASZERO_METRICS_TOKEN`), `cmd/aliaszero/held_test.go`.
+
+Not yet done: DMARC aggregate reports (`rua`). Reading them needs a report address added to the domain's DMARC record, which is the owner's DNS change. A live scrape by Prometheus.
 
 ## Already on main (1.7), carried into version 2
 

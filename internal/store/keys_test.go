@@ -59,6 +59,9 @@ func fill(t *testing.T, st *Store) {
 	if _, _, err := st.Quarantine(ctx, "<q@c.example>", Held{Alias: "s@x.example", EnvFrom: "b@c.example", Sender: "jane@c.example", Raw: []byte("Subject: held\r\n\r\nheld body"), Reason: "dmarc"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.AddFailure(ctx, "reply", "jane@c.example", "550 gone"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // as1x removes the check row, which AliasZero 1.x never wrote.
@@ -105,6 +108,9 @@ func readBack(t *testing.T, st *Store) {
 	}
 	if q, err := st.Quarantined(ctx, l[0].ID); err != nil || q.Sender != "jane@c.example" || q.EnvFrom != "b@c.example" || !strings.Contains(string(q.Raw), "held body") {
 		t.Fatalf("quarantined: %+v %v", q, err)
+	}
+	if f, err := st.ListFailures(ctx, 5); err != nil || len(f) != 1 || f[0].Rcpt != "jane@c.example" || f[0].Reason != "550 gone" {
+		t.Fatalf("failures: %+v %v", f, err)
 	}
 }
 

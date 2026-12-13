@@ -218,6 +218,21 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", h.ID, redact.Email(h.Sender), h.Alias, h.Reason, h.At.Local().Format("2006-01-02 15:04"), state)
 		}
 		return tw.Flush()
+	case "failures":
+		list, err := st.ListFailures(ctx, 50)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(out, "no failed sends in the last 30 days")
+			return nil
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "WHEN\tKIND\tTO\tPROVIDER'S ANSWER")
+		for _, f := range list {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.At.Local().Format("2006-01-02 15:04"), f.Kind, redact.Email(f.Rcpt), f.Reason)
+		}
+		return tw.Flush()
 	case "release", "drop":
 		if len(rest) != 1 {
 			return fmt.Errorf("usage: aliaszero %s <id from aliaszero held>", cmd)

@@ -323,6 +323,19 @@ A released mail is forwarded within a minute, still marked `Unverified:`. Held m
 
 `reject` refuses the mail, so the sender gets a bounce. Only a plain DMARC `fail` is held or refused. A domain with no DMARC record, or a broken one, is labelled as before. `sudo aliaszero check` shows the setting.
 
+## Optional: counts and failed sends
+
+`sudo aliaszero failures` lists the last 50 sends the mail provider did not take, with the address masked and the provider's answer. They are kept 30 days.
+
+For a dashboard, set a token and read `/metrics` in the Prometheus text format:
+
+```
+ALIASZERO_METRICS_TOKEN=$(openssl rand -hex 32)
+curl -H "Authorization: Bearer $ALIASZERO_METRICS_TOKEN" http://127.0.0.1:8090/metrics
+```
+
+It shows counts only: what the relay did in the last 24 hours by kind, held mail and stopped addresses. No address or subject. Without the token `/metrics` doesn't exist.
+
 ## Update
 
 Pull the new code and run the installer again. It keeps `/etc/aliaszero/env` and the database, and only rebuilds:

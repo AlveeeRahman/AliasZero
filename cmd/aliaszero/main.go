@@ -13,6 +13,7 @@
 //	aliaszero held              list mail held because DMARC failed
 //	aliaszero release ID        forward a held mail
 //	aliaszero drop ID           delete a held mail
+//	aliaszero failures          list the last sends the mail provider did not take
 //	aliaszero wkd ADDRESS       look up a customer's published PGP key
 //	aliaszero relay-key [ADDRESS] print the relay's public key for an address
 //	aliaszero key ...            move, rotate and recover the database key
@@ -71,6 +72,8 @@ const usage = `usage: aliaszero COMMAND
   release ID                             forward a held mail (the service sends
                                          it within a minute)
   drop ID                                delete a held mail
+  failures                               list the last sends the mail provider
+                                         did not take
   wkd ADDRESS                            look up the PGP key an address publishes
   relay-key [ADDRESS]                    print the relay's public key for an address
   key COMMAND                            move, rotate and recover the database key
@@ -112,7 +115,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
-	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress", "held", "release", "drop":
+	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress", "held", "release", "drop", "failures":
 		if err := manage(os.Args[1], os.Args[2:], os.Stdout, log); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -179,6 +182,11 @@ func main() {
 			fmt.Println("spam scoring: off (ALIASZERO_SPAM_URL)")
 		} else {
 			fmt.Printf("spam scoring: rspamd, spam is %s (ALIASZERO_SPAM_ACTION)\n", map[string]string{"label": "labelled", "reject": "refused when rspamd says reject, labelled otherwise"}[cfg.SpamAction])
+		}
+		if cfg.MetricsToken == "" {
+			fmt.Println("metrics: off (ALIASZERO_METRICS_TOKEN)")
+		} else {
+			fmt.Println("metrics: GET /metrics with the bearer token (ALIASZERO_METRICS_TOKEN)")
 		}
 		fmt.Printf("mail that fails DMARC: %s (ALIASZERO_DMARC_ACTION)\n", map[string]string{"label": "forwarded with Unverified in the sender's name", "hold": "held for you to release or drop, with a note", "reject": "refused"}[cfg.DMARCAction])
 		if !cfg.RequireDKIM {
@@ -381,7 +389,7 @@ func serve(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: rl, Log: log, WKD: wkdFor(cfg, rk), EventsKey: cfg.EventsSecret, Events: rl}).Routes(),
+		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: rl, Log: log, WKD: wkdFor(cfg, rk), EventsKey: cfg.EventsSecret, Events: rl, MetricsToken: cfg.MetricsToken, Metrics: rl}).Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,

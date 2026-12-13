@@ -129,6 +129,14 @@ CREATE TABLE IF NOT EXISTS quarantine (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS quarantine_mail ON quarantine(mail_key);
+CREATE TABLE IF NOT EXISTS failures (
+	id TEXT PRIMARY KEY,
+	kind TEXT NOT NULL,            -- forward, reply, start or note
+	rcpt TEXT NOT NULL,            -- sealed: who the mail was for
+	reason TEXT NOT NULL,          -- sealed: the provider's answer, addresses masked
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS failures_time ON failures(created_at);
 CREATE TABLE IF NOT EXISTS key_check (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	value TEXT NOT NULL            -- sealed: a fixed text, so a wrong key is caught at once
@@ -699,5 +707,6 @@ func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	_, _ = s.db.ExecContext(ctx, `UPDATE held_starts SET raw = '' WHERE raw != '' AND expires_at < ?`, time.Now().UTC().Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM held_starts WHERE created_at < ?`, time.Now().UTC().Add(-30*24*time.Hour).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM quarantine WHERE created_at < ?`, time.Now().UTC().Add(-QuarantineKeep).Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM failures WHERE created_at < ?`, time.Now().UTC().Add(-FailureKeep).Format(stamp))
 	return res.RowsAffected()
 }

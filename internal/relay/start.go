@@ -254,6 +254,7 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 	}
 	if err := r.send.Send(ctx, alias.Address, customer, out.Build(&Message{Header: head, Body: body})); err != nil {
 		_ = r.store.Forget(ctx, reserve)
+		r.failed(ctx, FailedStart, customer, err)
 		return "", sendFailed("send start", err, true)
 	}
 	r.sent(ctx, eventOwnerSent)

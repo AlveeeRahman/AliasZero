@@ -98,6 +98,7 @@ func (r *Relay) noteHeld(ctx context.Context, alias *mail.Address, sender, id st
 		return
 	}
 	if err := r.send.Send(ctx, alias.Address, owner, r.heldNote(alias, owner, sender, id)); err != nil {
+		r.failed(ctx, FailedNote, owner, err)
 		r.log.Error("send held-mail note", "err", redact.Err(err))
 		return
 	}

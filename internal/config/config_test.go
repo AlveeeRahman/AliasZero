@@ -56,6 +56,7 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"plain http spam url": {"ALIASZERO_SPAM_URL", "http://rspamd.example:11333"},
 		"bad spam action":     {"ALIASZERO_SPAM_ACTION", "drop"},
 		"bad dmarc action":    {"ALIASZERO_DMARC_ACTION", "quarantine"},
+		"short metrics token": {"ALIASZERO_METRICS_TOKEN", "short"},
 	}
 	for name, kv := range cases {
 		m := base()
@@ -191,5 +192,20 @@ func TestDMARCActionDefaultsToLabel(t *testing.T) {
 		if c, err := Load(env(m)); err != nil || c.DMARCAction != strings.ToLower(v) {
 			t.Fatalf("%s: %q %v", v, c.DMARCAction, err)
 		}
+	}
+}
+
+func TestMetricsAreOffUnlessATokenIsSet(t *testing.T) {
+	if c, err := Load(env(base())); err != nil || c.MetricsToken != "" {
+		t.Fatalf("default: %q %v", c.MetricsToken, err)
+	}
+	m := base()
+	m["ALIASZERO_METRICS_TOKEN"] = strings.Repeat("ab", 16)
+	if c, err := Load(env(m)); err != nil || c.MetricsToken != strings.Repeat("ab", 16) {
+		t.Fatalf("set: %q %v", c.MetricsToken, err)
+	}
+	m["ALIASZERO_METRICS_TOKEN"] = strings.Repeat("ab", 16) + " x"
+	if _, err := Load(env(m)); err == nil {
+		t.Fatal("a token with a space was taken")
 	}
 }

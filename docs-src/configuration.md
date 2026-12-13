@@ -78,6 +78,12 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | --- | --- | --- |
 | `ALIASZERO_DMARC_ACTION` | `label` | What happens to customer mail whose From domain failed DMARC. `label` forwards it with `Unverified:` in front of the sender's name. `hold` keeps it on the server and sends you a note, then `aliaszero release ID` forwards it and `aliaszero drop ID` deletes it. `reject` refuses it. A missing or broken DMARC record is always labelled. |
 
+## Counts and failed sends
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ALIASZERO_METRICS_TOKEN` | empty | Turns on `GET /metrics`, in the Prometheus text format, for requests with `Authorization: Bearer` and this token. At least 32 characters. Counts only, no addresses. Empty turns it off. `aliaszero failures` works without it. |
+
 ## Reply checks
 
 | Setting | Default | What it does |
