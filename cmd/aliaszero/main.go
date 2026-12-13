@@ -212,6 +212,11 @@ func main() {
 		} else {
 			fmt.Println("duplicate guard: off (ALIASZERO_SMTP_IDEMPOTENCY)")
 		}
+		if cfg.ReplyCc {
+			fmt.Println("people on the customer's To and Cc: kept with the conversation and sent your replies (ALIASZERO_REPLY_CC)")
+		} else {
+			fmt.Println("people on the customer's To and Cc: your replies go to the customer only (ALIASZERO_REPLY_CC)")
+		}
 		fmt.Printf("mail that fails DMARC: %s (ALIASZERO_DMARC_ACTION)\n", map[string]string{"label": "forwarded with Unverified in the sender's name", "hold": "held for you to release or drop, with a note", "reject": "refused"}[cfg.DMARCAction])
 		if !cfg.RequireDKIM {
 			fmt.Println("WARNING: ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
@@ -409,7 +414,7 @@ func serve(log *slog.Logger) error {
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
-		IdempotencyKeys: cfg.IdempotencyKeys,
+		IdempotencyKeys: cfg.IdempotencyKeys, ReplyCc: cfg.ReplyCc,
 	}, st, smtpRelay(cfg, log), log)
 
 	srv := &http.Server{

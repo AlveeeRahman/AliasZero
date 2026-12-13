@@ -59,6 +59,8 @@ type tlsServer struct {
 	cmds  []string
 	lines []string // the full command lines
 	data  []byte   // the last message sent with DATA, dot-stuffing kept
+	// refuse is a recipient the server turns away at RCPT.
+	refuse string
 }
 
 func (s *tlsServer) after() []string {
@@ -161,6 +163,8 @@ func (s *tlsServer) serveTLS(c net.Conn) {
 		case u == "QUIT":
 			c.Write([]byte("221 bye\r\n"))
 			return
+		case s.refuse != "" && strings.HasPrefix(u, "RCPT") && strings.Contains(cmd, "<"+s.refuse+">"):
+			c.Write([]byte("550 5.1.1 no such user\r\n"))
 		default:
 			c.Write([]byte("250 ok\r\n"))
 		}

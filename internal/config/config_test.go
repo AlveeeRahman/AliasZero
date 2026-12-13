@@ -23,7 +23,7 @@ func TestAGoodConfigLoadsWithDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ForwardTo != "owner@gmail.example" || len(c.Owners) != 2 || !c.RequireDKIM || c.ReplyPrefix != "reply+" || c.SMTPPort != "587" {
+	if c.ForwardTo != "owner@gmail.example" || len(c.Owners) != 2 || !c.RequireDKIM || c.ReplyCc || c.ReplyPrefix != "reply+" || c.SMTPPort != "587" {
 		t.Fatalf("%+v", c)
 	}
 }
@@ -58,6 +58,7 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"bad dmarc action":    {"ALIASZERO_DMARC_ACTION", "quarantine"},
 		"short metrics token": {"ALIASZERO_METRICS_TOKEN", "short"},
 		"bad idempotency":     {"ALIASZERO_SMTP_IDEMPOTENCY", "yes"},
+		"bad reply cc":        {"ALIASZERO_REPLY_CC", "maybe"},
 	}
 	for name, kv := range cases {
 		m := base()

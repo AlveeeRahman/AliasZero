@@ -134,6 +134,10 @@ type Config struct {
 	// sends a retried forward exactly as before, so a crash between the send
 	// and its record cannot deliver the mail twice.
 	IdempotencyKeys bool
+	// ReplyCc keeps the other people a customer wrote to with the
+	// conversation, at most maxCc, and sends the owner's replies to them
+	// too. See cc.go.
+	ReplyCc bool
 	// PGP encrypts forwards and replies when set. Nil leaves mail as it is.
 	PGP Encryption
 	// EncryptedReplies is refuse or pass: what happens to an owner's reply
@@ -524,7 +528,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		// A conversation of an address with other mailboxes is not
 		// continued, so mail to one address never reaches the mailboxes of
 		// another.
-		if t, err := r.store.Thread(ctx, token); err != nil || !strings.EqualFold(t.CustomerAddr, customer.Address) || t.Status != store.StatusOpen ||
+		if t, err := r.store.Thread(ctx, token); err != nil || !r.member(ctx, token, t.CustomerAddr, customer.Address) || t.Status != store.StatusOpen ||
 			r.groupFor(aliasAddress(t.Alias)).key != r.groupFor(alias.Address).key {
 			token = "" // someone else's thread, another inbox's, or a closed one: start fresh
 		}
@@ -573,6 +577,37 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// reverse alias: Reply, Reply all and a mail app that ignores Reply-To
 	// all answer the relay, never the customer directly. The display name
 	// says the answer goes through the support address.
+	// With ReplyCc the conversation keeps the others the customer wrote to,
+	// and the forward names everyone the owner's reply will reach besides
+	// the sender.
+	threadCustomer := customer.Address
+	var others []string
+	if r.cfg.ReplyCc && !newThread {
+		t, err := r.store.Thread(ctx, token)
+		if err != nil {
+			return "", err
+		}
+		threadCustomer = t.CustomerAddr
+		if !strings.EqualFold(threadCustomer, customer.Address) {
+			others = append(others, strings.ToLower(threadCustomer))
+		}
+		kept, err := r.store.ThreadCc(ctx, token)
+		if err != nil {
+			return "", err
+		}
+		for _, a := range kept {
+			if !strings.EqualFold(a, customer.Address) {
+				others = append(others, a)
+			}
+		}
+	}
+	newCc := r.ccCandidates(msg, append([]string{threadCustomer, customer.Address}, others...)...)
+	for _, a := range newCc {
+		if len(others) >= maxCc {
+			break
+		}
+		others = append(others, a)
+	}
 	shown := r.senderName(from, customer, msg) + " via " + aliasName(alias)
 	out := Outgoing{
 		From:       &mail.Address{Name: shown, Address: r.replyAddress(token)},
@@ -626,6 +661,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		src = &Message{Header: h, Body: b}
 	}
+	if len(others) > 0 {
+		out.Extra = append(out.Extra, [2]string{ccHeader, strings.Join(others, ", ")})
+	}
 	out.Extra = append(out.Extra, r.listHeaders(msg, raw, from)...)
 	verdict.label(&out)
 	if sendKey != "" {
@@ -673,6 +711,11 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// outward id, so both find this message.
 	if err := r.store.AddMessage(ctx, token, dedupe, msgID); err != nil {
 		r.log.Error("forward sent but not recorded", "thread", redact.Token(token), "err", redact.Err(err))
+	}
+	if len(newCc) > 0 {
+		if _, err := r.store.AddThreadCc(ctx, token, newCc, maxCc); err != nil {
+			r.log.Error("forward sent but its Cc not kept", "thread", redact.Token(token), "err", redact.Err(err))
+		}
 	}
 	if sendKey != "" {
 		_ = r.store.DoneSending(ctx, sendKey)
@@ -904,9 +947,14 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if err != nil {
 		return "", err
 	}
+	cc, err := r.replyCc(ctx, token)
+	if err != nil {
+		return "", err
+	}
 	out := Outgoing{
 		From:       alias,
 		To:         &mail.Address{Name: t.CustomerName, Address: t.CustomerAddr},
+		Cc:         cc,
 		Subject:    head.Get("Subject"),
 		Date:       r.now(),
 		MessageID:  outID,
@@ -947,10 +995,19 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 		r.log.Warn("reply already sent in another conversation refused", "thread", redact.Token(token))
 		return "", Rejected{"this message was already sent in another conversation"}
 	}
-	if err := r.send.Send(ctx, alias.Address, t.CustomerAddr, out.Build(reply)); err != nil {
+	rcpts := []string{t.CustomerAddr}
+	for _, a := range cc {
+		rcpts = append(rcpts, a.Address)
+	}
+	refused, err := r.sendAll(ctx, alias.Address, rcpts, out.Build(reply))
+	if err != nil {
 		_ = r.store.Forget(ctx, reserve)
 		r.failed(ctx, FailedReply, t.CustomerAddr, err)
 		return "", sendFailed("send reply", err, true)
+	}
+	for addr, err := range refused {
+		r.failed(ctx, FailedReply, addr, err)
+		r.log.Warn("reply not taken for one Cc", "thread", redact.Token(token), "to", redact.Email(addr), "err", redact.Err(err))
 	}
 	r.sent(ctx, eventOwnerSent)
 	if err := r.store.AddMessage(ctx, token, ownerID, outID); err != nil {

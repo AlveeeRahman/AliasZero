@@ -63,6 +63,10 @@ type Config struct {
 	// ALIASZERO_SMTP_IDEMPOTENCY: auto (on when the SMTP host is
 	// smtp.resend.com), on or off.
 	IdempotencyKeys bool
+	// ReplyCc keeps the other people a customer wrote to with the
+	// conversation, so the owner's replies reach them too, from
+	// ALIASZERO_REPLY_CC (on or off, default off).
+	ReplyCc bool
 
 	// DataKey is the key ring that seals customer data in the database,
 	// given in the settings: 64 hex characters (a 1.x key) or a version 2
@@ -281,6 +285,7 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, fmt.Errorf("%s must be on or off", k))
 		return false
 	}
+	c.ReplyCc = onOff("ALIASZERO_REPLY_CC", "off")
 	c.PGP = onOff("ALIASZERO_PGP", "off")
 	c.PGPOwnerKey = get("ALIASZERO_PGP_OWNER_KEY", "")
 	c.PGPWKD = onOff("ALIASZERO_PGP_WKD", "off")
