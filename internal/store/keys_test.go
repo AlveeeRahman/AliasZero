@@ -53,7 +53,22 @@ func fill(t *testing.T, st *Store) {
 	if err := st.PutRelayKey(ctx, []byte("relay secret")); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.AddBlock(ctx, "pest@c.example"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddThreadCc(ctx, "tok", []string{"bob@c.example"}, 19); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.Suppress(ctx, "gone@c.example", SuppressBounced); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Quarantine(ctx, "<q@c.example>", Held{Alias: "s@x.example", EnvFrom: "b@c.example", Sender: "jane@c.example", Raw: []byte("Subject: held\r\n\r\nheld body"), Reason: "dmarc"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.StartSending(ctx, "forward k1", Sending{Token: "tok1", MsgID: "<m1@x.example>", Date: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddFailure(ctx, "reply", "jane@c.example", "550 gone"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -95,6 +110,28 @@ func readBack(t *testing.T, st *Store) {
 	}
 	if _, err := st.Suppressed(ctx, "GONE@c.example"); err != nil {
 		t.Fatalf("suppressed lookup: %v", err)
+	}
+	if l, err := st.ListBlocks(ctx); err != nil || len(l) != 1 || l[0].Sender != "pest@c.example" {
+		t.Fatalf("blocks: %+v %v", l, err)
+	}
+	if l, err := st.ThreadCc(ctx, "tok"); err != nil || len(l) != 1 || l[0] != "bob@c.example" {
+		t.Fatalf("thread cc: %q %v", l, err)
+	}
+	if in, err := st.InThreadCc(ctx, "tok", "bob@c.example"); err != nil || !in {
+		t.Fatalf("thread cc lookup: %v", err)
+	}
+	l, err := st.ListQuarantine(ctx)
+	if err != nil || len(l) != 1 {
+		t.Fatalf("quarantine: %+v %v", l, err)
+	}
+	if q, err := st.Quarantined(ctx, l[0].ID); err != nil || q.Sender != "jane@c.example" || q.EnvFrom != "b@c.example" || !strings.Contains(string(q.Raw), "held body") {
+		t.Fatalf("quarantined: %+v %v", q, err)
+	}
+	if p, err := st.PendingSend(ctx, "forward k1"); err != nil || p.Token != "tok1" || p.MsgID != "<m1@x.example>" {
+		t.Fatalf("sending: %+v %v", p, err)
+	}
+	if f, err := st.ListFailures(ctx, 5); err != nil || len(f) != 1 || f[0].Rcpt != "jane@c.example" || f[0].Reason != "550 gone" {
+		t.Fatalf("failures: %+v %v", f, err)
 	}
 }
 

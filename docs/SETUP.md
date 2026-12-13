@@ -162,6 +162,112 @@ What happens to customer mail:
 - The relay doesn't pass the sending server's IP address to rspamd, because it doesn't know it. Rules that check the connecting IP, such as SPF and IP blocklists, don't fire. Content rules, URL blocklists and rspamd's learning still do.
 - For the same reason the relay asks rspamd to skip its `hfilter` rules, which would otherwise add points to every mail for an unknown host. It does this with rspamd's `Settings` request header, so a settings rule of your own in rspamd is not applied to this mail.
 
+## Optional: hold mail that fails DMARC
+
+By default a customer mail whose From domain failed DMARC still reaches you, with `Unverified:` in front of the sender's name. You can have it held or refused instead:
+
+```
+ALIASZERO_DMARC_ACTION=hold
+```
+
+`hold` keeps the mail on the server and sends you a short note from the support address. Nothing goes back to the sender. Then:
+
+```
+sudo aliaszero held
+sudo aliaszero release ID
+sudo aliaszero drop ID
+```
+
+A released mail is forwarded within a minute, still marked `Unverified:`. Held mail is deleted after 30 days. You get at most 20 notes a day.
+
+`reject` refuses the mail, so the sender gets a bounce. Only a plain DMARC `fail` is held or refused. A domain with no DMARC record, or a broken one, is labelled as before. `sudo aliaszero check` shows the setting.
+
+## Optional: pause or turn off one support address, or block a sender
+
+Each support address listed in `ALIASZERO_ALIASES` can be paused or turned off without changing the settings or restarting:
+
+```
+sudo aliaszero addresses
+sudo aliaszero pause support@example.com
+sudo aliaszero disable support@example.com
+sudo aliaszero enable support@example.com
+```
+
+- `pause` holds new mail to the address. It waits in `sudo aliaszero held` with the reason `paused`, and you release or drop it as above. A released mail is forwarded even while the address stays paused. No note is sent, since you paused it yourself.
+- `disable` refuses new mail, so the sender gets a bounce saying the address no longer takes mail.
+- `enable` forwards new mail again. Mail held while the address was paused stays held until you release or drop it.
+
+These change only mail sent to the address. Replies you send from it work as before.
+
+To stop mail from one sender, block the address, or a whole domain written as `@domain`:
+
+```
+sudo aliaszero block someone@customer.example
+sudo aliaszero block @customer.example
+sudo aliaszero blocks
+sudo aliaszero unblock @customer.example
+```
+
+A blocked sender's mail is dropped without a bounce, so they learn nothing. The relay checks the From address, the Reply-To and the envelope sender. A domain block covers that exact domain, not its subdomains. `blocks` shows how many mails each entry dropped. Blocked addresses are sealed in the database like the others.
+
+## Optional: replies that reach everyone the customer wrote to
+
+A customer often writes to your support address and a colleague at once. By default your reply goes to the customer alone. Set this to keep the others:
+
+```
+ALIASZERO_REPLY_CC=on
+```
+
+- The relay keeps the other To and Cc addresses of the customer's mail, without your own addresses and without the owners in `ALIASZERO_OWNERS`. A conversation keeps at most 19 of them, so a reply goes to 20 people at most.
+- They are kept only when Cloudflare reports that the customer's mail passed DMARC. A forged mail can't make your replies go to strangers.
+- Each forward shows who your reply will reach in an `X-AliasZero-Cc` header. Your reply goes to the customer in To and the others in Cc, in one send. Your own Cc line is not used.
+- Any of the others can write back on the same conversation, as the customer can. Their own new To and Cc addresses join too, up to the cap.
+- An address that stopped taking mail (see the events section) is left out. When the provider refuses one of the others, the reply still goes to the rest, and the refused address is listed in `sudo aliaszero failures`. When it refuses the customer, the reply fails as before.
+- The addresses are sealed in the database like the others, and go away with the conversation.
+
+## Optional: more domains on one install
+
+One install can answer for support addresses on several domains, for example `support@example.com` and `help@second.example`. List the extra domains, separated by commas:
+
+```
+ALIASZERO_MORE_DOMAINS=second.example
+ALIASZERO_ALIASES=Example Support <support@example.com>; Second Help <help@second.example>
+```
+
+- Each support address in `ALIASZERO_ALIASES` may be on `ALIASZERO_DOMAIN` or on any of these domains. The owners in `ALIASZERO_OWNERS` and `ALIASZERO_FORWARD_TO` may be on none of them, because that would loop.
+- A conversation stays on the domain of its support address. Its reply addresses and Message-IDs use that domain, so a customer of `second.example` never sees `example.com`.
+- A start address works on each domain, and the start goes out as a support address on the domain you sent it to.
+- Each extra domain needs the same mail setup as the main one: Email Routing in Cloudflare with its support addresses and a `reply@` rule sent to the same `aliaszero-inbound` Worker, Subaddressing turned on, a DMARC record, and the sending records your mail provider asks for. For MTA-STS, run `aliaszero mta-sts --domain second.example`.
+- `sudo aliaszero doctor` checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It does not check SPF or DKIM, since those depend on your mail provider.
+- The Web Key Directory answers for each domain at the host it is asked on.
+
+Restart the service after you change the list.
+
+## Optional: counts and failed sends
+
+`sudo aliaszero failures` lists the last 50 sends the mail provider did not take, with the address masked and the provider's answer. They are kept 30 days.
+
+For a dashboard, set a token and read `/metrics` in the Prometheus text format:
+
+```
+ALIASZERO_METRICS_TOKEN=$(openssl rand -hex 32)
+curl -H "Authorization: Bearer $ALIASZERO_METRICS_TOKEN" http://127.0.0.1:8090/metrics
+```
+
+It shows counts only: what the relay did in the last 24 hours by kind, held mail and stopped addresses. No address or subject. Without the token `/metrics` doesn't exist.
+
+## Optional: a guard against sending a forward twice
+
+A forward is recorded as sent only after the mail provider takes it. If the service stops between those two steps, the sender's retry would send the owner a second copy.
+
+When the SMTP host is `smtp.resend.com`, AliasZero closes that gap by itself. Before each forward it saves the reply address, Message-ID and Date it is about to use, and it adds a `Resend-Idempotency-Key` header. A retry of the same mail is sent exactly as before, with the same key, so Resend returns its earlier answer and does not deliver it again. Resend keeps a key for 24 hours.
+
+```
+ALIASZERO_SMTP_IDEMPOTENCY=auto   # auto (on for smtp.resend.com), on or off
+```
+
+Other providers ignore the header, so `auto` leaves it off for them. With PGP on, a retried forward is encrypted again and no longer matches, so Resend may refuse it with `invalid_idempotent_request`. AliasZero treats that answer as "already sent" and records the forward.
+
 ## Rolling back
 
 Point the `support@` rule back to "Send to an email" with your inbox, and remove the `reply@` rule or set the catch-all back to Drop. Mail flows exactly as before. The server can keep running.

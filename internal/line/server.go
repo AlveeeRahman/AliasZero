@@ -47,9 +47,10 @@ type Server struct {
 	// Domain is this instance's mail domain, used in the
 	// Authentication-Results header added to peer mail.
 	Domain string
-	// Peers maps a peer's pin to its mail domain. A peer may only send mail
-	// whose envelope sender is in its own domain.
-	Peers map[string]string
+	// Peers maps a peer's pin to its mail domains. One install can serve
+	// several domains with one key. A peer may only send mail whose
+	// envelope sender is in one of its own domains.
+	Peers map[string][]string
 	// Clients maps a client's pin to its name. A client is trusted like the
 	// inbound Worker.
 	Clients   map[string]string
@@ -67,13 +68,13 @@ type Server struct {
 }
 
 type who struct {
-	name   string
-	domain string // empty for a client
+	name    string
+	domains []string // empty for a client
 }
 
 func (s *Server) lookup(pin string) (who, bool) {
-	if d, ok := s.Peers[pin]; ok {
-		return who{name: d, domain: d}, true
+	if ds, ok := s.Peers[pin]; ok && len(ds) > 0 {
+		return who{name: ds[0], domains: ds}, true
 	}
 	if n, ok := s.Clients[pin]; ok {
 		return who{name: "client " + n}, true
@@ -233,8 +234,15 @@ func (s *Server) serveStream(ctx context.Context, w who, str *quic.Stream) {
 		str.CancelWrite(2)
 		return
 	}
-	if w.domain != "" && !alignedDomain(domainOf(from), w.domain) {
-		s.Log.Warn("line: peer sent mail from another domain", "peer", w.domain, "from_domain", domainOf(from))
+	peerDomain := ""
+	for _, d := range w.domains {
+		if alignedDomain(domainOf(from), d) {
+			peerDomain = d
+			break
+		}
+	}
+	if len(w.domains) > 0 && peerDomain == "" {
+		s.Log.Warn("line: peer sent mail from another domain", "peer", w.name, "from_domain", domainOf(from))
 		answer(550, "envelope sender is not in this peer's domain")
 		return
 	}
@@ -258,8 +266,8 @@ func (s *Server) serveStream(ctx context.Context, w who, str *quic.Stream) {
 		str.CancelWrite(3)
 		return
 	}
-	if w.domain != "" {
-		raw = append(authResults(s.Domain, w.domain), raw...)
+	if peerDomain != "" {
+		raw = append(authResults(s.Domain, peerDomain), raw...)
 	}
 	s.Stats.Received(w.name)
 

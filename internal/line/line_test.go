@@ -125,7 +125,7 @@ func newPair(t *testing.T, mutate func(s *Server, client *Identity)) *pair {
 	h := &fakeHandler{}
 	srv := &Server{
 		Identity: srvID, Domain: recvDomain,
-		Peers:   map[string]string{cliID.Pin: sendDomain},
+		Peers:   map[string][]string{cliID.Pin: {sendDomain}},
 		Handler: h, RequirePQ: true, Stats: &Stats{}, Log: quiet(),
 	}
 	if mutate != nil {
@@ -445,7 +445,7 @@ func TestFallbackHandshakeWrongPin(t *testing.T) {
 }
 
 func TestFallbackHandshakeUnknownClient(t *testing.T) {
-	p := newPair(t, func(s *Server, _ *Identity) { s.Peers = map[string]string{} })
+	p := newPair(t, func(s *Server, _ *Identity) { s.Peers = map[string][]string{} })
 	if r := fallbackCase(t, p); r != ReasonHandshake {
 		t.Fatalf("reason %s", r)
 	}
@@ -532,6 +532,34 @@ func TestPeerMustSendFromItsDomain(t *testing.T) {
 	}
 }
 
+// One install can serve several domains with one Line key. Its peers list
+// it once per domain, and mail from any of them is accepted.
+func TestPeerWithSeveralDomains(t *testing.T) {
+	const second = "second.example"
+	p := newPair(t, func(s *Server, c *Identity) {
+		s.Peers = map[string][]string{c.Pin: {second, sendDomain}}
+	})
+	if err := p.sender.Send(context.Background(), "help@"+second, "owner@"+recvDomain, smimeMail); err != nil {
+		t.Fatalf("second domain refused: %v", err)
+	}
+	if err := p.sender.Send(context.Background(), "relay@"+sendDomain, "owner@"+recvDomain, smimeMail); err != nil {
+		t.Fatalf("first domain refused: %v", err)
+	}
+	err := p.sender.Send(context.Background(), "ceo@bank.example", "owner@"+recvDomain, smimeMail)
+	var rej relay.Rejected
+	if !errors.As(err, &rej) {
+		t.Fatalf("other domain: %v", err)
+	}
+	msgs := p.h.all()
+	if len(msgs) != 2 {
+		t.Fatalf("got %d messages, want 2", len(msgs))
+	}
+	if !bytes.Contains(msgs[0].raw, []byte("pinned key of peer "+second+")")) ||
+		!bytes.Contains(msgs[1].raw, []byte("pinned key of peer "+sendDomain+")")) {
+		t.Fatal("Authentication-Results does not name the domain the mail came from")
+	}
+}
+
 func TestTooLarge(t *testing.T) {
 	p := newPair(t, nil)
 	big := make([]byte, MaxMessage+1)
@@ -545,7 +573,7 @@ func TestTooLarge(t *testing.T) {
 func TestClientRoleKeepsHeaders(t *testing.T) {
 	p := newPair(t, func(s *Server, c *Identity) {
 		s.Clients = map[string]string{c.Pin: "worker"}
-		s.Peers = map[string]string{}
+		s.Peers = map[string][]string{}
 	})
 	if err := p.sender.Send(context.Background(), "anyone@elsewhere.example", "owner@"+recvDomain, smimeMail); err != nil {
 		t.Fatal(err)

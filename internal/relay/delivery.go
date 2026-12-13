@@ -108,10 +108,10 @@ func (r *Relay) HandleDeliveryEvent(ctx context.Context, id string, ev DeliveryE
 	return nil
 }
 
-// ownDomain reports whether addr is on the relay's domain.
+// ownDomain reports whether addr is on one of the relay's domains.
 func (r *Relay) ownDomain(addr string) bool {
 	_, dom, ok := strings.Cut(addr, "@")
-	return ok && strings.EqualFold(dom, r.cfg.Domain)
+	return ok && r.ourDomain(dom)
 }
 
 // noteStopped tells the owner of the support address from that mail to addr
@@ -132,6 +132,7 @@ func (r *Relay) noteStopped(ctx context.Context, from *mail.Address, addr, reaso
 		return
 	}
 	if err := r.send.Send(ctx, alias.Address, owner, r.stoppedNote(alias, owner, addr, reason)); err != nil {
+		r.failed(ctx, FailedNote, owner, err)
 		r.log.Error("send bounce note", "err", redact.Err(err))
 		return
 	}

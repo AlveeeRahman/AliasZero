@@ -23,7 +23,7 @@ func TestAGoodConfigLoadsWithDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ForwardTo != "owner@gmail.example" || len(c.Owners) != 2 || !c.RequireDKIM || c.ReplyPrefix != "reply+" || c.SMTPPort != "587" {
+	if c.ForwardTo != "owner@gmail.example" || len(c.Owners) != 2 || !c.RequireDKIM || c.ReplyCc || c.ReplyPrefix != "reply+" || c.SMTPPort != "587" {
 		t.Fatalf("%+v", c)
 	}
 }
@@ -55,6 +55,12 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"bad events secret":   {"ALIASZERO_EVENTS_SECRET", "not-a-whsec"},
 		"plain http spam url": {"ALIASZERO_SPAM_URL", "http://rspamd.example:11333"},
 		"bad spam action":     {"ALIASZERO_SPAM_ACTION", "drop"},
+		"bad dmarc action":    {"ALIASZERO_DMARC_ACTION", "quarantine"},
+		"short metrics token": {"ALIASZERO_METRICS_TOKEN", "short"},
+		"bad idempotency":     {"ALIASZERO_SMTP_IDEMPOTENCY", "yes"},
+		"bad reply cc":        {"ALIASZERO_REPLY_CC", "maybe"},
+		"bad more domains":    {"ALIASZERO_MORE_DOMAINS", "not a domain"},
+		"more domains repeat": {"ALIASZERO_MORE_DOMAINS", "Example.com"},
 	}
 	for name, kv := range cases {
 		m := base()
@@ -198,6 +204,13 @@ func TestBadLineValuesNameTheVariable(t *testing.T) {
 			t.Errorf("%s: error %v should name %s", name, err, kv[0])
 		}
 	}
+	m := base()
+	on(m)
+	m["ALIASZERO_MORE_DOMAINS"] = "second.example"
+	m["ALIASZERO_LINE_PEERS"] = "Second.example=" + testPin
+	if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "second.example") {
+		t.Errorf("a peer on one of this relay's other domains: %v", err)
+	}
 }
 
 func TestEventsAreOffUnlessASecretIsSet(t *testing.T) {
@@ -222,5 +235,91 @@ func TestSpamScoringIsOffUnlessAURLIsSet(t *testing.T) {
 	m["ALIASZERO_SPAM_ACTION"] = "Reject"
 	if c, err := Load(env(m)); err != nil || c.SpamURL != "http://127.0.0.1:11333" || c.SpamAction != "reject" {
 		t.Fatalf("set: %q %q %v", c.SpamURL, c.SpamAction, err)
+	}
+}
+
+func TestDMARCActionDefaultsToLabel(t *testing.T) {
+	if c, err := Load(env(base())); err != nil || c.DMARCAction != "label" {
+		t.Fatalf("default: %q %v", c.DMARCAction, err)
+	}
+	for _, v := range []string{"Hold", "reject", "label"} {
+		m := base()
+		m["ALIASZERO_DMARC_ACTION"] = v
+		if c, err := Load(env(m)); err != nil || c.DMARCAction != strings.ToLower(v) {
+			t.Fatalf("%s: %q %v", v, c.DMARCAction, err)
+		}
+	}
+}
+
+func TestIdempotencyKeysFollowTheSMTPHost(t *testing.T) {
+	cases := []struct {
+		host, set string
+		want      bool
+	}{
+		{"smtp.resend.com", "", true},
+		{"SMTP.Resend.com.", "auto", true},
+		{"smtp.resend.com", "off", false},
+		{"smtp.mail.example", "", false},
+		{"smtp.mail.example", "on", true},
+	}
+	for _, tc := range cases {
+		m := base()
+		m["ALIASZERO_SMTP_HOST"] = tc.host
+		if tc.set != "" {
+			m["ALIASZERO_SMTP_IDEMPOTENCY"] = tc.set
+		}
+		c, err := Load(env(m))
+		if err != nil || c.IdempotencyKeys != tc.want {
+			t.Fatalf("%s %q: %v %v", tc.host, tc.set, c.IdempotencyKeys, err)
+		}
+	}
+}
+
+func TestMetricsAreOffUnlessATokenIsSet(t *testing.T) {
+	if c, err := Load(env(base())); err != nil || c.MetricsToken != "" {
+		t.Fatalf("default: %q %v", c.MetricsToken, err)
+	}
+	m := base()
+	m["ALIASZERO_METRICS_TOKEN"] = strings.Repeat("ab", 16)
+	if c, err := Load(env(m)); err != nil || c.MetricsToken != strings.Repeat("ab", 16) {
+		t.Fatalf("set: %q %v", c.MetricsToken, err)
+	}
+	m["ALIASZERO_METRICS_TOKEN"] = strings.Repeat("ab", 16) + " x"
+	if _, err := Load(env(m)); err == nil {
+		t.Fatal("a token with a space was taken")
+	}
+}
+
+func TestMoreDomainsShareOneInstall(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || len(c.MoreDomains) != 0 || len(c.Domains()) != 1 {
+		t.Fatalf("default: %v %v", c.Domains(), err)
+	}
+	m := base()
+	m["ALIASZERO_MORE_DOMAINS"] = " Second.Example ,third.example"
+	m["ALIASZERO_ALIASES"] = "support@example.com; Help <help@second.example>"
+	c, err = Load(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.Domains(), " "); got != "example.com second.example third.example" {
+		t.Fatalf("domains %q", got)
+	}
+	if !c.OnOurDomain("x@THIRD.example") || c.OnOurDomain("x@sub.third.example") || c.OnOurDomain("x@other.example") {
+		t.Fatal("OnOurDomain")
+	}
+	for k, v := range map[string]string{
+		"ALIASZERO_ALIASES":    "help@fourth.example",
+		"ALIASZERO_OWNERS":     "me@second.example",
+		"ALIASZERO_FORWARD_TO": "inbox@third.example",
+	} {
+		bad := map[string]string{}
+		for a, b := range m {
+			bad[a] = b
+		}
+		bad[k] = v
+		if _, err := Load(env(bad)); err == nil || !strings.Contains(err.Error(), k) {
+			t.Errorf("%s=%s: %v", k, v, err)
+		}
 	}
 }

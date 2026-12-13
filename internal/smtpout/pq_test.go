@@ -53,9 +53,14 @@ func testCert(t *testing.T) (tls.Certificate, *x509.CertPool) {
 // tlsServer is an SMTP server that offers STARTTLS with srvCfg and records
 // every command it reads after TLS is up.
 type tlsServer struct {
-	port string
-	mu   sync.Mutex
-	cmds []string
+	port  string
+	ext   []string // extra EHLO keywords offered inside TLS, such as 8BITMIME
+	mu    sync.Mutex
+	cmds  []string
+	lines []string // the full command lines
+	data  []byte   // the last message sent with DATA, dot-stuffing kept
+	// refuse is a recipient the server turns away at RCPT.
+	refuse string
 }
 
 func (s *tlsServer) after() []string {
@@ -128,24 +133,38 @@ func (s *tlsServer) serveTLS(c net.Conn) {
 			if line == ".\r\n" {
 				data = false
 				c.Write([]byte("250 queued\r\n"))
+				continue
 			}
+			s.mu.Lock()
+			s.data = append(s.data, line...)
+			s.mu.Unlock()
 			continue
 		}
 		cmd := strings.TrimSpace(line)
 		s.mu.Lock()
 		s.cmds = append(s.cmds, strings.Fields(cmd)[0])
+		s.lines = append(s.lines, cmd)
 		s.mu.Unlock()
 		switch u := strings.ToUpper(cmd); {
 		case strings.HasPrefix(u, "EHLO"):
-			c.Write([]byte("250-test\r\n250 AUTH PLAIN\r\n"))
+			ehlo := "250-test\r\n"
+			for _, e := range s.ext {
+				ehlo += "250-" + e + "\r\n"
+			}
+			c.Write([]byte(ehlo + "250 AUTH PLAIN\r\n"))
 		case strings.HasPrefix(u, "AUTH"):
 			c.Write([]byte("235 ok\r\n"))
 		case u == "DATA":
 			data = true
+			s.mu.Lock()
+			s.data = nil
+			s.mu.Unlock()
 			c.Write([]byte("354 go\r\n"))
 		case u == "QUIT":
 			c.Write([]byte("221 bye\r\n"))
 			return
+		case s.refuse != "" && strings.HasPrefix(u, "RCPT") && strings.Contains(cmd, "<"+s.refuse+">"):
+			c.Write([]byte("550 5.1.1 no such user\r\n"))
 		default:
 			c.Write([]byte("250 ok\r\n"))
 		}

@@ -68,15 +68,20 @@ const (
 	Forwarded Result = "forwarded" // a customer's mail went to the owner
 	Replied   Result = "replied"   // the owner's reply went to the customer
 	Dropped   Result = "dropped"   // a mail loop or a duplicate delivery was stopped
+	// Held (dmarc.go) is mail the DMARC policy kept back for the owner.
 )
 
 // Config is how one relay is set up.
 type Config struct {
-	Domain     string          // domain of the support addresses and reply addresses
-	Aliases    []*mail.Address // support addresses, for example "Example Support <support@example.com>"
-	Owners     []string        // owner mailboxes allowed to reply, lower case
-	OwnerNames []string        // extra names of the owner to rewrite in quote lines
-	ForwardTo  string          // where customer mail goes, normally Owners[0]
+	Domain string // main domain of the support addresses and reply addresses
+	// MoreDomains are other domains with support addresses on the same
+	// install. A conversation's reply address is on its support address's
+	// domain.
+	MoreDomains []string
+	Aliases     []*mail.Address // support addresses, for example "Example Support <support@example.com>"
+	Owners      []string        // owner mailboxes allowed to reply, lower case
+	OwnerNames  []string        // extra names of the owner to rewrite in quote lines
+	ForwardTo   string          // where customer mail goes, normally Owners[0]
 	// Inboxes give single support addresses a mailbox of their own. An
 	// address without one uses ForwardTo and Owners. See Inbox.
 	Inboxes     []Inbox
@@ -106,8 +111,11 @@ type Config struct {
 	// Spam, when set, scores customer mail before it is forwarded.
 	// SpamPolicy says what happens to spam. A failed check forwards the
 	// mail as if it were clean.
-	Spam        SpamChecker
-	SpamPolicy  SpamPolicy
+	Spam       SpamChecker
+	SpamPolicy SpamPolicy
+	// DMARCPolicy says what happens to customer mail whose From domain
+	// failed DMARC. Empty means DMARCLabel.
+	DMARCPolicy DMARCPolicy
 	LookupTXT   LookupTXT   // nil uses the system resolver
 	LookupCNAME LookupCNAME // nil uses the system resolver
 
@@ -126,6 +134,14 @@ type Config struct {
 	// PlainSender turns off the sender notice: the forward's From then shows
 	// only the customer's name, as before. See senderName.
 	PlainSender bool
+	// IdempotencyKeys adds a Resend-Idempotency-Key header to forwards and
+	// sends a retried forward exactly as before, so a crash between the send
+	// and its record cannot deliver the mail twice.
+	IdempotencyKeys bool
+	// ReplyCc keeps the other people a customer wrote to with the
+	// conversation, at most maxCc, and sends the owner's replies to them
+	// too. See cc.go.
+	ReplyCc bool
 	// PGP encrypts forwards and replies when set. Nil leaves mail as it is.
 	PGP Encryption
 	// EncryptedReplies is refuse or pass: what happens to an owner's reply
@@ -227,8 +243,10 @@ func IsReplyLocal(prefix, local string) bool {
 	return true
 }
 
-func (r *Relay) replyAddress(token string) string {
-	return r.cfg.ReplyPrefix + token + "@" + r.cfg.Domain
+// replyAddress is a conversation's reply address, on the domain of its
+// support address.
+func (r *Relay) replyAddress(token, alias string) string {
+	return r.cfg.ReplyPrefix + token + "@" + r.domainOf(alias)
 }
 
 // Event kinds counted in the store.
@@ -310,7 +328,7 @@ func rawKey(raw []byte) string {
 func (r *Relay) Handle(ctx context.Context, from, rcpt string, raw []byte) (Result, error) {
 	rcpt = strings.ToLower(strings.TrimSpace(rcpt))
 	local, domain, ok := strings.Cut(rcpt, "@")
-	if !ok || domain != strings.ToLower(r.cfg.Domain) {
+	if !ok || !r.ourDomain(domain) {
 		return "", Rejected{"unknown recipient"}
 	}
 	msg, err := Parse(raw)
@@ -334,7 +352,7 @@ func (r *Relay) Handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 		if spec, ok := strings.CutPrefix(token, StartMarker); ok {
 			return r.ownerStart(ctx, rcpt, spec, msg, raw)
 		}
-		return r.ownerReply(ctx, token, msg, raw)
+		return r.ownerReply(ctx, token, domain, msg, raw)
 	}
 	for _, a := range r.cfg.Aliases {
 		if strings.EqualFold(a.Address, rcpt) {
@@ -356,8 +374,8 @@ func plainAddress(addr string) bool {
 }
 
 func (r *Relay) isOurs(addr string) bool {
-	addr = strings.ToLower(addr)
-	return strings.HasSuffix(addr, "@"+strings.ToLower(r.cfg.Domain))
+	i := strings.LastIndexByte(addr, '@')
+	return i >= 0 && r.ourDomain(addr[i+1:])
 }
 
 // siteMailer reports whether mail From our own domain was written by the
@@ -406,7 +424,7 @@ func (r *Relay) siteMailer(from string, msg *Message, raw []byte, customer *mail
 	if dmarcPassed(msg) {
 		return true, ""
 	}
-	if _, err := verifyOwner(raw, r.cfg.Domain, r.cfg.LookupTXT); err != nil {
+	if _, err := verifyOwner(raw, r.domainOf(from), r.cfg.LookupTXT); err != nil {
 		return false, "not signed for our domain"
 	}
 	return true, ""
@@ -428,6 +446,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		r.log.Info("delivery or read report dropped", "alias", alias.Address)
 		return Dropped, nil
 	}
+	if err := r.aliasDisabled(ctx, alias); err != nil {
+		return "", err
+	}
 	from, err := mail.ParseAddress(msg.Header.Get("From"))
 	if err != nil || !plainAddress(from.Address) {
 		return "", Rejected{"no valid From address"}
@@ -440,6 +461,12 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	customer := from
 	if rt, err := mail.ParseAddress(msg.Header.Get("Reply-To")); err == nil && plainAddress(rt.Address) && !r.isOurs(rt.Address) {
 		customer = rt
+	}
+	if hit, err := r.senderBlocked(ctx, alias, from.Address, customer.Address, strings.Trim(strings.TrimSpace(envFrom), "<>")); err != nil || hit {
+		if err != nil {
+			return "", err
+		}
+		return Dropped, nil
 	}
 	// Mail from our own domain is a loop: the forward or a reply came back,
 	// or someone forged our domain. The one exception is the website's own
@@ -470,8 +497,14 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return "", err
 	}
+	if res, err := r.aliasPaused(ctx, alias, envFrom, from, raw, dedupe); res != "" || err != nil {
+		return res, err
+	}
+	if res, err := r.dmarcPolicy(ctx, alias, envFrom, from, msg, raw, dedupe); res != "" || err != nil {
+		return res, err
+	}
 	if msgID == "" {
-		msgID = NewMessageID(r.cfg.Domain)
+		msgID = NewMessageID(r.domainOf(alias.Address))
 	}
 	// The hourly limit is temporary, and only forwarded messages count, so
 	// retries of one message during an outage never use it up.
@@ -501,7 +534,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		// A conversation of an address with other mailboxes is not
 		// continued, so mail to one address never reaches the mailboxes of
 		// another.
-		if t, err := r.store.Thread(ctx, token); err != nil || !strings.EqualFold(t.CustomerAddr, customer.Address) || t.Status != store.StatusOpen ||
+		if t, err := r.store.Thread(ctx, token); err != nil || !r.member(ctx, token, t.CustomerAddr, customer.Address) || t.Status != store.StatusOpen ||
 			r.groupFor(aliasAddress(t.Alias)).key != r.groupFor(alias.Address).key {
 			token = "" // someone else's thread, another inbox's, or a closed one: start fresh
 		}
@@ -525,6 +558,24 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	if err != nil {
 		date = r.now()
 	}
+	inbox := r.groupFor(alias.Address).forwardTo
+	sendKey := ""
+	if r.cfg.IdempotencyKeys {
+		// A forward that may already have gone out is sent again exactly
+		// as before, so the provider sees the same message under the same
+		// key and does not deliver it twice.
+		sendKey = "forward " + strings.ToLower(inbox) + " " + dedupe
+		p, err := r.store.PendingSend(ctx, sendKey)
+		switch {
+		case err == nil:
+			if newThread {
+				token = p.Token
+			}
+			msgID, date = p.MsgID, p.Date
+		case !errors.Is(err, store.ErrNotFound):
+			return "", err
+		}
+	}
 	// The forward keeps the customer's Message-ID and references, so the
 	// owner's mail app threads it, and the owner's reply refers to ids the
 	// customer knows.
@@ -532,12 +583,42 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// reverse alias: Reply, Reply all and a mail app that ignores Reply-To
 	// all answer the relay, never the customer directly. The display name
 	// says the answer goes through the support address.
+	// With ReplyCc the conversation keeps the others the customer wrote to,
+	// and the forward names everyone the owner's reply will reach besides
+	// the sender.
+	threadCustomer := customer.Address
+	var others []string
+	if r.cfg.ReplyCc && !newThread {
+		t, err := r.store.Thread(ctx, token)
+		if err != nil {
+			return "", err
+		}
+		threadCustomer = t.CustomerAddr
+		if !strings.EqualFold(threadCustomer, customer.Address) {
+			others = append(others, strings.ToLower(threadCustomer))
+		}
+		kept, err := r.store.ThreadCc(ctx, token)
+		if err != nil {
+			return "", err
+		}
+		for _, a := range kept {
+			if !strings.EqualFold(a, customer.Address) {
+				others = append(others, a)
+			}
+		}
+	}
+	newCc := r.ccCandidates(msg, append([]string{threadCustomer, customer.Address}, others...)...)
+	for _, a := range newCc {
+		if len(others) >= maxCc {
+			break
+		}
+		others = append(others, a)
+	}
 	shown := r.senderName(from, customer, msg) + " via " + aliasName(alias)
-	inbox := r.groupFor(alias.Address).forwardTo
 	out := Outgoing{
-		From:       &mail.Address{Name: shown, Address: r.replyAddress(token)},
+		From:       &mail.Address{Name: shown, Address: r.replyAddress(token, alias.Address)},
 		To:         &mail.Address{Address: inbox},
-		ReplyTo:    &mail.Address{Name: shown, Address: r.replyAddress(token)},
+		ReplyTo:    &mail.Address{Name: shown, Address: r.replyAddress(token, alias.Address)},
 		Subject:    msg.Header.Get("Subject"),
 		Date:       date,
 		MessageID:  msgID,
@@ -574,7 +655,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		if note != "off" {
 			out.Extra = append(out.Extra, [2]string{"X-AliasZero-PGP", note})
 		}
-		if v := r.cfg.PGP.Autocrypt(r.replyAddress(token)); v != "" {
+		if v := r.cfg.PGP.Autocrypt(r.replyAddress(token, alias.Address)); v != "" {
 			out.Extra = append(out.Extra, [2]string{"Autocrypt", v})
 		}
 		// A key is learnt only from mail whose sender Cloudflare's DMARC
@@ -586,9 +667,34 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		src = &Message{Header: h, Body: b}
 	}
+	if len(others) > 0 {
+		out.Extra = append(out.Extra, [2]string{ccHeader, strings.Join(others, ", ")})
+	}
+	out.Extra = append(out.Extra, r.listHeaders(msg, raw, from)...)
 	verdict.label(&out)
+	if sendKey != "" {
+		out.Extra = append(out.Extra, [2]string{"Resend-Idempotency-Key", "aliaszero-forward-" + r.store.Index("idempotency", sendKey)})
+		if err := r.store.StartSending(ctx, sendKey, store.Sending{Token: token, MsgID: msgID, Date: date}); err != nil {
+			return "", err
+		}
+	}
 	if err := r.send.Send(ctx, alias.Address, inbox, out.Build(src)); err != nil {
-		return "", sendFailed("forward", err, false)
+		switch idempotentAnswer(err) {
+		case idemSent:
+			r.log.Info("the mail provider says this forward already went out", "thread", redact.Token(token))
+		case idemBusy:
+			return "", ErrInFlight
+		default:
+			r.failed(ctx, FailedForward, inbox, err)
+			err = sendFailed("forward", err, false)
+			var rej Rejected
+			if sendKey != "" && errors.As(err, &rej) {
+				// Refused outright, so nothing went out. A later delivery
+				// of the same mail may start afresh.
+				_ = r.store.DoneSending(ctx, sendKey)
+			}
+			return "", err
+		}
 	}
 	r.sent(ctx, eventSent)
 	if r.cfg.RatePerHour > 0 {
@@ -611,6 +717,14 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// outward id, so both find this message.
 	if err := r.store.AddMessage(ctx, token, dedupe, msgID); err != nil {
 		r.log.Error("forward sent but not recorded", "thread", redact.Token(token), "err", redact.Err(err))
+	}
+	if len(newCc) > 0 {
+		if _, err := r.store.AddThreadCc(ctx, token, newCc, maxCc); err != nil {
+			r.log.Error("forward sent but its Cc not kept", "thread", redact.Token(token), "err", redact.Err(err))
+		}
+	}
+	if sendKey != "" {
+		_ = r.store.DoneSending(ctx, sendKey)
 	}
 	_ = r.store.Touch(ctx, token)
 	r.log.Info("forwarded", "thread", redact.Token(token), "alias", alias.Address)
@@ -752,7 +866,7 @@ func addressedTo(msg *Message, addr string, withCc bool) bool {
 }
 
 // ownerReply sends the owner's reply to the customer as the support address.
-func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw []byte) (Result, error) {
+func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Message, raw []byte) (Result, error) {
 	t, err := r.store.Thread(ctx, token)
 	if errors.Is(err, store.ErrNotFound) {
 		return "", Rejected{"unknown or expired conversation"}
@@ -764,10 +878,15 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if err != nil {
 		return "", fmt.Errorf("stored alias: %w", err)
 	}
+	// A conversation's token is only good at its own domain, so the same
+	// token on another of our domains looks like any unknown address.
+	if !strings.EqualFold(domain, r.domainOf(alias.Address)) {
+		return "", Rejected{"unknown or expired conversation"}
+	}
 	// Only the mailboxes of the conversation's own support address may
 	// answer it, so one address's mailbox can never write as another.
 	owners := r.groupFor(alias.Address).owners
-	if _, err := r.checkOwnerMail(msg, raw, r.replyAddress(token), redact.Token(token), owners); errors.Is(err, errAutomatic) {
+	if _, err := r.checkOwnerMail(msg, raw, r.replyAddress(token, alias.Address), redact.Token(token), owners); errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
 		return "", err
@@ -827,7 +946,7 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 		}
 	}
 
-	outID := NewMessageID(r.cfg.Domain)
+	outID := NewMessageID(r.domainOf(alias.Address))
 	if ownerID == "" {
 		ownerID = dedupe
 	}
@@ -835,13 +954,18 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if err != nil {
 		return "", err
 	}
-	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token))
+	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token, alias.Address))
+	if err != nil {
+		return "", err
+	}
+	cc, err := r.replyCc(ctx, token)
 	if err != nil {
 		return "", err
 	}
 	out := Outgoing{
 		From:       alias,
 		To:         &mail.Address{Name: t.CustomerName, Address: t.CustomerAddr},
+		Cc:         cc,
 		Subject:    head.Get("Subject"),
 		Date:       r.now(),
 		MessageID:  outID,
@@ -882,9 +1006,19 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 		r.log.Warn("reply already sent in another conversation refused", "thread", redact.Token(token))
 		return "", Rejected{"this message was already sent in another conversation"}
 	}
-	if err := r.send.Send(ctx, alias.Address, t.CustomerAddr, out.Build(reply)); err != nil {
+	rcpts := []string{t.CustomerAddr}
+	for _, a := range cc {
+		rcpts = append(rcpts, a.Address)
+	}
+	refused, err := r.sendAll(ctx, alias.Address, rcpts, out.Build(reply))
+	if err != nil {
 		_ = r.store.Forget(ctx, reserve)
+		r.failed(ctx, FailedReply, t.CustomerAddr, err)
 		return "", sendFailed("send reply", err, true)
+	}
+	for addr, err := range refused {
+		r.failed(ctx, FailedReply, addr, err)
+		r.log.Warn("reply not taken for one Cc", "thread", redact.Token(token), "to", redact.Email(addr), "err", redact.Err(err))
 	}
 	r.sent(ctx, eventOwnerSent)
 	if err := r.store.AddMessage(ctx, token, ownerID, outID); err != nil {

@@ -55,7 +55,7 @@ func benchServer(args []string) error {
 		return err
 	}
 	h := benchHandler{slowFrom: *slow}
-	srv := &line.Server{Identity: srvID, Domain: "example.org", Peers: map[string]string{cliID.Pin: "example.net"},
+	srv := &line.Server{Identity: srvID, Domain: "example.org", Peers: map[string][]string{cliID.Pin: {"example.net"}},
 		Handler: h, RequirePQ: true, Stats: &line.Stats{}, Log: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))}
 	go func() {
 		if err := srv.ListenAndServe(context.Background(), *lineAddr); err != nil {

@@ -30,7 +30,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
 | 10 | AliasZero Line over QUIC | Built, off by default. Tested in CI and with two servers in a cloud lab. Not tested live. | `zero_v2`, merged from `feat/v2-line` |
 | 11 | Tribute README | Written | `docs/v2-docs` |
-| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. Gap 6 (replies to everyone on the conversation): tested in CI only. Gap 4 (many domains on one install): tested in CI only. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 
 ## 1. Subject start
 
@@ -188,6 +188,91 @@ Tests: `internal/spam/rspamd_test.go` (a fake rspamd over HTTP: verdict, top rul
 Local check, Dec 13, 2026: rspamd 3.8.1 from Ubuntu's packages on the build machine. The GTUBE test mail came back `reject` with score 15. A plain question came back `no action` with score -0.1. Before the two fixes in 47ccf42, GTUBE read as clean and the plain question scored 3.9.
 
 Not yet done: a run with real customer mail. The sending server's IP is not passed to rspamd, so IP rules such as SPF and IP blocklists don't fire. There is no hold folder on the server.
+
+### Mail that fails DMARC (gap 3)
+
+Off by default. `ALIASZERO_DMARC_ACTION=label` keeps today's behaviour.
+
+- The result is read from the topmost Authentication-Results header, and only when Cloudflare's `mx.cloudflare.net` added it, as the `Unverified:` label already did. Only a plain `fail` is held or refused. `none`, `temperror`, `permerror` and a missing header are labelled or left alone as before.
+- `hold` keeps the whole mail sealed in the database, with the envelope sender and the From address, and answers the Worker so it doesn't retry. The owner gets a note from the support address, marked `Auto-Submitted: auto-generated`, with the claimed sender, the held mail's id and the commands. The note doesn't carry the mail's text. At most 20 notes in 24 hours. Held mail is still counted past that.
+- A retry of the same mail, known by its Message-ID or its hash, is held once.
+- `aliaszero held` lists held mail, with the sender masked. `aliaszero release ID` marks it, and the running service forwards it within a minute through the normal path, still marked `Unverified:`, with the usual limits and spam check. An outage keeps it for the next pass. `aliaszero drop ID` deletes it. Held mail is deleted after 30 days.
+- `reject` refuses the mail, so the sender gets a bounce.
+- `aliaszero key rotate` re-seals held mail.
+
+Tests: `internal/relay/dmarc_test.go` (label default, reject only on `fail`, another server's header, hold and note, retry, release, outage, drop, the note cap), `internal/store/quarantine_test.go` (sealed on disk, held once, release list, prune), the reseal tests in `internal/store/keys_test.go`, `internal/config` (`ALIASZERO_DMARC_ACTION`), `cmd/aliaszero/held_test.go`.
+
+Not yet done: a live mail that fails DMARC through Cloudflare.
+
+### Counts and failed sends (gap 5)
+
+- `aliaszero failures` lists the last 50 sends the mail provider did not take, newest first: forwards, owner replies, starts and notes to the owner. Each shows the time, the kind, the address masked and the provider's answer with addresses masked. A send that never reached the provider says `not sent:` and the error. Rows are sealed and kept 30 days. `aliaszero key rotate` re-seals them.
+- `GET /metrics` serves the Prometheus text format when `ALIASZERO_METRICS_TOKEN` is set, and only to `Authorization: Bearer` with that token. Without it the route doesn't exist. It shows `aliaszero_events_last_24h` by kind, `aliaszero_held_mail`, `aliaszero_stopped_addresses` by reason and `aliaszero_up`. The main kinds show at zero from the start. Counts only, no address, subject or per-customer key.
+- Held mail is listed by `aliaszero held` (gap 3).
+
+Tests: `internal/relay/metrics_test.go` (a refused forward and an unreachable provider listed with the address masked, metrics carry counts and no address), `internal/server/metrics_test.go` (token required, wrong scheme and wrong token refused, store error hidden, off without a token), `internal/store/metrics_test.go` (sealed on disk, newest first, limit, prune, counts by kind), the reseal tests in `internal/store/keys_test.go`, `internal/config` (`ALIASZERO_METRICS_TOKEN`), `cmd/aliaszero/held_test.go`.
+
+Not yet done: DMARC aggregate reports (`rua`). Reading them needs a report address added to the domain's DMARC record, which is the owner's DNS change. A live scrape by Prometheus.
+
+### A forward goes out once (gap 8)
+
+- `ALIASZERO_SMTP_IDEMPOTENCY` is `auto` by default, which turns it on when the SMTP host is `smtp.resend.com`. `on` and `off` force it.
+- Before a forward is handed to the provider, the reply token, Message-ID and Date it uses are sealed in a `sending` table, keyed by a blind index of the mailbox and the mail's dedupe key. A retry of the same mail reuses them, so the message is the same, and it carries `Resend-Idempotency-Key: aliaszero-forward-` and an HMAC of that key. The record is removed once the forward is recorded, or when the provider refuses it outright. It is kept 48 hours at most. Resend keeps a key for 24.
+- A refusal naming `invalid_idempotent_request` counts as already sent, and the forward is recorded. `concurrent_idempotent_requests` answers "try again later".
+
+Tests: `internal/relay/idempotency_test.go` (a lost answer then a retry gives two identical messages, one key and the thread of the sent token, the provider's "already sent" answer, a concurrent send, a refusal clears the record, no header when off), `internal/store/sending_test.go`, the reseal tests in `internal/store/keys_test.go`, `internal/config` (`ALIASZERO_SMTP_IDEMPOTENCY`).
+
+Not yet done: a test against a live Resend account. Resend documents the header for SMTP, but not the SMTP reply text for its idempotency errors, so only the exact error names are matched. It also doesn't say whether a key is kept after a failed request. With PGP on, a retry is encrypted again and differs, so it relies on the "already sent" answer. Other providers get no header. Owner replies already have their own reservation before the send.
+
+### Newsletters keep their unsubscribe button (gap 7)
+
+- A forward keeps `List-Id`, `List-Unsubscribe` and `List-Unsubscribe-Post` only when a valid DKIM signature aligned with the From domain lists the header in `h=` and the header appears once. A second copy added in transit, which DKIM would leave unsigned, drops it. The check runs only for mail that has one of these headers, so other mail costs no DNS query.
+- `List-Unsubscribe` keeps only `<https:...>` links up to 900 characters. A `mailto` link is dropped, because the owner's mail app would send it from the owner's own address. `List-Unsubscribe-Post: List-Unsubscribe=One-Click` is kept only with such a link.
+
+Tests: `internal/relay/listheaders_test.go` (signed headers kept and mailto dropped, unsigned headers dropped, an added second link dropped, an unaligned signature, the link filter).
+
+Not yet done: a live newsletter through Cloudflare and a check of the unsubscribe button in Gmail and Outlook. Gmail shows the button only for senders it trusts, which also depends on how the provider signs the forward.
+
+### Mail that fits every SMTP server (gap 9)
+
+- `internal/mimefix` runs on every message just before DATA. A leaf part with a line over 998 characters, or with a byte above 127 when the server did not offer 8BITMIME, is decoded and written again as quoted-printable (`text/*`) or base64 (anything else), wrapped at 76 characters. Its `Content-Transfer-Encoding` is replaced, folded lines included. Parts inside `message/rfc822` are fixed too and the outer part becomes `7bit`. Other parts, and the whole message when nothing breaks a rule, are sent byte for byte as before.
+- `multipart/signed`, `multipart/encrypted` and S/MIME parts are never re-encoded, because that would break the signature. A preamble or epilogue that breaks a rule is dropped. Nesting is followed 20 levels deep. `MIME-Version: 1.0` is added at the top when a fix needs it.
+- When the sender or the recipient address has non-ASCII letters and the server does not offer SMTPUTF8, the send stops before `MAIL FROM` with `553 5.6.7`, the reply RFC 6531 gives. The customer's bounce shows `553 5.6.7`, and `aliaszero failures` shows the full reason.
+
+Tests: `internal/mimefix/mimefix_test.go` (8-bit text, an 8BITMIME server left alone, a 2,500 character line, a long base64 line, a mixed multipart with text, binary and ASCII parts, a signed message left alone, an attached message, a folded header), `internal/smtpout/mime_test.go` (a 7-bit and an 8BITMIME server over TLS, `BODY=8BITMIME`, the SMTPUTF8 refusal and `MAIL ... SMTPUTF8`).
+
+Not yet done: raw UTF-8 in headers (RFC 6532) to a server without SMTPUTF8 is still sent as it is, since rewriting those headers is a larger change. A test against Resend's own server.
+
+### Pause, disable and block (gap 10)
+
+- `aliaszero pause`, `disable` and `enable` set the state of one support address from `ALIASZERO_ALIASES`, kept in a new `alias_state` table. `aliaszero addresses` lists every address with its state. A command for an address that is not configured is refused.
+- A disabled address refuses customer mail with a 5xx answer once bounces and delivery reports are set aside, and the count `alias-disabled` goes up. A paused address keeps customer mail in the quarantine with the reason `paused` after the duplicate check, so a retried delivery is held once. No note goes to the owner. `aliaszero release` forwards it through the normal path, even while the address is still paused, and it is marked `Unverified:` only when DMARC failed. Replies and starts from the address are not affected.
+- `aliaszero block` takes an address or `@domain`, stored sealed in a new `blocked` table and found by a blind index. Customer mail whose From, Reply-To or envelope sender matches the address or its exact domain is dropped without a bounce, before the loop check and the duplicate check. A released mail is not checked again. Each entry counts the mails it dropped, and `/metrics` shows `sender-blocked`, `alias-paused` and `alias-disabled`.
+
+Tests: `internal/relay/controls_test.go` (a disabled address refuses and turns back on, a paused address holds once and a released mail goes out unmarked, blocks by address, domain, envelope sender and Reply-To, and no match on a similar domain), `internal/store/controls_test.go` (states, block input checks, exact-domain matching, counts, nothing readable on disk), `cmd/aliaszero/controls_test.go` (the commands, masked addresses in `blocks`), and the key rotation round trip in `internal/store/keys_test.go`.
+
+Not yet done: a live test on a running server. A disabled address could also stop replies and starts from it, as Fastmail does for a disabled masked address. That was left out, since it would change what owners can send.
+
+### Replies to everyone on the conversation (gap 6)
+
+- `ALIASZERO_REPLY_CC=on` (off by default) keeps the other To and Cc addresses of a customer's mail in a new sealed `thread_cc` table, found by a blind index and deleted with the conversation. Only mail that passed DMARC adds addresses. Our own addresses, the owners, the customer and addresses already kept are left out, and a conversation keeps at most 19.
+- Each forward names the others in `X-AliasZero-Cc`. The owner's reply goes to the customer in To and the others in Cc, as one SMTP transaction with one RCPT per address. The customer must be taken or the reply fails. Another address the provider refuses, or a non-ASCII address without SMTPUTF8, is logged as a failed reply and the rest go out. Stopped addresses are skipped. The owner's own Cc line is not used.
+- A kept address can write on the same conversation as the customer can, and its new To and Cc addresses join up to the cap.
+
+Tests: `internal/relay/cc_test.go` (off by default, the reply's To, Cc and recipients, no owner or own address, a Cc member continues the conversation, no DMARC or a forged Authentication-Results keeps nobody, a stranger can't join, the cap of 19, a stopped address skipped, one send with a refused Cc), `internal/store/cc_test.go` (cap, order, lookup, deleted on prune), `internal/smtpout/sendto_test.go` (one transaction over TLS, a refused and a non-ASCII Cc, a refused customer stops the send), the key rotation round trip in `internal/store/keys_test.go`, and the config check.
+
+Not yet done: a live test with a real mail provider and real mail apps. Bcc can't be kept, since a customer's Bcc never reaches the relay.
+
+### Many domains on one install (gap 4)
+
+- `ALIASZERO_MORE_DOMAINS` (empty by default) adds domains to `ALIASZERO_DOMAIN`. Support addresses may be on any of them. Owners, `ALIASZERO_FORWARD_TO` and inbox owners may be on none, and a repeat of the main domain is refused.
+- A conversation's reply address and the Message-IDs of its forwards and replies use the domain of its support address. A reply token is only taken at that domain. A start picks a support address on the domain it was sent to. Mail to a domain not on the list is refused.
+- The Web Key Directory serves each domain, at the host asked for the direct method and at the named domain for the advanced one.
+- `aliaszero doctor` checks MX, DMARC, MTA-STS and TLS reporting per domain, and its MTA-STS hints name `--domain`. It does not check SPF or DKIM.
+
+Tests: `internal/relay/domains_test.go` (a forward and reply stay on the second domain, only listed domains take mail, a start goes out from the domain it was sent to), `internal/config/config_test.go` (the list, case and spaces, an alias off every domain, an owner or forward address on a second domain, a bad entry, a repeat), `internal/server/wkd_test.go` (both WKD methods per domain), and `cmd/aliaszero/cli_test.go` (doctor checks every domain).
+
+Not yet done: domains managed in the database without a restart, and a live test with a second real domain.
 
 ## Already on main (1.7), carried into version 2
 

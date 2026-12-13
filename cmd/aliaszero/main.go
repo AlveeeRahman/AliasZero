@@ -10,6 +10,17 @@
 //	aliaszero revoke-customer ADDRESS
 //	aliaszero suppressed        list customer addresses that stopped taking mail
 //	aliaszero unsuppress ADDRESS allow mail to one of them again
+//	aliaszero held              list mail held because DMARC failed
+//	aliaszero release ID        forward a held mail
+//	aliaszero drop ID           delete a held mail
+//	aliaszero failures          list the last sends the mail provider did not take
+//	aliaszero addresses         list the support addresses and whether they take mail
+//	aliaszero pause ADDRESS     hold new mail to a support address
+//	aliaszero disable ADDRESS   refuse new mail to a support address
+//	aliaszero enable ADDRESS    forward mail to it again
+//	aliaszero block SENDER      drop mail from an address or @domain
+//	aliaszero unblock SENDER    lift a block
+//	aliaszero blocks            list blocked senders
 //	aliaszero wkd ADDRESS       look up a customer's published PGP key
 //	aliaszero relay-key [ADDRESS] print the relay's public key for an address
 //	aliaszero key ...            move, rotate and recover the database key
@@ -65,6 +76,24 @@ const usage = `usage: aliaszero COMMAND
   suppressed                             list customer addresses that bounced or
                                          complained, which get no more replies
   unsuppress ADDRESS                     allow replies to one of them again
+  held                                   list mail held because the sender's
+                                         domain failed DMARC
+  release ID                             forward a held mail (the service sends
+                                         it within a minute)
+  drop ID                                delete a held mail
+  failures                               list the last sends the mail provider
+                                         did not take
+  addresses                              list the support addresses and whether
+                                         each one is on, paused or disabled
+  pause ADDRESS                          hold new mail to a support address for
+                                         you to release or drop
+  disable ADDRESS                        refuse new mail to a support address,
+                                         the sender gets a bounce
+  enable ADDRESS                         forward mail to the address again
+  block SENDER                           drop mail from an address, or from a
+                                         whole domain written as @domain
+  unblock SENDER                         lift a block
+  blocks                                 list blocked senders
   wkd ADDRESS                            look up the PGP key an address publishes
   relay-key [ADDRESS]                    print the relay's public key for an address
   key COMMAND                            move, rotate and recover the database key
@@ -106,7 +135,8 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
-	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress":
+	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress", "held", "release", "drop", "failures",
+		"addresses", "pause", "disable", "enable", "block", "unblock", "blocks":
 		if err := manage(os.Args[1], os.Args[2:], os.Stdout, log); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -128,7 +158,7 @@ func main() {
 					to, owners = in.Owners[0], in.Owners
 				}
 			}
-			fmt.Printf("alias %s: customer mail is forwarded to %s, replies come back to %s<token>@%s, answered by %v\n", a, to, cfg.ReplyPrefix, cfg.Domain, owners)
+			fmt.Printf("alias %s: customer mail is forwarded to %s, replies come back to %s<token>@%s, answered by %v\n", a, to, cfg.ReplyPrefix, addrDomain(a.Address), owners)
 		}
 		fmt.Printf("DKIM check of owner replies: %v\n", cfg.RequireDKIM)
 		fmt.Printf("outgoing SMTP: %s:%s, conversations kept %v after the last message\n", cfg.SMTPHost, cfg.SMTPPort, cfg.Keep)
@@ -174,6 +204,22 @@ func main() {
 		} else {
 			fmt.Printf("spam scoring: rspamd, spam is %s (ALIASZERO_SPAM_ACTION)\n", map[string]string{"label": "labelled", "reject": "refused when rspamd says reject, labelled otherwise"}[cfg.SpamAction])
 		}
+		if cfg.MetricsToken == "" {
+			fmt.Println("metrics: off (ALIASZERO_METRICS_TOKEN)")
+		} else {
+			fmt.Println("metrics: GET /metrics with the bearer token (ALIASZERO_METRICS_TOKEN)")
+		}
+		if cfg.IdempotencyKeys {
+			fmt.Println("duplicate guard: forwards carry a Resend-Idempotency-Key (ALIASZERO_SMTP_IDEMPOTENCY)")
+		} else {
+			fmt.Println("duplicate guard: off (ALIASZERO_SMTP_IDEMPOTENCY)")
+		}
+		if cfg.ReplyCc {
+			fmt.Println("people on the customer's To and Cc: kept with the conversation and sent your replies (ALIASZERO_REPLY_CC)")
+		} else {
+			fmt.Println("people on the customer's To and Cc: your replies go to the customer only (ALIASZERO_REPLY_CC)")
+		}
+		fmt.Printf("mail that fails DMARC: %s (ALIASZERO_DMARC_ACTION)\n", map[string]string{"label": "forwarded with Unverified in the sender's name", "hold": "held for you to release or drop, with a note", "reject": "refused"}[cfg.DMARCAction])
 		if !cfg.RequireDKIM {
 			fmt.Println("WARNING: ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
 		}
@@ -284,12 +330,13 @@ func wkdFor(cfg config.Config, rk *pgp.RelayKey) *server.WKD {
 	aliases := map[string]bool{}
 	fixed := map[string]string{}
 	for _, a := range cfg.Aliases {
-		l := strings.ToLower(strings.SplitN(a.Address, "@", 2)[0])
-		aliases[l] = true
+		addr := strings.ToLower(a.Address)
+		aliases[addr] = true
+		l := strings.SplitN(addr, "@", 2)[0]
 		fixed[pgp.Hash(l)] = l
 	}
-	return &server.WKD{Keys: rk, Domain: cfg.Domain, Fixed: fixed, Serve: func(l string) bool {
-		return aliases[l] || relay.IsReplyLocal(cfg.ReplyPrefix, l)
+	return &server.WKD{Keys: rk, Domains: cfg.Domains(), Fixed: fixed, Serve: func(l, d string) bool {
+		return aliases[l+"@"+d] || relay.IsReplyLocal(cfg.ReplyPrefix, l)
 	}}
 }
 
@@ -372,19 +419,20 @@ func serve(log *slog.Logger) error {
 		return err
 	}
 	rl := relay.New(relay.Config{
-		Domain: cfg.Domain, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
+		Domain: cfg.Domain, MoreDomains: cfg.MoreDomains, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
 		Inboxes:     relayInboxes(cfg.Inboxes),
 		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
 		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
-		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction),
+		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
+		IdempotencyKeys: cfg.IdempotencyKeys, ReplyCc: cfg.ReplyCc,
 	}, st, sender, log)
 	lineErr := lr.start(ctx, cfg, rl, log)
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: rl, Log: log, WKD: wkdFor(cfg, rk), EventsKey: cfg.EventsSecret, Events: rl}).Routes(),
+		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: rl, Log: log, WKD: wkdFor(cfg, rk), EventsKey: cfg.EventsSecret, Events: rl, MetricsToken: cfg.MetricsToken, Metrics: rl}).Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
@@ -421,6 +469,25 @@ func serve(log *slog.Logger) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+			}
+		}
+	}()
+
+	// Held mail the owner released with aliaszero release is forwarded by
+	// this process, which holds the settings and the sending setup.
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			if n, err := rl.ForwardReleased(ctx); err != nil {
+				log.Error("released mail", "err", err)
+			} else if n > 0 {
+				log.Info("released mail handled", "count", n)
 			}
 		}
 	}()
@@ -474,4 +541,9 @@ func spamChecker(cfg config.Config) relay.SpamChecker {
 		return nil
 	}
 	return &spam.Rspamd{URL: cfg.SpamURL}
+}
+
+// addrDomain is the lower-case domain of an address.
+func addrDomain(addr string) string {
+	return strings.ToLower(addr[strings.LastIndexByte(addr, '@')+1:])
 }

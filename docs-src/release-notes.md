@@ -21,6 +21,39 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - `ALIASZERO_SPAM_URL` sends customer mail to your own rspamd before it reaches you. Spam arrives marked with `X-Spam: Yes` and `[Spam]` in the Subject, or is refused with `ALIASZERO_SPAM_ACTION=reject`. If rspamd is down, mail still comes through. Off by default. See the setup guide.
 
+### Pause, turn off or block
+
+- `aliaszero pause ADDRESS` holds new mail to one support address until you release it, and `aliaszero disable ADDRESS` refuses it. `aliaszero enable ADDRESS` turns it back on.
+- `aliaszero block` drops mail from one sender, or from a whole domain written as `@domain`, without telling them. See the setup guide.
+
+### Replies to everyone on the conversation
+
+- With `ALIASZERO_REPLY_CC=on`, your reply also reaches the colleagues the customer wrote to, and they can answer on the same conversation. Off by default. See the setup guide.
+
+### More domains on one install
+
+- Set `ALIASZERO_MORE_DOMAINS` to answer for support addresses on several domains from one install. Customers only ever see the domain they wrote to. See the setup guide.
+
+### Mail that fits every SMTP server
+
+- Very long lines and 8-bit text are re-encoded when the mail provider needs it, so they arrive intact. Mail to an address with non-ASCII letters gets a clear refusal when the provider can't send it.
+
+### Newsletters keep their unsubscribe button
+
+- A newsletter sent to a support address keeps its list name and its unsubscribe link, when the sender's DKIM signature covers them. Email unsubscribe links are dropped so your own address stays private.
+
+### A forward goes out once
+
+- With Resend, a forward that is retried after a crash or a lost answer is sent with the same idempotency key, so the owner gets one copy. `ALIASZERO_SMTP_IDEMPOTENCY` turns it on or off. See the setup guide.
+
+### Counts and failed sends
+
+- `aliaszero failures` shows the last sends your mail provider did not take, and why. `ALIASZERO_METRICS_TOKEN` turns on `/metrics` for a dashboard, with counts only. See the setup guide.
+
+### Mail that fails DMARC
+
+- `ALIASZERO_DMARC_ACTION=hold` keeps mail that fails DMARC on the server and sends you a note. Release it with `aliaszero release ID` or delete it with `aliaszero drop ID`. `reject` refuses it. The default, `label`, forwards it marked `Unverified:` as before. See the setup guide.
+
 ### As many support addresses as you need
 
 - Add as many support addresses as you need in `ALIASZERO_ALIASES`. The installer and `aliaszero init` take `--alias` once per address. Before, they took one.

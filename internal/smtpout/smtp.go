@@ -11,9 +11,12 @@ import (
 	"fmt"
 	"net"
 	"net/smtp"
+	"net/textproto"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/mimefix"
 )
 
 // Relay is one SMTP account. Username empty means no authentication.
@@ -94,39 +97,87 @@ var (
 
 // Send delivers raw, an already built message, to rcpt.
 func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
+	_, err := r.SendTo(ctx, from, []string{rcpt}, raw)
+	return err
+}
+
+// SendTo delivers raw to several recipients in one transaction. The first
+// recipient must be taken, or nothing is sent. A later recipient the server
+// refuses, or one it can't take for lack of SMTPUTF8, is left out and
+// returned in refused with the server's answer.
+func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []byte) (refused map[string]error, err error) {
+	if len(rcpts) == 0 {
+		return nil, errors.New("smtp: no recipient")
+	}
 	c, deadline, err := r.open(ctx, from)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer c.Close()
 	if r.Username != "" {
 		deadline(commandTimeout)
 		if err := c.Auth(smtp.PlainAuth("", r.Username, r.Password, r.Host)); err != nil {
-			return fmt.Errorf("smtp auth: %w", err)
+			return nil, fmt.Errorf("smtp auth: %w", err)
 		}
 	}
+	// RFC 6531 section 3.2: without SMTPUTF8 a message to or from an
+	// address with non-ASCII letters is refused here, with the status the
+	// RFC gives, instead of failing somewhere down the line.
+	utf8OK, _ := c.Extension("SMTPUTF8")
+	noUTF8 := &textproto.Error{Code: 553, Msg: "5.6.7 the mail provider does not take addresses with non-ASCII letters (it does not offer SMTPUTF8)"}
+	if !utf8OK && (!ascii(from) || !ascii(rcpts[0])) {
+		return nil, noUTF8
+	}
+	eightBit, _ := c.Extension("8BITMIME")
+	data, _ := mimefix.Fix(CanonicalLines(raw), eightBit)
 	deadline(commandTimeout)
 	if err := c.Mail(from); err != nil {
-		return fmt.Errorf("smtp mail from: %w", err)
+		return nil, fmt.Errorf("smtp mail from: %w", err)
 	}
-	deadline(commandTimeout)
-	if err := c.Rcpt(rcpt); err != nil {
-		return fmt.Errorf("smtp rcpt: %w", err)
+	for i, rcpt := range rcpts {
+		if !utf8OK && !ascii(rcpt) {
+			refused = addRefused(refused, rcpt, noUTF8)
+			continue
+		}
+		deadline(commandTimeout)
+		if err := c.Rcpt(rcpt); err != nil {
+			if i == 0 {
+				return nil, fmt.Errorf("smtp rcpt: %w", err)
+			}
+			refused = addRefused(refused, rcpt, fmt.Errorf("smtp rcpt: %w", err))
+		}
 	}
 	deadline(commandTimeout)
 	w, err := c.Data()
 	if err != nil {
-		return fmt.Errorf("smtp data: %w", err)
+		return nil, fmt.Errorf("smtp data: %w", err)
 	}
 	deadline(dataTimeout)
-	if _, err := w.Write(CanonicalLines(raw)); err != nil {
-		return fmt.Errorf("smtp write: %w", err)
+	if _, err := w.Write(data); err != nil {
+		return nil, fmt.Errorf("smtp write: %w", err)
 	}
 	if err := w.Close(); err != nil {
-		return fmt.Errorf("smtp send: %w", err)
+		return nil, fmt.Errorf("smtp send: %w", err)
 	}
 	deadline(commandTimeout)
-	return c.Quit()
+	return refused, c.Quit()
+}
+
+func addRefused(m map[string]error, rcpt string, err error) map[string]error {
+	if m == nil {
+		m = map[string]error{}
+	}
+	m[rcpt] = err
+	return m
+}
+
+func ascii(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // Probe connects to the relay, sets up TLS as Send would and leaves again

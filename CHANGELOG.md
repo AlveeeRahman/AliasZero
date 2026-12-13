@@ -37,6 +37,41 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - New `ALIASZERO_SPAM_URL` points the relay at a self-hosted rspamd. Customer mail is scored before it is forwarded, and spam arrives with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and top rules, and `[Spam]` before the Subject. `ALIASZERO_SPAM_ACTION=reject` refuses what rspamd would reject. A failed or slow check (10 second limit) forwards the mail unlabelled. Owner replies are not scored. Off by default. `aliaszero check` shows whether it is on.
 
+### Pause, disable and block
+
+- New commands `aliaszero addresses`, `pause`, `disable` and `enable` set the state of one support address. A paused address holds new mail in the quarantine with the reason `paused`, and `aliaszero release` forwards it. A disabled address refuses new mail with a 5xx answer. Replies from the address are not affected.
+- New commands `aliaszero block`, `unblock` and `blocks` drop mail from a sender address or a whole `@domain`, matched on From, Reply-To and the envelope sender, without a bounce. Blocked senders are sealed and keyed by a blind index, and `key rotate` re-seals them. Both tables are new and the schema version stays 2.
+
+### Replies to everyone on the conversation
+
+- New `ALIASZERO_REPLY_CC=on` keeps the other To and Cc addresses of a customer's mail, at most 19, when it passed DMARC. Your replies then go to the customer and to them in one send, and any of them can write back on the same conversation. Your own addresses, the owners and stopped addresses are left out. Forwards name them in an `X-AliasZero-Cc` header. A refused Cc address is listed in `aliaszero failures` and does not stop the reply. Off by default. The table is new and sealed, and the schema version stays 2.
+
+### More domains on one install
+
+- New `ALIASZERO_MORE_DOMAINS` lets one install answer for support addresses on several domains. Each conversation keeps the domain of its support address in its reply addresses and Message-IDs. A start address goes out from the domain it was sent to. The Web Key Directory answers per domain, and `aliaszero doctor` checks MX, DMARC, MTA-STS and TLS reporting for each one. One-domain installs are unchanged.
+
+### Mail that fits every SMTP server
+
+- Before a message goes to the mail provider, any part with a line longer than 998 characters (RFC 5322 section 2.1.1) is re-encoded, and so is any part with 8-bit bytes when the provider does not offer 8BITMIME (RFC 6152). Text parts become quoted-printable and other parts base64, with their charset and content unchanged. Signed and encrypted parts are never touched.
+- A message to or from an address with non-ASCII letters is refused with `553 5.6.7` when the provider does not offer SMTPUTF8 (RFC 6531 section 3.2), instead of failing with an unclear error.
+
+### Newsletters keep their unsubscribe button
+
+- A forward now keeps the sender's `List-Id`, `List-Unsubscribe` and `List-Unsubscribe-Post` (RFC 2369 and RFC 8058) when a valid DKIM signature aligned with the From domain covers each one and it appears once. `List-Unsubscribe` keeps only its `https` links, because a `mailto` link would be answered from the owner's own mailbox and show the owner's address. One-click unsubscribe is kept only with such a link. Anything unsigned, added or doubled is dropped as before.
+
+### A forward goes out once
+
+- New `ALIASZERO_SMTP_IDEMPOTENCY` (`auto` by default, which is on for `smtp.resend.com`). Each forward carries a `Resend-Idempotency-Key`, and the reply address, Message-ID and Date it uses are saved before the send. A retry after a crash, or after a lost answer from the provider, sends the same message with the same key, so the owner gets one copy. Resend's `invalid_idempotent_request` answer is read as "already sent", and `concurrent_idempotent_requests` as "try again later". `aliaszero check` shows the setting.
+
+### Counts and failed sends
+
+- New `aliaszero failures` lists the last 50 sends the mail provider did not take: forwards, replies, starts and notes, with the address masked and the provider's answer, addresses masked too. They are sealed in the database and kept 30 days.
+- New `ALIASZERO_METRICS_TOKEN` turns on `GET /metrics` in the Prometheus text format, behind that bearer token. It shows what the relay did in the last 24 hours by kind (forwards, replies, failed sends, spam, DMARC, bounces, complaints, notes), held mail and stopped addresses. Counts only. Off by default.
+
+### Mail that fails DMARC
+
+- New `ALIASZERO_DMARC_ACTION` decides what happens to customer mail whose From domain failed DMARC, as Cloudflare's Authentication-Results header reports it. `label`, the default, forwards it with `Unverified:` as before. `hold` keeps it sealed on the server and sends the owner a short note, at most 20 a day. `aliaszero held` lists held mail, `aliaszero release ID` has the service forward it within a minute, still marked `Unverified:`, and `aliaszero drop ID` deletes it. Held mail is deleted after 30 days. `reject` refuses it. Only a plain `fail` counts, so `none`, `temperror` and `permerror` are labelled. `aliaszero check` shows the setting.
+
 ### As many support addresses as you need
 
 - `ALIASZERO_ALIASES` takes any number of support addresses, as before. The installer and `aliaszero init` now take them too: give `--alias` once per address. Before, they took one.

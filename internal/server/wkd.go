@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net"
 	"net/http"
 	"strings"
 
@@ -17,10 +18,15 @@ type KeyPublisher interface {
 // look keys up, Proton Mail and GnuPG among them, can encrypt to an alias or
 // a reply address.
 type WKD struct {
-	Keys   KeyPublisher
-	Domain string
-	// Serve says whether a local part is one of this relay's addresses.
-	Serve func(local string) bool
+	Keys KeyPublisher
+	// Domains are the relay's domains, the main one first. A lookup by the
+	// advanced method names its domain in the path, and one by the direct
+	// method is for the Host it was sent to, or the main domain when that
+	// is not one of them.
+	Domains []string
+	// Serve says whether a local part is one of this relay's addresses on
+	// domain.
+	Serve func(local, domain string) bool
 	// Fixed maps the WKD hash of each alias's local part to that local
 	// part, so an alias can be found without the l= parameter. A reply
 	// address needs l=, because its hash can't be turned back into it.
@@ -30,8 +36,15 @@ type WKD struct {
 func (s *Server) wkd(w http.ResponseWriter, r *http.Request) {
 	k := s.WKD
 	rest := strings.TrimPrefix(r.URL.Path, "/.well-known/openpgpkey/")
+	domain := k.domainFor(r.Host)
 	if d, after, ok := strings.Cut(rest, "/"); ok && d != "hu" {
-		if !strings.EqualFold(d, k.Domain) {
+		domain = ""
+		for _, o := range k.Domains {
+			if strings.EqualFold(d, o) {
+				domain = strings.ToLower(o)
+			}
+		}
+		if domain == "" {
 			http.NotFound(w, r)
 			return
 		}
@@ -56,11 +69,11 @@ func (s *Server) wkd(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	local = strings.ToLower(local)
-	if !k.Serve(local) {
+	if !k.Serve(local, domain) {
 		http.NotFound(w, r)
 		return
 	}
-	cert, err := k.Keys.Cert(local + "@" + k.Domain)
+	cert, err := k.Keys.Cert(local + "@" + domain)
 	if err != nil {
 		s.Log.Error("wkd", "err", err)
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
@@ -69,4 +82,20 @@ func (s *Server) wkd(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "max-age=3600")
 	w.Write(cert)
+}
+
+// domainFor is the domain a direct-method lookup sent to host is for.
+func (k *WKD) domainFor(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	for _, d := range k.Domains {
+		if strings.EqualFold(host, d) {
+			return strings.ToLower(d)
+		}
+	}
+	if len(k.Domains) == 0 {
+		return ""
+	}
+	return strings.ToLower(k.Domains[0])
 }

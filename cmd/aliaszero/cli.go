@@ -199,6 +199,158 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 		}
 		fmt.Fprintf(out, "replies and new mails to %s work again\n", redact.Email(rest[0]))
 		return nil
+	case "held":
+		list, err := st.ListQuarantine(ctx)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(out, "no held mail")
+			return nil
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tSENDER (UNVERIFIED)\tSUPPORT ADDRESS\tREASON\tHELD SINCE\tSTATE")
+		for _, h := range list {
+			state := "held"
+			if h.Released {
+				state = "released, waiting for the service"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", h.ID, redact.Email(h.Sender), h.Alias, h.Reason, h.At.Local().Format("2006-01-02 15:04"), state)
+		}
+		return tw.Flush()
+	case "failures":
+		list, err := st.ListFailures(ctx, 50)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(out, "no failed sends in the last 30 days")
+			return nil
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "WHEN\tKIND\tTO\tPROVIDER'S ANSWER")
+		for _, f := range list {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.At.Local().Format("2006-01-02 15:04"), f.Kind, redact.Email(f.Rcpt), f.Reason)
+		}
+		return tw.Flush()
+	case "addresses":
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "SUPPORT ADDRESS\tSTATE\tSINCE")
+		for _, a := range cfg.Aliases {
+			state, err := st.AliasState(ctx, a.Address)
+			if err != nil {
+				return err
+			}
+			since := ""
+			if state == store.AliasOn {
+				state = "on"
+			} else if l, err := st.ListAliasStates(ctx); err == nil {
+				for _, e := range l {
+					if strings.EqualFold(e.Alias, a.Address) {
+						since = e.Since.Local().Format("2006-01-02 15:04")
+					}
+				}
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\n", a.Address, state, since)
+		}
+		return tw.Flush()
+	case "pause", "disable", "enable":
+		if len(rest) != 1 {
+			return fmt.Errorf("usage: aliaszero %s <support address>", cmd)
+		}
+		alias := ""
+		for _, a := range cfg.Aliases {
+			if strings.EqualFold(a.Address, strings.TrimSpace(rest[0])) {
+				alias = strings.ToLower(a.Address)
+			}
+		}
+		if alias == "" {
+			return fmt.Errorf("%s is not one of the support addresses in ALIASZERO_ALIASES, see aliaszero addresses", rest[0])
+		}
+		state, done := store.AliasOn, "%s forwards mail again. Mail held while it was paused stays in aliaszero held.\n"
+		switch cmd {
+		case "pause":
+			state, done = store.AliasPaused, "%s is paused. New mail to it is held, see aliaszero held.\n"
+		case "disable":
+			state, done = store.AliasDisabled, "%s is disabled. New mail to it is refused, and the sender gets a bounce.\n"
+		}
+		if err := st.SetAliasState(ctx, alias, state); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, done, alias)
+		return nil
+	case "block", "unblock":
+		v := ""
+		if len(rest) == 1 {
+			v = store.NormalizeBlock(rest[0])
+		}
+		if v == "" {
+			return fmt.Errorf("usage: aliaszero %s <address, or @domain for a whole domain>", cmd)
+		}
+		shown := v
+		if !strings.HasPrefix(v, "@") {
+			shown = redact.Email(v)
+		}
+		if cmd == "unblock" {
+			ok, err := st.RemoveBlock(ctx, v)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fmt.Errorf("%s is not blocked, see aliaszero blocks", shown)
+			}
+			fmt.Fprintf(out, "mail from %s is forwarded again\n", shown)
+			return nil
+		}
+		added, err := st.AddBlock(ctx, v)
+		if err != nil {
+			return err
+		}
+		if !added {
+			fmt.Fprintf(out, "%s was already blocked\n", shown)
+			return nil
+		}
+		fmt.Fprintf(out, "blocked %s. Its mail is dropped without a bounce.\n", shown)
+		return nil
+	case "blocks":
+		list, err := st.ListBlocks(ctx)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(out, "no blocked senders")
+			return nil
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "SENDER\tMAILS DROPPED\tSINCE")
+		for _, b := range list {
+			shown := b.Sender
+			if !strings.HasPrefix(shown, "@") {
+				shown = redact.Email(shown)
+			}
+			fmt.Fprintf(tw, "%s\t%d\t%s\n", shown, b.Hits, b.Since.Local().Format("2006-01-02 15:04"))
+		}
+		return tw.Flush()
+	case "release", "drop":
+		if len(rest) != 1 {
+			return fmt.Errorf("usage: aliaszero %s <id from aliaszero held>", cmd)
+		}
+		do, done := st.ReleaseQuarantine, "released %s, the service forwards it within a minute, marked Unverified\n"
+		if h, err := st.Quarantined(ctx, strings.ToLower(strings.TrimSpace(rest[0]))); err == nil && h.Reason != "dmarc" {
+			done = "released %s, the service forwards it within a minute\n"
+		}
+		if cmd == "drop" {
+			do, done = st.DropQuarantine, "deleted held mail %s\n"
+		}
+		ok, err := do(ctx, rest[0])
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("no held mail %s, see aliaszero held", rest[0])
+		}
+		fmt.Fprintf(out, done, strings.ToLower(strings.TrimSpace(rest[0])))
+		return nil
 	}
 	return fmt.Errorf("unknown command %s", cmd)
 }
@@ -307,25 +459,28 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		say("ok", "replies are encrypted when the customer publishes a key, try: aliaszero wkd someone@example.org")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	mx, mxErr := lookup.MX(ctx, cfg.Domain)
-	switch err := mxErr; {
-	case err != nil:
-		say("WARN", "could not look up MX for %s: %v", cfg.Domain, err)
-	case !anySuffix(mx, ".mx.cloudflare.net."):
-		say("WARN", "MX for %s does not point to Cloudflare Email Routing, so mail will not reach the Worker", cfg.Domain)
-	default:
-		say("ok", "MX for %s points to Cloudflare Email Routing", cfg.Domain)
+	// Each domain needs its own MX, DMARC and MTA-STS records.
+	for _, dom := range cfg.Domains() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		mx, mxErr := lookup.MX(ctx, dom)
+		switch err := mxErr; {
+		case err != nil:
+			say("WARN", "could not look up MX for %s: %v", dom, err)
+		case !anySuffix(mx, ".mx.cloudflare.net."):
+			say("WARN", "MX for %s does not point to Cloudflare Email Routing, so mail will not reach the Worker", dom)
+		default:
+			say("ok", "MX for %s points to Cloudflare Email Routing", dom)
+		}
+		if p, err := txtStarting(ctx, lookup, "_dmarc."+dom, "v=DMARC1"); err != nil || p == "" {
+			say("WARN", "no DMARC record at _dmarc.%s, add one with p=none first, see docs/SETUP.md", dom)
+		} else if !strings.Contains(strings.ReplaceAll(p, " ", ""), "p=reject") {
+			say("WARN", "DMARC for %s is not p=reject yet. Once reports pass, tighten it so nobody else can send as your domain", dom)
+		} else {
+			say("ok", "DMARC for %s is p=reject", dom)
+		}
+		mtaSTSCheck(ctx, dom, lookup, mx, mxErr, say)
+		cancel()
 	}
-	if p, err := txtStarting(ctx, lookup, "_dmarc."+cfg.Domain, "v=DMARC1"); err != nil || p == "" {
-		say("WARN", "no DMARC record at _dmarc.%s, add one with p=none first, see docs/SETUP.md", cfg.Domain)
-	} else if !strings.Contains(strings.ReplaceAll(p, " ", ""), "p=reject") {
-		say("WARN", "DMARC for %s is not p=reject yet. Once reports pass, tighten it so nobody else can send as your domain", cfg.Domain)
-	} else {
-		say("ok", "DMARC for %s is p=reject", cfg.Domain)
-	}
-	mtaSTSCheck(ctx, cfg.Domain, lookup, mx, mxErr, say)
 	pctx, pcancel := context.WithTimeout(context.Background(), 20*time.Second)
 	info, err := probeSMTP(pctx, smtpRelay(cfg, log))
 	pcancel()
@@ -417,9 +572,9 @@ func mtaSTSCheck(ctx context.Context, domain string, lookup dnsLookup, mx []stri
 	rec, _ := txtStarting(ctx, lookup, "_mta-sts."+domain, "v=STSv1")
 	switch id, err := mtasts.RecordID(rec); {
 	case rec == "":
-		say("WARN", "no MTA-STS record, senders may fall back to plain SMTP. Run: aliaszero mta-sts")
+		say("WARN", "no MTA-STS record at _mta-sts.%s, senders may fall back to plain SMTP. Run: aliaszero mta-sts --domain %s", domain, domain)
 	case err != nil:
-		say("WARN", "the MTA-STS record at _mta-sts.%s is broken: %v. Run: aliaszero mta-sts", domain, err)
+		say("WARN", "the MTA-STS record at _mta-sts.%s is broken: %v. Run: aliaszero mta-sts --domain %s", domain, err, domain)
 	default:
 		p, err := fetchPolicy(ctx, domain)
 		if err != nil {
@@ -436,7 +591,7 @@ func mtaSTSCheck(ctx context.Context, domain string, lookup dnsLookup, mx []stri
 		}
 		switch {
 		case len(missing) > 0 && p.Mode == mtasts.ModeEnforce:
-			say("FAIL", "the MTA-STS policy is in enforce mode but does not list MX %s, so senders that check MTA-STS will not deliver there. Run: aliaszero mta-sts --mode enforce", strings.Join(missing, ", "))
+			say("FAIL", "the MTA-STS policy is in enforce mode but does not list MX %s, so senders that check MTA-STS will not deliver there. Run: aliaszero mta-sts --domain %s --mode enforce", strings.Join(missing, ", "), domain)
 		case len(missing) > 0:
 			say("WARN", "the MTA-STS policy does not list MX %s. Fix it before you switch to enforce", strings.Join(missing, ", "))
 		case p.Mode == mtasts.ModeNone:
@@ -449,7 +604,7 @@ func mtaSTSCheck(ctx context.Context, domain string, lookup dnsLookup, mx []stri
 	}
 	rpt, _ := txtStarting(ctx, lookup, "_smtp._tls."+domain, "v=TLSRPTv1")
 	if rpt == "" {
-		say("WARN", "no TLS-RPT record at _smtp._tls.%s, you will not hear about TLS failures. Run: aliaszero mta-sts", domain)
+		say("WARN", "no TLS-RPT record at _smtp._tls.%s, you will not hear about TLS failures. Run: aliaszero mta-sts --domain %s", domain, domain)
 	} else if rua, err := mtasts.ReportAddresses(rpt); err != nil {
 		say("WARN", "the TLS-RPT record at _smtp._tls.%s is broken: %v", domain, err)
 	} else {
@@ -674,13 +829,13 @@ func relayKey(args []string, out io.Writer, log *slog.Logger) error {
 	} else if len(rest) > 1 {
 		return errors.New("usage: aliaszero relay-key [ADDRESS]")
 	}
-	local, domain, _ := strings.Cut(addr, "@")
-	ok := domain == cfg.Domain && relay.IsReplyLocal(cfg.ReplyPrefix, local)
+	local, _, _ := strings.Cut(addr, "@")
+	ok := cfg.OnOurDomain(addr) && relay.IsReplyLocal(cfg.ReplyPrefix, local)
 	for _, a := range cfg.Aliases {
 		ok = ok || strings.EqualFold(a.Address, addr)
 	}
 	if !ok {
-		return fmt.Errorf("%s is not a support address or a reply address on %s", addr, cfg.Domain)
+		return fmt.Errorf("%s is not a support address or a reply address on %s", addr, strings.Join(cfg.Domains(), " or "))
 	}
 	st, err := openStore(cfg, log)
 	if err != nil {

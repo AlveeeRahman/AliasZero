@@ -27,10 +27,13 @@ type Config struct {
 	// (whsec_...), from ALIASZERO_EVENTS_SECRET. Empty turns /events off.
 	EventsSecret webhook.Secret
 	Domain       string
-	Aliases      []*mail.Address
-	Owners       []string
-	OwnerNames   []string
-	ForwardTo    string
+	// MoreDomains are other domains served by the same install, from
+	// ALIASZERO_MORE_DOMAINS. Support addresses may be on any of them.
+	MoreDomains []string
+	Aliases     []*mail.Address
+	Owners      []string
+	OwnerNames  []string
+	ForwardTo   string
 	// Inboxes give single support addresses a mailbox of their own, from
 	// ALIASZERO_ALIAS_INBOXES. Addresses not listed use ForwardTo and Owners.
 	Inboxes     []Inbox
@@ -55,6 +58,20 @@ type Config struct {
 	// spam scoring off. SpamAction is label or reject.
 	SpamURL    string
 	SpamAction string
+	// DMARCAction is what happens to customer mail whose From domain failed
+	// DMARC, from ALIASZERO_DMARC_ACTION: label, hold or reject.
+	DMARCAction string
+	// MetricsToken turns on GET /metrics for requests that send it as a
+	// bearer token, from ALIASZERO_METRICS_TOKEN. Empty turns it off.
+	MetricsToken string
+	// IdempotencyKeys adds a Resend-Idempotency-Key header to forwards, from
+	// ALIASZERO_SMTP_IDEMPOTENCY: auto (on when the SMTP host is
+	// smtp.resend.com), on or off.
+	IdempotencyKeys bool
+	// ReplyCc keeps the other people a customer wrote to with the
+	// conversation, so the owner's replies reach them too, from
+	// ALIASZERO_REPLY_CC (on or off, default off).
+	ReplyCc bool
 
 	// DataKey is the key ring that seals customer data in the database,
 	// given in the settings: 64 hex characters (a 1.x key) or a version 2
@@ -180,6 +197,19 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.Domain == "" {
 		errs = append(errs, errors.New("ALIASZERO_DOMAIN must be set, for example example.com"))
 	}
+	for _, v := range strings.Split(get("ALIASZERO_MORE_DOMAINS", ""), ",") {
+		if v = strings.ToLower(strings.TrimSpace(v)); v == "" {
+			continue
+		}
+		switch {
+		case !domainName(v):
+			errs = append(errs, fmt.Errorf("ALIASZERO_MORE_DOMAINS entry %q is not a domain such as example.org", v))
+		case v == c.Domain || contains(c.MoreDomains, v):
+			errs = append(errs, fmt.Errorf("ALIASZERO_MORE_DOMAINS lists %s twice or repeats ALIASZERO_DOMAIN", v))
+		default:
+			c.MoreDomains = append(c.MoreDomains, v)
+		}
+	}
 	if c.SMTPHost == "" {
 		errs = append(errs, errors.New("ALIASZERO_SMTP_HOST must be set, for example smtp.resend.com"))
 	}
@@ -198,8 +228,8 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q: %w", v, err))
 			continue
 		}
-		if !strings.HasSuffix(strings.ToLower(a.Address), "@"+c.Domain) {
-			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q is not on %s", a.Address, c.Domain))
+		if !c.OnOurDomain(a.Address) {
+			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q is not on %s", a.Address, strings.Join(c.Domains(), " or ")))
 		}
 		if strings.HasPrefix(strings.ToLower(a.Address), c.ReplyPrefix) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q starts with the reply prefix", a.Address))
@@ -217,7 +247,7 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_OWNERS entry %q: %w", v, err))
 			continue
 		}
-		if c.Domain != "" && strings.HasSuffix(v, "@"+c.Domain) {
+		if c.OnOurDomain(v) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_OWNERS entry %q is on the relay's own domain, which would loop", v))
 		}
 		c.Owners = append(c.Owners, v)
@@ -235,7 +265,7 @@ func Load(getenv func(string) string) (Config, error) {
 		switch {
 		case err != nil || a.Name != "" || strings.ToLower(a.Address) != c.ForwardTo:
 			errs = append(errs, fmt.Errorf("ALIASZERO_FORWARD_TO must be one plain address such as you@proton.me, got %q", v))
-		case c.Domain != "" && strings.HasSuffix(c.ForwardTo, "@"+c.Domain):
+		case c.OnOurDomain(c.ForwardTo):
 			errs = append(errs, fmt.Errorf("ALIASZERO_FORWARD_TO %q is on the relay's own domain, which would loop", v))
 		}
 	}
@@ -291,6 +321,7 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, fmt.Errorf("%s must be on or off", k))
 		return false
 	}
+	c.ReplyCc = onOff("ALIASZERO_REPLY_CC", "off")
 	c.PGP = onOff("ALIASZERO_PGP", "off")
 	c.PGPOwnerKey = get("ALIASZERO_PGP_OWNER_KEY", "")
 	c.PGPWKD = onOff("ALIASZERO_PGP_WKD", "off")
@@ -338,8 +369,10 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.LineClients, err = line.ParseClients(get("ALIASZERO_LINE_CLIENTS", "")); err != nil {
 		errs = append(errs, fmt.Errorf("ALIASZERO_LINE_CLIENTS: %w", err))
 	}
-	if _, self := c.LinePeers[strings.ToLower(c.Domain)]; self {
-		errs = append(errs, errors.New("ALIASZERO_LINE_PEERS lists this relay's own domain, which would loop"))
+	for _, own := range append([]string{c.Domain}, c.MoreDomains...) {
+		if _, self := c.LinePeers[strings.ToLower(own)]; self {
+			errs = append(errs, fmt.Errorf("ALIASZERO_LINE_PEERS lists %s, a domain this relay serves, which would loop", own))
+		}
 	}
 	lineUsed := c.Line != "off" || c.LineListen != ""
 	if lineUsed && c.LineKey == "" {
@@ -401,6 +434,23 @@ func Load(getenv func(string) string) (Config, error) {
 	c.SpamAction = strings.ToLower(get("ALIASZERO_SPAM_ACTION", "label"))
 	if c.SpamAction != "label" && c.SpamAction != "reject" {
 		errs = append(errs, errors.New("ALIASZERO_SPAM_ACTION must be label or reject"))
+	}
+	c.DMARCAction = strings.ToLower(get("ALIASZERO_DMARC_ACTION", "label"))
+	if c.DMARCAction != "label" && c.DMARCAction != "hold" && c.DMARCAction != "reject" {
+		errs = append(errs, errors.New("ALIASZERO_DMARC_ACTION must be label, hold or reject"))
+	}
+	c.MetricsToken = get("ALIASZERO_METRICS_TOKEN", "")
+	if c.MetricsToken != "" && (len(c.MetricsToken) < 32 || strings.ContainsAny(c.MetricsToken, " \t\r\n")) {
+		errs = append(errs, errors.New("ALIASZERO_METRICS_TOKEN must be at least 32 characters with no spaces, for example from openssl rand -hex 32"))
+	}
+	switch strings.ToLower(get("ALIASZERO_SMTP_IDEMPOTENCY", "auto")) {
+	case "auto":
+		c.IdempotencyKeys = strings.EqualFold(strings.TrimSuffix(c.SMTPHost, "."), "smtp.resend.com")
+	case "on":
+		c.IdempotencyKeys = true
+	case "off":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SMTP_IDEMPOTENCY must be auto, on or off"))
 	}
 	days, err := strconv.Atoi(get("ALIASZERO_KEEP_DAYS", "180"))
 	if err != nil || days < 1 {
@@ -495,7 +545,7 @@ func loadInboxes(v string, c Config, errs []error) ([]Inbox, []error) {
 			case err != nil || a.Name != "" || strings.ToLower(a.Address) != o:
 				errs = append(errs, fmt.Errorf("ALIASZERO_ALIAS_INBOXES entry for %s: %q must be one plain address such as you@mail.example", alias, o))
 				continue
-			case c.Domain != "" && strings.HasSuffix(o, "@"+c.Domain):
+			case c.OnOurDomain(o):
 				errs = append(errs, fmt.Errorf("ALIASZERO_ALIAS_INBOXES entry for %s: %q is on the relay's own domain, which would loop", alias, o))
 				continue
 			}
@@ -534,4 +584,35 @@ func contains(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// Domains lists every domain the install serves, ALIASZERO_DOMAIN first.
+func (c Config) Domains() []string {
+	if c.Domain == "" {
+		return c.MoreDomains
+	}
+	return append([]string{c.Domain}, c.MoreDomains...)
+}
+
+// OnOurDomain reports whether addr is on one of the install's domains.
+func (c Config) OnOurDomain(addr string) bool {
+	i := strings.LastIndexByte(addr, '@')
+	if i < 0 {
+		return false
+	}
+	return contains(c.Domains(), strings.ToLower(addr[i+1:]))
+}
+
+// domainName reports whether d looks like a domain name: letters, digits,
+// hyphens and dots, with at least one dot.
+func domainName(d string) bool {
+	if len(d) > 253 || !strings.Contains(d, ".") || strings.HasPrefix(d, ".") || strings.HasSuffix(d, ".") || strings.Contains(d, "..") {
+		return false
+	}
+	for _, r := range d {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.') {
+			return false
+		}
+	}
+	return true
 }

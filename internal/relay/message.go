@@ -95,6 +95,7 @@ var contentHeaders = []string{"Mime-Version", "Content-Type", "Content-Transfer-
 type Outgoing struct {
 	From       *mail.Address
 	To         *mail.Address
+	Cc         []*mail.Address
 	ReplyTo    *mail.Address
 	Subject    string // as found in the source header, possibly RFC 2047 encoded
 	Date       time.Time
@@ -130,6 +131,11 @@ func (o Outgoing) Build(src *Message) []byte {
 	}
 	put("From", formatAddress(o.From))
 	put("To", formatAddress(o.To))
+	var cc []string
+	for _, a := range o.Cc {
+		cc = append(cc, formatAddress(a))
+	}
+	put("Cc", strings.Join(cc, ", "))
 	if o.ReplyTo != nil {
 		put("Reply-To", formatAddress(o.ReplyTo))
 	}

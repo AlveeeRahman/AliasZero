@@ -60,9 +60,12 @@ func (r *lineRun) start(ctx context.Context, cfg config.Config, h line.Handler, 
 		return errc
 	}
 	if cfg.LineListen != "" {
-		peers := map[string]string{}
+		peers := map[string][]string{}
 		for d, p := range cfg.LinePeers {
-			peers[p.Pin] = d
+			peers[p.Pin] = append(peers[p.Pin], d)
+		}
+		for _, ds := range peers {
+			sort.Strings(ds)
 		}
 		srv := &line.Server{
 			Identity: r.id, Domain: cfg.Domain, Peers: peers, Clients: cfg.LineClients,

@@ -101,6 +101,7 @@ func (r *Relay) holdStart(ctx context.Context, alias *mail.Address, rcpt, custom
 	if err := r.send.Send(ctx, alias.Address, owner, r.confirmNote(alias, token, owner, customer, rcpt, msg)); err != nil {
 		_ = r.store.DropHeld(ctx, token)
 		release()
+		r.failed(ctx, FailedNote, owner, err)
 		return "", sendFailed("send confirmation note", err, true)
 	}
 	r.sent(ctx, eventConfirmNote)
@@ -269,7 +270,7 @@ func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Messa
 		dedupe = rawKey(h.Raw)
 	}
 	// The held start goes out as the address its writer answers for now.
-	alias := r.aliasFor(h.Owner)
+	alias := r.aliasFor(h.Owner, r.domainOf(h.Rcpt))
 	if alias == nil {
 		_ = r.store.DropHeld(ctx, token)
 		return "", Rejected{"no support address is set up for your mailbox"}
