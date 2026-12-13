@@ -91,15 +91,16 @@ func parseCustomer(spec string) (string, bool) {
 func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message, raw []byte) (Result, error) {
 	// reply+new.founder@ names a support address and no person: a Subject
 	// start, with the person at the front of the Subject.
+	dom := r.domainOf(rcpt)
 	if !strings.Contains(spec, "=") {
-		if alias := r.aliasByLocal(spec); alias != nil {
+		if alias := r.aliasByLocal(spec, dom); alias != nil {
 			return r.subjectStart(ctx, alias, rcpt, msg, raw)
 		}
 	}
-	customer, as, ok := parseStart(spec, r.aliasLocals())
+	customer, as, ok := parseStart(spec, r.aliasLocals(dom))
 	if !ok {
-		return "", Rejected{"this start address does not name a valid address, write it as " + r.cfg.ReplyPrefix + StartMarker + "name=example.org@" + r.cfg.Domain +
-			", or " + r.cfg.ReplyPrefix + StartMarker + "name=example.org=support@" + r.cfg.Domain + " to choose which support address it comes from"}
+		return "", Rejected{"this start address does not name a valid address, write it as " + r.cfg.ReplyPrefix + StartMarker + "name=example.org@" + dom +
+			", or " + r.cfg.ReplyPrefix + StartMarker + "name=example.org=support@" + dom + " to choose which support address it comes from"}
 	}
 	// The sender is checked first, so only the owner learns whether a
 	// start address names the owner's own mailbox.
@@ -116,15 +117,15 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	// answers for, never as another one.
 	from, _ := mail.ParseAddress(msg.Header.Get("From")) // checked by checkOwnerMail
 	owner := strings.ToLower(from.Address)
-	alias := r.aliasFor(owner)
+	alias := r.aliasFor(owner, dom)
 	if as != "" {
-		alias = r.aliasByLocal(as)
+		alias = r.aliasByLocal(as, dom)
 		if alias == nil || !r.groupFor(alias.Address).has(owner) {
-			return "", Rejected{"your mailbox does not answer for " + as + "@" + r.cfg.Domain + ", so it can't write as it"}
+			return "", Rejected{"your mailbox does not answer for " + as + "@" + dom + ", so it can't write as it"}
 		}
 	}
 	if alias == nil {
-		return "", Rejected{"no support address is set up for your mailbox"}
+		return "", Rejected{"no support address on " + dom + " is set up for your mailbox"}
 	}
 	ownerID := firstID(msg.Header.Get("Message-Id"))
 	dedupe := ownerID
@@ -215,11 +216,11 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 		}
 	}
 
-	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token))
+	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token, alias.Address))
 	if err != nil {
 		return "", err
 	}
-	outID := NewMessageID(r.cfg.Domain)
+	outID := NewMessageID(r.domainOf(alias.Address))
 	if subject != nil {
 		// Read the rest from the Subject after the leak check, so nothing
 		// it removed comes back.

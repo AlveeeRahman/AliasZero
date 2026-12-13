@@ -73,11 +73,15 @@ const (
 
 // Config is how one relay is set up.
 type Config struct {
-	Domain     string          // domain of the support addresses and reply addresses
-	Aliases    []*mail.Address // support addresses, for example "Example Support <support@example.com>"
-	Owners     []string        // owner mailboxes allowed to reply, lower case
-	OwnerNames []string        // extra names of the owner to rewrite in quote lines
-	ForwardTo  string          // where customer mail goes, normally Owners[0]
+	Domain string // main domain of the support addresses and reply addresses
+	// MoreDomains are other domains with support addresses on the same
+	// install. A conversation's reply address is on its support address's
+	// domain.
+	MoreDomains []string
+	Aliases     []*mail.Address // support addresses, for example "Example Support <support@example.com>"
+	Owners      []string        // owner mailboxes allowed to reply, lower case
+	OwnerNames  []string        // extra names of the owner to rewrite in quote lines
+	ForwardTo   string          // where customer mail goes, normally Owners[0]
 	// Inboxes give single support addresses a mailbox of their own. An
 	// address without one uses ForwardTo and Owners. See Inbox.
 	Inboxes     []Inbox
@@ -239,8 +243,10 @@ func IsReplyLocal(prefix, local string) bool {
 	return true
 }
 
-func (r *Relay) replyAddress(token string) string {
-	return r.cfg.ReplyPrefix + token + "@" + r.cfg.Domain
+// replyAddress is a conversation's reply address, on the domain of its
+// support address.
+func (r *Relay) replyAddress(token, alias string) string {
+	return r.cfg.ReplyPrefix + token + "@" + r.domainOf(alias)
 }
 
 // Event kinds counted in the store.
@@ -322,7 +328,7 @@ func rawKey(raw []byte) string {
 func (r *Relay) Handle(ctx context.Context, from, rcpt string, raw []byte) (Result, error) {
 	rcpt = strings.ToLower(strings.TrimSpace(rcpt))
 	local, domain, ok := strings.Cut(rcpt, "@")
-	if !ok || domain != strings.ToLower(r.cfg.Domain) {
+	if !ok || !r.ourDomain(domain) {
 		return "", Rejected{"unknown recipient"}
 	}
 	msg, err := Parse(raw)
@@ -346,7 +352,7 @@ func (r *Relay) Handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 		if spec, ok := strings.CutPrefix(token, StartMarker); ok {
 			return r.ownerStart(ctx, rcpt, spec, msg, raw)
 		}
-		return r.ownerReply(ctx, token, msg, raw)
+		return r.ownerReply(ctx, token, domain, msg, raw)
 	}
 	for _, a := range r.cfg.Aliases {
 		if strings.EqualFold(a.Address, rcpt) {
@@ -368,8 +374,8 @@ func plainAddress(addr string) bool {
 }
 
 func (r *Relay) isOurs(addr string) bool {
-	addr = strings.ToLower(addr)
-	return strings.HasSuffix(addr, "@"+strings.ToLower(r.cfg.Domain))
+	i := strings.LastIndexByte(addr, '@')
+	return i >= 0 && r.ourDomain(addr[i+1:])
 }
 
 // siteMailer reports whether mail From our own domain was written by the
@@ -418,7 +424,7 @@ func (r *Relay) siteMailer(from string, msg *Message, raw []byte, customer *mail
 	if dmarcPassed(msg) {
 		return true, ""
 	}
-	if _, err := verifyOwner(raw, r.cfg.Domain, r.cfg.LookupTXT); err != nil {
+	if _, err := verifyOwner(raw, r.domainOf(from), r.cfg.LookupTXT); err != nil {
 		return false, "not signed for our domain"
 	}
 	return true, ""
@@ -498,7 +504,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		return res, err
 	}
 	if msgID == "" {
-		msgID = NewMessageID(r.cfg.Domain)
+		msgID = NewMessageID(r.domainOf(alias.Address))
 	}
 	// The hourly limit is temporary, and only forwarded messages count, so
 	// retries of one message during an outage never use it up.
@@ -610,9 +616,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	}
 	shown := r.senderName(from, customer, msg) + " via " + aliasName(alias)
 	out := Outgoing{
-		From:       &mail.Address{Name: shown, Address: r.replyAddress(token)},
+		From:       &mail.Address{Name: shown, Address: r.replyAddress(token, alias.Address)},
 		To:         &mail.Address{Address: inbox},
-		ReplyTo:    &mail.Address{Name: shown, Address: r.replyAddress(token)},
+		ReplyTo:    &mail.Address{Name: shown, Address: r.replyAddress(token, alias.Address)},
 		Subject:    msg.Header.Get("Subject"),
 		Date:       date,
 		MessageID:  msgID,
@@ -649,7 +655,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		if note != "off" {
 			out.Extra = append(out.Extra, [2]string{"X-AliasZero-PGP", note})
 		}
-		if v := r.cfg.PGP.Autocrypt(r.replyAddress(token)); v != "" {
+		if v := r.cfg.PGP.Autocrypt(r.replyAddress(token, alias.Address)); v != "" {
 			out.Extra = append(out.Extra, [2]string{"Autocrypt", v})
 		}
 		// A key is learnt only from mail whose sender Cloudflare's DMARC
@@ -860,7 +866,7 @@ func addressedTo(msg *Message, addr string, withCc bool) bool {
 }
 
 // ownerReply sends the owner's reply to the customer as the support address.
-func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw []byte) (Result, error) {
+func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Message, raw []byte) (Result, error) {
 	t, err := r.store.Thread(ctx, token)
 	if errors.Is(err, store.ErrNotFound) {
 		return "", Rejected{"unknown or expired conversation"}
@@ -872,10 +878,15 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if err != nil {
 		return "", fmt.Errorf("stored alias: %w", err)
 	}
+	// A conversation's token is only good at its own domain, so the same
+	// token on another of our domains looks like any unknown address.
+	if !strings.EqualFold(domain, r.domainOf(alias.Address)) {
+		return "", Rejected{"unknown or expired conversation"}
+	}
 	// Only the mailboxes of the conversation's own support address may
 	// answer it, so one address's mailbox can never write as another.
 	owners := r.groupFor(alias.Address).owners
-	if _, err := r.checkOwnerMail(msg, raw, r.replyAddress(token), redact.Token(token), owners); errors.Is(err, errAutomatic) {
+	if _, err := r.checkOwnerMail(msg, raw, r.replyAddress(token, alias.Address), redact.Token(token), owners); errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
 		return "", err
@@ -935,7 +946,7 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 		}
 	}
 
-	outID := NewMessageID(r.cfg.Domain)
+	outID := NewMessageID(r.domainOf(alias.Address))
 	if ownerID == "" {
 		ownerID = dedupe
 	}
@@ -943,7 +954,7 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if err != nil {
 		return "", err
 	}
-	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token))
+	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token, alias.Address))
 	if err != nil {
 		return "", err
 	}

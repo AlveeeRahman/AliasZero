@@ -186,12 +186,12 @@ func (r *Relay) subjectStartAlias(rcpt string) *mail.Address {
 		}
 	}
 	local, dom, ok := strings.Cut(strings.ToLower(rcpt), "@")
-	if !ok || dom != strings.ToLower(r.cfg.Domain) {
+	if !ok || !r.ourDomain(dom) {
 		return nil
 	}
 	spec, ok := strings.CutPrefix(local, strings.ToLower(r.cfg.ReplyPrefix)+StartMarker)
 	if !ok || strings.Contains(spec, "=") {
 		return nil
 	}
-	return r.aliasByLocal(spec)
+	return r.aliasByLocal(spec, dom)
 }

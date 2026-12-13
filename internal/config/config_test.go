@@ -59,6 +59,8 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"short metrics token": {"ALIASZERO_METRICS_TOKEN", "short"},
 		"bad idempotency":     {"ALIASZERO_SMTP_IDEMPOTENCY", "yes"},
 		"bad reply cc":        {"ALIASZERO_REPLY_CC", "maybe"},
+		"bad more domains":    {"ALIASZERO_MORE_DOMAINS", "not a domain"},
+		"more domains repeat": {"ALIASZERO_MORE_DOMAINS", "Example.com"},
 	}
 	for name, kv := range cases {
 		m := base()
@@ -233,5 +235,39 @@ func TestMetricsAreOffUnlessATokenIsSet(t *testing.T) {
 	m["ALIASZERO_METRICS_TOKEN"] = strings.Repeat("ab", 16) + " x"
 	if _, err := Load(env(m)); err == nil {
 		t.Fatal("a token with a space was taken")
+	}
+}
+
+func TestMoreDomainsShareOneInstall(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || len(c.MoreDomains) != 0 || len(c.Domains()) != 1 {
+		t.Fatalf("default: %v %v", c.Domains(), err)
+	}
+	m := base()
+	m["ALIASZERO_MORE_DOMAINS"] = " Second.Example ,third.example"
+	m["ALIASZERO_ALIASES"] = "support@example.com; Help <help@second.example>"
+	c, err = Load(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.Domains(), " "); got != "example.com second.example third.example" {
+		t.Fatalf("domains %q", got)
+	}
+	if !c.OnOurDomain("x@THIRD.example") || c.OnOurDomain("x@sub.third.example") || c.OnOurDomain("x@other.example") {
+		t.Fatal("OnOurDomain")
+	}
+	for k, v := range map[string]string{
+		"ALIASZERO_ALIASES":    "help@fourth.example",
+		"ALIASZERO_OWNERS":     "me@second.example",
+		"ALIASZERO_FORWARD_TO": "inbox@third.example",
+	} {
+		bad := map[string]string{}
+		for a, b := range m {
+			bad[a] = b
+		}
+		bad[k] = v
+		if _, err := Load(env(bad)); err == nil || !strings.Contains(err.Error(), k) {
+			t.Errorf("%s=%s: %v", k, v, err)
+		}
 	}
 }

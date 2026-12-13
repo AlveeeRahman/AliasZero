@@ -46,6 +46,10 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - New `ALIASZERO_REPLY_CC=on` keeps the other To and Cc addresses of a customer's mail, at most 19, when it passed DMARC. Your replies then go to the customer and to them in one send, and any of them can write back on the same conversation. Your own addresses, the owners and stopped addresses are left out. Forwards name them in an `X-AliasZero-Cc` header. A refused Cc address is listed in `aliaszero failures` and does not stop the reply. Off by default. The table is new and sealed, and the schema version stays 2.
 
+### More domains on one install
+
+- New `ALIASZERO_MORE_DOMAINS` lets one install answer for support addresses on several domains. Each conversation keeps the domain of its support address in its reply addresses and Message-IDs. A start address goes out from the domain it was sent to. The Web Key Directory answers per domain, and `aliaszero doctor` checks MX, DMARC, MTA-STS and TLS reporting for each one. One-domain installs are unchanged.
+
 ### Mail that fits every SMTP server
 
 - Before a message goes to the mail provider, any part with a line longer than 998 characters (RFC 5322 section 2.1.1) is re-encoded, and so is any part with 8-bit bytes when the provider does not offer 8BITMIME (RFC 6152). Text parts become quoted-printable and other parts base64, with their charset and content unchanged. Signed and encrypted parts are never touched.

@@ -443,3 +443,32 @@ func TestDoctorShowsTheKeyExchangeToTheSMTPRelay(t *testing.T) {
 		}
 	}
 }
+
+func TestDoctorChecksEveryDomain(t *testing.T) {
+	dir := t.TempDir()
+	makeDB(t, dir)
+	env := writeEnv(t, dir, "ALIASZERO_MORE_DOMAINS=second.example")
+	dns := fakeDNS{
+		mx: []string{"route1.mx.cloudflare.net."},
+		txt: map[string][]string{
+			"_dmarc.example.com":     {"v=DMARC1; p=reject"},
+			"_smtp._tls.example.com": {"v=TLSRPTv1; rua=mailto:t@example.com"},
+		},
+	}
+	var out bytes.Buffer
+	doctor([]string{"--env", env}, &out, quiet, dns)
+	got := out.String()
+	for _, want := range []string{
+		"MX for second.example points to Cloudflare",
+		"no DMARC record at _dmarc.second.example",
+		"aliaszero mta-sts --domain second.example",
+		"no TLS-RPT record at _smtp._tls.second.example",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("doctor does not say %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "_dmarc.example.com") || strings.Contains(got, "_smtp._tls.example.com") {
+		t.Errorf("the main domain's records were reported missing:\n%s", got)
+	}
+}
