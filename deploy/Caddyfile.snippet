@@ -26,3 +26,13 @@ handle @aliaszero {
 handle /.well-known/openpgpkey/* {
 	reverse_proxy 127.0.0.1:8090
 }
+
+# Optional, only with ALIASZERO_EVENTS_SECRET set: the mail provider's signed
+# bounce and spam-complaint events. The provider posts from addresses it does
+# not publish, so there is no address check. The server refuses any event
+# without a good signature.
+@aliaszero_events path /aliaszero/events
+handle @aliaszero_events {
+	rewrite * /events
+	reverse_proxy 127.0.0.1:8090
+}

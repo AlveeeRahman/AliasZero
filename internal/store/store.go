@@ -111,6 +111,12 @@ CREATE TABLE IF NOT EXISTS relay_key (
 	secret TEXT NOT NULL,          -- sealed: the relay's own OpenPGP private key
 	updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS suppressed (
+	addr_key TEXT PRIMARY KEY,     -- blind index of the lower-case address
+	addr TEXT NOT NULL,            -- sealed
+	reason TEXT NOT NULL,          -- bounced, complained or suppressed
+	created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS key_check (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	value TEXT NOT NULL            -- sealed: a fixed text, so a wrong key is caught at once

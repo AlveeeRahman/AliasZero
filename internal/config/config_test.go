@@ -52,6 +52,9 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"bad reply fallback":  {"ALIASZERO_PGP_REPLY_FALLBACK", "drop"},
 		"bad encrypted":       {"ALIASZERO_ENCRYPTED_REPLIES", "keep"},
 		"bad smtp pq":         {"ALIASZERO_SMTP_PQ", "always"},
+		"bad events secret":   {"ALIASZERO_EVENTS_SECRET", "not-a-whsec"},
+		"plain http spam url": {"ALIASZERO_SPAM_URL", "http://rspamd.example:11333"},
+		"bad spam action":     {"ALIASZERO_SPAM_ACTION", "drop"},
 	}
 	for name, kv := range cases {
 		m := base()
@@ -194,5 +197,30 @@ func TestBadLineValuesNameTheVariable(t *testing.T) {
 		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), kv[0]) {
 			t.Errorf("%s: error %v should name %s", name, err, kv[0])
 		}
+	}
+}
+
+func TestEventsAreOffUnlessASecretIsSet(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || len(c.EventsSecret) != 0 {
+		t.Fatalf("default: %v %v", c.EventsSecret, err)
+	}
+	m := base()
+	m["ALIASZERO_EVENTS_SECRET"] = "whsec_MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+	if c, err := Load(env(m)); err != nil || string(c.EventsSecret) != "0123456789abcdef0123456789abcdef" {
+		t.Fatalf("set: %q %v", c.EventsSecret, err)
+	}
+}
+
+func TestSpamScoringIsOffUnlessAURLIsSet(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || c.SpamURL != "" || c.SpamAction != "label" {
+		t.Fatalf("default: %q %q %v", c.SpamURL, c.SpamAction, err)
+	}
+	m := base()
+	m["ALIASZERO_SPAM_URL"] = "http://127.0.0.1:11333/"
+	m["ALIASZERO_SPAM_ACTION"] = "Reject"
+	if c, err := Load(env(m)); err != nil || c.SpamURL != "http://127.0.0.1:11333" || c.SpamAction != "reject" {
+		t.Fatalf("set: %q %q %v", c.SpamURL, c.SpamAction, err)
 	}
 }

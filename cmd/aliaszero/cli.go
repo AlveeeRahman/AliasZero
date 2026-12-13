@@ -19,6 +19,7 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/keystore"
+	"github.com/AlveeeRahman/AliasZero/internal/mtasts"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/pqc"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
@@ -170,6 +171,34 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 		}
 		fmt.Fprintf(out, "closed %d open conversation(s) with %s\n", n, redact.Email(rest[0]))
 		return nil
+	case "suppressed":
+		list, err := st.ListSuppressed(ctx)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(out, "no stopped addresses")
+			return nil
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ADDRESS\tREASON\tSINCE")
+		for _, s := range list {
+			fmt.Fprintf(tw, "%s\t%s\t%s\n", redact.Email(s.Addr), s.Reason, s.At.Local().Format("2006-01-02 15:04"))
+		}
+		return tw.Flush()
+	case "unsuppress":
+		if len(rest) != 1 || !strings.Contains(rest[0], "@") {
+			return errors.New("usage: aliaszero unsuppress <customer address>")
+		}
+		ok, err := st.Unsuppress(ctx, rest[0])
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("%s is not stopped, see aliaszero suppressed", redact.Email(rest[0]))
+		}
+		fmt.Fprintf(out, "replies and new mails to %s work again\n", redact.Email(rest[0]))
+		return nil
 	}
 	return fmt.Errorf("unknown command %s", cmd)
 }
@@ -280,8 +309,8 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	mx, err := lookup.MX(ctx, cfg.Domain)
-	switch {
+	mx, mxErr := lookup.MX(ctx, cfg.Domain)
+	switch err := mxErr; {
 	case err != nil:
 		say("WARN", "could not look up MX for %s: %v", cfg.Domain, err)
 	case !anySuffix(mx, ".mx.cloudflare.net."):
@@ -296,16 +325,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 	} else {
 		say("ok", "DMARC for %s is p=reject", cfg.Domain)
 	}
-	if p, _ := txtStarting(ctx, lookup, "_mta-sts."+cfg.Domain, "v=STSv1"); p == "" {
-		say("WARN", "no MTA-STS record, senders may fall back to plain SMTP, see docs/ENCRYPTION.md")
-	} else {
-		say("ok", "MTA-STS record found")
-	}
-	if p, _ := txtStarting(ctx, lookup, "_smtp._tls."+cfg.Domain, "v=TLSRPTv1"); p == "" {
-		say("WARN", "no TLS-RPT record at _smtp._tls.%s, you will not hear about TLS failures", cfg.Domain)
-	} else {
-		say("ok", "TLS-RPT record found")
-	}
+	mtaSTSCheck(ctx, cfg.Domain, lookup, mx, mxErr, say)
 	pctx, pcancel := context.WithTimeout(context.Background(), 20*time.Second)
 	info, err := probeSMTP(pctx, smtpRelay(cfg, log))
 	pcancel()
@@ -382,6 +402,58 @@ func keyReport(cfg config.Config, st *store.Store, f keystore.Found, say func(le
 		say("WARN", "the newest backup in %s is %s old", cfg.BackupDir, age.Round(time.Minute))
 	} else {
 		say("ok", "newest backup is %s old", age.Round(time.Minute))
+	}
+}
+
+// fetchPolicy gets a domain's MTA-STS policy the way a sender does. Tests
+// replace it.
+var fetchPolicy = func(ctx context.Context, domain string) (mtasts.Policy, error) {
+	return mtasts.Fetch(ctx, nil, domain)
+}
+
+// mtaSTSCheck checks the MTA-STS record, the policy file it points to, that
+// the policy names every MX host, and the TLS reporting record.
+func mtaSTSCheck(ctx context.Context, domain string, lookup dnsLookup, mx []string, mxErr error, say func(level, msg string, a ...any)) {
+	rec, _ := txtStarting(ctx, lookup, "_mta-sts."+domain, "v=STSv1")
+	switch id, err := mtasts.RecordID(rec); {
+	case rec == "":
+		say("WARN", "no MTA-STS record, senders may fall back to plain SMTP. Run: aliaszero mta-sts")
+	case err != nil:
+		say("WARN", "the MTA-STS record at _mta-sts.%s is broken: %v. Run: aliaszero mta-sts", domain, err)
+	default:
+		p, err := fetchPolicy(ctx, domain)
+		if err != nil {
+			say("WARN", "MTA-STS record id %s found, but the policy at %s can't be used: %v. Senders treat this as no MTA-STS", id, mtasts.URL(domain), err)
+			break
+		}
+		var missing []string
+		if mxErr == nil {
+			for _, h := range mx {
+				if !p.Covers(h) {
+					missing = append(missing, strings.TrimSuffix(h, "."))
+				}
+			}
+		}
+		switch {
+		case len(missing) > 0 && p.Mode == mtasts.ModeEnforce:
+			say("FAIL", "the MTA-STS policy is in enforce mode but does not list MX %s, so senders that check MTA-STS will not deliver there. Run: aliaszero mta-sts --mode enforce", strings.Join(missing, ", "))
+		case len(missing) > 0:
+			say("WARN", "the MTA-STS policy does not list MX %s. Fix it before you switch to enforce", strings.Join(missing, ", "))
+		case p.Mode == mtasts.ModeNone:
+			say("WARN", "the MTA-STS policy is mode none, so senders drop MTA-STS for this domain")
+		case p.Mode == mtasts.ModeTesting:
+			say("ok", "MTA-STS policy id %s in testing mode covers every MX. Senders report TLS problems and still deliver. Switch to enforce once the reports are clean", id)
+		default:
+			say("ok", "MTA-STS policy id %s in enforce mode covers every MX", id)
+		}
+	}
+	rpt, _ := txtStarting(ctx, lookup, "_smtp._tls."+domain, "v=TLSRPTv1")
+	if rpt == "" {
+		say("WARN", "no TLS-RPT record at _smtp._tls.%s, you will not hear about TLS failures. Run: aliaszero mta-sts", domain)
+	} else if rua, err := mtasts.ReportAddresses(rpt); err != nil {
+		say("WARN", "the TLS-RPT record at _smtp._tls.%s is broken: %v", domain, err)
+	} else {
+		say("ok", "TLS reports go to %s", strings.Join(rua, ", "))
 	}
 }
 

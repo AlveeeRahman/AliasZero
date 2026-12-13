@@ -14,18 +14,23 @@ import (
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/line"
+	"github.com/AlveeeRahman/AliasZero/internal/spam"
+	"github.com/AlveeeRahman/AliasZero/internal/webhook"
 )
 
 // Config is everything aliaszero needs.
 type Config struct {
-	Listen     string
-	DBPath     string
-	Secret     string
-	Domain     string
-	Aliases    []*mail.Address
-	Owners     []string
-	OwnerNames []string
-	ForwardTo  string
+	Listen string
+	DBPath string
+	Secret string
+	// EventsSecret is the mail provider's webhook signing secret
+	// (whsec_...), from ALIASZERO_EVENTS_SECRET. Empty turns /events off.
+	EventsSecret webhook.Secret
+	Domain       string
+	Aliases      []*mail.Address
+	Owners       []string
+	OwnerNames   []string
+	ForwardTo    string
 	// Inboxes give single support addresses a mailbox of their own, from
 	// ALIASZERO_ALIAS_INBOXES. Addresses not listed use ForwardTo and Owners.
 	Inboxes     []Inbox
@@ -45,6 +50,11 @@ type Config struct {
 	// turns the cap off.
 	ConfirmDailyLimit int
 	Keep              time.Duration
+
+	// SpamURL is a self-hosted rspamd, from ALIASZERO_SPAM_URL. Empty turns
+	// spam scoring off. SpamAction is label or reject.
+	SpamURL    string
+	SpamAction string
 
 	// DataKey is the key ring that seals customer data in the database,
 	// given in the settings: 64 hex characters (a 1.x key) or a version 2
@@ -156,6 +166,13 @@ func Load(getenv func(string) string) (Config, error) {
 		SMTPPort:     get("ALIASZERO_SMTP_PORT", "587"),
 		SMTPUsername: get("ALIASZERO_SMTP_USERNAME", ""),
 		SMTPPassword: get("ALIASZERO_SMTP_PASSWORD", ""),
+	}
+	if v := get("ALIASZERO_EVENTS_SECRET", ""); v != "" {
+		k, err := webhook.ParseSecret(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("ALIASZERO_EVENTS_SECRET: %w", err))
+		}
+		c.EventsSecret = k
 	}
 	if len(c.Secret) < 32 {
 		errs = append(errs, errors.New("ALIASZERO_SECRET must be at least 32 characters (openssl rand -hex 32)"))
@@ -373,6 +390,17 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, errors.New("ALIASZERO_CONFIRM_DAILY_LIMIT must be a whole number, 0 turns it off"))
 	} else {
 		c.ConfirmDailyLimit = n
+	}
+	if v := get("ALIASZERO_SPAM_URL", ""); v != "" {
+		u, err := spam.ParseURL(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("ALIASZERO_SPAM_URL: %w", err))
+		}
+		c.SpamURL = u
+	}
+	c.SpamAction = strings.ToLower(get("ALIASZERO_SPAM_ACTION", "label"))
+	if c.SpamAction != "label" && c.SpamAction != "reject" {
+		errs = append(errs, errors.New("ALIASZERO_SPAM_ACTION must be label or reject"))
 	}
 	days, err := strconv.Atoi(get("ALIASZERO_KEEP_DAYS", "180"))
 	if err != nil || days < 1 {

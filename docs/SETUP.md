@@ -110,7 +110,57 @@ From now on, reply to customer mail that came "via Support". Old forwards that c
 
 After a week of passing reports, move the DMARC record to `p=quarantine`, then `p=reject`. Your personal replies no longer use the domain, so nothing legitimate fails, and nobody else can send mail that passes as your domain. If you later want your logo shown next to your mail (BIMI), that comes after `p=reject`. BIMI's own requirements were not checked for this guide.
 
-Then set up MTA-STS and TLS-RPT so other servers must use TLS to reach you. The steps are in [ENCRYPTION.md](ENCRYPTION.md#level-1-make-senders-use-tls-to-reach-you-mta-sts-and-tls-rpt).
+Then set up MTA-STS and TLS-RPT so other servers must use TLS to reach you. `aliaszero mta-sts` prints the records and the policy file for your domain, and the steps are in [ENCRYPTION.md](ENCRYPTION.md#level-1-make-senders-use-tls-to-reach-you-mta-sts-and-tls-rpt).
+
+## Optional: bounce and spam-complaint events
+
+Your mail provider learns after a send that an address does not exist or that someone marked your mail as spam. Paid mail hosts stop mailing such an address at once, because mail that keeps bouncing or annoying people lowers your domain's reputation with Gmail and Outlook. AliasZero does the same when your provider tells it.
+
+1. Add this block to your site, next to the inbound one. It forwards only `/aliaszero/events`. Your provider's servers post from addresses it does not publish, so this block has no address check. Each event is signed, and the server refuses any event without a good signature.
+
+   ```
+   @aliaszero_events path /aliaszero/events
+   handle @aliaszero_events {
+   	rewrite * /events
+   	reverse_proxy 127.0.0.1:8090
+   }
+   ```
+
+2. In Resend, open Webhooks, add the endpoint `https://yourdomain/aliaszero/events` and pick `email.bounced`, `email.complained` and `email.suppressed`. Other events are counted and otherwise ignored, so you can add them too.
+3. Copy the endpoint's signing secret, which starts with `whsec_`, into `ALIASZERO_EVENTS_SECRET` in `/etc/aliaszero/env`, then `sudo systemctl restart aliaszero`.
+4. Make sure no WAF rule or Bot Fight Mode challenges `POST /aliaszero/events`, the same as for the inbound path.
+
+From outside, `curl -X POST https://yourdomain/aliaszero/events` should answer 401. That shows the route reaches aliaszero and checks signatures.
+
+What happens on an event:
+
+- A permanent bounce, a spam complaint or a provider suppression for a customer's address stops your replies and starts to that address. Your mail app gets the reason back. The mailbox the conversation goes to gets one short note, at most 20 a day.
+- Mail from that customer still reaches you.
+- A bounce from your own mailbox is only logged, so you are never cut off from your own mail.
+- Temporary delays, deliveries and events for mail the relay did not send are counted or ignored.
+- The provider may send an event more than once. The relay acts on each event id once.
+
+`sudo aliaszero suppressed` lists stopped addresses. `sudo aliaszero unsuppress ADDRESS` allows mail to one again, for example after the person asks for your reply.
+
+Any provider that signs its webhooks the Standard Webhooks way (`svix-` or `webhook-` headers) can post here, but only Resend's event body is read today.
+
+## Optional: spam scoring with rspamd
+
+Paid mail hosts score every incoming mail and file spam away from your inbox. AliasZero can do the same with [rspamd](https://rspamd.com), a free, open-source spam filter that runs on your own server. No mail goes to an outside service. Off by default.
+
+1. Install rspamd on the same server, from your distribution's packages or rspamd's own. Its scanner listens on port 11333, and rspamd's own examples use `localhost:11333`. Keep it bound to this machine.
+2. Set `ALIASZERO_SPAM_URL=http://127.0.0.1:11333` in `/etc/aliaszero/env`, then `sudo systemctl restart aliaszero`. Plain `http` is allowed only to `localhost`, `127.0.0.1` or `::1`, because the whole mail crosses the connection. Use `https` for a scanner on another host.
+3. `sudo aliaszero check` shows whether spam scoring is on.
+
+What happens to customer mail:
+
+- The relay sends each customer mail to rspamd's `/checkv2` with the envelope sender and the support address, before it is forwarded.
+- Mail rspamd marks as spam (`add header`, `rewrite subject`, `soft reject` or `reject`) is forwarded with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and the rules that added most to it, and `[Spam]` before the Subject. A mail app filter on `X-Spam: Yes` can file it in a folder.
+- `ALIASZERO_SPAM_ACTION=reject` refuses mail rspamd would reject, so the sender gets a bounce and you never see it. Milder spam is still labelled. The default, `label`, never refuses mail, so a wrong score costs you nothing but a folder.
+- If rspamd is down, slow (over 10 seconds) or answers badly, the mail is forwarded unlabelled and the failure is logged and counted. Support mail is never held up by the scanner.
+- Your replies to customers are not scored.
+- The relay doesn't pass the sending server's IP address to rspamd, because it doesn't know it. Rules that check the connecting IP, such as SPF and IP blocklists, don't fire. Content rules, URL blocklists and rspamd's learning still do.
+- For the same reason the relay asks rspamd to skip its `hfilter` rules, which would otherwise add points to every mail for an unknown host. It does this with rspamd's `Settings` request header, so a settings rule of your own in rspamd is not applied to this mail.
 
 ## Rolling back
 

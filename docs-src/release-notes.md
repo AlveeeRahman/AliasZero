@@ -10,7 +10,16 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - `ALIASZERO_PGP_RELAY_KEY=on` gives the relay its own OpenPGP key, published in a Web Key Directory for each support and reply address and sent as an Autocrypt header. Mail encrypted to it is opened, cleaned and passed on, encrypted again where a key is known. The relay can read this mail, so it is not end-to-end encryption. See [Encryption](encryption.md).
 - The relay key's subkeys change every `ALIASZERO_PGP_ROTATE_DAYS` days (10 by default), and each secret part is deleted the same number of days after its subkey runs out.
 - `ALIASZERO_PGP_REPLY_FALLBACK`, the `aliaszero relay-key` command, new doctor checks and the installer's `--relay-key` flag.
-- One new database table. The schema version stays 2. The Email Worker and the HTTP API are unchanged.
+- One new database table. The schema version stays 2. The Email Worker and `POST /inbound` are unchanged.
+
+### Bounces and spam complaints
+
+- `ALIASZERO_EVENTS_SECRET` turns on `/events` for your mail provider's signed bounce and spam-complaint events. An address that bounced for good or complained gets no more replies or starts, and you get one short note. Your own mailbox is never stopped. Off by default. See the setup guide.
+- `aliaszero suppressed` lists stopped addresses, and `aliaszero unsuppress ADDRESS` allows one again.
+
+### Spam scoring
+
+- `ALIASZERO_SPAM_URL` sends customer mail to your own rspamd before it reaches you. Spam arrives marked with `X-Spam: Yes` and `[Spam]` in the Subject, or is refused with `ALIASZERO_SPAM_ACTION=reject`. If rspamd is down, mail still comes through. Off by default. See the setup guide.
 
 ### As many support addresses as you need
 

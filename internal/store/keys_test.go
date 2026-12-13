@@ -53,6 +53,9 @@ func fill(t *testing.T, st *Store) {
 	if err := st.PutRelayKey(ctx, []byte("relay secret")); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.Suppress(ctx, "gone@c.example", SuppressBounced); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // as1x removes the check row, which AliasZero 1.x never wrote.
@@ -86,6 +89,12 @@ func readBack(t *testing.T, st *Store) {
 	}
 	if d, ok, err := st.RelayKey(ctx); err != nil || !ok || string(d) != "relay secret" {
 		t.Fatalf("relay key: %v", err)
+	}
+	if l, err := st.ListSuppressed(ctx); err != nil || len(l) != 1 || l[0].Addr != "gone@c.example" {
+		t.Fatalf("suppressed: %+v %v", l, err)
+	}
+	if _, err := st.Suppressed(ctx, "GONE@c.example"); err != nil {
+		t.Fatalf("suppressed lookup: %v", err)
 	}
 }
 

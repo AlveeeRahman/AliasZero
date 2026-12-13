@@ -19,13 +19,23 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - New `aliaszero release-sign` and `aliaszero verify-release` sign and check a release's `SHA256SUMS` with ML-DSA-87.
 - `aliaszero doctor` shows where the key is, its key ids, the recovery copy and the age of the newest backup, and warns about a key still in the 1.x place.
 - The connection to the SMTP relay now always offers hybrid post-quantum key exchange (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024), even when `GODEBUG` turns Go's defaults off. New `ALIASZERO_SMTP_PQ=require` sends only over TLS 1.3 with one of them, and checks this before logging in. The default, `prefer`, falls back to a classical key exchange and logs a warning once. `aliaszero doctor` connects to the relay without sending and shows the TLS version and key exchange it agrees.
+- New command `aliaszero mta-sts` writes the MTA-STS and TLS reporting setup for your own domain: the `_mta-sts` and `_smtp._tls` TXT records, the policy file, and the variables for a new Worker template in `workers/mta-sts/` that serves the policy. It starts in `testing` mode, and `--mode enforce` switches. `aliaszero doctor` now fetches the policy the way a sender does (HTTPS, no redirect, `text/plain`), checks that it names every MX host (a missing host is a `FAIL` in enforce mode), and shows where TLS reports go.
 - A reply sent with Outlook's Encrypt or Do Not Forward (`message.rpmsg`) is refused with the reason, because the customer could not open it and it can name your Microsoft account. Mail customers send with S/MIME, Outlook's Encrypt or Proton's password protection still reaches you unchanged (inside your PGP encryption when an owner key is set), now covered by tests.
 - [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has a table of every hop: whether it is encrypted, safe from someone in the middle, and post-quantum, and who sets it.
 - Built with Go 1.27.4. Still only the Go standard library.
 - [docs/RECOVERY.md](docs/RECOVERY.md) has the steps for keys, backups and recovery.
 - The database gets one new table for the relay key. Its schema version stays 2, so 1.7.0 can still open it.
-- The Email Worker and the HTTP API are unchanged. The clients gain helpers for start addresses and Subject starts (below).
+- The Email Worker and `POST /inbound` are unchanged. The clients gain helpers for start addresses and Subject starts (below).
 - [docs/V2-ENCRYPTED-REPLIES.md](docs/V2-ENCRYPTED-REPLIES.md) has the research and the design.
+
+### Bounces and spam complaints
+
+- New `ALIASZERO_EVENTS_SECRET` turns on `/events`, which takes the mail provider's signed delivery events (Standard Webhooks signatures, Resend's event body). A permanent bounce, a spam complaint or a provider suppression for a customer's address stops replies and starts to it, and the owner gets one short note, at most 20 a day. A bounce from an owner's own mailbox is only logged. Each event id is acted on once. Off by default.
+- New commands `aliaszero suppressed` and `aliaszero unsuppress ADDRESS`. Stopped addresses are sealed in the database like every other address, and `key rotate` re-seals them. The table is new and the schema version stays 2.
+
+### Spam scoring
+
+- New `ALIASZERO_SPAM_URL` points the relay at a self-hosted rspamd. Customer mail is scored before it is forwarded, and spam arrives with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and top rules, and `[Spam]` before the Subject. `ALIASZERO_SPAM_ACTION=reject` refuses what rspamd would reject. A failed or slow check (10 second limit) forwards the mail unlabelled. Owner replies are not scored. Off by default. `aliaszero check` shows whether it is on.
 
 ### As many support addresses as you need
 
@@ -36,6 +46,15 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - New Subject start: write to the support address itself, for example `founder@example.com`, and put the person's address and a colon at the front of the Subject: `jane@customer.example: Your listing is live`. AliasZero sends it to them from that support address with the Subject `Your listing is live`. No start address to build. It goes out only when the mail comes from a mailbox that answers for that support address, carries a valid DKIM signature from its provider that covers Subject, Date and Message-ID, and is recently dated. Every major provider signs Subject, Outlook included, so a copy of your mail can't be aimed at someone else, and an Outlook Subject start needs no confirmation note. Two cases still get the note: an Outlook mailbox that answers for more than one support address, because Outlook does not sign To. The person's own address must not also be in To or Cc, since they would already have a copy from your mailbox. Mail from anyone else with an address-like Subject is ordinary support mail. `reply+new.<local>@` works the same way. Start addresses keep working. The clients gain `SubjectStart` in Go, `subjectStart` in TypeScript and `subject_start` in Python.
 - A customer's mail to one address no longer continues a conversation of an address with another inbox.
 - `aliaszero doctor` lists every support address the relay key is published for, not only the first.
+
+### More kinds of websites
+
+- New PHP client, `clients/php`, for PHP 8.1 or newer with no other dependencies. It has a contact endpoint for plain PHP and a Laravel controller and service provider.
+- New WordPress plugin, `integrations/wordpress`: a `[aliaszero_contact]` form, and a switch that sends Contact Form 7 forms through AliasZero, falling back to Contact Form 7's own mail when AliasZero can't be reached. `scripts/build-wp-plugin.sh` builds the zip. It is not on wordpress.org.
+- New Ruby client, `clients/ruby`, for Ruby 3.0 or newer, standard library only, with a Rack app for Rails and Sinatra.
+- A website's own form mail, written From the site's domain with the visitor in Reply-To (WordPress's `wordpress@` address, or a shop sending as the support address), is now forwarded to you when it is authenticated for your domain by DMARC or an aligned DKIM signature. Before, it was dropped as a loop. Unauthenticated mail From your domain, and mail from reply addresses or your own mailbox, is still dropped.
+- Contact form notifications from Shopify, BigCommerce, Wix, Squarespace, Webflow and Netlify are replayed through the dev server in CI.
+- [docs/V2-BACKEND-COMPAT.md](docs/V2-BACKEND-COMPAT.md) sorts websites into eight groups by how AliasZero fits, from Shopify to Rails.
 
 ## 1.7.0 (2026-12-10)
 

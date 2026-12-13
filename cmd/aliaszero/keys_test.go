@@ -15,6 +15,7 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/keystore"
+	"github.com/AlveeeRahman/AliasZero/internal/mtasts"
 	"github.com/AlveeeRahman/AliasZero/internal/pqc"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
@@ -65,6 +66,11 @@ func TestMain(m *testing.M) {
 	// relay answers as Resend's does: TLS 1.3 with X25519MLKEM768.
 	probeSMTP = func(context.Context, smtpout.Relay) (smtpout.TLSInfo, error) {
 		return smtpout.TLSInfo{Version: tls.VersionTLS13, Group: tls.X25519MLKEM768}, nil
+	}
+	// doctor fetches the MTA-STS policy over HTTPS. Tests answer with a
+	// testing-mode policy for Cloudflare's MX hosts.
+	fetchPolicy = func(context.Context, string) (mtasts.Policy, error) {
+		return mtasts.Policy{Mode: mtasts.ModeTesting, MX: []string{"*.mx.cloudflare.net"}, MaxAge: 24 * time.Hour}, nil
 	}
 	code := m.Run()
 	os.RemoveAll(etc)

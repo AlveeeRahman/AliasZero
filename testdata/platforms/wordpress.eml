@@ -1,0 +1,11 @@
+Authentication-Results: mx.cloudflare.net; dkim=pass header.d=example.com; spf=pass smtp.mailfrom=example.com; dmarc=pass header.from=example.com
+From: WordPress <wordpress@example.com>
+Reply-To: Jane Doe <jane@customer.example>
+To: support@example.com
+Subject: [Example] New contact form message
+Date: Sun, 13 Dec 2026 07:00:00 +0000
+Message-ID: <wp-1@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+From: Jane Doe <jane@customer.example>\r\n\r\nHello, does it work on ESP32?

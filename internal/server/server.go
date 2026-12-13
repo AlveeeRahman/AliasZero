@@ -19,6 +19,7 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
+	"github.com/AlveeeRahman/AliasZero/internal/webhook"
 )
 
 // MaxMessage is the largest message accepted, the same 25 MiB limit as
@@ -32,6 +33,12 @@ const MaxSkew = 5 * time.Minute
 // recipient, both covered by the Worker's signature.
 type Handler interface {
 	Handle(ctx context.Context, from, rcpt string, raw []byte) (relay.Result, error)
+}
+
+// EventHandler takes the mail provider's delivery events. id is the
+// provider's event id.
+type EventHandler interface {
+	HandleDeliveryEvent(ctx context.Context, id string, ev relay.DeliveryEvent) error
 }
 
 // UnverifiedBytes is how many bytes of request bodies may be held at once
@@ -68,6 +75,10 @@ type Server struct {
 	Now    func() time.Time
 	// WKD, when set, serves the relay key under /.well-known/openpgpkey/.
 	WKD *WKD
+	// EventsKey and Events, when both are set, serve POST /events: the mail
+	// provider's signed delivery events (bounces, spam complaints).
+	EventsKey webhook.Secret
+	Events    EventHandler
 
 	once sync.Once
 	mu   sync.Mutex
@@ -170,7 +181,47 @@ func (s *Server) Routes() http.Handler {
 	if s.WKD != nil {
 		mux.HandleFunc("GET /.well-known/openpgpkey/", s.wkd)
 	}
+	if len(s.EventsKey) > 0 && s.Events != nil {
+		mux.HandleFunc("POST /events", s.events)
+	}
 	return mux
+}
+
+// events takes one delivery event from the mail provider. A bad signature
+// gets 401. A store error gets 500, so the provider sends the event again.
+// Every other event gets 200, also one the relay ignores, so the provider
+// does not retry it.
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	now := time.Now
+	if s.Now != nil {
+		now = s.Now
+	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(BodyReadTime))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, webhook.MaxBody))
+	if err != nil {
+		s.reply(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "body too large"})
+		return
+	}
+	id, err := webhook.Verify(s.EventsKey, r.Header, body, now())
+	if err != nil {
+		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
+		return
+	}
+	ev, err := webhook.Parse(body)
+	if err != nil {
+		s.reply(w, http.StatusBadRequest, map[string]string{"error": "bad event"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), RelayTime)
+	defer cancel()
+	if err := s.Events.HandleDeliveryEvent(ctx, id, ev); err != nil {
+		if s.Log != nil {
+			s.Log.Error("delivery event", "err", redact.Err(err))
+		}
+		s.reply(w, http.StatusInternalServerError, map[string]string{"error": "try again"})
+		return
+	}
+	s.reply(w, http.StatusOK, map[string]string{"result": "ok"})
 }
 
 func (s *Server) reply(w http.ResponseWriter, code int, v map[string]string) {

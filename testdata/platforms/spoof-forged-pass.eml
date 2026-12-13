@@ -1,0 +1,12 @@
+Authentication-Results: mx.cloudflare.net; dmarc=fail header.from=example.com
+Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=example.com
+From: WordPress <wordpress@example.com>
+Reply-To: Mallory <mallory@evil.example>
+To: support@example.com
+Subject: Please answer
+Date: Sun, 13 Dec 2026 07:00:00 +0000
+Message-ID: <spoof-3@evil.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Forged pass below the real fail.

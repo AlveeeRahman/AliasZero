@@ -8,6 +8,8 @@
 //	aliaszero revoke ID         close a conversation
 //	aliaszero reopen ID         open it again
 //	aliaszero revoke-customer ADDRESS
+//	aliaszero suppressed        list customer addresses that stopped taking mail
+//	aliaszero unsuppress ADDRESS allow mail to one of them again
 //	aliaszero wkd ADDRESS       look up a customer's published PGP key
 //	aliaszero relay-key [ADDRESS] print the relay's public key for an address
 //	aliaszero key ...            move, rotate and recover the database key
@@ -42,6 +44,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
+	"github.com/AlveeeRahman/AliasZero/internal/spam"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -52,11 +55,16 @@ const usage = `usage: aliaszero COMMAND
   init --domain D --alias A --owners O   print a starting settings file
   doctor                                 check settings, key, database and DNS
   line keygen FILE | pin FILE | status   Line keys and fallback counts
+  mta-sts [--mode testing|enforce]       print the MTA-STS and TLS reporting
+                                         records and policy for your domain
   check                                  show what the settings will do
   threads                                list conversations
   revoke ID                              close a conversation
   reopen ID                              open a closed conversation again
   revoke-customer ADDRESS                close every conversation with one customer
+  suppressed                             list customer addresses that bounced or
+                                         complained, which get no more replies
+  unsuppress ADDRESS                     allow replies to one of them again
   wkd ADDRESS                            look up the PGP key an address publishes
   relay-key [ADDRESS]                    print the relay's public key for an address
   key COMMAND                            move, rotate and recover the database key
@@ -93,7 +101,12 @@ func main() {
 		if doctor(os.Args[2:], os.Stdout, log, netLookup{net.DefaultResolver}) {
 			os.Exit(1)
 		}
-	case "threads", "revoke", "reopen", "revoke-customer":
+	case "mta-sts":
+		if err := mtaSTS(os.Args[2:], os.Stdout, netLookup{net.DefaultResolver}, time.Now()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress":
 		if err := manage(os.Args[1], os.Args[2:], os.Stdout, log); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -155,6 +168,11 @@ func main() {
 			} else {
 				fmt.Printf("Outlook start mail: held until you answer a note, at most %d notes a day (ALIASZERO_OUTLOOK_START, ALIASZERO_CONFIRM_DAILY_LIMIT)\n", cfg.ConfirmDailyLimit)
 			}
+		}
+		if cfg.SpamURL == "" {
+			fmt.Println("spam scoring: off (ALIASZERO_SPAM_URL)")
+		} else {
+			fmt.Printf("spam scoring: rspamd, spam is %s (ALIASZERO_SPAM_ACTION)\n", map[string]string{"label": "labelled", "reject": "refused when rspamd says reject, labelled otherwise"}[cfg.SpamAction])
 		}
 		if !cfg.RequireDKIM {
 			fmt.Println("WARNING: ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
@@ -360,12 +378,13 @@ func serve(log *slog.Logger) error {
 		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
+		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction),
 	}, st, sender, log)
 	lineErr := lr.start(ctx, cfg, rl, log)
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: rl, Log: log, WKD: wkdFor(cfg, rk)}).Routes(),
+		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: rl, Log: log, WKD: wkdFor(cfg, rk), EventsKey: cfg.EventsSecret, Events: rl}).Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
@@ -446,4 +465,13 @@ func smtpRelay(cfg config.Config, log *slog.Logger) smtpout.Relay {
 			}
 		},
 	}
+}
+
+// spamChecker is rspamd when ALIASZERO_SPAM_URL is set, and nil otherwise.
+// A nil interface, not a nil *spam.Rspamd, keeps the relay's check off.
+func spamChecker(cfg config.Config) relay.SpamChecker {
+	if cfg.SpamURL == "" {
+		return nil
+	}
+	return &spam.Rspamd{URL: cfg.SpamURL}
 }
