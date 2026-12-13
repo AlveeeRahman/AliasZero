@@ -12,21 +12,56 @@ Provider facts on this page were read on the providers' own help pages on 2026-1
 
 ## Level 1: make senders use TLS to reach you (MTA-STS and TLS-RPT)
 
-Without MTA-STS, a sending server may fall back to plain SMTP if someone in the middle strips the STARTTLS offer. MTA-STS tells senders to refuse that.
+Without MTA-STS, a sending server may fall back to plain SMTP if someone in the middle strips the STARTTLS offer. MTA-STS tells senders that check it to deliver only over TLS with a valid certificate, and only to the MX hosts you list. TLS-RPT asks senders to mail you a daily report of TLS failures, so you see a problem before you enforce.
 
-Cloudflare's MTA-STS page gives these steps:
-
-1. Add a CNAME record `_mta-sts.yourdomain` pointing to `_mta-sts.mx.cloudflare.net`, DNS only (not proxied).
-2. Create a Worker on `mta-sts.yourdomain` that serves Cloudflare's policy file from `https://mta-sts.mx.cloudflare.net/.well-known/mta-sts.txt`. The page has the Worker code.
-3. Start in `mode: testing`, as the page advises, and watch TLS-RPT reports for a few weeks before switching to `enforce`.
-
-For the reports, add a TXT record at `_smtp._tls.yourdomain`:
+`aliaszero mta-sts` writes everything for your own domain:
 
 ```
-v=TLSRPTv1; rua=mailto:tls-reports@yourdomain
+aliaszero mta-sts --domain example.com
 ```
 
-Cloudflare does not set up TLS-RPT for you, so the record and the mailbox that receives the reports are yours.
+It reads your MX records (or takes `--mx mx1.example.com,mx2.example.com`) and prints:
+
+1. Two TXT records, `_mta-sts.example.com` with a new policy id and `_smtp._tls.example.com` with the report address (`mailto:tls-reports@example.com` unless you give `--report`).
+2. The policy file to serve at `https://mta-sts.example.com/.well-known/mta-sts.txt`, and the same policy as variables for the Worker below.
+
+Make sure the report address reaches a mailbox you read. With Cloudflare Email Routing that is one more routing rule. Use an address on your own domain, so your private mailbox does not appear in public DNS.
+
+### Serving the policy file
+
+Senders fetch the file over HTTPS and accept it only when:
+
+- the certificate is valid for `mta-sts.example.com`,
+- the answer is `200` with `Content-Type: text/plain`,
+- there is no redirect (senders do not follow one).
+
+On Cloudflare, `workers/mta-sts/worker.js` serves it from a free Worker. Copy `workers/mta-sts/wrangler.toml.example` to `wrangler.toml`, put in the `MODE`, `MX` and `MAX_AGE` values that `aliaszero mta-sts` printed, set the route to `mta-sts.example.com`, and deploy. Or paste `worker.js` into a new Worker in the dashboard, set the same variables, and add `mta-sts.example.com` as its custom domain. If the variables are wrong, the Worker serves no policy, which senders treat as no MTA-STS.
+
+Any other web server or static host works too, as long as it meets the three rules above. Save the printed file as `.well-known/mta-sts.txt` on the `mta-sts` host name.
+
+Cloudflare Email Routing users can also use Cloudflare's own policy, which follows Cloudflare's MX hosts for you: a CNAME from `_mta-sts.example.com` to `_mta-sts.mx.cloudflare.net` (DNS only) and a Worker that passes on `https://mta-sts.mx.cloudflare.net/.well-known/mta-sts.txt`. Cloudflare's MTA-STS page has the Worker code. Add the TLS-RPT record yourself either way.
+
+### Testing first, then enforce
+
+`aliaszero mta-sts` starts in `testing` mode with a one-day `max_age`. Senders then report TLS problems and still deliver. When the reports have been clean for a few weeks, run it again with `--mode enforce` (a one-week `max_age` by default), publish the new policy, then the new id in the `_mta-sts` record. Change the id each time you change the policy, or senders keep the old one until its `max_age` runs out.
+
+`aliaszero doctor` checks all of it: that the `_mta-sts` record has a valid id, that the policy file can be fetched the way a sender fetches it, that it names every MX host of your domain (a missing host is a `FAIL` in enforce mode), and where TLS reports go.
+
+## Level 1b: post-quantum TLS to your SMTP provider
+
+AliasZero sends every reply through your SMTP provider over TLS, and offers the hybrid post-quantum key exchanges X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 first. Whether one is used depends on the provider. `aliaszero doctor` connects to the provider without logging in or sending and prints what it agreed, for example:
+
+```
+ok   SMTP relay smtp.example.net: TLS 1.3, key exchange X25519MLKEM768 (post-quantum)
+```
+
+If it shows a classical key exchange instead, mail still goes out, and the log warns once. To send only over a post-quantum key exchange, set:
+
+```
+ALIASZERO_SMTP_PQ=require
+```
+
+AliasZero then checks the TLS version and key exchange before it logs in, and sends nothing when the provider offers none of the three. The send fails as a temporary error, so with the Worker's default fallback (`retry`) the sending server is asked to try again later. Run `aliaszero doctor` before you turn it on: a `FAIL` line there means your provider would stop all replies. The default, `prefer`, uses post-quantum when the provider has it.
 
 ## Every hop, and what each one is protected against
 

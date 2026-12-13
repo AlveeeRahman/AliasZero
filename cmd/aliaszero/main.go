@@ -50,6 +50,8 @@ const usage = `usage: aliaszero COMMAND
 
   init --domain D --alias A --owners O   print a starting settings file
   doctor                                 check settings, key, database and DNS
+  mta-sts [--mode testing|enforce]       print the MTA-STS and TLS reporting
+                                         records and policy for your domain
   check                                  show what the settings will do
   threads                                list conversations
   revoke ID                              close a conversation
@@ -90,6 +92,11 @@ func main() {
 	case "doctor":
 		if doctor(os.Args[2:], os.Stdout, log, netLookup{net.DefaultResolver}) {
 			os.Exit(1)
+		}
+	case "mta-sts":
+		if err := mtaSTS(os.Args[2:], os.Stdout, netLookup{net.DefaultResolver}, time.Now()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
 		}
 	case "threads", "revoke", "reopen", "revoke-customer":
 		if err := manage(os.Args[1], os.Args[2:], os.Stdout, log); err != nil {
