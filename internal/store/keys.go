@@ -35,6 +35,8 @@ var sealedColumns = []sealedColumn{
 	{"quarantine", "id", "env_from", func(id string) string { return "quarantine:" + id + ":env_from" }},
 	{"quarantine", "id", "sender", func(id string) string { return "quarantine:" + id + ":sender" }},
 	{"quarantine", "id", "raw", func(id string) string { return "quarantine:" + id + ":raw" }},
+	{"failures", "id", "rcpt", func(id string) string { return "failures:" + id + ":rcpt" }},
+	{"failures", "id", "reason", func(id string) string { return "failures:" + id + ":reason" }},
 	{"relay_key", "id", "secret", func(string) string { return "relay-key" }},
 	{"key_check", "id", "value", func(string) string { return "key-check" }},
 }

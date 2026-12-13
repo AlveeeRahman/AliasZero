@@ -37,6 +37,11 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - New `ALIASZERO_SPAM_URL` points the relay at a self-hosted rspamd. Customer mail is scored before it is forwarded, and spam arrives with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and top rules, and `[Spam]` before the Subject. `ALIASZERO_SPAM_ACTION=reject` refuses what rspamd would reject. A failed or slow check (10 second limit) forwards the mail unlabelled. Owner replies are not scored. Off by default. `aliaszero check` shows whether it is on.
 
+### Counts and failed sends
+
+- New `aliaszero failures` lists the last 50 sends the mail provider did not take: forwards, replies, starts and notes, with the address masked and the provider's answer, addresses masked too. They are sealed in the database and kept 30 days.
+- New `ALIASZERO_METRICS_TOKEN` turns on `GET /metrics` in the Prometheus text format, behind that bearer token. It shows what the relay did in the last 24 hours by kind (forwards, replies, failed sends, spam, DMARC, bounces, complaints, notes), held mail and stopped addresses. Counts only. Off by default.
+
 ### Mail that fails DMARC
 
 - New `ALIASZERO_DMARC_ACTION` decides what happens to customer mail whose From domain failed DMARC, as Cloudflare's Authentication-Results header reports it. `label`, the default, forwards it with `Unverified:` as before. `hold` keeps it sealed on the server and sends the owner a short note, at most 20 a day. `aliaszero held` lists held mail, `aliaszero release ID` has the service forward it within a minute, still marked `Unverified:`, and `aliaszero drop ID` deletes it. Held mail is deleted after 30 days. `reject` refuses it. Only a plain `fail` counts, so `none`, `temperror` and `permerror` are labelled. `aliaszero check` shows the setting.

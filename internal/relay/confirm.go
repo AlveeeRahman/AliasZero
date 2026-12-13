@@ -101,6 +101,7 @@ func (r *Relay) holdStart(ctx context.Context, alias *mail.Address, rcpt, custom
 	if err := r.send.Send(ctx, alias.Address, owner, r.confirmNote(alias, token, owner, customer, rcpt, msg)); err != nil {
 		_ = r.store.DropHeld(ctx, token)
 		release()
+		r.failed(ctx, FailedNote, owner, err)
 		return "", sendFailed("send confirmation note", err, true)
 	}
 	r.sent(ctx, eventConfirmNote)

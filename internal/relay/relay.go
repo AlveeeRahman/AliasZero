@@ -595,6 +595,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	}
 	verdict.label(&out)
 	if err := r.send.Send(ctx, alias.Address, inbox, out.Build(src)); err != nil {
+		r.failed(ctx, FailedForward, inbox, err)
 		return "", sendFailed("forward", err, false)
 	}
 	r.sent(ctx, eventSent)
@@ -891,6 +892,7 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	}
 	if err := r.send.Send(ctx, alias.Address, t.CustomerAddr, out.Build(reply)); err != nil {
 		_ = r.store.Forget(ctx, reserve)
+		r.failed(ctx, FailedReply, t.CustomerAddr, err)
 		return "", sendFailed("send reply", err, true)
 	}
 	r.sent(ctx, eventOwnerSent)

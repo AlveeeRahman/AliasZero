@@ -4,9 +4,11 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,6 +16,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,6 +36,11 @@ const MaxSkew = 5 * time.Minute
 // recipient, both covered by the Worker's signature.
 type Handler interface {
 	Handle(ctx context.Context, from, rcpt string, raw []byte) (relay.Result, error)
+}
+
+// MetricsWriter writes the relay's counts in the Prometheus text format.
+type MetricsWriter interface {
+	WriteMetrics(ctx context.Context, w io.Writer) error
 }
 
 // EventHandler takes the mail provider's delivery events. id is the
@@ -79,6 +87,10 @@ type Server struct {
 	// provider's signed delivery events (bounces, spam complaints).
 	EventsKey webhook.Secret
 	Events    EventHandler
+	// MetricsToken and Metrics, when both are set, serve GET /metrics to a
+	// request with "Authorization: Bearer MetricsToken".
+	MetricsToken string
+	Metrics      MetricsWriter
 
 	once sync.Once
 	mu   sync.Mutex
@@ -184,7 +196,30 @@ func (s *Server) Routes() http.Handler {
 	if len(s.EventsKey) > 0 && s.Events != nil {
 		mux.HandleFunc("POST /events", s.events)
 	}
+	if s.MetricsToken != "" && s.Metrics != nil {
+		mux.HandleFunc("GET /metrics", s.metrics)
+	}
 	return mux
+}
+
+// metrics serves the counts. Counts say how busy the relay is, so they
+// need the token like everything else that isn't public.
+func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
+	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(s.MetricsToken)) != 1 {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="aliaszero"`)
+		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "bad token"})
+		return
+	}
+	var b bytes.Buffer
+	if err := s.Metrics.WriteMetrics(r.Context(), &b); err != nil {
+		s.Log.Error("metrics", "err", redact.Err(err))
+		s.reply(w, http.StatusInternalServerError, map[string]string{"error": "temporary failure"})
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(b.Bytes())
 }
 
 // events takes one delivery event from the mail provider. A bad signature

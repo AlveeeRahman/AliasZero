@@ -132,6 +132,7 @@ func (r *Relay) noteStopped(ctx context.Context, from *mail.Address, addr, reaso
 		return
 	}
 	if err := r.send.Send(ctx, alias.Address, owner, r.stoppedNote(alias, owner, addr, reason)); err != nil {
+		r.failed(ctx, FailedNote, owner, err)
 		r.log.Error("send bounce note", "err", redact.Err(err))
 		return
 	}

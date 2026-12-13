@@ -55,3 +55,28 @@ func TestHeldReleaseAndDrop(t *testing.T) {
 		t.Fatalf("after release and drop:\n%s", out.String())
 	}
 }
+
+func TestFailuresAreListedMasked(t *testing.T) {
+	dir := t.TempDir()
+	makeDB(t, dir)
+	env := writeEnv(t, dir)
+	var out bytes.Buffer
+	if err := manage("failures", []string{"--env", env}, &out, quiet); err != nil || !strings.Contains(out.String(), "no failed sends") {
+		t.Fatalf("empty: %v %s", err, out.String())
+	}
+	key, _, _ := seal.LoadOrCreateKeyFile(filepath.Join(dir, "aliaszero.key"))
+	sl, _ := seal.New(key)
+	st, err := store.Open(filepath.Join(dir, "aliaszero.db"), sl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.AddFailure(context.Background(), "reply", "jane@customer.example", "550 5.1.1 mailbox unavailable")
+	st.Close()
+	out.Reset()
+	if err := manage("failures", []string{"--env", env}, &out, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "jane@customer.example") || !strings.Contains(out.String(), "j***@customer.example") || !strings.Contains(out.String(), "550 5.1.1") {
+		t.Fatalf("listed:\n%s", out.String())
+	}
+}
