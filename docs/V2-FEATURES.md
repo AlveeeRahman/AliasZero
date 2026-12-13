@@ -22,7 +22,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 2 | Several support-style addresses per user | Tested in CI only | `zero_v2` b814672 |
 | 3 | Each address lands in its own mailbox (for example one in Outlook, one in Proton) | Tested in CI only | `main` (PR 29), merged into `zero_v2` |
 | 4 | Pass-through of mail the sender encrypted (Outlook's encrypt button, Proton) | Inbound on by default, outbound off unless the owner opts in. Tested in CI only. Untested with Outlook and Proton. | `zero_v2` |
-| 5 | Post-quantum TLS that a man in the middle can't read, on every hop | Planned. One hop untested. | see section 5 |
+| 5 | Post-quantum TLS that a man in the middle can't read, on every hop | Relay to SMTP provider: tested in CI and checked against one provider. MTA-STS and TLS reporting tools: tested in CI only. Two hops are out of AliasZero's hands. | `zero_v2` 60c72fd, a3b51cd |
 | 6 | PGP forwarding | Dropped | `zero_v2` (off by default) |
 | 7 | Relay key and its rotation | Dropped with PGP. Code tested in CI only and off by default. | `zero_v2` 994374c and later |
 | 8 | Post-quantum protection for stored data and backups | Tested in CI only | `zero_v2` 48ae515 to 0870176 |
@@ -73,14 +73,14 @@ Where it stands, hop by hop:
 
 | Hop | What AliasZero controls | Status |
 |---|---|---|
-| Sender's mail server to the inbound mail service | Nothing. The two mail services pick the TLS. | Out of AliasZero's hands |
-| Inbound mail service (Worker) to the relay | The relay listens on plain HTTP and expects TLS in front of it. Each post carries an HMAC-SHA256 signature (5 minute window, each signature used once), so a changed or replayed post is refused. Whether that TLS is post-quantum depends on what the operator puts in front. | Planned |
-| Relay to the outbound SMTP service | STARTTLS is required (the send stops without it, tested in `internal/smtpout/hello_test.go`), the certificate is checked, TLS 1.2 is the minimum. Go 1.27.4's default TLS settings offer the hybrid X25519MLKEM768 key exchange first, and AliasZero doesn't override them. | Untested: no test or live check shows a provider agreeing to ML-KEM |
+| Sender's mail server to the inbound mail service | MTA-STS and TLS reporting for the owner's domain. `aliaszero mta-sts` prints the two TXT records and the policy, `workers/mta-sts/` serves the policy from a free Worker, and `aliaszero doctor` fetches the policy the way a sender does and checks it names every MX host. The key exchange on this hop is chosen by the two mail services. | Tested in CI only (`internal/mtasts`, `cmd/aliaszero/mtasts_test.go`, `workers/mta-sts/worker.test.mjs`). Post-quantum: out of AliasZero's hands |
+| Inbound mail service (Worker) to the relay | The relay listens on plain HTTP and expects TLS in front of it. Each post carries an HMAC-SHA256 signature (5 minute window, each signature used once), so a changed or replayed post is refused. Whether that TLS is post-quantum depends on what the operator puts in front. | Depends on the operator's setup |
+| Relay to the outbound SMTP service | TLS is required and the certificate is checked. The connection offers X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 first, even when `GODEBUG` turns Go's defaults off. `ALIASZERO_SMTP_PQ=require` sends only over TLS 1.3 with one of them. `aliaszero doctor` connects without logging in and shows the key exchange the provider agreed. | Tested in CI (`internal/smtpout/pq_test.go`). A check against smtp.resend.com on Dec 13, 2026 agreed TLS 1.3 with X25519MLKEM768 on ports 465 and 587 |
 | Outbound SMTP service to the person's mail server | Nothing. | Out of AliasZero's hands |
 
 ML-DSA: Go 1.27.4's TLS code lists no ML-DSA signature scheme, so no TLS hop uses ML-DSA today. AliasZero uses ML-DSA-87 only to sign backups (section 8).
 
-Planned next: a way to require post-quantum key exchange where AliasZero controls both ends, a check that reports which key exchange each hop actually used, and live tests.
+Not yet done: a live MTA-STS policy in enforce mode on a test domain, with TLS reports read back. [ENCRYPTION.md](ENCRYPTION.md) on `zero_v2` has the full hop table and the setup steps.
 
 ## 6. PGP forwarding
 
