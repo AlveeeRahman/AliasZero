@@ -53,6 +53,9 @@ type Config struct {
 	// spam scoring off. SpamAction is label or reject.
 	SpamURL    string
 	SpamAction string
+	// DMARCAction is what happens to customer mail whose From domain failed
+	// DMARC, from ALIASZERO_DMARC_ACTION: label, hold or reject.
+	DMARCAction string
 
 	// DataKey is the key ring that seals customer data in the database,
 	// given in the settings: 64 hex characters (a 1.x key) or a version 2
@@ -341,6 +344,10 @@ func Load(getenv func(string) string) (Config, error) {
 	c.SpamAction = strings.ToLower(get("ALIASZERO_SPAM_ACTION", "label"))
 	if c.SpamAction != "label" && c.SpamAction != "reject" {
 		errs = append(errs, errors.New("ALIASZERO_SPAM_ACTION must be label or reject"))
+	}
+	c.DMARCAction = strings.ToLower(get("ALIASZERO_DMARC_ACTION", "label"))
+	if c.DMARCAction != "label" && c.DMARCAction != "hold" && c.DMARCAction != "reject" {
+		errs = append(errs, errors.New("ALIASZERO_DMARC_ACTION must be label, hold or reject"))
 	}
 	days, err := strconv.Atoi(get("ALIASZERO_KEEP_DAYS", "180"))
 	if err != nil || days < 1 {

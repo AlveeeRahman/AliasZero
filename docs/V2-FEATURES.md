@@ -30,7 +30,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
 | 10 | AliasZero Line over QUIC | In progress, not done | `feat/v2-line` |
 | 11 | Tribute README | Written | `docs/v2-docs` |
-| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, GAP3COMMIT, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 
 ## 1. Subject start
 
@@ -181,6 +181,21 @@ Tests: `internal/spam/rspamd_test.go` (a fake rspamd over HTTP: verdict, top rul
 Local check, Dec 13, 2026: rspamd 3.8.1 from Ubuntu's packages on the build machine. The GTUBE test mail came back `reject` with score 15. A plain question came back `no action` with score -0.1. Before the two fixes in 47ccf42, GTUBE read as clean and the plain question scored 3.9.
 
 Not yet done: a run with real customer mail. The sending server's IP is not passed to rspamd, so IP rules such as SPF and IP blocklists don't fire. There is no hold folder on the server.
+
+### Mail that fails DMARC (gap 3)
+
+Off by default. `ALIASZERO_DMARC_ACTION=label` keeps today's behaviour.
+
+- The result is read from the topmost Authentication-Results header, and only when Cloudflare's `mx.cloudflare.net` added it, as the `Unverified:` label already did. Only a plain `fail` is held or refused. `none`, `temperror`, `permerror` and a missing header are labelled or left alone as before.
+- `hold` keeps the whole mail sealed in the database, with the envelope sender and the From address, and answers the Worker so it doesn't retry. The owner gets a note from the support address, marked `Auto-Submitted: auto-generated`, with the claimed sender, the held mail's id and the commands. The note doesn't carry the mail's text. At most 20 notes in 24 hours. Held mail is still counted past that.
+- A retry of the same mail, known by its Message-ID or its hash, is held once.
+- `aliaszero held` lists held mail, with the sender masked. `aliaszero release ID` marks it, and the running service forwards it within a minute through the normal path, still marked `Unverified:`, with the usual limits and spam check. An outage keeps it for the next pass. `aliaszero drop ID` deletes it. Held mail is deleted after 30 days.
+- `reject` refuses the mail, so the sender gets a bounce.
+- `aliaszero key rotate` re-seals held mail.
+
+Tests: `internal/relay/dmarc_test.go` (label default, reject only on `fail`, another server's header, hold and note, retry, release, outage, drop, the note cap), `internal/store/quarantine_test.go` (sealed on disk, held once, release list, prune), the reseal tests in `internal/store/keys_test.go`, `internal/config` (`ALIASZERO_DMARC_ACTION`), `cmd/aliaszero/held_test.go`.
+
+Not yet done: a live mail that fails DMARC through Cloudflare.
 
 ## Already on main (1.7), carried into version 2
 

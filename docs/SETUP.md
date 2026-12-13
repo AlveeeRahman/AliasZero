@@ -162,6 +162,26 @@ What happens to customer mail:
 - The relay doesn't pass the sending server's IP address to rspamd, because it doesn't know it. Rules that check the connecting IP, such as SPF and IP blocklists, don't fire. Content rules, URL blocklists and rspamd's learning still do.
 - For the same reason the relay asks rspamd to skip its `hfilter` rules, which would otherwise add points to every mail for an unknown host. It does this with rspamd's `Settings` request header, so a settings rule of your own in rspamd is not applied to this mail.
 
+## Optional: hold mail that fails DMARC
+
+By default a customer mail whose From domain failed DMARC still reaches you, with `Unverified:` in front of the sender's name. You can have it held or refused instead:
+
+```
+ALIASZERO_DMARC_ACTION=hold
+```
+
+`hold` keeps the mail on the server and sends you a short note from the support address. Nothing goes back to the sender. Then:
+
+```
+sudo aliaszero held
+sudo aliaszero release ID
+sudo aliaszero drop ID
+```
+
+A released mail is forwarded within a minute, still marked `Unverified:`. Held mail is deleted after 30 days. You get at most 20 notes a day.
+
+`reject` refuses the mail, so the sender gets a bounce. Only a plain DMARC `fail` is held or refused. A domain with no DMARC record, or a broken one, is labelled as before. `sudo aliaszero check` shows the setting.
+
 ## Rolling back
 
 Point the `support@` rule back to "Send to an email" with your inbox, and remove the `reply@` rule or set the catch-all back to Drop. Mail flows exactly as before. The server can keep running.

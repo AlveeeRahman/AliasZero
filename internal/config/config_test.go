@@ -55,6 +55,7 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"bad events secret":   {"ALIASZERO_EVENTS_SECRET", "not-a-whsec"},
 		"plain http spam url": {"ALIASZERO_SPAM_URL", "http://rspamd.example:11333"},
 		"bad spam action":     {"ALIASZERO_SPAM_ACTION", "drop"},
+		"bad dmarc action":    {"ALIASZERO_DMARC_ACTION", "quarantine"},
 	}
 	for name, kv := range cases {
 		m := base()
@@ -177,5 +178,18 @@ func TestSpamScoringIsOffUnlessAURLIsSet(t *testing.T) {
 	m["ALIASZERO_SPAM_ACTION"] = "Reject"
 	if c, err := Load(env(m)); err != nil || c.SpamURL != "http://127.0.0.1:11333" || c.SpamAction != "reject" {
 		t.Fatalf("set: %q %q %v", c.SpamURL, c.SpamAction, err)
+	}
+}
+
+func TestDMARCActionDefaultsToLabel(t *testing.T) {
+	if c, err := Load(env(base())); err != nil || c.DMARCAction != "label" {
+		t.Fatalf("default: %q %v", c.DMARCAction, err)
+	}
+	for _, v := range []string{"Hold", "reject", "label"} {
+		m := base()
+		m["ALIASZERO_DMARC_ACTION"] = v
+		if c, err := Load(env(m)); err != nil || c.DMARCAction != strings.ToLower(v) {
+			t.Fatalf("%s: %q %v", v, c.DMARCAction, err)
+		}
 	}
 }

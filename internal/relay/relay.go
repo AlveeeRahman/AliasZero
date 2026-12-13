@@ -68,6 +68,7 @@ const (
 	Forwarded Result = "forwarded" // a customer's mail went to the owner
 	Replied   Result = "replied"   // the owner's reply went to the customer
 	Dropped   Result = "dropped"   // a mail loop or a duplicate delivery was stopped
+	// Held (dmarc.go) is mail the DMARC policy kept back for the owner.
 )
 
 // Config is how one relay is set up.
@@ -106,8 +107,11 @@ type Config struct {
 	// Spam, when set, scores customer mail before it is forwarded.
 	// SpamPolicy says what happens to spam. A failed check forwards the
 	// mail as if it were clean.
-	Spam        SpamChecker
-	SpamPolicy  SpamPolicy
+	Spam       SpamChecker
+	SpamPolicy SpamPolicy
+	// DMARCPolicy says what happens to customer mail whose From domain
+	// failed DMARC. Empty means DMARCLabel.
+	DMARCPolicy DMARCPolicy
 	LookupTXT   LookupTXT   // nil uses the system resolver
 	LookupCNAME LookupCNAME // nil uses the system resolver
 
@@ -469,6 +473,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		return Dropped, nil
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return "", err
+	}
+	if res, err := r.dmarcPolicy(ctx, alias, envFrom, from, msg, raw, dedupe); res != "" || err != nil {
+		return res, err
 	}
 	if msgID == "" {
 		msgID = NewMessageID(r.cfg.Domain)
