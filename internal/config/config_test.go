@@ -151,3 +151,48 @@ func TestEncryptionDefaults(t *testing.T) {
 		t.Fatalf("relay key alone should be enough: %v", err)
 	}
 }
+
+const testPin = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+func TestLineIsOffByDefaultAndRequiresPQWhenOn(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || c.Line != "off" || !c.LineRequirePQ || len(c.LinePeers) != 0 {
+		t.Fatalf("default: %v %+v", err, c.Line)
+	}
+	m := base()
+	m["ALIASZERO_LINE"] = "prefer"
+	m["ALIASZERO_LINE_KEY"] = "/etc/aliaszero/line.key"
+	m["ALIASZERO_LINE_PEERS"] = "example.org=" + testPin + "@line.example.org:7443"
+	m["ALIASZERO_LINE_LISTEN"] = ":7443"
+	c, err = Load(env(m))
+	if err != nil || c.LinePeers["example.org"].Addr != "line.example.org:7443" || !c.LineRequirePQ {
+		t.Fatalf("prefer: %v %+v", err, c.LinePeers)
+	}
+}
+
+func TestBadLineValuesNameTheVariable(t *testing.T) {
+	on := func(m map[string]string) {
+		m["ALIASZERO_LINE"] = "prefer"
+		m["ALIASZERO_LINE_KEY"] = "/etc/aliaszero/line.key"
+		m["ALIASZERO_LINE_PEERS"] = "example.org=" + testPin
+	}
+	cases := map[string][2]string{
+		"bad mode":     {"ALIASZERO_LINE", "always"},
+		"bad pq":       {"ALIASZERO_LINE_PQ", "never"},
+		"bad listen":   {"ALIASZERO_LINE_LISTEN", "7443"},
+		"bad peers":    {"ALIASZERO_LINE_PEERS", "example.org=nopin"},
+		"bad clients":  {"ALIASZERO_LINE_CLIENTS", "laptop"},
+		"relative key": {"ALIASZERO_LINE_KEY", "line.key"},
+		"no key":       {"ALIASZERO_LINE_KEY", ""},
+		"no peers":     {"ALIASZERO_LINE_PEERS", ""},
+		"own domain":   {"ALIASZERO_LINE_PEERS", "example.com=" + testPin},
+	}
+	for name, kv := range cases {
+		m := base()
+		on(m)
+		m[kv[0]] = kv[1]
+		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), kv[0]) {
+			t.Errorf("%s: error %v should name %s", name, err, kv[0])
+		}
+	}
+}

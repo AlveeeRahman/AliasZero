@@ -5,12 +5,15 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/mail"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/line"
 )
 
 // Config is everything aliaszero needs.
@@ -104,6 +107,24 @@ type Config struct {
 	// SMTPRequirePQ is ALIASZERO_SMTP_PQ=require: send only over TLS 1.3
 	// with a hybrid post-quantum key exchange to the SMTP relay.
 	SMTPRequirePQ bool
+
+	// Line is ALIASZERO_LINE: off, prefer or require. With prefer, mail to
+	// a configured peer goes over QUIC and falls back to SMTP for the
+	// reasons in docs/V2-LINE.md. With require it never falls back.
+	Line string
+	// LineRequirePQ is ALIASZERO_LINE_PQ, require by default: Line accepts
+	// only a hybrid post-quantum key exchange.
+	LineRequirePQ bool
+	// LineListen is ALIASZERO_LINE_LISTEN, the UDP address to receive Line
+	// mail on. Empty means this instance only sends.
+	LineListen string
+	// LineKey is ALIASZERO_LINE_KEY, the file with this instance's Line key.
+	LineKey string
+	// LinePeers is ALIASZERO_LINE_PEERS, parsed: other AliasZero instances
+	// by mail domain.
+	LinePeers map[string]line.Peer
+	// LineClients is ALIASZERO_LINE_CLIENTS, parsed: pin to client name.
+	LineClients map[string]string
 }
 
 // Inbox is one ALIASZERO_ALIAS_INBOXES entry: customer mail to Alias goes to
@@ -275,6 +296,46 @@ func Load(getenv func(string) string) (Config, error) {
 		c.SMTPRequirePQ = pq == "require"
 	default:
 		errs = append(errs, errors.New("ALIASZERO_SMTP_PQ must be prefer or require"))
+	}
+	c.Line = strings.ToLower(get("ALIASZERO_LINE", "off"))
+	if c.Line != "off" && c.Line != "prefer" && c.Line != "require" {
+		errs = append(errs, errors.New("ALIASZERO_LINE must be off, prefer or require"))
+	}
+	switch pq := strings.ToLower(get("ALIASZERO_LINE_PQ", "require")); pq {
+	case "prefer", "require":
+		c.LineRequirePQ = pq == "require"
+	default:
+		errs = append(errs, errors.New("ALIASZERO_LINE_PQ must be prefer or require"))
+	}
+	c.LineListen = get("ALIASZERO_LINE_LISTEN", "")
+	if c.LineListen != "" {
+		if _, _, err := net.SplitHostPort(c.LineListen); err != nil {
+			errs = append(errs, errors.New("ALIASZERO_LINE_LISTEN must be a UDP address such as :7443"))
+		}
+	}
+	c.LineKey = get("ALIASZERO_LINE_KEY", "")
+	var err error
+	if c.LinePeers, err = line.ParsePeers(get("ALIASZERO_LINE_PEERS", "")); err != nil {
+		errs = append(errs, fmt.Errorf("ALIASZERO_LINE_PEERS: %w", err))
+	}
+	if c.LineClients, err = line.ParseClients(get("ALIASZERO_LINE_CLIENTS", "")); err != nil {
+		errs = append(errs, fmt.Errorf("ALIASZERO_LINE_CLIENTS: %w", err))
+	}
+	if _, self := c.LinePeers[strings.ToLower(c.Domain)]; self {
+		errs = append(errs, errors.New("ALIASZERO_LINE_PEERS lists this relay's own domain, which would loop"))
+	}
+	lineUsed := c.Line != "off" || c.LineListen != ""
+	if lineUsed && c.LineKey == "" {
+		errs = append(errs, errors.New("ALIASZERO_LINE_KEY must be set when Line is on (aliaszero line keygen makes one)"))
+	}
+	if lineUsed && c.LineKey != "" && !filepath.IsAbs(c.LineKey) {
+		errs = append(errs, errors.New("ALIASZERO_LINE_KEY must be a full path, for example /etc/aliaszero/line.key"))
+	}
+	if c.Line != "off" && len(c.LinePeers) == 0 {
+		errs = append(errs, errors.New("ALIASZERO_LINE is on but ALIASZERO_LINE_PEERS lists no peers"))
+	}
+	if c.LineListen != "" && len(c.LinePeers) == 0 && len(c.LineClients) == 0 {
+		errs = append(errs, errors.New("ALIASZERO_LINE_LISTEN is set but no peers or clients are allowed to connect"))
 	}
 	c.EncryptedReplies = strings.ToLower(get("ALIASZERO_ENCRYPTED_REPLIES", "refuse"))
 	if c.EncryptedReplies != "refuse" && c.EncryptedReplies != "pass" {

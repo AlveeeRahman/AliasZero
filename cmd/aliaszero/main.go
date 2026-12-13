@@ -14,6 +14,7 @@
 //	aliaszero backup            write one sealed, signed backup now
 //	aliaszero restore ...       open a backup with the offline recovery key
 //	aliaszero release-key-new, release-sign, verify-release
+//	aliaszero line ...          Line keys and status (QUIC between AliasZero instances)
 //	aliaszero version
 package main
 
@@ -50,6 +51,7 @@ const usage = `usage: aliaszero COMMAND
 
   init --domain D --alias A --owners O   print a starting settings file
   doctor                                 check settings, key, database and DNS
+  line keygen FILE | pin FILE | status   Line keys and fallback counts
   check                                  show what the settings will do
   threads                                list conversations
   revoke ID                              close a conversation
@@ -188,6 +190,11 @@ func main() {
 	case "release-key-new", "release-sign", "verify-release":
 		run := map[string]func([]string, io.Writer) error{"release-key-new": releaseKeyNew, "release-sign": releaseSign, "verify-release": verifyRelease}[os.Args[1]]
 		if err := run(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "line":
+		if err := lineCmd(os.Args[2:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -342,6 +349,10 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	sender, lr, err := lineSender(cfg, smtpRelay(cfg, log), log)
+	if err != nil {
+		return err
+	}
 	rl := relay.New(relay.Config{
 		Domain: cfg.Domain, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
 		Inboxes:     relayInboxes(cfg.Inboxes),
@@ -349,7 +360,8 @@ func serve(log *slog.Logger) error {
 		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
-	}, st, smtpRelay(cfg, log), log)
+	}, st, sender, log)
+	lineErr := lr.start(ctx, cfg, rl, log)
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
@@ -402,6 +414,8 @@ func serve(log *slog.Logger) error {
 		if !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
+	case err := <-lineErr:
+		return err
 	case <-ctx.Done():
 	}
 	shut, cancel := context.WithTimeout(context.Background(), 15*time.Second)
