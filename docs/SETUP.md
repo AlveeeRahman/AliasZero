@@ -110,7 +110,7 @@ From now on, reply to customer mail that came "via Support". Old forwards that c
 
 After a week of passing reports, move the DMARC record to `p=quarantine`, then `p=reject`. Your personal replies no longer use the domain, so nothing legitimate fails, and nobody else can send mail that passes as your domain. If you later want your logo shown next to your mail (BIMI), that comes after `p=reject`. BIMI's own requirements were not checked for this guide.
 
-Then set up MTA-STS and TLS-RPT so other servers must use TLS to reach you. The steps are in [ENCRYPTION.md](ENCRYPTION.md#level-1-make-senders-use-tls-to-reach-you-mta-sts-and-tls-rpt).
+Then set up MTA-STS and TLS-RPT so other servers must use TLS to reach you. `aliaszero mta-sts` prints the records and the policy file for your domain, and the steps are in [ENCRYPTION.md](ENCRYPTION.md#level-1-make-senders-use-tls-to-reach-you-mta-sts-and-tls-rpt).
 
 ## Rolling back
 

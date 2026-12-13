@@ -157,6 +157,7 @@ step go "go test" go test -count=1 -v ./...
 step go "go build aliaszero" go build -o "$WORK/aliaszero" ./cmd/aliaszero
 step go "go build devserver" go build -o "$WORK/azdev" ./cmd/aliaszero-devserver
 step worker "node --test" in_dir workers/inbound node --test worker.test.mjs
+step mta-sts-worker "node --test" in_dir workers/mta-sts node --test worker.test.mjs
 # Not a pipeline step: the dev server must keep running in this shell.
 echo
 echo "=== [go] start dev server"

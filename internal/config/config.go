@@ -101,6 +101,9 @@ type Config struct {
 	EncryptedReplies string
 
 	SMTPHost, SMTPPort, SMTPUsername, SMTPPassword string
+	// SMTPRequirePQ is ALIASZERO_SMTP_PQ=require: send only over TLS 1.3
+	// with a hybrid post-quantum key exchange to the SMTP relay.
+	SMTPRequirePQ bool
 }
 
 // Inbox is one ALIASZERO_ALIAS_INBOXES entry: customer mail to Alias goes to
@@ -266,6 +269,12 @@ func Load(getenv func(string) string) (Config, error) {
 	c.PGPReplyFallback = strings.ToLower(get("ALIASZERO_PGP_REPLY_FALLBACK", "plain"))
 	if c.PGPReplyFallback != "plain" && c.PGPReplyFallback != "refuse" {
 		errs = append(errs, errors.New("ALIASZERO_PGP_REPLY_FALLBACK must be plain or refuse"))
+	}
+	switch pq := strings.ToLower(get("ALIASZERO_SMTP_PQ", "prefer")); pq {
+	case "prefer", "require":
+		c.SMTPRequirePQ = pq == "require"
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SMTP_PQ must be prefer or require"))
 	}
 	c.EncryptedReplies = strings.ToLower(get("ALIASZERO_ENCRYPTED_REPLIES", "refuse"))
 	if c.EncryptedReplies != "refuse" && c.EncryptedReplies != "pass" {

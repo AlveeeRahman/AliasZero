@@ -12,21 +12,70 @@ Provider facts on this page were read on the providers' own help pages on 2026-1
 
 ## Level 1: make senders use TLS to reach you (MTA-STS and TLS-RPT)
 
-Without MTA-STS, a sending server may fall back to plain SMTP if someone in the middle strips the STARTTLS offer. MTA-STS tells senders to refuse that.
+Without MTA-STS, a sending server may fall back to plain SMTP if someone in the middle strips the STARTTLS offer. MTA-STS tells senders that check it to deliver only over TLS with a valid certificate, and only to the MX hosts you list. TLS-RPT asks senders to mail you a daily report of TLS failures, so you see a problem before you enforce.
 
-Cloudflare's MTA-STS page gives these steps:
-
-1. **AliasZero can't read inside a message encrypted to someone else's key, so it can't clean one.** It normally removes your private address from quotes and signatures. Since version 2, an encrypted reply the relay can't open is refused by default, and the bounce says why. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends such replies on unchanged, as version 1 did. With `pass`, delete the quoted text and your signature before you encrypt. The relay's own key (Level 4) is the other way: encrypt to the relay, and it cleans the reply before it encrypts it again for the customer.
-2. Create a Worker on `mta-sts.yourdomain` that serves Cloudflare's policy file from `https://mta-sts.mx.cloudflare.net/.well-known/mta-sts.txt`. The page has the Worker code.
-3. Start in `mode: testing`, as the page advises, and watch TLS-RPT reports for a few weeks before switching to `enforce`.
-
-For the reports, add a TXT record at `_smtp._tls.yourdomain`:
+`aliaszero mta-sts` writes everything for your own domain:
 
 ```
-v=TLSRPTv1; rua=mailto:tls-reports@yourdomain
+aliaszero mta-sts --domain example.com
 ```
 
-Cloudflare does not set up TLS-RPT for you, so the record and the mailbox that receives the reports are yours.
+It reads your MX records (or takes `--mx mx1.example.com,mx2.example.com`) and prints:
+
+1. Two TXT records, `_mta-sts.example.com` with a new policy id and `_smtp._tls.example.com` with the report address (`mailto:tls-reports@example.com` unless you give `--report`).
+2. The policy file to serve at `https://mta-sts.example.com/.well-known/mta-sts.txt`, and the same policy as variables for the Worker below.
+
+Make sure the report address reaches a mailbox you read. With Cloudflare Email Routing that is one more routing rule. Use an address on your own domain, so your private mailbox does not appear in public DNS.
+
+### Serving the policy file
+
+Senders fetch the file over HTTPS and accept it only when:
+
+- the certificate is valid for `mta-sts.example.com`,
+- the answer is `200` with `Content-Type: text/plain`,
+- there is no redirect (senders do not follow one).
+
+On Cloudflare, `workers/mta-sts/worker.js` serves it from a free Worker. Copy `workers/mta-sts/wrangler.toml.example` to `wrangler.toml`, put in the `MODE`, `MX` and `MAX_AGE` values that `aliaszero mta-sts` printed, set the route to `mta-sts.example.com`, and deploy. Or paste `worker.js` into a new Worker in the dashboard, set the same variables, and add `mta-sts.example.com` as its custom domain. If the variables are wrong, the Worker serves no policy, which senders treat as no MTA-STS.
+
+Any other web server or static host works too, as long as it meets the three rules above. Save the printed file as `.well-known/mta-sts.txt` on the `mta-sts` host name.
+
+Cloudflare Email Routing users can also use Cloudflare's own policy, which follows Cloudflare's MX hosts for you: a CNAME from `_mta-sts.example.com` to `_mta-sts.mx.cloudflare.net` (DNS only) and a Worker that passes on `https://mta-sts.mx.cloudflare.net/.well-known/mta-sts.txt`. Cloudflare's MTA-STS page has the Worker code. Add the TLS-RPT record yourself either way.
+
+### Testing first, then enforce
+
+`aliaszero mta-sts` starts in `testing` mode with a one-day `max_age`. Senders then report TLS problems and still deliver. When the reports have been clean for a few weeks, run it again with `--mode enforce` (a one-week `max_age` by default), publish the new policy, then the new id in the `_mta-sts` record. Change the id each time you change the policy, or senders keep the old one until its `max_age` runs out.
+
+`aliaszero doctor` checks all of it: that the `_mta-sts` record has a valid id, that the policy file can be fetched the way a sender fetches it, that it names every MX host of your domain (a missing host is a `FAIL` in enforce mode), and where TLS reports go.
+
+## Level 1b: post-quantum TLS to your SMTP provider
+
+AliasZero sends every reply through your SMTP provider over TLS, and offers the hybrid post-quantum key exchanges X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 first. Whether one is used depends on the provider. `aliaszero doctor` connects to the provider without logging in or sending and prints what it agreed, for example:
+
+```
+ok   SMTP relay smtp.example.net: TLS 1.3, key exchange X25519MLKEM768 (post-quantum)
+```
+
+If it shows a classical key exchange instead, mail still goes out, and the log warns once. To send only over a post-quantum key exchange, set:
+
+```
+ALIASZERO_SMTP_PQ=require
+```
+
+AliasZero then checks the TLS version and key exchange before it logs in, and sends nothing when the provider offers none of the three. The send fails as a temporary error, so with the Worker's default fallback (`retry`) the sending server is asked to try again later. Run `aliaszero doctor` before you turn it on: a `FAIL` line there means your provider would stop all replies. The default, `prefer`, uses post-quantum when the provider has it.
+
+## Every hop, and what each one is protected against
+
+Mail passes five hops. Only some of them are AliasZero's to set.
+
+| Hop | Encrypted | Safe from someone in the middle | Post-quantum key exchange | Who sets it |
+|---|---|---|---|---|
+| Customer's mail server to Cloudflare's MX | STARTTLS when the sender offers it | Only when the sender checks DANE or MTA-STS. Cloudflare's Email Routing MX hosts publish DANE (TLSA) records in a DNSSEC-signed zone, so a sender that checks DANE is protected when your own domain is DNSSEC-signed too. MTA-STS (Level 1) covers senders that check MTA-STS instead | Not documented for Email Routing, not checked | The sender and Cloudflare. You add MTA-STS and DNSSEC |
+| Cloudflare Email Worker to your server | HTTPS, and the Worker refuses anything that isn't `https://` | Yes when Cloudflare checks your server's certificate: SSL/TLS mode "Full (strict)". "Full" does not check it. Each post is also signed with `ALIASZERO_SECRET`, so a changed or made-up post is refused | Cloudflare's docs say it offers X25519MLKEM768 to origins by default, but they do not say whether a Worker's own `fetch()` does unless the zone requires post-quantum. Your web server has to offer it too | You, in Cloudflare and your web server |
+| Web server to AliasZero | Plain HTTP on 127.0.0.1, never leaves the machine | Yes, nothing else can reach the loopback port | Not needed | You |
+| AliasZero to the SMTP relay (Resend) | TLS, implicit on 465 or STARTTLS on 587, never plain | Yes: the certificate is checked, and the password and mail go only inside TLS | Offered first on every connection. `ALIASZERO_SMTP_PQ=require` refuses to send without it. `aliaszero doctor` shows what the relay agrees | AliasZero |
+| SMTP relay to the customer's mail server | STARTTLS when the receiver offers it | Only when the relay checks DANE or MTA-STS for that receiver | Depends on the relay and the receiver | The relay and the receiving provider |
+
+AliasZero itself signs nothing on the wire. ML-DSA-87 signs backups, the recovery copy of the key and release checksums. TLS certificates with ML-DSA keys are not issued by public certificate authorities yet, so no hop above can use one.
 
 ## Level 2: end-to-end encryption with customers
 
@@ -46,6 +95,8 @@ What AliasZero does with encrypted and signed mail:
 | Your mail app adds an Autocrypt header with your own address | Dropped, so it never reaches the customer | TestAnAutocryptHeaderFromTheOwnerIsDropped |
 | You send a signed reply (PGP/MIME, inline PGP, or S/MIME with a separate signature) | Sent on unsigned. The signature, its certificate and an attached public key are left out, because they name your key and with it your address, and the text is rewritten like any other reply | TestAPGPSignedReplyGoesOutUnsigned, TestASignedProtonReplyWithItsPublicKeyGoesOut, TestAnInlinePGPSignatureIsStripped |
 | You send an opaque S/MIME signed reply (`smime.p7m`) that names your address | Refused with a message telling you to send it unsigned, because it can't be taken apart | TestASignedPartWithAHiddenLeakIsRewrittenOrRefused |
+| A customer sends S/MIME encrypted or signed mail, mail locked with Outlook's Encrypt (`message.rpmsg`), or a Proton password-protected notice | Forwarded to you unchanged. With an owner PGP key set (Level 3), mail that is not already encrypted arrives inside that PGP encryption, unchanged within it | TestCustomerEncryptionFromOtherProvidersIsForwardedUnchanged |
+| You send a reply with Outlook's Encrypt or Do Not Forward | Refused, the bounce says why. The lock is tied to the reply address, so the customer could not open it, and it can name your Microsoft account | TestAnOwnerReplyLockedByOutlookEncryptIsRefusedWithAReason |
 
 ### Gmail
 

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/keystore"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
+	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -412,6 +414,32 @@ func TestInitTakesManyAddressesAndTheirInboxes(t *testing.T) {
 		args := append([]string{"--domain", "example.com", "--alias", "S <support@example.com>", "--alias", "F <founder@example.com>", "--owners", "me@mail.example"}, bad...)
 		if err := initEnv(args, io.Discard); err == nil {
 			t.Errorf("init accepted %q", bad)
+		}
+	}
+}
+
+func TestDoctorShowsTheKeyExchangeToTheSMTPRelay(t *testing.T) {
+	old := probeSMTP
+	t.Cleanup(func() { probeSMTP = old })
+	for _, tc := range []struct {
+		name  string
+		extra []string
+		info  smtpout.TLSInfo
+		err   error
+		fail  bool
+		want  string
+	}{
+		{name: "hybrid", info: smtpout.TLSInfo{Version: tls.VersionTLS13, Group: tls.X25519MLKEM768}, want: "ok   SMTP relay smtp.example.net: TLS 1.3, key exchange X25519MLKEM768 (post-quantum)"},
+		{name: "classical", info: smtpout.TLSInfo{Version: tls.VersionTLS13, Group: tls.X25519}, want: "no post-quantum key exchange on this hop"},
+		{name: "required", extra: []string{"ALIASZERO_SMTP_PQ=require"}, info: smtpout.TLSInfo{Version: tls.VersionTLS12, Group: tls.CurveP256}, err: smtpout.ErrNotPostQuantum, fail: true, want: "mail would not go out"},
+	} {
+		probeSMTP = func(context.Context, smtpout.Relay) (smtpout.TLSInfo, error) { return tc.info, tc.err }
+		var out bytes.Buffer
+		if got := doctor([]string{"--env", writeEnv(t, t.TempDir(), tc.extra...)}, &out, quiet, fakeDNS{err: errors.New("offline")}); got != tc.fail {
+			t.Fatalf("%s: failed=%v, want %v:\n%s", tc.name, got, tc.fail, out.String())
+		}
+		if !strings.Contains(out.String(), tc.want) {
+			t.Fatalf("%s: want %q in:\n%s", tc.name, tc.want, out.String())
 		}
 	}
 }

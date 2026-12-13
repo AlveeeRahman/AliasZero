@@ -6,10 +6,12 @@ package smtpout
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"net/smtp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -20,6 +22,63 @@ type Relay struct {
 	// HelloName is the name sent in EHLO, normally the relay's own domain
 	// (ALIASZERO_DOMAIN). Empty uses the domain of the sender address.
 	HelloName string
+	// RequirePQ refuses to send unless the TLS connection to the relay uses
+	// TLS 1.3 with a hybrid post-quantum key exchange (ALIASZERO_SMTP_PQ=require).
+	// Off, the hybrid groups are still offered first and a classical one is
+	// taken only when the relay knows no hybrid group.
+	RequirePQ bool
+	// OnTLS, if set, is told the TLS version and key exchange of each
+	// connection, so the service can log them.
+	OnTLS func(TLSInfo)
+
+	roots *x509.CertPool // tests only: trust this pool instead of the system's
+}
+
+// TLSInfo is what one connection to the relay negotiated.
+type TLSInfo struct {
+	Version uint16
+	Group   tls.CurveID
+}
+
+// PostQuantum reports whether the key exchange was a hybrid post-quantum one.
+func (i TLSInfo) PostQuantum() bool { return slices.Contains(hybridGroups, i.Group) }
+
+func (i TLSInfo) String() string {
+	return tls.VersionName(i.Version) + ", key exchange " + i.Group.String()
+}
+
+// hybridGroups combine ML-KEM (FIPS 203) with a classical curve, so the
+// session key stays safe unless both are broken. Go offers them by default
+// from 1.24 and 1.26, but GODEBUG=tlsmlkem=0 or tlssecpmlkem=0 would turn the
+// defaults off. Naming them here keeps them on. crypto/tls picks among these
+// in its own order and ignores the order of the list.
+var hybridGroups = []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024}
+
+// ErrNotPostQuantum means RequirePQ is on and the relay did not agree on a
+// hybrid post-quantum key exchange. Nothing was sent.
+var ErrNotPostQuantum = errors.New("the SMTP relay did not agree on a post-quantum key exchange (TLS 1.3 with X25519MLKEM768 or another hybrid group), nothing was sent; set ALIASZERO_SMTP_PQ=prefer to allow classical key exchange")
+
+func (r Relay) tlsConfig() *tls.Config {
+	cfg := &tls.Config{ServerName: r.Host, MinVersion: tls.VersionTLS12, RootCAs: r.roots}
+	if r.RequirePQ {
+		cfg.MinVersion = tls.VersionTLS13
+		cfg.CurvePreferences = slices.Clone(hybridGroups)
+	} else {
+		cfg.CurvePreferences = append(slices.Clone(hybridGroups), tls.X25519, tls.CurveP256, tls.CurveP384)
+	}
+	return cfg
+}
+
+// checkTLS reports the connection and, with RequirePQ, refuses a classical one.
+func (r Relay) checkTLS(st tls.ConnectionState) error {
+	info := TLSInfo{Version: st.Version, Group: st.CurveID}
+	if r.OnTLS != nil {
+		r.OnTLS(info)
+	}
+	if r.RequirePQ && (info.Version < tls.VersionTLS13 || !info.PostQuantum()) {
+		return ErrNotPostQuantum
+	}
+	return nil
 }
 
 // Each SMTP command gets its own deadline, so one slow step can't hang a
@@ -35,57 +94,11 @@ var (
 
 // Send delivers raw, an already built message, to rcpt.
 func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
-	addr := net.JoinHostPort(r.Host, r.Port)
-	tlsCfg := &tls.Config{ServerName: r.Host, MinVersion: tls.VersionTLS12}
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	var conn net.Conn
-	var err error
-	if r.Port == "465" {
-		conn, err = (&tls.Dialer{NetDialer: dialer, Config: tlsCfg}).DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = dialer.DialContext(ctx, "tcp", addr)
-	}
+	c, deadline, err := r.open(ctx, from)
 	if err != nil {
-		return fmt.Errorf("smtp dial: %w", err)
-	}
-	// deadline sets the time the next step may take. A TLS connection made
-	// by StartTLS reads and writes through conn, so it follows too.
-	deadline := func(d time.Duration) {
-		dl := time.Now().Add(d)
-		if c, ok := ctx.Deadline(); ok && c.Before(dl) {
-			dl = c
-		}
-		_ = conn.SetDeadline(dl)
-	}
-	deadline(commandTimeout)
-	c, err := smtp.NewClient(conn, r.Host)
-	if err != nil {
-		conn.Close()
-		return fmt.Errorf("smtp greeting: %w", err)
+		return err
 	}
 	defer c.Close()
-	// net/smtp greets with "localhost" unless told otherwise. RFC 5321
-	// section 4.1.4 asks for the client's own name.
-	name := r.HelloName
-	if name == "" {
-		if _, d, ok := strings.Cut(from, "@"); ok && d != "" {
-			name = d
-		}
-	}
-	if name != "" {
-		if err := c.Hello(name); err != nil {
-			return fmt.Errorf("smtp hello: %w", err)
-		}
-	}
-	if r.Port != "465" {
-		deadline(commandTimeout)
-		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return errors.New("smtp server does not offer STARTTLS")
-		}
-		if err := c.StartTLS(tlsCfg); err != nil {
-			return fmt.Errorf("smtp starttls: %w", err)
-		}
-	}
 	if r.Username != "" {
 		deadline(commandTimeout)
 		if err := c.Auth(smtp.PlainAuth("", r.Username, r.Password, r.Host)); err != nil {
@@ -114,6 +127,99 @@ func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 	}
 	deadline(commandTimeout)
 	return c.Quit()
+}
+
+// Probe connects to the relay, sets up TLS as Send would and leaves again
+// without logging in or sending. aliaszero doctor uses it to show what the
+// hop to the relay negotiates. With RequirePQ, a classical key exchange is
+// returned together with ErrNotPostQuantum.
+func (r Relay) Probe(ctx context.Context) (TLSInfo, error) {
+	var info TLSInfo
+	next := r.OnTLS
+	r.OnTLS = func(i TLSInfo) {
+		info = i
+		if next != nil {
+			next(i)
+		}
+	}
+	c, _, err := r.open(ctx, "")
+	if err != nil {
+		return info, err
+	}
+	defer c.Close()
+	return info, c.Quit()
+}
+
+// open dials the relay, greets it and has TLS up and checked. Nothing is
+// sent over the connection before TLS: the login and the mail go only
+// through the encrypted channel, and a relay that does not offer STARTTLS
+// is refused rather than used in plain text.
+func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.Duration), error) {
+	addr := net.JoinHostPort(r.Host, r.Port)
+	tlsCfg := r.tlsConfig()
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	var conn net.Conn
+	var err error
+	if r.Port == "465" {
+		conn, err = (&tls.Dialer{NetDialer: dialer, Config: tlsCfg}).DialContext(ctx, "tcp", addr)
+	} else {
+		conn, err = dialer.DialContext(ctx, "tcp", addr)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("smtp dial: %w", err)
+	}
+	// deadline sets the time the next step may take. A TLS connection made
+	// by StartTLS reads and writes through conn, so it follows too.
+	deadline := func(d time.Duration) {
+		dl := time.Now().Add(d)
+		if c, ok := ctx.Deadline(); ok && c.Before(dl) {
+			dl = c
+		}
+		_ = conn.SetDeadline(dl)
+	}
+	deadline(commandTimeout)
+	c, err := smtp.NewClient(conn, r.Host)
+	if err != nil {
+		conn.Close()
+		return nil, nil, fmt.Errorf("smtp greeting: %w", err)
+	}
+	fail := func(err error) (*smtp.Client, func(time.Duration), error) {
+		c.Close()
+		return nil, nil, err
+	}
+	// net/smtp greets with "localhost" unless told otherwise. RFC 5321
+	// section 4.1.4 asks for the client's own name.
+	name := r.HelloName
+	if name == "" {
+		if _, d, ok := strings.Cut(from, "@"); ok && d != "" {
+			name = d
+		}
+	}
+	if name != "" {
+		if err := c.Hello(name); err != nil {
+			return fail(fmt.Errorf("smtp hello: %w", err))
+		}
+	}
+	if r.Port != "465" {
+		deadline(commandTimeout)
+		if ok, _ := c.Extension("STARTTLS"); !ok {
+			return fail(errors.New("smtp server does not offer STARTTLS"))
+		}
+		if err := c.StartTLS(tlsCfg); err != nil {
+			if r.RequirePQ {
+				return fail(fmt.Errorf("smtp starttls, post-quantum key exchange required: %w", err))
+			}
+			return fail(fmt.Errorf("smtp starttls: %w", err))
+		}
+	}
+	st, ok := c.TLSConnectionState()
+	if !ok {
+		return fail(errors.New("smtp: no TLS connection"))
+	}
+	if err := r.checkTLS(st); err != nil {
+		return fail(err)
+	}
+	return c, deadline, nil
 }
 
 // CanonicalLines turns every bare CR into CRLF. net/smtp dot-stuffs a line

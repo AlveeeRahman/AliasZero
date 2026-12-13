@@ -575,7 +575,7 @@ Add `--pgp-key owner.asc` to encrypt forwards to your PGP public key (give other
 
 ### First run
 
-`aliaszero doctor` checks the settings, the file's permissions, the database key and the database, then looks up your MX, DMARC, MTA-STS and TLS-RPT records. Settings problems are `FAIL` lines. DNS results are only `WARN` lines and never stop mail.
+`aliaszero doctor` checks the settings, the file's permissions, the database key and the database, then looks up your MX, DMARC, MTA-STS and TLS-RPT records, and fetches your MTA-STS policy. Settings problems are `FAIL` lines. DNS results are `WARN` lines, except an MTA-STS policy in enforce mode that leaves out one of your MX hosts: that is a `FAIL`, because senders that check MTA-STS will not deliver to that host. `aliaszero mta-sts` prints the records and policy for your domain, see [docs/ENCRYPTION.md](docs/ENCRYPTION.md#level-1-make-senders-use-tls-to-reach-you-mta-sts-and-tls-rpt).
 
 ```
 sudo aliaszero doctor
@@ -669,6 +669,7 @@ Remove the Caddy block and delete the Worker in the Cloudflare dashboard.
 ```
 aliaszero init ...                 print a starting settings file
 aliaszero doctor                   check settings, key, database and DNS records
+aliaszero mta-sts                  print the MTA-STS and TLS reporting setup for your domain
 aliaszero check                    show what the settings will do
 aliaszero threads                  list conversations, with customer addresses masked
 aliaszero revoke ID                close a conversation, so its reply address stops working
