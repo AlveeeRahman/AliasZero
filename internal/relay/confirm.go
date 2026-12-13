@@ -55,7 +55,7 @@ func (r *Relay) confirmAddress(token string) string {
 // this start address: anyone holding a recent mail of the owner's could
 // send it here. Only the owner's mailbox gets the note, so only the owner
 // can confirm it.
-func (r *Relay) holdStart(ctx context.Context, rcpt, customer, owner, ownerID string, msg *Message, raw []byte) (Result, error) {
+func (r *Relay) holdStart(ctx context.Context, alias *mail.Address, rcpt, customer, owner, ownerID string, msg *Message, raw []byte) (Result, error) {
 	if r.cfg.OutlookStart == OutlookRefuse {
 		r.log.Warn("start with an unsigned To refused by ALIASZERO_OUTLOOK_START")
 		return "", Rejected{"your mail provider does not sign the To header, so a start address can't tell that you sent this mail to it, and this relay is set to refuse such mail (ALIASZERO_OUTLOOK_START=refuse)"}
@@ -90,7 +90,6 @@ func (r *Relay) holdStart(ctx context.Context, rcpt, customer, owner, ownerID st
 			return "", Rejected{"too many start mails were held for confirmation today, try again tomorrow"}
 		}
 	}
-	alias := r.cfg.Aliases[0]
 	token := newConfirmToken()
 	now := r.now()
 	h := store.HeldStart{Token: token, MailID: ownerID, Owner: owner, Customer: customer, Rcpt: rcpt, Raw: raw,
@@ -218,7 +217,7 @@ func textPreview(h textproto.MIMEHeader, body []byte, depth int) string {
 // that wrote the held mail, and arrive within ConfirmTTL. A held start is
 // sent once: a second answer, or a copy of the first sent again, is refused.
 func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Message, raw []byte) (Result, error) {
-	if _, err := r.checkOwnerMail(msg, raw, rcpt, "confirm"); errors.Is(err, errAutomatic) {
+	if _, err := r.checkOwnerMail(msg, raw, rcpt, "confirm", r.allOwners()); errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
 		return "", err
@@ -269,7 +268,13 @@ func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Messa
 	if dedupe == "" {
 		dedupe = rawKey(h.Raw)
 	}
-	res, err := r.sendStart(ctx, h.Rcpt, h.Customer, dedupe, held)
+	// The held start goes out as the address its writer answers for now.
+	alias := r.aliasFor(h.Owner)
+	if alias == nil {
+		_ = r.store.DropHeld(ctx, token)
+		return "", Rejected{"no support address is set up for your mailbox"}
+	}
+	res, err := r.sendStart(ctx, alias, h.Rcpt, h.Customer, dedupe, held)
 	if err != nil {
 		var rej Rejected
 		if errors.As(err, &rej) {

@@ -793,6 +793,24 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <li><p>Add only your own mailboxes. Never add a customer’s address, and never one on your support domain, which would make a loop.</p></li>
 </ul>
 </section>
+<section id="a-separate-inbox-for-one-address">
+<h2>A separate inbox for one address<a class="headerlink" href="#a-separate-inbox-for-one-address" title="Link to this heading">#</a></h2>
+<p>Every support address shares one inbox by default. To give one address a mailbox of its own, for example <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> in your Outlook while <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> stays in Proton, list it in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIAS_INBOXES</span></code>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>nano<span class="w"> </span>/etc/aliaszero/env
+<span class="c1"># ALIASZERO_ALIASES=Example Support &lt;support@example.com&gt;; Founder &lt;founder@example.com&gt;</span>
+<span class="c1"># ALIASZERO_OWNERS=you@example.net</span>
+<span class="c1"># ALIASZERO_ALIAS_INBOXES=founder@example.com=you@example.org</span>
+sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aliaszero
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>Mail to <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> goes to <code class="docutils literal notranslate"><span class="pre">you&#64;example.org</span></code>. Mail to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> still goes to <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code>, or the first owner.</p></li>
+<li><p>Only <code class="docutils literal notranslate"><span class="pre">you&#64;example.org</span></code> can answer <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> conversations or start one as <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code>, and only <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> can answer <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>. A reply from the wrong inbox bounces.</p></li>
+<li><p>A mailbox can be in one place only, so neither inbox can ever write as the other address. Two addresses with the same list share it.</p></li>
+<li><p>Point the new address’s Email Routing rule at the Worker, as for <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>.</p></li>
+</ul>
+</section>
 <section id="update">
 <h2>Update<a class="headerlink" href="#update" title="Link to this heading">#</a></h2>
 <p>Pull the new code and run the installer again. It keeps <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> and the database, and only rebuilds:</p>
@@ -882,6 +900,7 @@ sudo<span class="w"> </span>userdel<span class="w"> </span>aliaszero
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#switch-the-support-address">6. Switch the support address</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tighten-dmarc-and-transport">7. Tighten DMARC and transport</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reply-from-more-mail-apps">Reply from more mail apps</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#a-separate-inbox-for-one-address">A separate inbox for one address</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#update">Update</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#roll-back">Roll back</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#uninstall">Uninstall</a></li>

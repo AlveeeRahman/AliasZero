@@ -24,6 +24,12 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - The Email Worker, the HTTP API and the Go, TypeScript and Python clients are unchanged.
 - [docs/V2-ENCRYPTED-REPLIES.md](docs/V2-ENCRYPTED-REPLIES.md) has the research and the design.
 
+## Unreleased
+
+- `ALIASZERO_ALIAS_INBOXES` gives single support addresses an inbox of their own, for example `founder@example.com=you@mail.example`. That address's mail goes to its mailbox, and only its mailboxes may answer its conversations or start one as it. Without the setting nothing changes.
+- A start address mail now goes out as the support address the writing mailbox answers for. Without `ALIASZERO_ALIAS_INBOXES` that is still the first address, as before.
+- A customer's mail to one address no longer continues a conversation of an address with another inbox.
+
 ## 1.7.0 (2026-12-10)
 
 A copied Outlook mail can no longer start a conversation with someone you never wrote to.
