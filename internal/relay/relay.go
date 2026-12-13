@@ -614,6 +614,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		src = &Message{Header: h, Body: b}
 	}
+	out.Extra = append(out.Extra, r.listHeaders(msg, raw, from)...)
 	verdict.label(&out)
 	if sendKey != "" {
 		out.Extra = append(out.Extra, [2]string{"Resend-Idempotency-Key", "aliaszero-forward-" + r.store.Index("idempotency", sendKey)})

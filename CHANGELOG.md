@@ -37,6 +37,10 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - New `ALIASZERO_SPAM_URL` points the relay at a self-hosted rspamd. Customer mail is scored before it is forwarded, and spam arrives with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and top rules, and `[Spam]` before the Subject. `ALIASZERO_SPAM_ACTION=reject` refuses what rspamd would reject. A failed or slow check (10 second limit) forwards the mail unlabelled. Owner replies are not scored. Off by default. `aliaszero check` shows whether it is on.
 
+### Newsletters keep their unsubscribe button
+
+- A forward now keeps the sender's `List-Id`, `List-Unsubscribe` and `List-Unsubscribe-Post` (RFC 2369 and RFC 8058) when a valid DKIM signature aligned with the From domain covers each one and it appears once. `List-Unsubscribe` keeps only its `https` links, because a `mailto` link would be answered from the owner's own mailbox and show the owner's address. One-click unsubscribe is kept only with such a link. Anything unsigned, added or doubled is dropped as before.
+
 ### A forward goes out once
 
 - New `ALIASZERO_SMTP_IDEMPOTENCY` (`auto` by default, which is on for `smtp.resend.com`). Each forward carries a `Resend-Idempotency-Key`, and the reply address, Message-ID and Date it uses are saved before the send. A retry after a crash, or after a lost answer from the provider, sends the same message with the same key, so the owner gets one copy. Resend's `invalid_idempotent_request` answer is read as "already sent", and `concurrent_idempotent_requests` as "try again later". `aliaszero check` shows the setting.

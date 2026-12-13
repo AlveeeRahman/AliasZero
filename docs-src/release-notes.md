@@ -21,6 +21,10 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - `ALIASZERO_SPAM_URL` sends customer mail to your own rspamd before it reaches you. Spam arrives marked with `X-Spam: Yes` and `[Spam]` in the Subject, or is refused with `ALIASZERO_SPAM_ACTION=reject`. If rspamd is down, mail still comes through. Off by default. See the setup guide.
 
+### Newsletters keep their unsubscribe button
+
+- A newsletter sent to a support address keeps its list name and its unsubscribe link, when the sender's DKIM signature covers them. Email unsubscribe links are dropped so your own address stays private.
+
 ### A forward goes out once
 
 - With Resend, a forward that is retried after a crash or a lost answer is sent with the same idempotency key, so the owner gets one copy. `ALIASZERO_SMTP_IDEMPOTENCY` turns it on or off. See the setup guide.
