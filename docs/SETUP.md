@@ -195,6 +195,18 @@ curl -H "Authorization: Bearer $ALIASZERO_METRICS_TOKEN" http://127.0.0.1:8090/m
 
 It shows counts only: what the relay did in the last 24 hours by kind, held mail and stopped addresses. No address or subject. Without the token `/metrics` doesn't exist.
 
+## Optional: a guard against sending a forward twice
+
+A forward is recorded as sent only after the mail provider takes it. If the service stops between those two steps, the sender's retry would send the owner a second copy.
+
+When the SMTP host is `smtp.resend.com`, AliasZero closes that gap by itself. Before each forward it saves the reply address, Message-ID and Date it is about to use, and it adds a `Resend-Idempotency-Key` header. A retry of the same mail is sent exactly as before, with the same key, so Resend returns its earlier answer and does not deliver it again. Resend keeps a key for 24 hours.
+
+```
+ALIASZERO_SMTP_IDEMPOTENCY=auto   # auto (on for smtp.resend.com), on or off
+```
+
+Other providers ignore the header, so `auto` leaves it off for them. With PGP on, a retried forward is encrypted again and no longer matches, so Resend may refuse it with `invalid_idempotent_request`. AliasZero treats that answer as "already sent" and records the forward.
+
 ## Rolling back
 
 Point the `support@` rule back to "Send to an email" with your inbox, and remove the `reply@` rule or set the catch-all back to Drop. Mail flows exactly as before. The server can keep running.

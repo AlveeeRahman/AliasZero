@@ -30,7 +30,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
 | 10 | AliasZero Line over QUIC | In progress, not done | `feat/v2-line` |
 | 11 | Tribute README | Written | `docs/v2-docs` |
-| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 
 ## 1. Subject start
 
@@ -206,6 +206,16 @@ Not yet done: a live mail that fails DMARC through Cloudflare.
 Tests: `internal/relay/metrics_test.go` (a refused forward and an unreachable provider listed with the address masked, metrics carry counts and no address), `internal/server/metrics_test.go` (token required, wrong scheme and wrong token refused, store error hidden, off without a token), `internal/store/metrics_test.go` (sealed on disk, newest first, limit, prune, counts by kind), the reseal tests in `internal/store/keys_test.go`, `internal/config` (`ALIASZERO_METRICS_TOKEN`), `cmd/aliaszero/held_test.go`.
 
 Not yet done: DMARC aggregate reports (`rua`). Reading them needs a report address added to the domain's DMARC record, which is the owner's DNS change. A live scrape by Prometheus.
+
+### A forward goes out once (gap 8)
+
+- `ALIASZERO_SMTP_IDEMPOTENCY` is `auto` by default, which turns it on when the SMTP host is `smtp.resend.com`. `on` and `off` force it.
+- Before a forward is handed to the provider, the reply token, Message-ID and Date it uses are sealed in a `sending` table, keyed by a blind index of the mailbox and the mail's dedupe key. A retry of the same mail reuses them, so the message is the same, and it carries `Resend-Idempotency-Key: aliaszero-forward-` and an HMAC of that key. The record is removed once the forward is recorded, or when the provider refuses it outright. It is kept 48 hours at most. Resend keeps a key for 24.
+- A refusal naming `invalid_idempotent_request` counts as already sent, and the forward is recorded. `concurrent_idempotent_requests` answers "try again later".
+
+Tests: `internal/relay/idempotency_test.go` (a lost answer then a retry gives two identical messages, one key and the thread of the sent token, the provider's "already sent" answer, a concurrent send, a refusal clears the record, no header when off), `internal/store/sending_test.go`, the reseal tests in `internal/store/keys_test.go`, `internal/config` (`ALIASZERO_SMTP_IDEMPOTENCY`).
+
+Not yet done: a test against a live Resend account. Resend documents the header for SMTP, but not the SMTP reply text for its idempotency errors, so only the exact error names are matched. It also doesn't say whether a key is kept after a failed request. With PGP on, a retry is encrypted again and differs, so it relies on the "already sent" answer. Other providers get no header. Owner replies already have their own reservation before the send.
 
 ## Already on main (1.7), carried into version 2
 

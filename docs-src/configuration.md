@@ -84,6 +84,12 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | --- | --- | --- |
 | `ALIASZERO_METRICS_TOKEN` | empty | Turns on `GET /metrics`, in the Prometheus text format, for requests with `Authorization: Bearer` and this token. At least 32 characters. Counts only, no addresses. Empty turns it off. `aliaszero failures` works without it. |
 
+## Sending a forward once
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ALIASZERO_SMTP_IDEMPOTENCY` | `auto` | `auto` turns it on when `ALIASZERO_SMTP_HOST` is `smtp.resend.com`. Each forward carries a `Resend-Idempotency-Key`, and a retried forward is sent exactly as before, so a crash between the send and its record can't deliver it twice. `on` sends the header to any provider. `off` turns it off. |
+
 ## Reply checks
 
 | Setting | Default | What it does |

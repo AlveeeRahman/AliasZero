@@ -130,6 +130,10 @@ type Config struct {
 	// PlainSender turns off the sender notice: the forward's From then shows
 	// only the customer's name, as before. See senderName.
 	PlainSender bool
+	// IdempotencyKeys adds a Resend-Idempotency-Key header to forwards and
+	// sends a retried forward exactly as before, so a crash between the send
+	// and its record cannot deliver the mail twice.
+	IdempotencyKeys bool
 	// PGP encrypts forwards and replies when set. Nil leaves mail as it is.
 	PGP Encryption
 	// EncryptedReplies is refuse or pass: what happens to an owner's reply
@@ -532,6 +536,24 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	if err != nil {
 		date = r.now()
 	}
+	inbox := r.groupFor(alias.Address).forwardTo
+	sendKey := ""
+	if r.cfg.IdempotencyKeys {
+		// A forward that may already have gone out is sent again exactly
+		// as before, so the provider sees the same message under the same
+		// key and does not deliver it twice.
+		sendKey = "forward " + strings.ToLower(inbox) + " " + dedupe
+		p, err := r.store.PendingSend(ctx, sendKey)
+		switch {
+		case err == nil:
+			if newThread {
+				token = p.Token
+			}
+			msgID, date = p.MsgID, p.Date
+		case !errors.Is(err, store.ErrNotFound):
+			return "", err
+		}
+	}
 	// The forward keeps the customer's Message-ID and references, so the
 	// owner's mail app threads it, and the owner's reply refers to ids the
 	// customer knows.
@@ -540,7 +562,6 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// all answer the relay, never the customer directly. The display name
 	// says the answer goes through the support address.
 	shown := r.senderName(from, customer, msg) + " via " + aliasName(alias)
-	inbox := r.groupFor(alias.Address).forwardTo
 	out := Outgoing{
 		From:       &mail.Address{Name: shown, Address: r.replyAddress(token)},
 		To:         &mail.Address{Address: inbox},
@@ -594,9 +615,29 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		src = &Message{Header: h, Body: b}
 	}
 	verdict.label(&out)
+	if sendKey != "" {
+		out.Extra = append(out.Extra, [2]string{"Resend-Idempotency-Key", "aliaszero-forward-" + r.store.Index("idempotency", sendKey)})
+		if err := r.store.StartSending(ctx, sendKey, store.Sending{Token: token, MsgID: msgID, Date: date}); err != nil {
+			return "", err
+		}
+	}
 	if err := r.send.Send(ctx, alias.Address, inbox, out.Build(src)); err != nil {
-		r.failed(ctx, FailedForward, inbox, err)
-		return "", sendFailed("forward", err, false)
+		switch idempotentAnswer(err) {
+		case idemSent:
+			r.log.Info("the mail provider says this forward already went out", "thread", redact.Token(token))
+		case idemBusy:
+			return "", ErrInFlight
+		default:
+			r.failed(ctx, FailedForward, inbox, err)
+			err = sendFailed("forward", err, false)
+			var rej Rejected
+			if sendKey != "" && errors.As(err, &rej) {
+				// Refused outright, so nothing went out. A later delivery
+				// of the same mail may start afresh.
+				_ = r.store.DoneSending(ctx, sendKey)
+			}
+			return "", err
+		}
 	}
 	r.sent(ctx, eventSent)
 	if r.cfg.RatePerHour > 0 {
@@ -619,6 +660,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// outward id, so both find this message.
 	if err := r.store.AddMessage(ctx, token, dedupe, msgID); err != nil {
 		r.log.Error("forward sent but not recorded", "thread", redact.Token(token), "err", redact.Err(err))
+	}
+	if sendKey != "" {
+		_ = r.store.DoneSending(ctx, sendKey)
 	}
 	_ = r.store.Touch(ctx, token)
 	r.log.Info("forwarded", "thread", redact.Token(token), "alias", alias.Address)

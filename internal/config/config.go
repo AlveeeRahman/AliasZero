@@ -59,6 +59,10 @@ type Config struct {
 	// MetricsToken turns on GET /metrics for requests that send it as a
 	// bearer token, from ALIASZERO_METRICS_TOKEN. Empty turns it off.
 	MetricsToken string
+	// IdempotencyKeys adds a Resend-Idempotency-Key header to forwards, from
+	// ALIASZERO_SMTP_IDEMPOTENCY: auto (on when the SMTP host is
+	// smtp.resend.com), on or off.
+	IdempotencyKeys bool
 
 	// DataKey is the key ring that seals customer data in the database,
 	// given in the settings: 64 hex characters (a 1.x key) or a version 2
@@ -355,6 +359,15 @@ func Load(getenv func(string) string) (Config, error) {
 	c.MetricsToken = get("ALIASZERO_METRICS_TOKEN", "")
 	if c.MetricsToken != "" && (len(c.MetricsToken) < 32 || strings.ContainsAny(c.MetricsToken, " \t\r\n")) {
 		errs = append(errs, errors.New("ALIASZERO_METRICS_TOKEN must be at least 32 characters with no spaces, for example from openssl rand -hex 32"))
+	}
+	switch strings.ToLower(get("ALIASZERO_SMTP_IDEMPOTENCY", "auto")) {
+	case "auto":
+		c.IdempotencyKeys = strings.EqualFold(strings.TrimSuffix(c.SMTPHost, "."), "smtp.resend.com")
+	case "on":
+		c.IdempotencyKeys = true
+	case "off":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SMTP_IDEMPOTENCY must be auto, on or off"))
 	}
 	days, err := strconv.Atoi(get("ALIASZERO_KEEP_DAYS", "180"))
 	if err != nil || days < 1 {
