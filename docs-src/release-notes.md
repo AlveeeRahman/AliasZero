@@ -26,6 +26,10 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - `aliaszero pause ADDRESS` holds new mail to one support address until you release it, and `aliaszero disable ADDRESS` refuses it. `aliaszero enable ADDRESS` turns it back on.
 - `aliaszero block` drops mail from one sender, or from a whole domain written as `@domain`, without telling them. See the setup guide.
 
+### Replies to everyone on the conversation
+
+- With `ALIASZERO_REPLY_CC=on`, your reply also reaches the colleagues the customer wrote to, and they can answer on the same conversation. Off by default. See the setup guide.
+
 ### Mail that fits every SMTP server
 
 - Very long lines and 8-bit text are re-encoded when the mail provider needs it, so they arrive intact. Mail to an address with non-ASCII letters gets a clear refusal when the provider can't send it.

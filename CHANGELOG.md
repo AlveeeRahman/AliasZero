@@ -42,6 +42,10 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - New commands `aliaszero addresses`, `pause`, `disable` and `enable` set the state of one support address. A paused address holds new mail in the quarantine with the reason `paused`, and `aliaszero release` forwards it. A disabled address refuses new mail with a 5xx answer. Replies from the address are not affected.
 - New commands `aliaszero block`, `unblock` and `blocks` drop mail from a sender address or a whole `@domain`, matched on From, Reply-To and the envelope sender, without a bounce. Blocked senders are sealed and keyed by a blind index, and `key rotate` re-seals them. Both tables are new and the schema version stays 2.
 
+### Replies to everyone on the conversation
+
+- New `ALIASZERO_REPLY_CC=on` keeps the other To and Cc addresses of a customer's mail, at most 19, when it passed DMARC. Your replies then go to the customer and to them in one send, and any of them can write back on the same conversation. Your own addresses, the owners and stopped addresses are left out. Forwards name them in an `X-AliasZero-Cc` header. A refused Cc address is listed in `aliaszero failures` and does not stop the reply. Off by default. The table is new and sealed, and the schema version stays 2.
+
 ### Mail that fits every SMTP server
 
 - Before a message goes to the mail provider, any part with a line longer than 998 characters (RFC 5322 section 2.1.1) is re-encoded, and so is any part with 8-bit bytes when the provider does not offer 8BITMIME (RFC 6152). Text parts become quoted-printable and other parts base64, with their charset and content unchanged. Signed and encrypted parts are never touched.

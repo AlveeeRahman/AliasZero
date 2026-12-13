@@ -77,6 +77,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_DMARC_ACTION` | `label` | What happens to customer mail whose From domain failed DMARC. `label` forwards it with `Unverified:` in front of the sender's name. `hold` keeps it on the server and sends you a note, then `aliaszero release ID` forwards it and `aliaszero drop ID` deletes it. `reject` refuses it. A missing or broken DMARC record is always labelled. |
+| `ALIASZERO_REPLY_CC` | `off` | `on` sends your replies to the other To and Cc addresses of the customer's mail as well, at most 19, when it passed DMARC. Your own addresses and the owners are left out. |
 
 ## Counts and failed sends
 

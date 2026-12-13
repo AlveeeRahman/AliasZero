@@ -56,6 +56,9 @@ func fill(t *testing.T, st *Store) {
 	if _, err := st.AddBlock(ctx, "pest@c.example"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.AddThreadCc(ctx, "tok", []string{"bob@c.example"}, 19); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.Suppress(ctx, "gone@c.example", SuppressBounced); err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +113,12 @@ func readBack(t *testing.T, st *Store) {
 	}
 	if l, err := st.ListBlocks(ctx); err != nil || len(l) != 1 || l[0].Sender != "pest@c.example" {
 		t.Fatalf("blocks: %+v %v", l, err)
+	}
+	if l, err := st.ThreadCc(ctx, "tok"); err != nil || len(l) != 1 || l[0] != "bob@c.example" {
+		t.Fatalf("thread cc: %q %v", l, err)
+	}
+	if in, err := st.InThreadCc(ctx, "tok", "bob@c.example"); err != nil || !in {
+		t.Fatalf("thread cc lookup: %v", err)
 	}
 	l, err := st.ListQuarantine(ctx)
 	if err != nil || len(l) != 1 {

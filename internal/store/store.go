@@ -155,6 +155,13 @@ CREATE TABLE IF NOT EXISTS blocked (
 	hits INTEGER NOT NULL DEFAULT 0, -- mails dropped because of this entry
 	created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS thread_cc (
+	id TEXT PRIMARY KEY,           -- blind index of the conversation and the address
+	thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+	addr TEXT NOT NULL,            -- sealed: a person on the customer's To or Cc
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS thread_cc_thread ON thread_cc(thread_id, created_at);
 CREATE TABLE IF NOT EXISTS key_check (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	value TEXT NOT NULL            -- sealed: a fixed text, so a wrong key is caught at once

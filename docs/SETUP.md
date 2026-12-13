@@ -210,6 +210,21 @@ sudo aliaszero unblock @customer.example
 
 A blocked sender's mail is dropped without a bounce, so they learn nothing. The relay checks the From address, the Reply-To and the envelope sender. A domain block covers that exact domain, not its subdomains. `blocks` shows how many mails each entry dropped. Blocked addresses are sealed in the database like the others.
 
+## Optional: replies that reach everyone the customer wrote to
+
+A customer often writes to your support address and a colleague at once. By default your reply goes to the customer alone. Set this to keep the others:
+
+```
+ALIASZERO_REPLY_CC=on
+```
+
+- The relay keeps the other To and Cc addresses of the customer's mail, without your own addresses and without the owners in `ALIASZERO_OWNERS`. A conversation keeps at most 19 of them, so a reply goes to 20 people at most.
+- They are kept only when Cloudflare reports that the customer's mail passed DMARC. A forged mail can't make your replies go to strangers.
+- Each forward shows who your reply will reach in an `X-AliasZero-Cc` header. Your reply goes to the customer in To and the others in Cc, in one send. Your own Cc line is not used.
+- Any of the others can write back on the same conversation, as the customer can. Their own new To and Cc addresses join too, up to the cap.
+- An address that stopped taking mail (see the events section) is left out. When the provider refuses one of the others, the reply still goes to the rest, and the refused address is listed in `sudo aliaszero failures`. When it refuses the customer, the reply fails as before.
+- The addresses are sealed in the database like the others, and go away with the conversation.
+
 ## Optional: counts and failed sends
 
 `sudo aliaszero failures` lists the last 50 sends the mail provider did not take, with the address masked and the provider's answer. They are kept 30 days.

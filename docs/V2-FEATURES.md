@@ -30,7 +30,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
 | 10 | AliasZero Line over QUIC | In progress, not done | `feat/v2-line` |
 | 11 | Tribute README | Written | `docs/v2-docs` |
-| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. Gap 6 (replies to everyone on the conversation): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 
 ## 1. Subject start
 
@@ -245,6 +245,16 @@ Not yet done: raw UTF-8 in headers (RFC 6532) to a server without SMTPUTF8 is st
 Tests: `internal/relay/controls_test.go` (a disabled address refuses and turns back on, a paused address holds once and a released mail goes out unmarked, blocks by address, domain, envelope sender and Reply-To, and no match on a similar domain), `internal/store/controls_test.go` (states, block input checks, exact-domain matching, counts, nothing readable on disk), `cmd/aliaszero/controls_test.go` (the commands, masked addresses in `blocks`), and the key rotation round trip in `internal/store/keys_test.go`.
 
 Not yet done: a live test on a running server. A disabled address could also stop replies and starts from it, as Fastmail does for a disabled masked address. That was left out, since it would change what owners can send.
+
+### Replies to everyone on the conversation (gap 6)
+
+- `ALIASZERO_REPLY_CC=on` (off by default) keeps the other To and Cc addresses of a customer's mail in a new sealed `thread_cc` table, found by a blind index and deleted with the conversation. Only mail that passed DMARC adds addresses. Our own addresses, the owners, the customer and addresses already kept are left out, and a conversation keeps at most 19.
+- Each forward names the others in `X-AliasZero-Cc`. The owner's reply goes to the customer in To and the others in Cc, as one SMTP transaction with one RCPT per address. The customer must be taken or the reply fails. Another address the provider refuses, or a non-ASCII address without SMTPUTF8, is logged as a failed reply and the rest go out. Stopped addresses are skipped. The owner's own Cc line is not used.
+- A kept address can write on the same conversation as the customer can, and its new To and Cc addresses join up to the cap.
+
+Tests: `internal/relay/cc_test.go` (off by default, the reply's To, Cc and recipients, no owner or own address, a Cc member continues the conversation, no DMARC or a forged Authentication-Results keeps nobody, a stranger can't join, the cap of 19, a stopped address skipped, one send with a refused Cc), `internal/store/cc_test.go` (cap, order, lookup, deleted on prune), `internal/smtpout/sendto_test.go` (one transaction over TLS, a refused and a non-ASCII Cc, a refused customer stops the send), the key rotation round trip in `internal/store/keys_test.go`, and the config check.
+
+Not yet done: a live test with a real mail provider and real mail apps. Bcc can't be kept, since a customer's Bcc never reaches the relay.
 
 ## Already on main (1.7), carried into version 2
 
