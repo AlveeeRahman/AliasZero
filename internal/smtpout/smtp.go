@@ -11,9 +11,12 @@ import (
 	"fmt"
 	"net"
 	"net/smtp"
+	"net/textproto"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/mimefix"
 )
 
 // Relay is one SMTP account. Username empty means no authentication.
@@ -105,6 +108,16 @@ func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 			return fmt.Errorf("smtp auth: %w", err)
 		}
 	}
+	// RFC 6531 section 3.2: without SMTPUTF8 a message to or from an
+	// address with non-ASCII letters is refused here, with the status the
+	// RFC gives, instead of failing somewhere down the line.
+	if !ascii(from) || !ascii(rcpt) {
+		if ok, _ := c.Extension("SMTPUTF8"); !ok {
+			return &textproto.Error{Code: 553, Msg: "5.6.7 the mail provider does not take addresses with non-ASCII letters (it does not offer SMTPUTF8)"}
+		}
+	}
+	eightBit, _ := c.Extension("8BITMIME")
+	data, _ := mimefix.Fix(CanonicalLines(raw), eightBit)
 	deadline(commandTimeout)
 	if err := c.Mail(from); err != nil {
 		return fmt.Errorf("smtp mail from: %w", err)
@@ -119,7 +132,7 @@ func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 		return fmt.Errorf("smtp data: %w", err)
 	}
 	deadline(dataTimeout)
-	if _, err := w.Write(CanonicalLines(raw)); err != nil {
+	if _, err := w.Write(data); err != nil {
 		return fmt.Errorf("smtp write: %w", err)
 	}
 	if err := w.Close(); err != nil {
@@ -127,6 +140,15 @@ func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 	}
 	deadline(commandTimeout)
 	return c.Quit()
+}
+
+func ascii(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // Probe connects to the relay, sets up TLS as Send would and leaves again

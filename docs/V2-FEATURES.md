@@ -30,7 +30,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
 | 10 | AliasZero Line over QUIC | In progress, not done | `feat/v2-line` |
 | 11 | Tribute README | Written | `docs/v2-docs` |
-| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 
 ## 1. Subject start
 
@@ -225,6 +225,16 @@ Not yet done: a test against a live Resend account. Resend documents the header 
 Tests: `internal/relay/listheaders_test.go` (signed headers kept and mailto dropped, unsigned headers dropped, an added second link dropped, an unaligned signature, the link filter).
 
 Not yet done: a live newsletter through Cloudflare and a check of the unsubscribe button in Gmail and Outlook. Gmail shows the button only for senders it trusts, which also depends on how the provider signs the forward.
+
+### Mail that fits every SMTP server (gap 9)
+
+- `internal/mimefix` runs on every message just before DATA. A leaf part with a line over 998 characters, or with a byte above 127 when the server did not offer 8BITMIME, is decoded and written again as quoted-printable (`text/*`) or base64 (anything else), wrapped at 76 characters. Its `Content-Transfer-Encoding` is replaced, folded lines included. Parts inside `message/rfc822` are fixed too and the outer part becomes `7bit`. Other parts, and the whole message when nothing breaks a rule, are sent byte for byte as before.
+- `multipart/signed`, `multipart/encrypted` and S/MIME parts are never re-encoded, because that would break the signature. A preamble or epilogue that breaks a rule is dropped. Nesting is followed 20 levels deep. `MIME-Version: 1.0` is added at the top when a fix needs it.
+- When the sender or the recipient address has non-ASCII letters and the server does not offer SMTPUTF8, the send stops before `MAIL FROM` with `553 5.6.7`, the reply RFC 6531 gives. The customer's bounce shows `553 5.6.7`, and `aliaszero failures` shows the full reason.
+
+Tests: `internal/mimefix/mimefix_test.go` (8-bit text, an 8BITMIME server left alone, a 2,500 character line, a long base64 line, a mixed multipart with text, binary and ASCII parts, a signed message left alone, an attached message, a folded header), `internal/smtpout/mime_test.go` (a 7-bit and an 8BITMIME server over TLS, `BODY=8BITMIME`, the SMTPUTF8 refusal and `MAIL ... SMTPUTF8`).
+
+Not yet done: raw UTF-8 in headers (RFC 6532) to a server without SMTPUTF8 is still sent as it is, since rewriting those headers is a larger change. A test against Resend's own server.
 
 ## Already on main (1.7), carried into version 2
 
