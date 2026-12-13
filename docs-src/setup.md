@@ -253,6 +253,38 @@ sudo systemctl restart aliaszero
 
 The installer can set this up on the first run: give `--alias` once per address and `--inbox "founder@example.com=you@example.org"` once per address with its own mailbox.
 
+## Optional: bounce and spam-complaint events
+
+Your mail provider learns after a send that an address does not exist or that someone marked your mail as spam. Paid mail hosts stop mailing such an address at once, because mail that keeps bouncing or annoying people lowers your domain's reputation with Gmail and Outlook. AliasZero does the same when your provider tells it.
+
+1. Add this block to your site, next to the inbound one. It forwards only `/aliaszero/events`. Your provider's servers post from addresses it does not publish, so this block has no address check. Each event is signed, and the server refuses any event without a good signature.
+
+   ```
+   @aliaszero_events path /aliaszero/events
+   handle @aliaszero_events {
+   	rewrite * /events
+   	reverse_proxy 127.0.0.1:8090
+   }
+   ```
+
+2. In Resend, open Webhooks, add the endpoint `https://yourdomain/aliaszero/events` and pick `email.bounced`, `email.complained` and `email.suppressed`. Other events are counted and otherwise ignored, so you can add them too.
+3. Copy the endpoint's signing secret, which starts with `whsec_`, into `ALIASZERO_EVENTS_SECRET` in `/etc/aliaszero/env`, then `sudo systemctl restart aliaszero`.
+4. Make sure no WAF rule or Bot Fight Mode challenges `POST /aliaszero/events`, the same as for the inbound path.
+
+From outside, `curl -X POST https://yourdomain/aliaszero/events` should answer 401. That shows the route reaches aliaszero and checks signatures.
+
+What happens on an event:
+
+- A permanent bounce, a spam complaint or a provider suppression for a customer's address stops your replies and starts to that address. Your mail app gets the reason back. The mailbox the conversation goes to gets one short note, at most 20 a day.
+- Mail from that customer still reaches you.
+- A bounce from your own mailbox is only logged, so you are never cut off from your own mail.
+- Temporary delays, deliveries and events for mail the relay did not send are counted or ignored.
+- The provider may send an event more than once. The relay acts on each event id once.
+
+`sudo aliaszero suppressed` lists stopped addresses. `sudo aliaszero unsuppress ADDRESS` allows mail to one again, for example after the person asks for your reply.
+
+Any provider that signs its webhooks the Standard Webhooks way (`svix-` or `webhook-` headers) can post here, but only Resend's event body is read today.
+
 ## Update
 
 Pull the new code and run the installer again. It keeps `/etc/aliaszero/env` and the database, and only rebuilds:

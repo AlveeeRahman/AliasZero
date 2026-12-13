@@ -171,6 +171,34 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 		}
 		fmt.Fprintf(out, "closed %d open conversation(s) with %s\n", n, redact.Email(rest[0]))
 		return nil
+	case "suppressed":
+		list, err := st.ListSuppressed(ctx)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(out, "no stopped addresses")
+			return nil
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ADDRESS\tREASON\tSINCE")
+		for _, s := range list {
+			fmt.Fprintf(tw, "%s\t%s\t%s\n", redact.Email(s.Addr), s.Reason, s.At.Local().Format("2006-01-02 15:04"))
+		}
+		return tw.Flush()
+	case "unsuppress":
+		if len(rest) != 1 || !strings.Contains(rest[0], "@") {
+			return errors.New("usage: aliaszero unsuppress <customer address>")
+		}
+		ok, err := st.Unsuppress(ctx, rest[0])
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("%s is not stopped, see aliaszero suppressed", redact.Email(rest[0]))
+		}
+		fmt.Fprintf(out, "replies and new mails to %s work again\n", redact.Email(rest[0]))
+		return nil
 	}
 	return fmt.Errorf("unknown command %s", cmd)
 }

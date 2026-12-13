@@ -8,6 +8,8 @@
 //	aliaszero revoke ID         close a conversation
 //	aliaszero reopen ID         open it again
 //	aliaszero revoke-customer ADDRESS
+//	aliaszero suppressed        list customer addresses that stopped taking mail
+//	aliaszero unsuppress ADDRESS allow mail to one of them again
 //	aliaszero wkd ADDRESS       look up a customer's published PGP key
 //	aliaszero relay-key [ADDRESS] print the relay's public key for an address
 //	aliaszero key ...            move, rotate and recover the database key
@@ -57,6 +59,9 @@ const usage = `usage: aliaszero COMMAND
   revoke ID                              close a conversation
   reopen ID                              open a closed conversation again
   revoke-customer ADDRESS                close every conversation with one customer
+  suppressed                             list customer addresses that bounced or
+                                         complained, which get no more replies
+  unsuppress ADDRESS                     allow replies to one of them again
   wkd ADDRESS                            look up the PGP key an address publishes
   relay-key [ADDRESS]                    print the relay's public key for an address
   key COMMAND                            move, rotate and recover the database key
@@ -98,7 +103,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
-	case "threads", "revoke", "reopen", "revoke-customer":
+	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress":
 		if err := manage(os.Args[1], os.Args[2:], os.Stdout, log); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -360,7 +365,7 @@ func serve(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: rl, Log: log, WKD: wkdFor(cfg, rk)}).Routes(),
+		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: rl, Log: log, WKD: wkdFor(cfg, rk), EventsKey: cfg.EventsSecret, Events: rl}).Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,

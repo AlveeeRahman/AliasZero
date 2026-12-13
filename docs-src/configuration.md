@@ -59,6 +59,12 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_DAILY_SEND_LIMIT` | `500` | Sends in 24 hours. Forwards to you and your own replies and starts are counted apart, each up to this number. `0` turns it off. |
 | `ALIASZERO_CONFIRM_DAILY_LIMIT` | `20` | Confirmation notes for held Outlook start mail in 24 hours. `0` turns the cap off. |
 
+## Delivery events
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ALIASZERO_EVENTS_SECRET` | empty | The mail provider's webhook signing secret, starting with `whsec_`. When set, the server takes signed bounce and spam-complaint events at `/events` and stops replies to addresses that bounced or complained. Empty turns this off. See the setup guide. |
+
 ## Reply checks
 
 | Setting | Default | What it does |

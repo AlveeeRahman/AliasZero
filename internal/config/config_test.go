@@ -52,6 +52,7 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"bad reply fallback":  {"ALIASZERO_PGP_REPLY_FALLBACK", "drop"},
 		"bad encrypted":       {"ALIASZERO_ENCRYPTED_REPLIES", "keep"},
 		"bad smtp pq":         {"ALIASZERO_SMTP_PQ", "always"},
+		"bad events secret":   {"ALIASZERO_EVENTS_SECRET", "not-a-whsec"},
 	}
 	for name, kv := range cases {
 		m := base()
@@ -149,5 +150,17 @@ func TestEncryptionDefaults(t *testing.T) {
 	m["ALIASZERO_PGP_RELAY_KEY"] = "on"
 	if c, err := Load(env(m)); err != nil || !c.PGPRelayKey {
 		t.Fatalf("relay key alone should be enough: %v", err)
+	}
+}
+
+func TestEventsAreOffUnlessASecretIsSet(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || len(c.EventsSecret) != 0 {
+		t.Fatalf("default: %v %v", c.EventsSecret, err)
+	}
+	m := base()
+	m["ALIASZERO_EVENTS_SECRET"] = "whsec_MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+	if c, err := Load(env(m)); err != nil || string(c.EventsSecret) != "0123456789abcdef0123456789abcdef" {
+		t.Fatalf("set: %q %v", c.EventsSecret, err)
 	}
 }

@@ -726,6 +726,9 @@ func (r *Relay) ownerReply(ctx context.Context, token string, msg *Message, raw 
 	if err := r.underDailyLimit(ctx, eventOwnerSent); err != nil {
 		return "", err
 	}
+	if err := r.refuseSuppressed(ctx, t.CustomerAddr); err != nil {
+		return "", err
+	}
 
 	// Map every id the owner's mail app put in the header to the id the
 	// customer saw, and drop ids the customer never saw.
