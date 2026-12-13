@@ -21,6 +21,10 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - `ALIASZERO_SPAM_URL` sends customer mail to your own rspamd before it reaches you. Spam arrives marked with `X-Spam: Yes` and `[Spam]` in the Subject, or is refused with `ALIASZERO_SPAM_ACTION=reject`. If rspamd is down, mail still comes through. Off by default. See the setup guide.
 
+### Mail that fits every SMTP server
+
+- Very long lines and 8-bit text are re-encoded when the mail provider needs it, so they arrive intact. Mail to an address with non-ASCII letters gets a clear refusal when the provider can't send it.
+
 ### Newsletters keep their unsubscribe button
 
 - A newsletter sent to a support address keeps its list name and its unsubscribe link, when the sender's DKIM signature covers them. Email unsubscribe links are dropped so your own address stays private.

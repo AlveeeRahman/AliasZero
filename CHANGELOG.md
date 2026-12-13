@@ -37,6 +37,11 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - New `ALIASZERO_SPAM_URL` points the relay at a self-hosted rspamd. Customer mail is scored before it is forwarded, and spam arrives with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and top rules, and `[Spam]` before the Subject. `ALIASZERO_SPAM_ACTION=reject` refuses what rspamd would reject. A failed or slow check (10 second limit) forwards the mail unlabelled. Owner replies are not scored. Off by default. `aliaszero check` shows whether it is on.
 
+### Mail that fits every SMTP server
+
+- Before a message goes to the mail provider, any part with a line longer than 998 characters (RFC 5322 section 2.1.1) is re-encoded, and so is any part with 8-bit bytes when the provider does not offer 8BITMIME (RFC 6152). Text parts become quoted-printable and other parts base64, with their charset and content unchanged. Signed and encrypted parts are never touched.
+- A message to or from an address with non-ASCII letters is refused with `553 5.6.7` when the provider does not offer SMTPUTF8 (RFC 6531 section 3.2), instead of failing with an unclear error.
+
 ### Newsletters keep their unsubscribe button
 
 - A forward now keeps the sender's `List-Id`, `List-Unsubscribe` and `List-Unsubscribe-Post` (RFC 2369 and RFC 8058) when a valid DKIM signature aligned with the From domain covers each one and it appears once. `List-Unsubscribe` keeps only its `https` links, because a `mailto` link would be answered from the owner's own mailbox and show the owner's address. One-click unsubscribe is kept only with such a link. Anything unsigned, added or doubled is dropped as before.
