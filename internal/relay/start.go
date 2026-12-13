@@ -156,6 +156,9 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 	if err := r.underDailyLimit(ctx, eventOwnerSent); err != nil {
 		return "", err
 	}
+	if err := r.refuseSuppressed(ctx, customer); err != nil {
+		return "", err
+	}
 
 	token, err := r.store.LatestThread(ctx, alias.String(), customer)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {

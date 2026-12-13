@@ -11,18 +11,23 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/webhook"
 )
 
 // Config is everything aliaszero needs.
 type Config struct {
-	Listen     string
-	DBPath     string
-	Secret     string
-	Domain     string
-	Aliases    []*mail.Address
-	Owners     []string
-	OwnerNames []string
-	ForwardTo  string
+	Listen string
+	DBPath string
+	Secret string
+	// EventsSecret is the mail provider's webhook signing secret
+	// (whsec_...), from ALIASZERO_EVENTS_SECRET. Empty turns /events off.
+	EventsSecret webhook.Secret
+	Domain       string
+	Aliases      []*mail.Address
+	Owners       []string
+	OwnerNames   []string
+	ForwardTo    string
 	// Inboxes give single support addresses a mailbox of their own, from
 	// ALIASZERO_ALIAS_INBOXES. Addresses not listed use ForwardTo and Owners.
 	Inboxes     []Inbox
@@ -135,6 +140,13 @@ func Load(getenv func(string) string) (Config, error) {
 		SMTPPort:     get("ALIASZERO_SMTP_PORT", "587"),
 		SMTPUsername: get("ALIASZERO_SMTP_USERNAME", ""),
 		SMTPPassword: get("ALIASZERO_SMTP_PASSWORD", ""),
+	}
+	if v := get("ALIASZERO_EVENTS_SECRET", ""); v != "" {
+		k, err := webhook.ParseSecret(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("ALIASZERO_EVENTS_SECRET: %w", err))
+		}
+		c.EventsSecret = k
 	}
 	if len(c.Secret) < 32 {
 		errs = append(errs, errors.New("ALIASZERO_SECRET must be at least 32 characters (openssl rand -hex 32)"))

@@ -24,8 +24,13 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - Built with Go 1.27.4. Still only the Go standard library.
 - [docs/RECOVERY.md](docs/RECOVERY.md) has the steps for keys, backups and recovery.
 - The database gets one new table for the relay key. Its schema version stays 2, so 1.7.0 can still open it.
-- The Email Worker and the HTTP API are unchanged. The clients gain helpers for start addresses and Subject starts (below).
+- The Email Worker and `POST /inbound` are unchanged. The clients gain helpers for start addresses and Subject starts (below).
 - [docs/V2-ENCRYPTED-REPLIES.md](docs/V2-ENCRYPTED-REPLIES.md) has the research and the design.
+
+### Bounces and spam complaints
+
+- New `ALIASZERO_EVENTS_SECRET` turns on `/events`, which takes the mail provider's signed delivery events (Standard Webhooks signatures, Resend's event body). A permanent bounce, a spam complaint or a provider suppression for a customer's address stops replies and starts to it, and the owner gets one short note, at most 20 a day. A bounce from an owner's own mailbox is only logged. Each event id is acted on once. Off by default.
+- New commands `aliaszero suppressed` and `aliaszero unsuppress ADDRESS`. Stopped addresses are sealed in the database like every other address, and `key rotate` re-seals them. The table is new and the schema version stays 2.
 
 ### As many support addresses as you need
 

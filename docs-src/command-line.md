@@ -11,6 +11,8 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 | `aliaszero revoke ID` | Closes a conversation, so its reply address stops working. |
 | `aliaszero reopen ID` | Opens a closed conversation again. |
 | `aliaszero revoke-customer ADDRESS` | Closes every open conversation with one customer. |
+| `aliaszero suppressed` | Lists customer addresses that bounced or complained, which get no more replies. |
+| `aliaszero unsuppress ADDRESS` | Allows replies and starts to one of them again. |
 | `aliaszero wkd ADDRESS` | Shows the PGP key an address publishes through WKD, if any. |
 | `aliaszero key ...` | Makes, moves, rotates and recovers the database key. See [Keys, backups and recovery](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md). |
 | `aliaszero backup` | Makes a signed, sealed backup now. |
@@ -82,6 +84,10 @@ The ID is the first 10 characters of the conversation's id, and the customer add
 `revoke` closes the conversation. Its reply address stops working, and new mail from that customer starts a fresh conversation. A reply to a closed conversation bounces with "this conversation was closed in AliasZero, reopen it with aliaszero reopen to answer".
 
 `revoke-customer jane@customer.example` closes every open conversation with that customer and prints how many it closed.
+
+## suppressed and unsuppress
+
+With `ALIASZERO_EVENTS_SECRET` set, an address your provider reports as a permanent bounce, a spam complaint or a suppression is stopped: replies and starts to it are refused. `suppressed` lists stopped addresses with the reason and date, masked like `threads`. `unsuppress jane@customer.example` allows mail to that address again.
 
 ## init
 

@@ -31,6 +31,7 @@ var sealedColumns = []sealedColumn{
 	{"held_starts", "id", "rcpt", func(id string) string { return "held:" + id + ":rcpt" }},
 	{"held_starts", "id", "raw", func(id string) string { return "held:" + id + ":raw" }},
 	{"pgp_keys", "customer_key", "armored", func(id string) string { return "key:" + id }},
+	{"suppressed", "addr_key", "addr", func(id string) string { return "suppressed:" + id }},
 	{"relay_key", "id", "secret", func(string) string { return "relay-key" }},
 	{"key_check", "id", "value", func(string) string { return "key-check" }},
 }
