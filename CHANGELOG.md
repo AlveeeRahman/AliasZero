@@ -18,6 +18,9 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - New `aliaszero key rotate` makes a new database key and re-seals every stored value in one transaction, and `key rotate-signing` makes a new signing key. After `key rotate`, 1.7.0 can no longer read the database.
 - New `aliaszero release-sign` and `aliaszero verify-release` sign and check a release's `SHA256SUMS` with ML-DSA-87.
 - `aliaszero doctor` shows where the key is, its key ids, the recovery copy and the age of the newest backup, and warns about a key still in the 1.x place.
+- The connection to the SMTP relay now always offers hybrid post-quantum key exchange (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024), even when `GODEBUG` turns Go's defaults off. New `ALIASZERO_SMTP_PQ=require` sends only over TLS 1.3 with one of them, and checks this before logging in. The default, `prefer`, falls back to a classical key exchange and logs a warning once. `aliaszero doctor` connects to the relay without sending and shows the TLS version and key exchange it agrees.
+- A reply sent with Outlook's Encrypt or Do Not Forward (`message.rpmsg`) is refused with the reason, because the customer could not open it and it can name your Microsoft account. Mail customers send with S/MIME, Outlook's Encrypt or Proton's password protection still reaches you unchanged (inside your PGP encryption when an owner key is set), now covered by tests.
+- [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has a table of every hop: whether it is encrypted, safe from someone in the middle, and post-quantum, and who sets it.
 - Built with Go 1.27.4. Still only the Go standard library.
 - [docs/RECOVERY.md](docs/RECOVERY.md) has the steps for keys, backups and recovery.
 - The database gets one new table for the relay key. Its schema version stays 2, so 1.7.0 can still open it.

@@ -16,7 +16,7 @@ Without MTA-STS, a sending server may fall back to plain SMTP if someone in the 
 
 Cloudflare's MTA-STS page gives these steps:
 
-1. **AliasZero can't read inside a message encrypted to someone else's key, so it can't clean one.** It normally removes your private address from quotes and signatures. Since version 2, an encrypted reply the relay can't open is refused by default, and the bounce says why. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends such replies on unchanged, as version 1 did. With `pass`, delete the quoted text and your signature before you encrypt. The relay's own key (Level 4) is the other way: encrypt to the relay, and it cleans the reply before it encrypts it again for the customer.
+1. Add a CNAME record `_mta-sts.yourdomain` pointing to `_mta-sts.mx.cloudflare.net`, DNS only (not proxied).
 2. Create a Worker on `mta-sts.yourdomain` that serves Cloudflare's policy file from `https://mta-sts.mx.cloudflare.net/.well-known/mta-sts.txt`. The page has the Worker code.
 3. Start in `mode: testing`, as the page advises, and watch TLS-RPT reports for a few weeks before switching to `enforce`.
 
@@ -27,6 +27,20 @@ v=TLSRPTv1; rua=mailto:tls-reports@yourdomain
 ```
 
 Cloudflare does not set up TLS-RPT for you, so the record and the mailbox that receives the reports are yours.
+
+## Every hop, and what each one is protected against
+
+Mail passes five hops. Only some of them are AliasZero's to set.
+
+| Hop | Encrypted | Safe from someone in the middle | Post-quantum key exchange | Who sets it |
+|---|---|---|---|---|
+| Customer's mail server to Cloudflare's MX | STARTTLS when the sender offers it | Only when the sender checks DANE or MTA-STS. Cloudflare's Email Routing MX hosts publish DANE (TLSA) records in a DNSSEC-signed zone, so a sender that checks DANE is protected when your own domain is DNSSEC-signed too. MTA-STS (Level 1) covers senders that check MTA-STS instead | Not documented for Email Routing, not checked | The sender and Cloudflare. You add MTA-STS and DNSSEC |
+| Cloudflare Email Worker to your server | HTTPS, and the Worker refuses anything that isn't `https://` | Yes when Cloudflare checks your server's certificate: SSL/TLS mode "Full (strict)". "Full" does not check it. Each post is also signed with `ALIASZERO_SECRET`, so a changed or made-up post is refused | Cloudflare's docs say it offers X25519MLKEM768 to origins by default, but they do not say whether a Worker's own `fetch()` does unless the zone requires post-quantum. Your web server has to offer it too | You, in Cloudflare and your web server |
+| Web server to AliasZero | Plain HTTP on 127.0.0.1, never leaves the machine | Yes, nothing else can reach the loopback port | Not needed | You |
+| AliasZero to the SMTP relay (Resend) | TLS, implicit on 465 or STARTTLS on 587, never plain | Yes: the certificate is checked, and the password and mail go only inside TLS | Offered first on every connection. `ALIASZERO_SMTP_PQ=require` refuses to send without it. `aliaszero doctor` shows what the relay agrees | AliasZero |
+| SMTP relay to the customer's mail server | STARTTLS when the receiver offers it | Only when the relay checks DANE or MTA-STS for that receiver | Depends on the relay and the receiver | The relay and the receiving provider |
+
+AliasZero itself signs nothing on the wire. ML-DSA-87 signs backups, the recovery copy of the key and release checksums. TLS certificates with ML-DSA keys are not issued by public certificate authorities yet, so no hop above can use one.
 
 ## Level 2: end-to-end encryption with customers
 
@@ -46,6 +60,8 @@ What AliasZero does with encrypted and signed mail:
 | Your mail app adds an Autocrypt header with your own address | Dropped, so it never reaches the customer | TestAnAutocryptHeaderFromTheOwnerIsDropped |
 | You send a signed reply (PGP/MIME, inline PGP, or S/MIME with a separate signature) | Sent on unsigned. The signature, its certificate and an attached public key are left out, because they name your key and with it your address, and the text is rewritten like any other reply | TestAPGPSignedReplyGoesOutUnsigned, TestASignedProtonReplyWithItsPublicKeyGoesOut, TestAnInlinePGPSignatureIsStripped |
 | You send an opaque S/MIME signed reply (`smime.p7m`) that names your address | Refused with a message telling you to send it unsigned, because it can't be taken apart | TestASignedPartWithAHiddenLeakIsRewrittenOrRefused |
+| A customer sends S/MIME encrypted or signed mail, mail locked with Outlook's Encrypt (`message.rpmsg`), or a Proton password-protected notice | Forwarded to you unchanged. With an owner PGP key set (Level 3), mail that is not already encrypted arrives inside that PGP encryption, unchanged within it | TestCustomerEncryptionFromOtherProvidersIsForwardedUnchanged |
+| You send a reply with Outlook's Encrypt or Do Not Forward | Refused, the bounce says why. The lock is tied to the reply address, so the customer could not open it, and it can name your Microsoft account | TestAnOwnerReplyLockedByOutlookEncryptIsRefusedWithAReason |
 
 ### Gmail
 

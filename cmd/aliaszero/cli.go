@@ -24,6 +24,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
+	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -173,6 +174,9 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 	return fmt.Errorf("unknown command %s", cmd)
 }
 
+// probeSMTP connects to the SMTP relay without sending. Tests replace it.
+var probeSMTP = func(ctx context.Context, r smtpout.Relay) (smtpout.TLSInfo, error) { return r.Probe(ctx) }
+
 func shortID(id string) string {
 	if len(id) > 10 {
 		return id[:10]
@@ -301,6 +305,21 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		say("WARN", "no TLS-RPT record at _smtp._tls.%s, you will not hear about TLS failures", cfg.Domain)
 	} else {
 		say("ok", "TLS-RPT record found")
+	}
+	pctx, pcancel := context.WithTimeout(context.Background(), 20*time.Second)
+	info, err := probeSMTP(pctx, smtpRelay(cfg, log))
+	pcancel()
+	switch {
+	case errors.Is(err, smtpout.ErrNotPostQuantum):
+		say("FAIL", "SMTP relay %s: %s, but ALIASZERO_SMTP_PQ=require, so mail would not go out", cfg.SMTPHost, info)
+	case err != nil && cfg.SMTPRequirePQ:
+		say("FAIL", "SMTP relay %s: TLS with a post-quantum key exchange failed: %v", cfg.SMTPHost, err)
+	case err != nil:
+		say("WARN", "could not check TLS to the SMTP relay %s: %v", cfg.SMTPHost, err)
+	case !info.PostQuantum():
+		say("WARN", "SMTP relay %s: %s, no post-quantum key exchange on this hop", cfg.SMTPHost, info)
+	default:
+		say("ok", "SMTP relay %s: %s (post-quantum)", cfg.SMTPHost, info)
 	}
 	if failed {
 		fmt.Fprintln(out, "Fix the FAIL lines before starting the service. WARN lines do not stop mail.")

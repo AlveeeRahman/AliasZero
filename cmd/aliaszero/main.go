@@ -30,6 +30,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -348,7 +349,7 @@ func serve(log *slog.Logger) error {
 		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
-	}, st, smtpout.Relay{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, HelloName: cfg.Domain}, log)
+	}, st, smtpRelay(cfg, log), log)
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
@@ -414,4 +415,21 @@ func relayInboxes(in []config.Inbox) []relay.Inbox {
 		out = append(out, relay.Inbox{Alias: i.Alias, Owners: i.Owners})
 	}
 	return out
+}
+
+// smtpRelay is the outgoing SMTP account. Each connection's TLS version and
+// key exchange go to the debug log, and a classical key exchange to the
+// warning log once, so a relay that drops post-quantum support is noticed.
+func smtpRelay(cfg config.Config, log *slog.Logger) smtpout.Relay {
+	var warned atomic.Bool
+	return smtpout.Relay{
+		Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
+		HelloName: cfg.Domain, RequirePQ: cfg.SMTPRequirePQ,
+		OnTLS: func(i smtpout.TLSInfo) {
+			log.Debug("smtp relay tls", "tls", i.String(), "post_quantum", i.PostQuantum())
+			if !i.PostQuantum() && warned.CompareAndSwap(false, true) {
+				log.Warn("the SMTP relay connection has no post-quantum key exchange", "tls", i.String())
+			}
+		},
+	}
 }

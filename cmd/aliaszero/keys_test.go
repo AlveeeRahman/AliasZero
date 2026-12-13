@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/keystore"
 	"github.com/AlveeeRahman/AliasZero/internal/pqc"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
+	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -59,6 +61,11 @@ func TestMain(m *testing.M) {
 	places.DefaultFile = filepath.Join(etc, "data.key")
 	places.DropIn = filepath.Join(etc, "aliaszero.service.d", "10.conf")
 	places.Detect = func() (keystore.Creds, string) { return nil, "tests" }
+	// doctor checks TLS to the SMTP relay. Tests have no network, so the
+	// relay answers as Resend's does: TLS 1.3 with X25519MLKEM768.
+	probeSMTP = func(context.Context, smtpout.Relay) (smtpout.TLSInfo, error) {
+		return smtpout.TLSInfo{Version: tls.VersionTLS13, Group: tls.X25519MLKEM768}, nil
+	}
 	code := m.Run()
 	os.RemoveAll(etc)
 	os.Exit(code)

@@ -51,6 +51,7 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"rotate too long":     {"ALIASZERO_PGP_ROTATE_DAYS", "400"},
 		"bad reply fallback":  {"ALIASZERO_PGP_REPLY_FALLBACK", "drop"},
 		"bad encrypted":       {"ALIASZERO_ENCRYPTED_REPLIES", "keep"},
+		"bad smtp pq":         {"ALIASZERO_SMTP_PQ", "always"},
 	}
 	for name, kv := range cases {
 		m := base()
@@ -70,6 +71,20 @@ func TestSecurityDefaults(t *testing.T) {
 	}
 	if c.LeakPolicy != "rewrite" || c.RatePerHour != 20 || c.DailySendLimit != 500 || c.DataKeyFile != "" || c.BackupDir != "/var/lib/aliaszero/backups" || c.BackupEvery != 24*time.Hour || c.BackupKeep != 7 || c.RecoveryPublicKey != "" || !c.SenderNotice {
 		t.Fatalf("%+v", c)
+	}
+}
+
+// Post-quantum key exchange to the SMTP relay is preferred by default and
+// required only when asked for, so a relay without it does not stop mail.
+func TestSMTPPostQuantumIsPreferredUnlessRequired(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || c.SMTPRequirePQ {
+		t.Fatalf("default: %v %v", err, c.SMTPRequirePQ)
+	}
+	m := base()
+	m["ALIASZERO_SMTP_PQ"] = "Require"
+	if c, err = Load(env(m)); err != nil || !c.SMTPRequirePQ {
+		t.Fatalf("require: %v %v", err, c.SMTPRequirePQ)
 	}
 }
 
