@@ -1,3 +1,13 @@
+## A tribute
+
+AliasZero version 2 is a tribute from the future Pirate King to his big brother, Dr. Hee-Yong Kwon.
+
+The way version 2 will move mail over its own secure line is built on his research. His paper showed how one lost packet can hold up every message queued behind it on a connection, and how an attacker can cause that quietly, with encrypted traffic that set off no alerts in the intrusion detection run. AliasZero Line, the secure line planned for version 2, will give each message its own QUIC stream, so a lost packet holds up only its own message. Line is designed and not built yet. The design is in [docs/V2-E2EE-PQ-RESEARCH.md](https://github.com/AlveeeRahman/AliasZero/blob/docs/v2-encryption-research/docs/V2-E2EE-PQ-RESEARCH.md#head-of-line-blocking-attacks-and-how-line-handles-them).
+
+> H.-Y. Kwon, A. Kareti, K.-T. Kim, B. Ahn, A. R. Akash and T. Kim, "Disrupting IEEE 2030.5 Standard Distributed Energy Resources (DER) Networks: Head-of-Line Blocking," in 2026 IEEE International Conference on Smart Grid Communications (SmartGridComm), 2026. DOI: [10.1109/SMARTGRIDCOMM69338.2026.11801632](https://doi.org/10.1109/SMARTGRIDCOMM69338.2026.11801632)
+
+---
+
 **[AliasZero on BuildForPeople](https://buildforpeople.dev/p/aliaszero)** is the main page for this project: what it does, who it is for and how to get it.
 
 <p align="center">
@@ -84,7 +94,9 @@ Hosted helpdesks get around this by moving your support into their own inbox, on
 - **Replies that look like they came from support.** Same thread, your support name, signed for your domain. Nothing in the headers or the quoted text names you.
 - **Only you can reply as support.** Your mailbox's own DKIM signature is the proof. Anyone else who writes to a reply address is refused.
 - **Mail never stops for an outside check.** DNS, DMARC and key lookups only warn. If the server is down or doesn't answer within 90 seconds, the Worker by default tells the sender's server to try again later, so the mail arrives late but through the relay.
-- **Optional PGP.** Forwards can be encrypted to your key, and replies to customers who publish one.
+- **Write first from your own inbox (version 2).** Send to the support address with the person's address at the front of the Subject, like `jane@example.org: Your listing is live`, and it goes out from that support address.
+- **Optional PGP.** Forwards can be encrypted to your key, and each inbox can have a key of its own. Replies go out encrypted to customers who publish one. In version 2 the relay can publish its own key, so encrypted mail can pass through the alias.
+- **Keys and backups kept apart from the data (version 2).** The database key moves into an encrypted systemd credential, and backups are sealed to a recovery key that stays offline with you.
 - **A one-command installer** with a doctor that checks your settings, key, database and DNS records before mail flows.
 - **Contact forms from any backend.** Clients for Go, TypeScript and Python, with a ready Go handler, a Django app, and Node, Express and React examples.
 - **No web dashboard on purpose.** Conversations are listed, closed and reopened from the command line over SSH.
@@ -127,6 +139,13 @@ Yes. `clients/go` is its own Go module with no dependencies outside the standard
 </details>
 
 <details>
+<summary><b>"Is this end-to-end encrypted?"</b></summary>
+
+No, and no relay that rewrites mail can be. AliasZero has to read each mail to take your address out of it, so whoever runs the server can read mail while it passes. TLS protects mail on the way between servers. PGP, when you turn it on, keeps the body locked in your inbox so only your key opens it. [docs/V2-GUIDE.md](docs/V2-GUIDE.md#what-is-encrypted-and-where) shows what is encrypted at each step.
+
+</details>
+
+<details>
 <summary><b>"What does it cost?"</b></summary>
 
 Nothing from us. Cloudflare Email Routing and Email Workers have free plans, and so does Resend for sending. You pay only for the server you already run it on.
@@ -151,7 +170,107 @@ Into one SQLite file on your own server, with addresses and names sealed. No mes
 5. It builds a new message from your support address to the customer, threaded onto the messages the customer already has. The body and attachments go through untouched.
 6. The SMTP provider signs it for your domain and sends it. The customer's next message joins the same thread.
 
-To write first, or to answer someone who wrote to your own mailbox, send a new mail to their start address, `reply+new.jane=customer.example@yourdomain`. [docs/REPLY-ROUTING.md](docs/REPLY-ROUTING.md) explains both routes, the leak they close and how to check routing. [AGENTS.md](AGENTS.md) has the same rules for AI agents that draft or send mail for you.
+To write first, or to answer someone who wrote to your own mailbox, send a new mail to their start address, `reply+new.jane=customer.example@yourdomain`. In version 2 you can also send it to the support address itself and put their address and a colon at the front of the Subject: `jane@customer.example: Your listing is live`. It goes out from that support address with the Subject `Your listing is live`. [docs/REPLY-ROUTING.md](docs/REPLY-ROUTING.md) explains each route, the leak they close and how to check routing. [AGENTS.md](AGENTS.md) has the same rules for AI agents that draft or send mail for you.
+
+The three paths through the relay, drawn as sequence diagrams. [docs/V2-GUIDE.md](docs/V2-GUIDE.md) explains each step.
+
+<details>
+<summary><b>A customer writes to a support address</b></summary>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor J as Jane (customer)
+    participant CF as Cloudflare Email Routing and Worker
+    participant AZ as AliasZero relay
+    participant SP as SMTP provider
+    participant IN as Your inbox
+    J->>CF: Mail to support@example.com
+    CF->>AZ: HTTPS POST, signed with HMAC-SHA256
+    AZ->>AZ: Check the signature, its age and that it is new
+    AZ->>AZ: Drop bounces, loops and repeats. Check the hourly limit
+    AZ->>AZ: Find or open the conversation and its reply+ token
+    opt Jane encrypted to the relay's key
+        AZ->>AZ: Open it with the relay's current subkey
+    end
+    alt This inbox has a PGP public key
+        AZ->>AZ: Encrypt the forward to that key (PGP/MIME)
+    else No key for this inbox, Outlook for example
+        AZ->>AZ: Leave the body as it is
+    end
+    AZ->>SP: SMTP over TLS 1.2 or later
+    SP->>IN: "Jane via Support", From and Reply-To reply+token@example.com
+    Note over IN: With a key, only your private key opens the body.<br/>Without one, your provider stores it readable.
+```
+
+</details>
+
+<details>
+<summary><b>You reply through the alias</b></summary>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Y as You
+    participant P as Your mail provider
+    participant CF as Cloudflare and Worker
+    participant AZ as AliasZero relay
+    participant SP as SMTP provider
+    actor J as Jane
+    Y->>P: Press Reply. To is reply+token@example.com
+    P->>CF: Reply, DKIM signed by your provider
+    CF->>AZ: HTTPS POST, signed with HMAC-SHA256
+    AZ->>AZ: One From, an owner of this address, aligned DKIM valid
+    AZ->>AZ: Signature covers Date, Message-ID and To, or Microsoft signed it
+    AZ->>AZ: Dated at most 7 days back and 1 day ahead, never sent before
+    alt A check fails
+        AZ-->>CF: Refused with the reason
+        CF-->>Y: Bounce that says why
+    else Every check passes
+        AZ->>AZ: Rebuild the mail and drop your headers
+        AZ->>AZ: Your address becomes support@, threading ids are mapped
+        opt PGP is on and Jane's key is known
+            AZ->>AZ: Encrypt to Jane's key
+        end
+        AZ->>SP: SMTP over TLS 1.2 or later
+        SP->>J: From support@example.com, same thread, signed for example.com
+    end
+```
+
+</details>
+
+<details>
+<summary><b>You write first with a Subject start (version 2)</b></summary>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Y as You (owner mailbox)
+    participant P as Your mail provider
+    participant AZ as AliasZero relay
+    actor J as jane@customer.example
+    Y->>P: To founder@example.com<br/>Subject "jane@customer.example: Your listing is live"
+    P->>AZ: DKIM signed mail, through Cloudflare
+    alt From is not an owner, or the Subject does not start with an address and a colon
+        AZ->>Y: Treated as ordinary support mail and forwarded to the inbox
+    else From is an owner and the Subject starts with an address
+        AZ->>AZ: Owner checks, the same as a reply
+        AZ->>AZ: Your mailbox answers for founder@? The signature covers Subject?
+        AZ->>AZ: The person is not on your domain, not your mailbox, not in To or Cc?
+        alt A check fails
+            AZ-->>Y: Bounce with the reason. Nothing is sent
+        else The same mail arrives a second time
+            AZ->>AZ: Already sent once, ignored
+        else Outlook mailbox that answers for more than one address
+            AZ->>Y: Confirmation note. Reply within 24 hours to send it
+        else Every check passes
+            AZ->>J: From founder@example.com, Subject "Your listing is live"
+            Note over AZ,J: A new conversation with its own reply+ address
+        end
+    end
+```
+
+</details>
 
 ## The maths behind it
 
@@ -262,6 +381,82 @@ with $D = 500$ by default (`ALIASZERO_DAILY_SEND_LIMIT`). The two counts are kep
 AliasZero makes three promises. Nobody else can send as support, your private address never reaches a customer, and customer data stays private at rest. Each line below is something the code does, with the file that does it.
 
 <p align="center"><img src="docs/images/workflow/trust-boundaries.png" width="900" alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support@, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare&#x27;s addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support@. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each."></p>
+
+The same system as a data-flow diagram, the way threat models draw it. Each dashed box is a trust boundary, and the numbers follow one customer mail and your answer. Your reply in step 6 comes in through Cloudflare like any other mail, so steps 2 to 4 repeat for it before step 7.
+
+```mermaid
+flowchart LR
+    OFF[("Recovery key<br/>offline, on your computer")]
+    C -- "1. mail to support@" --> ER
+    X -. "same path, same checks" .-> ER
+    YR -- "6. reply to reply+ address, DKIM signed" --> ER
+    ER -- "2. hands over the raw mail" --> W
+    W -- "3. HTTPS POST signed with HMAC-SHA256" --> AZ
+    KR -- "key at start" --> AZ
+    AZ <-->|"sealed reads and writes"| DB
+    AZ -- "timed backup" --> BK
+    OFF -. "opens backups only" .-> BK
+    AZ -- "4. SMTP over TLS 1.2+" --> SP
+    SP -- "5. forward, PGP if this inbox has a key" --> IN
+    SP -- "7. answer from support@" --> CI
+
+    subgraph NET["Boundary 1: the internet, nothing trusted"]
+        C["Customer sends<br/>jane@customer.example"]
+        X["Any other sender"]
+    end
+    subgraph ACC2["Boundary 4: your mail accounts, as you reply"]
+        YR["Your reply<br/>from the same mailbox"]
+    end
+    subgraph CF["Boundary 2: Cloudflare"]
+        ER["Email Routing<br/>MX for example.com"]
+        W["Email Worker"]
+    end
+    subgraph SRV["Boundary 3: your server"]
+        KR[("Key ring<br/>encrypted credential")]
+        AZ["AliasZero relay"]
+        DB[("SQLite database<br/>sealed values")]
+        BK[("Backups<br/>sealed and signed")]
+    end
+    subgraph ACC["Boundary 4: your mail accounts"]
+        SP["SMTP provider<br/>signs for example.com"]
+        IN["Your inbox<br/>Proton, Gmail, Outlook, iCloud"]
+    end
+    subgraph NET2["Boundary 1: the internet, as the answer arrives"]
+        CI["Customer receives<br/>same thread"]
+    end
+
+    classDef untrusted stroke:#b42318,stroke-width:2px
+    classDef store stroke:#0e7c7b,stroke-width:2px
+    class C,X,CI untrusted
+    class DB,KR,BK,OFF store
+    style NET stroke:#b42318,stroke-dasharray:6 4
+    style CF stroke:#0e7c7b,stroke-dasharray:6 4
+    style SRV stroke:#0e7c7b,stroke-dasharray:6 4
+    style NET2 stroke:#b42318,stroke-dasharray:6 4
+    style ACC2 stroke:#0e7c7b,stroke-dasharray:6 4
+    style ACC stroke:#0e7c7b,stroke-dasharray:6 4
+```
+
+| Crossing | Threat (STRIDE) | Control |
+| --- | --- | --- |
+| Internet to Cloudflare | Spoofing: someone types your address as From | A reply or a start goes out only with a valid DKIM signature aligned with an owner mailbox's domain |
+| Worker to your server | Tampering and replay of a post | HMAC-SHA256 over a timestamp, the envelope and a body hash. 5 minute window, each signature accepted once |
+| Your inbox to the relay | Replay of a signed mail you sent before | The signature covers Date and Message-ID. 7 days back, 1 day ahead, each Message-ID sent once |
+| Relay to customer | Information disclosure of your address | The mail is rebuilt, your headers dropped, threading ids mapped, your addresses in the text replaced |
+| Server disk | Disclosure of customer data | AES-256-GCM sealed values. The key sits in an encrypted credential, away from the database |
+| Backups | Disclosure and tampering | Sealed to an offline key with ML-KEM-1024 + P-384, signed with ML-DSA-87 |
+| Public endpoint | Denial of service | 20 forwards per sender per hour, 500 sends a day, size limits before the body is read |
+
+**What is encrypted, and where.** TLS protects mail on the way: each server that receives it can read it. PGP protects mail where it is stored: only your key opens it. A forward to an inbox with no PGP key, such as Outlook today, is encrypted all the way there and readable to that provider once it arrives.
+
+| Step or place | Protected by | Who can read the body |
+| --- | --- | --- |
+| Customer's server to Cloudflare | TLS. MTA-STS on your domain tells senders to require it | The customer's provider and Cloudflare |
+| Worker to your server | HTTPS plus the HMAC signature | Cloudflare and your server |
+| Your server to the SMTP provider | TLS 1.2 or later | The SMTP provider, unless the body is PGP |
+| Your inbox, with a PGP key for it | PGP/MIME | Only you. Subject, From, To and Date stay readable |
+| Your inbox, without a key | Your provider's own storage | Your provider |
+| Your AliasZero server | Bodies are never stored. Addresses, names and tokens are AES-256-GCM | Whoever runs the server, while mail passes |
 
 **Only you can send as support** (`internal/relay`)
 
@@ -446,7 +641,13 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_OUTLOOK_START` | What happens to your mail to a start address when its signature doesn't cover To (Outlook, Microsoft 365, or `ALIASZERO_ALLOW_UNSIGNED_TO=1`). `confirm` holds it until you answer a note. `refuse` refuses it. Default `confirm`. |
 | `ALIASZERO_CONFIRM_DAILY_LIMIT` | Most confirmation notes sent in 24 hours. Default `20`. `0` turns the cap off. |
 | `ALIASZERO_ALLOW_UNSIGNED_TO` | `1` accepts replies from any other provider that doesn't sign the To header, with the same replay risk. Default `0`. |
-| `ALIASZERO_PGP`, `_PGP_OWNER_KEY`, `_PGP_INBOX_KEYS`, `_PGP_WKD` | Optional PGP. Off by default. `_PGP_INBOX_KEYS` gives each inbox its own key. |
+| `ALIASZERO_PGP`, `_PGP_OWNER_KEY`, `_PGP_INBOX_KEYS`, `_PGP_WKD` | Optional PGP. Off by default. `_PGP_INBOX_KEYS` gives each inbox its own key, as `mailbox=/full/path.asc`, separated by `;`. |
+| `ALIASZERO_PGP_RELAY_KEY` | Version 2. `on`, with `ALIASZERO_PGP=on`, makes the relay publish its own OpenPGP key, so encrypted mail can pass through the alias. Default `off`. |
+| `ALIASZERO_PGP_ROTATE_DAYS` | Version 2. Days each relay encryption subkey is used. Default `10`, from `2` to `365`. |
+| `ALIASZERO_ENCRYPTED_REPLIES` | Version 2. A reply encrypted to a key the relay doesn't hold: `refuse` (default) or `pass`. |
+| `ALIASZERO_PGP_REPLY_FALLBACK` | Version 2. When the customer has no key: `plain` (default) sends it plain, `refuse` refuses it. |
+| `ALIASZERO_RECOVERY_PUBLIC_KEY` | Version 2. Your offline recovery key's public half. Turns on backups and the recovery copy of the key. |
+| `ALIASZERO_BACKUP_DIR`, `_BACKUP_EVERY`, `_BACKUP_KEEP` | Version 2. Where backups go, how often (default `24h`, `0` is off) and how many to keep (default `7`). |
 
 ### Uninstall
 
@@ -472,6 +673,10 @@ aliaszero revoke ID                close a conversation, so its reply address st
 aliaszero reopen ID                open it again
 aliaszero revoke-customer ADDRESS  close every open conversation with one customer
 aliaszero wkd ADDRESS              show the PGP key an address publishes, if any
+aliaszero relay-key [ADDRESS]      print the relay's public key for an address (version 2)
+aliaszero key COMMAND              move, rotate and recover the database key (version 2)
+aliaszero backup                   write one sealed, signed backup now (version 2)
+aliaszero restore ...              open a backup with your offline recovery key (version 2)
 aliaszero serve                    run the server (what systemd starts)
 aliaszero version                  print the version
 ```
@@ -480,7 +685,7 @@ Run them with `sudo`, for example `sudo aliaszero threads`. They read the databa
 
 ## What it keeps
 
-One SQLite file, `/var/lib/aliaszero/aliaszero.db`, and its key next to it:
+One SQLite file, `/var/lib/aliaszero/aliaszero.db`, and its key. 1.x keeps the key next to the database. Version 2 moves it into an encrypted systemd credential, as [docs/RECOVERY.md](docs/RECOVERY.md) explains.
 
 - **Conversations**: the reply token, the support address, the customer's name and address (sealed), and when it started and last moved.
 - **Message ids**: the ids each side has seen, so replies thread correctly.
@@ -515,7 +720,7 @@ What this version does not do yet:
 - Your typed signature and your provider's footer stay in the body. Your addresses are removed. Proton's own footer line, for one, stays until you turn it off in Proton's settings.
 - A start address (`reply+new.name=example.org@` your domain) starts a conversation from one of your support addresses, but someone who keeps mailing your own address directly reaches you there, and a reply from your mailbox app to that mail still goes out from your own address.
 
-Version 2 (not released yet) adds encrypted replies through the alias. With `ALIASZERO_PGP_RELAY_KEY=on` the relay publishes its own OpenPGP key, opens mail encrypted to it, removes your address and encrypts it again for the customer when their key is known. The relay can read that mail, so it is not end-to-end encryption. An encrypted reply the relay can't open is refused by default. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
+Version 2 is not released yet. It is on the `zero_v2` branch, and [docs/V2-GUIDE.md](docs/V2-GUIDE.md) covers setup, day-to-day use and every diagram. It adds Subject start, a PGP key per inbox, encrypted replies through the alias, the database key in an encrypted credential, and post-quantum backups. With `ALIASZERO_PGP_RELAY_KEY=on` the relay publishes its own OpenPGP key, opens mail encrypted to it, removes your address and encrypts it again for the customer when their key is known. The relay can read that mail, so it is not end-to-end encryption. An encrypted reply the relay can't open is refused by default. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 
 ## Repository layout
 
