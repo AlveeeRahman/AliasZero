@@ -24,7 +24,7 @@ Line moves the message from one AliasZero server to another. It does not open or
 | `ALIASZERO_LINE_PQ` | `require` (default), `prefer` | `require` accepts only the X25519MLKEM768 hybrid. `prefer` also accepts plain X25519 from a peer that has no hybrid, and `doctor` warns about it. |
 | `ALIASZERO_LINE_KEY` | absolute path | This server's Line key. Make it with `aliaszero line keygen FILE`. The file must not be readable by group or others. |
 | `ALIASZERO_LINE_LISTEN` | `host:port`, often `0.0.0.0:7443` | The UDP address that takes Line mail from peers. Leave it empty to send only. |
-| `ALIASZERO_LINE_PEERS` | `domain=pin[@host:port],...` | The other AliasZero servers you trust, each with the pin of its key. `aliaszero line pin FILE` prints a pin. |
+| `ALIASZERO_LINE_PEERS` | `domain=pin[@host:port],...` | The other AliasZero servers you trust, each with the pin of its key. `aliaszero line pin FILE` prints a pin. A server with several domains (`ALIASZERO_MORE_DOMAINS`) uses one key, so list each of its domains with the same pin. |
 | `ALIASZERO_LINE_CLIENTS` | `name=pin,...` | Mail programs that may hand mail to this server over Line. |
 
 `aliaszero line status` prints delivery counts, fallback counts per reason and fallback rates per peer. `aliaszero doctor` checks the key, warns when `ALIASZERO_LINE_PQ=prefer`, and warns when more than 5% of mail to a peer fell back.
