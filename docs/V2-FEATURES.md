@@ -30,7 +30,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
 | 10 | AliasZero Line over QUIC | In progress, not done | `feat/v2-line` |
 | 11 | Tribute README | Written | `docs/v2-docs` |
-| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 
 ## 1. Subject start
 
@@ -216,6 +216,15 @@ Not yet done: DMARC aggregate reports (`rua`). Reading them needs a report addre
 Tests: `internal/relay/idempotency_test.go` (a lost answer then a retry gives two identical messages, one key and the thread of the sent token, the provider's "already sent" answer, a concurrent send, a refusal clears the record, no header when off), `internal/store/sending_test.go`, the reseal tests in `internal/store/keys_test.go`, `internal/config` (`ALIASZERO_SMTP_IDEMPOTENCY`).
 
 Not yet done: a test against a live Resend account. Resend documents the header for SMTP, but not the SMTP reply text for its idempotency errors, so only the exact error names are matched. It also doesn't say whether a key is kept after a failed request. With PGP on, a retry is encrypted again and differs, so it relies on the "already sent" answer. Other providers get no header. Owner replies already have their own reservation before the send.
+
+### Newsletters keep their unsubscribe button (gap 7)
+
+- A forward keeps `List-Id`, `List-Unsubscribe` and `List-Unsubscribe-Post` only when a valid DKIM signature aligned with the From domain lists the header in `h=` and the header appears once. A second copy added in transit, which DKIM would leave unsigned, drops it. The check runs only for mail that has one of these headers, so other mail costs no DNS query.
+- `List-Unsubscribe` keeps only `<https:...>` links up to 900 characters. A `mailto` link is dropped, because the owner's mail app would send it from the owner's own address. `List-Unsubscribe-Post: List-Unsubscribe=One-Click` is kept only with such a link.
+
+Tests: `internal/relay/listheaders_test.go` (signed headers kept and mailto dropped, unsigned headers dropped, an added second link dropped, an unaligned signature, the link filter).
+
+Not yet done: a live newsletter through Cloudflare and a check of the unsubscribe button in Gmail and Outlook. Gmail shows the button only for senders it trusts, which also depends on how the provider signs the forward.
 
 ## Already on main (1.7), carried into version 2
 
