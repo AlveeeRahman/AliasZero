@@ -145,7 +145,7 @@ On TCP the small message waits for all 4 MiB ahead of it, about 1.8 s at 20 Mbit
 | 8% | 66 / 263 ms | 2,851 / 4,783 ms | 61 / 932 ms |
 | 10% | 91 / 390 ms | 25,110 / 42,723 ms | 69 / 493 ms |
 
-Line has the lowest p99 at every loss level from 2%. Its median is about the same as TCP at 2% and a little above TCP BBR from 6%. TCP CUBIC falls behind from 8%: it can no longer keep up with one message every 100 ms, so messages queue.
+Line has the lowest p99 at every loss level from 2%. Its median is about the same as TCP at 2% and a little above TCP BBR from 6%. TCP CUBIC has a higher median from 4%, and from 8% it can no longer keep up with one message every 100 ms, so messages queue.
 
 The same messages at 2% loss with the one-way delay set from 0 to 25 ms, against TCP CUBIC:
 
