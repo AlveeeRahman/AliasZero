@@ -335,3 +335,18 @@ func TestStartAddressMatchesTheOtherClients(t *testing.T) {
 		}
 	}
 }
+
+func TestStartAddressAsNamesTheSupportAddress(t *testing.T) {
+	cases := map[[2]string]string{
+		{"Jane <Jane.Doe@Example.org>", "Founder"}: "reply+new.jane.doe=example.org=founder@example.com",
+		{"jane@example.org", ""}:                   "reply+new.jane=example.org@example.com",
+		{"jane@example.org", "a@b"}:                "",
+		{"jane@example.org", "x=y"}:                "",
+		{"not an address", "founder"}:              "",
+	}
+	for in, want := range cases {
+		if got := StartAddressAs("reply+", "example.com", in[0], in[1]); got != want {
+			t.Errorf("StartAddressAs(%q, %q) = %q, want %q", in[0], in[1], got, want)
+		}
+	}
+}

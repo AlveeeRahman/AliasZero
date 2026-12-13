@@ -141,7 +141,7 @@ type Config struct {
 // for the log. ForCustomer's wanted says the owner's reply arrived
 // encrypted; pgp.ErrRefusePlain from it means the reply must not go out.
 type Encryption interface {
-	ForOwner(h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader, []byte, string, error)
+	ForOwner(to string, h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader, []byte, string, error)
 	ForCustomer(ctx context.Context, from, to string, h textproto.MIMEHeader, body []byte, wanted bool) (textproto.MIMEHeader, []byte, string, error)
 	Open(h textproto.MIMEHeader, body []byte) (*pgp.Opened, error)
 	Autocrypt(addr string) string
@@ -488,14 +488,14 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 				out.Subject = mime.QEncoding.Encode("utf-8", o.Subject)
 			}
 		}
-		h, b, note, err := r.cfg.PGP.ForOwner(ch, cb)
+		h, b, note, err := r.cfg.PGP.ForOwner(inbox, ch, cb)
 		if err != nil {
 			r.log.Warn("forward not encrypted", "thread", redact.Token(token), "why", redact.Err(err))
 			h, b = ch, cb
 		}
 		switch {
 		case opened && (note == "off" || err != nil):
-			note = "decrypted by the relay and forwarded as plain mail, because no owner key is set or it failed"
+			note = "decrypted by the relay and forwarded as plain mail, because this mailbox has no owner key or encryption failed"
 		case opened:
 			note = "decrypted by the relay, then " + note
 		}

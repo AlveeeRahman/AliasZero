@@ -180,3 +180,12 @@ def test_start_address_matches_the_go_client():
     assert start_address("reply+", "example.com", "d.sample@acme-nord.de.example") == "reply+new.d.sample=acme-nord.de.example@example.com"
     assert start_address("reply+", "example.com", "not an address") == ""
     assert start_address("reply+", "example.com", "") == ""
+
+
+def test_start_address_can_name_the_support_address():
+    from aliaszero import start_address
+
+    assert start_address("reply+", "example.com", "Jane <Jane.Doe@Example.org>", as_local="Founder") == "reply+new.jane.doe=example.org=founder@example.com"
+    assert start_address("reply+", "example.com", "jane@example.org", as_local="") == "reply+new.jane=example.org@example.com"
+    assert start_address("reply+", "example.com", "jane@example.org", as_local="a@b") == ""
+    assert start_address("reply+", "example.com", "jane@example.org", as_local="x=y") == ""

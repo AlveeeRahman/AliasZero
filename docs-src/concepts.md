@@ -48,7 +48,9 @@ reply+new.jane=customer.example@example.com
 
 The last `=` stands for the `@`, because a domain never holds one. Write a new mail from your own mailbox, put the start address alone in To, and send it. AliasZero runs the same owner checks as a reply, joins or opens the customer's conversation, and sends your mail from `support@example.com`. Their answer comes back with a `reply+` address, so from then on you press Reply.
 
-A start address is refused when it names no valid address, names the support domain or one of your owner mailboxes, or comes from anyone who is not an owner. The clients have a helper that builds one: `StartAddress` in Go, `startAddress` in TypeScript and `start_address` in Python.
+When your mailbox answers for more than one support address, the start goes out as the first one in `ALIASZERO_ALIASES`. To choose, add `=` and the local part of the address to use before the `@`: `reply+new.jane=customer.example=sales@example.com` writes as `sales@example.com`. It is refused if your mailbox does not answer for that address.
+
+A start address is refused when it names no valid address, names the support domain or one of your owner mailboxes, or comes from anyone who is not an owner. The clients have a helper that builds one: `StartAddress` in Go, `startAddress` in TypeScript and `start_address` in Python. `StartAddressAs` in Go, the fourth argument of `startAddress` and `as_local` in `start_address` choose the support address.
 
 | The mail you are answering | What you do | What the customer sees |
 | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Get started
 
-This page gets one support address working end to end. The [setup guide](setup.md) has every step by hand, with the checks to run before real customers write in.
+This page gets your support addresses working end to end, as many as you need. The [setup guide](setup.md) has every step by hand, with the checks to run before real customers write in.
 
 ## What you need
 
@@ -21,10 +21,13 @@ Run this on the server, from a clean checkout:
 git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
 sudo ./deploy/install.sh --domain example.com \
   --alias "Example Support <support@example.com>" \
-  --owners "you@example.net, you@example.org"
+  --alias "Founder <founder@example.com>" \
+  --alias "Sales <sales@example.com>" \
+  --owners "you@example.net" \
+  --inbox "founder@example.com=you@example.org"
 ```
 
-`--alias` is the support address as customers see it. `--owners` lists every mailbox you will reply from, separated by commas. Customer mail goes to the first one unless you add `--forward-to`.
+`--alias` is a support address as customers see it. Give it once for each address, as many as you need. `--owners` lists the mailboxes you will reply from, separated by commas. Customer mail goes to the first one unless you add `--forward-to`. `--inbox` gives one address a mailbox of its own, here `founder@` to `you@example.org`, and only that mailbox can answer as it.
 
 The installer then does this:
 

@@ -547,7 +547,7 @@
 <p>You don’t set anything up for these.</p>
 <ul class="simple">
 <li><p>Every hop uses TLS. The Email Worker posts only to an <code class="docutils literal notranslate"><span class="pre">https://</span></code> address. The server sends through your SMTP provider with implicit TLS on port 465 or STARTTLS on port 587, needs TLS 1.2 or later and checks the certificate.</p></li>
-<li><p>The database is sealed. Customer addresses, names and reply tokens are stored with AES-256-GCM. The key comes from <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY</span></code>, or from the key file next to the database, which is made on first start. Back that key up. Without it nobody can read the stored conversations, and replies to old threads stop working.</p></li>
+<li><p>The database is sealed. Customer addresses, names and reply tokens are stored with AES-256-GCM. Since version 2 the key is kept away from the database, in an encrypted system credential, so a copy of the database folder can’t be opened. Backups are sealed to an offline recovery key with ML-KEM-1024 + P-384 and signed with ML-DSA-87. Without the key nobody can read the stored conversations, and replies to old threads stop working.</p></li>
 <li><p>Mail bodies are not stored. The one exception is an Outlook start mail held for your confirmation. It is sealed. It is deleted once it is sent, or at the next daily clean-up after its 24 hour hold ends. The ids needed to thread replies are kept, and they expire after <code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code>.</p></li>
 </ul>
 </section>
@@ -556,7 +556,7 @@
 <p>This level uses MTA-STS and TLS-RPT. Without MTA-STS, a sending server may fall back to plain SMTP if someone in the middle strips the STARTTLS offer. MTA-STS tells senders to refuse that.</p>
 <p>Cloudflare’s MTA-STS page gives these steps:</p>
 <ol class="arabic simple">
-<li><p>Add a CNAME <code class="docutils literal notranslate"><span class="pre">_mta-sts.example.com</span></code> pointing to <code class="docutils literal notranslate"><span class="pre">_mta-sts.mx.cloudflare.net</span></code>, with the proxy off.</p></li>
+<li><p><strong>AliasZero can’t read inside a message encrypted to someone else’s key, so it can’t clean one.</strong> It normally removes your private address from quotes and signatures. Since version 2, an encrypted reply the relay can’t open is refused by default, and the bounce says why. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENCRYPTED_REPLIES=pass</span></code> sends such replies on unchanged, as version 1 did. With <code class="docutils literal notranslate"><span class="pre">pass</span></code>, delete the quoted text and your signature before you encrypt. The relay’s own key (Level 4) is the other way: encrypt to the relay, and it cleans the reply before it encrypts it again for the customer.</p></li>
 <li><p>Create a Worker on <code class="docutils literal notranslate"><span class="pre">mta-sts.example.com</span></code> that serves Cloudflare’s policy file from <code class="docutils literal notranslate"><span class="pre">https://mta-sts.mx.cloudflare.net/.well-known/mta-sts.txt</span></code>. The page has the Worker code.</p></li>
 <li><p>Start in <code class="docutils literal notranslate"><span class="pre">mode:</span> <span class="pre">testing</span></code>, as the page advises. Watch the TLS-RPT reports for a few weeks before you switch to <code class="docutils literal notranslate"><span class="pre">enforce</span></code>.</p></li>
 </ol>
@@ -573,7 +573,7 @@
 <li><p>AliasZero can’t read inside an encrypted message, so it can’t clean one. It normally removes your private address from quotes and signatures. Inside an encrypted part it can’t. Delete the quoted text and your signature before you encrypt a reply. The test <code class="docutils literal notranslate"><span class="pre">TestEncryptedRepliesPassThroughUnchanged</span></code> shows that an encrypted reply reaches the customer byte for byte.</p></li>
 <li><p>A signature names the key or certificate that made it. If you sign with a key or certificate made for your personal address, the customer can see that address in the signature details. Use one made for the support address instead. Whether your mail app lets you sign mail from your personal address with a key for another address depends on the app. That was not checked.</p></li>
 </ol>
-<p>What AliasZero does with encrypted and signed mail today:</p>
+<p>What AliasZero does with encrypted and signed mail:</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
 <tr class="row-odd"><th class="head"><p>What you or the customer send</p></th>
@@ -582,13 +582,21 @@
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p>You send an encrypted reply, PGP/MIME or S/MIME</p></td>
-<td><p>Passed through unchanged</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">TestEncryptedRepliesPassThroughUnchanged</span></code></p></td>
+<tr class="row-even"><td><p>You send a reply encrypted to the customer’s own key, PGP/MIME or S/MIME</p></td>
+<td><p>Refused by default, because the relay can’t check it for your address. With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENCRYPTED_REPLIES=pass</span></code>, passed through unchanged</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">TestEncryptedReplyTheRelayCantOpenIsRefusedByDefault</span></code>, <code class="docutils literal notranslate"><span class="pre">TestEncryptedRepliesPassThroughUnchanged</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>A customer sends mail encrypted to the support key</p></td>
+<tr class="row-odd"><td><p>You send a reply encrypted to the relay key (Level 4)</p></td>
+<td><p>Opened and cleaned, then encrypted and signed for the customer when their key is known, plain otherwise</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">TestReplyEncryptedToTheRelayIsOpenedAndCleaned</span></code>, <code class="docutils literal notranslate"><span class="pre">TestReplyIsEncryptedAndSignedForAKnownCustomerKey</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>A customer sends mail encrypted to a key AliasZero doesn’t hold</p></td>
 <td><p>Forwarded to you unchanged. Your mail app needs the private half of the support key to open it</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">TestEncryptedCustomerMailIsForwardedUnchanged</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>A customer sends mail encrypted to the relay key (Level 4)</p></td>
+<td><p>Opened and forwarded to you, encrypted to your key when <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_OWNER_KEY</span></code> is set</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">TestCustomerMailEncryptedToTheRelayReachesTheOwnerReadable</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p>Your mail app adds an Autocrypt header with your own address</p></td>
 <td><p>Dropped, so it never reaches the customer</p></td>
@@ -605,7 +613,7 @@
 </tbody>
 </table>
 </div>
-<p>Encrypted replies through the alias are planned for version 2. See the <a class="reference internal" href="release-notes.html"><span class="std std-doc">release notes</span></a>.</p>
+<p>Version 2 adds the relay’s own key. See Level 4.</p>
 <section id="gmail">
 <h3>Gmail<a class="headerlink" href="#gmail" title="Link to this heading">#</a></h3>
 <ul class="simple">
@@ -643,7 +651,7 @@
 </section>
 <section id="level-3-aliaszero-encrypts-for-you-with-pgp">
 <h2>Level 3: AliasZero encrypts for you with PGP<a class="headerlink" href="#level-3-aliaszero-encrypts-for-you-with-pgp" title="Link to this heading">#</a></h2>
-<p>AliasZero can do the encryption itself, so you don’t need a PGP mail app for the customer’s side. It is off until you turn it on. It only ever warns: if a key can’t be used, the mail goes out plain, as it would with PGP off.</p>
+<p>AliasZero can do the encryption itself, so you don’t need a PGP mail app for the customer’s side. It is off until you turn it on. When a key can’t be used, the mail goes out plain, as it would with PGP off. The one exception is <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_REPLY_FALLBACK=refuse</span></code> in Level 4.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
 <tr class="row-odd"><th class="head"><p>Setting</p></th>
@@ -652,12 +660,15 @@
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP=on</span></code></p></td>
-<td><p>The main switch. <code class="docutils literal notranslate"><span class="pre">off</span></code>, the default, turns everything below off. With <code class="docutils literal notranslate"><span class="pre">on</span></code>, you also need one or both of the two settings below.</p></td>
+<td><p>The main switch. <code class="docutils literal notranslate"><span class="pre">off</span></code>, the default, turns everything below off. With <code class="docutils literal notranslate"><span class="pre">on</span></code>, you also need at least one of the settings below or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_RELAY_KEY=on</span></code> (Level 4).</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_OWNER_KEY=/etc/aliaszero/owner.asc</span></code></p></td>
-<td><p>Forwards to you are encrypted to this public key, so your mail provider stores only the encrypted copy. It must be a full path.</p></td>
+<td><p>Forwards to your main inbox (<code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code>, the first owner by default) are encrypted to this public key, so your mail provider stores only the encrypted copy. It must be a full path.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_WKD=on</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_INBOX_KEYS=you&#64;example.org=/etc/aliaszero/you.asc</span></code></p></td>
+<td><p>The same for each mailbox in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIAS_INBOXES</span></code>, entries separated by <code class="docutils literal notranslate"><span class="pre">;</span></code>. A forward is only ever encrypted to the key of the mailbox it goes to, never to another inbox’s key. A mailbox with no key gets plain forwards, and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span></code> warns about it.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_WKD=on</span></code></p></td>
 <td><p>Before a reply goes out, AliasZero looks for a key the customer publishes through WKD (Web Key Directory). If it finds one, the reply is encrypted to it. If not, the reply goes out plain.</p></td>
 </tr>
 </tbody>
@@ -684,7 +695,7 @@
 </div>
 </li>
 <li><p>Run the doctor:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
 </pre></div>
 </div>
 <p>It shows <code class="docutils literal notranslate"><span class="pre">ok</span> <span class="pre">owner</span> <span class="pre">PGP</span> <span class="pre">key</span> <span class="pre">&lt;fingerprint&gt;</span> <span class="pre">can</span> <span class="pre">encrypt</span></code>, or what is wrong.</p>
@@ -695,7 +706,7 @@
 <section id="encrypt-replies-to-customers-who-publish-a-key">
 <h3>Encrypt replies to customers who publish a key<a class="headerlink" href="#encrypt-replies-to-customers-who-publish-a-key" title="Link to this heading">#</a></h3>
 <p>Add <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP=on</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_WKD=on</span></code>. To see what a customer’s address publishes, run:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>wkd<span class="w"> </span>jane@example.org
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>wkd<span class="w"> </span>jane@example.org
 </pre></div>
 </div>
 </section>
@@ -705,13 +716,67 @@
 <li><p>Only version 4 keys are used, because every OpenPGP mail app reads them. A newer version 6 key is skipped, and that mail goes out plain.</p></li>
 <li><p>Subject, From, To and the date stay readable. All PGP/MIME mail works this way (RFC 3156), so servers can deliver and thread it.</p></li>
 <li><p>Your private address is still removed first. AliasZero cleans a reply and then encrypts it.</p></li>
-<li><p>Mail that is already encrypted is passed through and never wrapped twice.</p></li>
+<li><p>Mail that is already encrypted to another key is never wrapped twice. Mail encrypted to the relay key is opened first, as Level 4 explains.</p></li>
 <li><p>The lookup follows the WKD draft, revision 22. It tries the <code class="docutils literal notranslate"><span class="pre">openpgpkey.</span></code> host first, and the domain itself only when that host doesn’t exist. It uses https only and follows redirects only to https. It refuses private, loopback and link-local addresses, reads at most 256 KB, gives up after 5 seconds and keeps each answer for an hour. Of a published key it keeps only the user ID for the customer’s exact address, as the draft requires.</p></li>
 <li><p>The lookup tells the customer’s domain that someone looked up the address. That domain learns this anyway when the reply arrives.</p></li>
 <li><p>The library is gopenpgp v3.5.2 (MIT) on ProtonMail go-crypto v1.5.2 (BSD-3), the code Proton uses.</p></li>
 </ul>
-<p>AliasZero doesn’t publish a key for the support address itself, and doesn’t add or check ARC headers.</p>
+<p>AliasZero doesn’t add or check ARC headers.</p>
 </section>
+</section>
+<section id="level-4-the-relay-s-own-key">
+<span id="level-4-the-relays-own-key"></span><h2>Level 4: the relay’s own key<a class="headerlink" href="#level-4-the-relay-s-own-key" title="Link to this heading">#</a></h2>
+<p>With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP=on</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_RELAY_KEY=on</span></code>, the relay makes its own OpenPGP key and publishes it in a Web Key Directory for each support address and each reply address. Mail apps that look keys up find it and encrypt to it. Proton Mail looks up keys for outside domains this way, per its 2019 security update, so with the relay key on it encrypts your replies to reply addresses with no setting on your side. Each forward to you and each reply to a customer also carries an Autocrypt header with the key, for apps that read Autocrypt. Gmail, Outlook and Apple Mail don’t use OpenPGP keys, so for them nothing changes.</p>
+<p>What the relay does with mail encrypted to its key:</p>
+<ul class="simple">
+<li><p><strong>Your reply</strong> is opened, cleaned of your private address like any other reply, and sent to the customer. If the customer’s key is known, the reply is encrypted to it and signed by the relay for the support address. If no key is known, it goes out plain, or is bounced back to you with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_REPLY_FALLBACK=refuse</span></code>.</p></li>
+<li><p><strong>A customer’s mail</strong> to the support address is opened and forwarded to you, encrypted to the key of the mailbox it goes to when one is set (<code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_OWNER_KEY</span></code> or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_INBOX_KEYS</span></code>) and plain otherwise. The <code class="docutils literal notranslate"><span class="pre">X-AliasZero-PGP</span></code> header on the forward says which.</p></li>
+<li><p><strong>A customer’s key</strong> comes from their Web Key Directory (with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_WKD=on</span></code>) or from the Autocrypt header in their mail. An Autocrypt key is kept only when Cloudflare reports that the mail passed DMARC and the header names the customer’s own From address. A reply is encrypted to a kept Autocrypt key when the customer’s header asked for it (<code class="docutils literal notranslate"><span class="pre">prefer-encrypt=mutual</span></code>) or when your reply reached the relay encrypted.</p></li>
+</ul>
+<p><strong>This is not end-to-end encryption.</strong> The relay opens the mail, so whoever runs the server can read it while it passes, as with no encryption at all. What the relay key adds:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Who</p></th>
+<th class="head"><p>Can they read the mail?</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Mail providers and networks between the customer and the relay</p></td>
+<td><p>No, when the customer encrypted to the relay</p></td>
+</tr>
+<tr class="row-odd"><td><p>Your mail provider, for forwards</p></td>
+<td><p>No, when that inbox has a key in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_OWNER_KEY</span></code> or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_INBOX_KEYS</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>The customer’s mail provider, for replies</p></td>
+<td><p>No, when the customer’s key is known</p></td>
+</tr>
+<tr class="row-odd"><td><p>The server running AliasZero, while the mail passes</p></td>
+<td><p>Yes</p></td>
+</tr>
+<tr class="row-even"><td><p>Someone who copies the database later</p></td>
+<td><p>Not mail encrypted to a subkey whose secret part was already deleted, unless an older backup still holds that part</p></td>
+</tr>
+<tr class="row-odd"><td><p>Someone who controls the server while it runs</p></td>
+<td><p>Yes, everything that passes in that time</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>Keys change on a timer.</strong> Each encryption subkey is used for <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_ROTATE_DAYS</span></code> days, 10 by default. A new one is made when the newest has less than half its time left. After a subkey runs out, its secret part is kept for the same number of days, so mail sent just before the change still opens. Then it is deleted from the database and from the database’s write-ahead log. This is limited forward secrecy: a copy of the database taken today can’t open mail encrypted to subkeys that were already deleted. It is not the forward secrecy of a chat app such as Signal, where keys change with every message and only the two phones hold them. Backups of the database made before a deletion still hold the old secret part. If you keep backups, keep them for less time than this, or accept that older mail can be opened from them.</p>
+<p><strong>To turn it on:</strong></p>
+<ol class="arabic simple">
+<li><p>Add <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP=on</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_RELAY_KEY=on</span></code> to <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code>. Set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_OWNER_KEY</span></code> as well, and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_INBOX_KEYS</span></code> for each separate inbox, so mail a customer encrypts to the relay reaches every inbox encrypted. The installer’s <code class="docutils literal notranslate"><span class="pre">--relay-key</span></code> flag adds the first two lines.</p></li>
+<li><p>Send <code class="docutils literal notranslate"><span class="pre">/.well-known/openpgpkey/</span></code> on your mail domain to the server. <code class="docutils literal notranslate"><span class="pre">deploy/Caddyfile.snippet</span></code> has the block. Then run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">systemctl</span> <span class="pre">restart</span> <span class="pre">aliaszero</span></code>.</p></li>
+<li><p>Run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code>. It shows the relay key’s fingerprint and a GnuPG command that looks the support address up.</p></li>
+<li><p>For an app that can’t look keys up, <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">relay-key</span></code> prints the public key for the support address, and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">relay-key</span> <span class="pre">reply+TOKEN&#64;yourdomain</span></code> prints it for a reply address.</p></li>
+</ol>
+<p><strong>Limits:</strong></p>
+<ul class="simple">
+<li><p>A reply address can only be looked up with the <code class="docutils literal notranslate"><span class="pre">l=</span></code> part of the lookup address, which carries the address itself, because its hash can’t be turned back into it. The WKD draft puts <code class="docutils literal notranslate"><span class="pre">l=</span></code> in every lookup address, and AliasZero’s own lookup sends it. Whether each mail app sends it, GnuPG and Proton included, was not checked. Support addresses work without it.</p></li>
+<li><p>The relay key is OpenPGP only. The relay can’t open S/MIME mail. A reply you encrypt with S/MIME to the customer’s own certificate is refused by default, as above.</p></li>
+<li><p>The key is a version 4 key (Ed25519 with Curve25519 subkeys), which every OpenPGP mail app reads.</p></li>
+<li><p>When the encrypted part carries its own Subject and the outside one is hidden (empty, <code class="docutils literal notranslate"><span class="pre">...</span></code> or <code class="docutils literal notranslate"><span class="pre">Encrypted</span> <span class="pre">Message</span></code>), the forward uses the inside one.</p></li>
+</ul>
 </section>
 <section id="pages-read">
 <h2>Pages read<a class="headerlink" href="#pages-read" title="Link to this heading">#</a></h2>
@@ -792,6 +857,7 @@
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-to-know">What to know</a></li>
 </ul>
 </li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#level-4-the-relay-s-own-key">Level 4: the relay’s own key</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#pages-read">Pages read</a></li>
 </ul>
   </nav></div>

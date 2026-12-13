@@ -77,6 +77,11 @@ type Config struct {
 	// PGPOwnerKey is a file with the owner's public key. When set, forwards
 	// are encrypted to it.
 	PGPOwnerKey string
+	// PGPInboxKeys maps a mailbox that gets forwards to a file with that
+	// mailbox's public key, from ALIASZERO_PGP_INBOX_KEYS. A key belongs to
+	// one mailbox: forwards are only ever encrypted to the key of the
+	// mailbox they go to. PGPOwnerKey is the key of ForwardTo.
+	PGPInboxKeys map[string]string
 	// PGPWKD looks up customers' keys in their Web Key Directory and
 	// encrypts replies to them. A failed lookup only warns.
 	PGPWKD bool
@@ -249,8 +254,9 @@ func Load(getenv func(string) string) (Config, error) {
 	c.PGPOwnerKey = get("ALIASZERO_PGP_OWNER_KEY", "")
 	c.PGPWKD = onOff("ALIASZERO_PGP_WKD", "off")
 	c.PGPRelayKey = onOff("ALIASZERO_PGP_RELAY_KEY", "off")
-	if c.PGP && c.PGPOwnerKey == "" && !c.PGPWKD && !c.PGPRelayKey {
-		errs = append(errs, errors.New("ALIASZERO_PGP=on needs ALIASZERO_PGP_OWNER_KEY, ALIASZERO_PGP_WKD=on or ALIASZERO_PGP_RELAY_KEY=on"))
+	c.PGPInboxKeys, errs = loadInboxKeys(get("ALIASZERO_PGP_INBOX_KEYS", ""), c, errs)
+	if c.PGP && c.PGPOwnerKey == "" && len(c.PGPInboxKeys) == 0 && !c.PGPWKD && !c.PGPRelayKey {
+		errs = append(errs, errors.New("ALIASZERO_PGP=on needs ALIASZERO_PGP_OWNER_KEY, ALIASZERO_PGP_INBOX_KEYS, ALIASZERO_PGP_WKD=on or ALIASZERO_PGP_RELAY_KEY=on"))
 	}
 	if rd, err := strconv.Atoi(get("ALIASZERO_PGP_ROTATE_DAYS", "10")); err != nil || rd < 2 || rd > 365 {
 		errs = append(errs, errors.New("ALIASZERO_PGP_ROTATE_DAYS must be a whole number of days from 2 to 365"))
@@ -304,6 +310,48 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	c.Keep = time.Duration(days) * 24 * time.Hour
 	return c, errors.Join(errs...)
+}
+
+// loadInboxKeys reads ALIASZERO_PGP_INBOX_KEYS, entries separated by ";",
+// each a mailbox, "=", and the full path of its public key file:
+// you@mail.example=/etc/aliaszero/you.asc. The mailbox must be one that gets
+// forwards: the first mailbox of an ALIASZERO_ALIAS_INBOXES entry, or
+// ALIASZERO_FORWARD_TO (whose key may also be set with
+// ALIASZERO_PGP_OWNER_KEY, but not both).
+func loadInboxKeys(v string, c Config, errs []error) (map[string]string, []error) {
+	if strings.TrimSpace(v) == "" {
+		return nil, errs
+	}
+	gets := map[string]bool{}
+	if c.ForwardTo != "" {
+		gets[c.ForwardTo] = true
+	}
+	for _, in := range c.Inboxes {
+		gets[in.Owners[0]] = true
+	}
+	out := map[string]string{}
+	for _, entry := range strings.Split(v, ";") {
+		if entry = strings.TrimSpace(entry); entry == "" {
+			continue
+		}
+		left, right, ok := strings.Cut(entry, "=")
+		box, path := strings.ToLower(strings.TrimSpace(left)), strings.TrimSpace(right)
+		switch {
+		case !ok || box == "" || path == "":
+			errs = append(errs, fmt.Errorf("ALIASZERO_PGP_INBOX_KEYS entry %q must be a mailbox, =, and a key file, for example you@mail.example=/etc/aliaszero/you.asc", entry))
+		case !filepath.IsAbs(path):
+			errs = append(errs, fmt.Errorf("ALIASZERO_PGP_INBOX_KEYS entry for %s: %s must be a full path", box, path))
+		case !gets[box]:
+			errs = append(errs, fmt.Errorf("ALIASZERO_PGP_INBOX_KEYS entry for %s: no address forwards to that mailbox (use ALIASZERO_FORWARD_TO or the first mailbox of an ALIASZERO_ALIAS_INBOXES entry)", box))
+		case out[box] != "":
+			errs = append(errs, fmt.Errorf("ALIASZERO_PGP_INBOX_KEYS lists %s more than once", box))
+		case box == c.ForwardTo && c.PGPOwnerKey != "":
+			errs = append(errs, fmt.Errorf("ALIASZERO_PGP_INBOX_KEYS lists %s, whose key is already ALIASZERO_PGP_OWNER_KEY. Set it in one place", box))
+		default:
+			out[box] = path
+		}
+	}
+	return out, errs
 }
 
 // loadInboxes reads ALIASZERO_ALIAS_INBOXES, a list of entries separated by

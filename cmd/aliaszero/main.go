@@ -28,6 +28,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -203,6 +204,20 @@ func main() {
 	}
 }
 
+// ownerKeyFiles lists each mailbox that gets forwards and has a key, with
+// its key file: ALIASZERO_FORWARD_TO's from ALIASZERO_PGP_OWNER_KEY, the rest
+// from ALIASZERO_PGP_INBOX_KEYS.
+func ownerKeyFiles(cfg config.Config) map[string]string {
+	files := map[string]string{}
+	if cfg.PGPOwnerKey != "" && cfg.ForwardTo != "" {
+		files[cfg.ForwardTo] = cfg.PGPOwnerKey
+	}
+	for box, file := range cfg.PGPInboxKeys {
+		files[box] = file
+	}
+	return files
+}
+
 // pgpPolicy builds the encryption the settings ask for, or nil when it is
 // off. An owner key that can't be used stops the start, so a setup mistake
 // shows up at once rather than as plain forwards. The relay key is returned
@@ -212,12 +227,15 @@ func pgpPolicy(ctx context.Context, cfg config.Config, st *store.Store) (relay.E
 		return nil, nil, nil
 	}
 	p := &pgp.Policy{Keys: st, RefusePlain: cfg.PGPReplyFallback == "refuse"}
-	if cfg.PGPOwnerKey != "" {
-		k, err := pgp.LoadKeyFile(cfg.PGPOwnerKey, time.Now())
+	// Each key belongs to one mailbox, so a forward is only encrypted to the
+	// key of the mailbox it goes to.
+	p.OwnerKeys = map[string]*pgp.Key{}
+	for box, file := range ownerKeyFiles(cfg) {
+		k, err := pgp.LoadKeyFile(file, time.Now())
 		if err != nil {
-			return nil, nil, fmt.Errorf("ALIASZERO_PGP_OWNER_KEY %s: %w", cfg.PGPOwnerKey, err)
+			return nil, nil, fmt.Errorf("owner key for %s, %s: %w", box, file, err)
 		}
-		p.OwnerKey = k
+		p.OwnerKeys[box] = k
 	}
 	if cfg.PGPWKD {
 		p.WKD = pgp.NewWKD()
@@ -254,8 +272,14 @@ func pgpSummary(cfg config.Config) string {
 		return "PGP: off"
 	}
 	s := "PGP: on"
-	if cfg.PGPOwnerKey != "" {
-		s += ", forwards encrypted to the key in " + cfg.PGPOwnerKey
+	files := ownerKeyFiles(cfg)
+	boxes := make([]string, 0, len(files))
+	for box := range files {
+		boxes = append(boxes, box)
+	}
+	slices.Sort(boxes)
+	for _, box := range boxes {
+		s += ", forwards to " + box + " encrypted to the key in " + files[box]
 	}
 	if cfg.PGPWKD {
 		s += ", replies encrypted when the customer publishes a key (WKD), plain otherwise"

@@ -4,7 +4,7 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 
 | Command | What it does |
 | --- | --- |
-| `aliaszero init --domain D --alias A --owners O` | Prints a starting settings file with a fresh secret. |
+| `aliaszero init --domain D --alias A [--alias A2 ...] --owners O [--inbox A2=M ...]` | Prints a starting settings file with a fresh secret. |
 | `aliaszero doctor` | Checks settings, file permissions, the database key, the database and your DNS records. |
 | `aliaszero check` | Shows what the settings will do. |
 | `aliaszero threads` | Lists conversations, with customer addresses masked. |
@@ -88,10 +88,14 @@ The ID is the first 10 characters of the conversation's id, and the customer add
 ```bash
 aliaszero init --domain example.com \
   --alias "Example Support <support@example.com>" \
-  --owners "you@example.net"
+  --alias "Founder <founder@example.com>" \
+  --owners "you@example.net" \
+  --inbox "founder@example.com=you@example.org"
 ```
 
-Prints a settings file to standard output with a fresh secret, your domain, support address and owners, the Resend SMTP defaults on port 465, and the database path. The installer uses it on the first run. Save the output to `/etc/aliaszero/env` and fill in the SMTP password.
+Give `--alias` once for each support address, as many as you need, and `--inbox` once for each address that gets a mailbox of its own. init checks the result the way the service reads it, so a typo, an unknown address in `--inbox` or a mailbox listed twice stops it.
+
+Prints a settings file to standard output with a fresh secret, your domain, support addresses, owners and inboxes, the Resend SMTP defaults on port 465, and the database path. The installer uses it on the first run. Save the output to `/etc/aliaszero/env` and fill in the SMTP password.
 
 ## wkd
 

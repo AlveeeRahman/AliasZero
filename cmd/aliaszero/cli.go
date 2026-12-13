@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -228,22 +229,45 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		}
 		st.Close()
 	}
-	if cfg.PGP && cfg.PGPRelayKey && cfg.PGPOwnerKey == "" {
-		say("WARN", "the relay key is on but ALIASZERO_PGP_OWNER_KEY is not set, so mail customers encrypt to the relay reaches you decrypted, as plain text")
+	files := ownerKeyFiles(cfg)
+	if cfg.PGP && (cfg.PGPRelayKey || len(files) > 0) {
+		// A mailbox without a key gets plain forwards, and with the relay key
+		// on, mail customers encrypted reaches it decrypted.
+		boxes := []string{}
+		if cfg.ForwardTo != "" && forwardsReach(cfg, cfg.ForwardTo) {
+			boxes = append(boxes, cfg.ForwardTo)
+		}
+		for _, in := range cfg.Inboxes {
+			if !slices.Contains(boxes, in.Owners[0]) {
+				boxes = append(boxes, in.Owners[0])
+			}
+		}
+		for _, box := range boxes {
+			if files[box] == "" {
+				say("WARN", "no owner key for %s (ALIASZERO_PGP_OWNER_KEY or ALIASZERO_PGP_INBOX_KEYS), so forwards to it go out as plain text, and mail customers encrypt to the relay reaches you decrypted there", box)
+			}
+		}
 	}
 	if cfg.EncryptedReplies == "pass" {
 		say("WARN", "ALIASZERO_ENCRYPTED_REPLIES=pass: encrypted replies the relay can't open go out unchanged, and the relay can't check them for your private address")
 	}
 
-	if cfg.PGP && cfg.PGPOwnerKey != "" {
-		k, err := pgp.LoadKeyFile(cfg.PGPOwnerKey, time.Now())
-		switch {
-		case err != nil:
-			say("FAIL", "owner PGP key %s: %v", cfg.PGPOwnerKey, err)
-		case !k.Expires(time.Now()).IsZero() && time.Until(k.Expires(time.Now())) < 30*24*time.Hour:
-			say("WARN", "owner PGP key %s runs out on %s. After that forwards go out plain until you renew it", k.Fingerprint(), k.Expires(time.Now()).Format("2006-01-02"))
-		default:
-			say("ok", "owner PGP key %s can encrypt", k.Fingerprint())
+	if cfg.PGP {
+		boxes := make([]string, 0, len(files))
+		for box := range files {
+			boxes = append(boxes, box)
+		}
+		slices.Sort(boxes)
+		for _, box := range boxes {
+			k, err := pgp.LoadKeyFile(files[box], time.Now())
+			switch {
+			case err != nil:
+				say("FAIL", "owner PGP key for %s, %s: %v", box, files[box], err)
+			case !k.Expires(time.Now()).IsZero() && time.Until(k.Expires(time.Now())) < 30*24*time.Hour:
+				say("WARN", "owner PGP key %s for %s runs out on %s. After that forwards to it go out plain until you renew it", k.Fingerprint(), box, k.Expires(time.Now()).Format("2006-01-02"))
+			default:
+				say("ok", "owner PGP key %s can encrypt forwards to %s", k.Fingerprint(), box)
+			}
 		}
 	}
 	if cfg.PGP && cfg.PGPWKD {
@@ -383,6 +407,20 @@ func anySuffix(hosts []string, suffix string) bool {
 	return false
 }
 
+// forwardsReach reports whether any support address forwards to box: an
+// address without an inbox of its own forwards to ALIASZERO_FORWARD_TO.
+func forwardsReach(cfg config.Config, box string) bool {
+	if box != cfg.ForwardTo {
+		for _, in := range cfg.Inboxes {
+			if in.Owners[0] == box {
+				return true
+			}
+		}
+		return false
+	}
+	return len(cfg.Inboxes) < len(cfg.Aliases)
+}
+
 func plural(ok bool, yes, no string) string {
 	if ok {
 		return yes
@@ -390,23 +428,60 @@ func plural(ok bool, yes, no string) string {
 	return no
 }
 
+// many collects a flag given more than once, such as --alias and --inbox.
+type many []string
+
+func (m *many) String() string     { return strings.Join(*m, "; ") }
+func (m *many) Set(v string) error { *m = append(*m, v); return nil }
+
 // initEnv prints a starting settings file with a fresh shared secret, filled
-// in from the answers given as flags. It never writes a file itself.
+// in from the answers given as flags. It never writes a file itself. --alias
+// and --inbox can be given as often as needed, one support address each.
 func initEnv(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	domain := fs.String("domain", "", "your domain, for example example.com")
-	alias := fs.String("alias", "", `the support address as customers see it, for example "Example Support <support@example.com>"`)
+	var aliases, inboxes many
+	fs.Var(&aliases, "alias", `a support address as customers see it, for example "Example Support <support@example.com>". Give it once for each address`)
 	owners := fs.String("owners", "", "the mailboxes you reply from, separated by commas")
+	fs.Var(&inboxes, "inbox", `give one address its own mailbox, for example founder@example.com=you@mail.example. Give it once for each address`)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *domain == "" || *alias == "" || *owners == "" {
-		return errors.New(`usage: aliaszero init --domain yourdomain --alias "Support <support@yourdomain>" --owners you@gmail.com,you@proton.me > env`)
+	if *domain == "" || len(aliases) == 0 || *owners == "" {
+		return errors.New(`usage: aliaszero init --domain yourdomain --alias "Support <support@yourdomain>" [--alias "Founder <founder@yourdomain>" ...] --owners you@gmail.com,you@proton.me [--inbox founder@yourdomain=you@work.example ...] > env`)
 	}
-	for _, v := range []string{*domain, *alias, *owners} {
-		if strings.ContainsAny(v, "\r\n") {
-			return errors.New("values cannot contain line breaks")
+	for _, v := range append(append([]string{*domain, *owners}, aliases...), inboxes...) {
+		if strings.ContainsAny(v, "\r\n;") {
+			return errors.New("values cannot contain line breaks or ';'")
 		}
+	}
+	aliasLine := strings.Join(aliases, "; ")
+	inboxLine := ""
+	if len(inboxes) > 0 {
+		inboxLine = "ALIASZERO_ALIAS_INBOXES=" + strings.Join(inboxes, ";") + "\n"
+	}
+	// Check the result the way the service will read it, so a typo shows
+	// now and not on the first start.
+	if _, err := config.Load(func(k string) string {
+		switch k {
+		case "ALIASZERO_SECRET":
+			return strings.Repeat("0", 64)
+		case "ALIASZERO_DOMAIN":
+			return *domain
+		case "ALIASZERO_ALIASES":
+			return aliasLine
+		case "ALIASZERO_OWNERS":
+			return *owners
+		case "ALIASZERO_ALIAS_INBOXES":
+			return strings.Join(inboxes, ";")
+		case "ALIASZERO_SMTP_HOST":
+			return "smtp.example.com"
+		case "ALIASZERO_SMTP_PASSWORD":
+			return "x"
+		}
+		return ""
+	}); err != nil {
+		return err
 	}
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -417,9 +492,10 @@ func initEnv(args []string, out io.Writer) error {
 #   npx wrangler secret put ALIASZERO_SECRET
 ALIASZERO_SECRET=%s
 ALIASZERO_DOMAIN=%s
+# Every support address, separated by ';'. Add as many as you need.
 ALIASZERO_ALIASES=%s
 ALIASZERO_OWNERS=%s
-# Outgoing SMTP. For Resend: smtp.resend.com, 465, resend, and an API key.
+%s# Outgoing SMTP. For Resend: smtp.resend.com, 465, resend, and an API key.
 ALIASZERO_SMTP_HOST=smtp.resend.com
 ALIASZERO_SMTP_PORT=465
 ALIASZERO_SMTP_USERNAME=resend
@@ -427,7 +503,7 @@ ALIASZERO_SMTP_PASSWORD=
 ALIASZERO_DB_PATH=/var/lib/aliaszero/aliaszero.db
 # Everything else has a safe default. deploy/env.example lists them all.
 # Then run: aliaszero doctor
-`, hex.EncodeToString(b), *domain, *alias, *owners)
+`, hex.EncodeToString(b), *domain, aliasLine, *owners, inboxLine)
 	return nil
 }
 
@@ -478,8 +554,12 @@ func relayKeyCheck(cfg config.Config, st *store.Store, say func(level, msg strin
 		say("WARN", "relay key %s has no working encryption subkey, start the service to make one", rk.Fingerprint())
 		return
 	}
-	say("ok", "relay key %s, %d working subkey(s), newest runs to %s. Check the Web Key Directory with: gpg --auto-key-locate clear,wkd --locate-external-keys %s",
-		rk.Fingerprint(), live, newest.Format("2006-01-02"), cfg.Aliases[0].Address)
+	addrs := make([]string, len(cfg.Aliases))
+	for i, a := range cfg.Aliases {
+		addrs[i] = a.Address
+	}
+	say("ok", "relay key %s, %d working subkey(s), newest runs to %s, published for %s. Check the Web Key Directory with: gpg --auto-key-locate clear,wkd --locate-external-keys ADDRESS",
+		rk.Fingerprint(), live, newest.Format("2006-01-02"), strings.Join(addrs, ", "))
 }
 
 // relayKey prints the relay's public key for one of its addresses, in

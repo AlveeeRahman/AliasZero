@@ -574,11 +574,14 @@ dig<span class="w"> </span>+short<span class="w"> </span>TXT<span class="w"> </s
 </section>
 <section id="install-the-server">
 <span id="2-install-the-server"></span><h2>2. Install the server<a class="headerlink" href="#install-the-server" title="Link to this heading">#</a></h2>
-<p>You need a Linux server with systemd, Go 1.26 or newer, git, and Node 22.12 or newer for the Worker in step 4. On the server, from a clean checkout:</p>
+<p>You need a Linux server with systemd, Go 1.27 or newer, git, and Node 22.12 or newer for the Worker in step 4. On the server, from a clean checkout:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/AlveeeRahman/AliasZero.git<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>AliasZero
 sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<span class="w"> </span>example.com<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--alias<span class="w"> </span><span class="s2">"Example Support &lt;support@example.com&gt;"</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--owners<span class="w"> </span><span class="s2">"you@example.net, you@example.org"</span>
+<span class="w">  </span>--alias<span class="w"> </span><span class="s2">"Founder &lt;founder@example.com&gt;"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--alias<span class="w"> </span><span class="s2">"Sales &lt;sales@example.com&gt;"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--owners<span class="w"> </span><span class="s2">"you@example.net"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--inbox<span class="w"> </span><span class="s2">"founder@example.com=you@example.org"</span>
 </pre></div>
 </div>
 <p>The installer asks for the SMTP password without showing it. To run it without a terminal, export <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PASSWORD</span></code> first and keep it through <code class="docutils literal notranslate"><span class="pre">sudo</span></code>:</p>
@@ -595,30 +598,33 @@ sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--domain</span> <span class="pre">D</span></code></p></td>
-<td><p>The domain of the support address. Needed on the first run.</p></td>
+<td><p>The domain of the support addresses. Needed on the first run.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--alias</span> <span class="pre">&quot;N</span> <span class="pre">&lt;a&#64;D&gt;&quot;</span></code></p></td>
-<td><p>The support address as customers see it. Needed on the first run.</p></td>
+<td><p>A support address as customers see it. Give it once for each address, as many as you need. At least one is needed on the first run.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--owners</span> <span class="pre">&quot;a,</span> <span class="pre">b&quot;</span></code></p></td>
 <td><p>The mailboxes you reply from. Needed on the first run.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--forward-to</span> <span class="pre">ADDR</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--inbox</span> <span class="pre">&quot;a&#64;D=m&quot;</span></code></p></td>
+<td><p>Gives one support address a mailbox of its own (<code class="docutils literal notranslate"><span class="pre">a&#64;D=m1,m2</span></code> for several). Give it once per address. Addresses without one use <code class="docutils literal notranslate"><span class="pre">--owners</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--forward-to</span> <span class="pre">ADDR</span></code></p></td>
 <td><p>Where customer mail goes. The first owner by default.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-host</span> <span class="pre">H</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-host</span> <span class="pre">H</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">smtp.resend.com</span></code> by default.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-port</span> <span class="pre">P</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-port</span> <span class="pre">P</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">465</span></code> or <code class="docutils literal notranslate"><span class="pre">587</span></code>. <code class="docutils literal notranslate"><span class="pre">465</span></code> by default.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-user</span> <span class="pre">U</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-user</span> <span class="pre">U</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">resend</span></code> by default.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--pgp-key</span> <span class="pre">FILE</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--pgp-key</span> <span class="pre">FILE</span></code></p></td>
 <td><p>Your PGP public key. Forwards are encrypted to it.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--wkd</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--wkd</span></code></p></td>
 <td><p>Encrypt replies to customers who publish a PGP key.</p></td>
 </tr>
 </tbody>
@@ -640,17 +646,18 @@ sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<
 </ol>
 <p>The installer never changes Cloudflare, your DNS or your web server.</p>
 </section>
-<section id="back-up-the-database-key">
-<h3>Back up the database key<a class="headerlink" href="#back-up-the-database-key" title="Link to this heading">#</a></h3>
-<p>The database key is made on the first start, next to the database, as <code class="docutils literal notranslate"><span class="pre">/var/lib/aliaszero/aliaszero.key</span></code>. Without it the stored conversations can’t be read. Copy it somewhere safe now:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>cp<span class="w"> </span>/var/lib/aliaszero/aliaszero.key<span class="w"> </span>/path/to/your/backup/
+<section id="keep-a-recovery-key">
+<h3>Keep a recovery key<a class="headerlink" href="#keep-a-recovery-key" title="Link to this heading">#</a></h3>
+<p>The installer keeps the database key away from the database, in the encrypted system credential <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/data-key.cred</span></code> (or <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/data.key</span></code> without <code class="docutils literal notranslate"><span class="pre">systemd-creds</span></code>). Without it the stored conversations can’t be read. On your own computer, make a recovery key and give the installer its public half:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aliaszero<span class="w"> </span>key<span class="w"> </span>recovery-new<span class="w"> </span>--out<span class="w"> </span>recovery.key
+sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--recovery-key<span class="w"> </span>recovery.key.pub
 </pre></div>
 </div>
-<p>You can set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY</span></code> yourself instead. See <a class="reference internal" href="configuration.html"><span class="std std-doc">Configuration</span></a>.</p>
+<p>The service then keeps a sealed copy of the key and makes signed, sealed backups. Keep <code class="docutils literal notranslate"><span class="pre">recovery.key</span></code> off the server. <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md">Keys, backups and recovery</a> has every step.</p>
 </section>
 <section id="check-the-server">
 <h3>Check the server<a class="headerlink" href="#check-the-server" title="Link to this heading">#</a></h3>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
 curl<span class="w"> </span>-s<span class="w"> </span>http://127.0.0.1:8090/healthz
 </pre></div>
 </div>
@@ -768,9 +775,9 @@ sudo<span class="w"> </span>sed<span class="w"> </span>-n<span class="w"> </span
 </ol>
 <p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">journalctl</span> <span class="pre">-u</span> <span class="pre">aliaszero</span></code> shows at least one line per message, with the outcome and a masked token. Customer and owner addresses are masked. The support address is shown as it is.</p>
 </section>
-<section id="switch-the-support-address">
-<span id="6-switch-the-support-address"></span><h2>6. Switch the support address<a class="headerlink" href="#switch-the-support-address" title="Link to this heading">#</a></h2>
-<p>Change the Email Routing rule for <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> from “Send to an email” to “Send to a Worker” with <code class="docutils literal notranslate"><span class="pre">aliaszero-inbound</span></code>. Remove the rule for the test address, take the test address out of <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code>, and restart the service.</p>
+<section id="switch-the-support-addresses">
+<span id="6-switch-the-support-addresses"></span><h2>6. Switch the support addresses<a class="headerlink" href="#switch-the-support-addresses" title="Link to this heading">#</a></h2>
+<p>For each support address, change its Email Routing rule from “Send to an email” to “Send to a Worker” with <code class="docutils literal notranslate"><span class="pre">aliaszero-inbound</span></code>. Remove the rule for the test address, take the test address out of <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code>, and restart the service.</p>
 <p>From now on, reply to customer mail that came “via” your support name. Older mail that reached you straight from a customer still replies from your personal address. Answer those with a <a class="reference internal" href="concepts.html#start-addresses"><span class="std std-ref">start address</span></a>, or ask the customer to write to support again.</p>
 </section>
 <section id="tighten-dmarc-and-transport">
@@ -783,7 +790,7 @@ sudo<span class="w"> </span>sed<span class="w"> </span>-n<span class="w"> </span
 <p>Only the mailboxes in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> can reply as support. Every other sender gets a bounce. To reply from more of your own mailboxes, add them to the list, separated by commas, and restart:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>nano<span class="w"> </span>/etc/aliaszero/env
 <span class="c1"># ALIASZERO_OWNERS=you@example.net, you@example.org, me@example.net</span>
-sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
 sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aliaszero
 </pre></div>
 </div>
@@ -793,23 +800,26 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <li><p>Add only your own mailboxes. Never add a customer’s address, and never one on your support domain, which would make a loop.</p></li>
 </ul>
 </section>
-<section id="a-separate-inbox-for-one-address">
-<h2>A separate inbox for one address<a class="headerlink" href="#a-separate-inbox-for-one-address" title="Link to this heading">#</a></h2>
-<p>Every support address shares one inbox by default. To give one address a mailbox of its own, for example <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> in your Outlook while <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> stays in Proton, list it in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIAS_INBOXES</span></code>:</p>
+<section id="many-support-addresses-each-with-its-own-inbox">
+<h2>Many support addresses, each with its own inbox<a class="headerlink" href="#many-support-addresses-each-with-its-own-inbox" title="Link to this heading">#</a></h2>
+<p>There is no limit on support addresses. Every address in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code> shares one inbox by default. To give an address a mailbox of its own, for example <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> in your Outlook and <code class="docutils literal notranslate"><span class="pre">sales&#64;</span></code> with your sales team while <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> stays in Proton, list it in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIAS_INBOXES</span></code>:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>nano<span class="w"> </span>/etc/aliaszero/env
-<span class="c1"># ALIASZERO_ALIASES=Example Support &lt;support@example.com&gt;; Founder &lt;founder@example.com&gt;</span>
+<span class="c1"># ALIASZERO_ALIASES=Example Support &lt;support@example.com&gt;; Founder &lt;founder@example.com&gt;; Sales &lt;sales@example.com&gt;</span>
 <span class="c1"># ALIASZERO_OWNERS=you@example.net</span>
-<span class="c1"># ALIASZERO_ALIAS_INBOXES=founder@example.com=you@example.org</span>
-sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+<span class="c1"># ALIASZERO_ALIAS_INBOXES=founder@example.com=you@example.org; sales@example.com=sales1@example.org,sales2@example.org</span>
+sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
 sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aliaszero
 </pre></div>
 </div>
 <ul class="simple">
-<li><p>Mail to <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> goes to <code class="docutils literal notranslate"><span class="pre">you&#64;example.org</span></code>. Mail to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> still goes to <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code>, or the first owner.</p></li>
-<li><p>Only <code class="docutils literal notranslate"><span class="pre">you&#64;example.org</span></code> can answer <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> conversations or start one as <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code>, and only <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> can answer <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>. A reply from the wrong inbox bounces.</p></li>
-<li><p>A mailbox can be in one place only, so neither inbox can ever write as the other address. Two addresses with the same list share it.</p></li>
-<li><p>Point the new address’s Email Routing rule at the Worker, as for <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>.</p></li>
+<li><p>Mail to <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> goes to <code class="docutils literal notranslate"><span class="pre">you&#64;example.org</span></code>, mail to <code class="docutils literal notranslate"><span class="pre">sales&#64;</span></code> to <code class="docutils literal notranslate"><span class="pre">sales1&#64;example.org</span></code>. Mail to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>, and to any address not listed, still goes to <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code>, or the first owner.</p></li>
+<li><p>Only the mailboxes listed for an address can answer its conversations or start one as it, and only <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> can answer <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>. A reply from the wrong inbox bounces.</p></li>
+<li><p>A mailbox can be in one place only, so no inbox can ever write as another inbox’s address. Two addresses with the same list share it.</p></li>
+<li><p>A <a class="reference internal" href="concepts.html#start-addresses"><span class="std std-ref">start address</span></a> mail goes out as the first address your mailbox answers for. To choose another, add <code class="docutils literal notranslate"><span class="pre">=</span></code> and its local part before the <code class="docutils literal notranslate"><span class="pre">&#64;</span></code>, for example <code class="docutils literal notranslate"><span class="pre">reply+new.jane=customer.example=sales&#64;example.com</span></code>.</p></li>
+<li><p>With PGP on, give each inbox its own key in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_INBOX_KEYS</span></code>. See <a class="reference internal" href="encryption.html"><span class="std std-doc">Encryption</span></a>.</p></li>
+<li><p>Point each new address’s Email Routing rule at the Worker, as for <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>.</p></li>
 </ul>
+<p>The installer can set this up on the first run: give <code class="docutils literal notranslate"><span class="pre">--alias</span></code> once per address and <code class="docutils literal notranslate"><span class="pre">--inbox</span> <span class="pre">&quot;founder&#64;example.com=you&#64;example.org&quot;</span></code> once per address with its own mailbox.</p>
 </section>
 <section id="update">
 <h2>Update<a class="headerlink" href="#update" title="Link to this heading">#</a></h2>
@@ -887,7 +897,7 @@ sudo<span class="w"> </span>userdel<span class="w"> </span>aliaszero
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install-the-server">2. Install the server</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#installer-options">Installer options</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-installer-does">What the installer does</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#back-up-the-database-key">Back up the database key</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#keep-a-recovery-key">Keep a recovery key</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#check-the-server">Check the server</a></li>
 </ul>
 </li>
@@ -897,10 +907,10 @@ sudo<span class="w"> </span>userdel<span class="w"> </span>aliaszero
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#deploy-the-email-worker">4. Deploy the Email Worker</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#test-with-an-address-that-isn-t-live">5. Test with an address that isn’t live</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#switch-the-support-address">6. Switch the support address</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#switch-the-support-addresses">6. Switch the support addresses</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tighten-dmarc-and-transport">7. Tighten DMARC and transport</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reply-from-more-mail-apps">Reply from more mail apps</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#a-separate-inbox-for-one-address">A separate inbox for one address</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#many-support-addresses-each-with-its-own-inbox">Many support addresses, each with its own inbox</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#update">Update</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#roll-back">Roll back</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#uninstall">Uninstall</a></li>

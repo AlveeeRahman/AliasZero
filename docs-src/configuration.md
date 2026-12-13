@@ -18,8 +18,8 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | Setting | What it holds | Rules |
 | --- | --- | --- |
 | `ALIASZERO_SECRET` | The secret shared with the Email Worker. | At least 32 characters. Make one with `openssl rand -hex 32`. |
-| `ALIASZERO_DOMAIN` | The domain of the support address and of every reply address. | Stored in lower case. |
-| `ALIASZERO_ALIASES` | The support addresses, each with the name customers see, separated by `;`. For example `Example Support <support@example.com>`. | At least one. Each must be on `ALIASZERO_DOMAIN` and must not start with the reply prefix. |
+| `ALIASZERO_DOMAIN` | The domain of the support addresses and of every reply address. | Stored in lower case. |
+| `ALIASZERO_ALIASES` | Every support address, each with the name customers see, separated by `;`. For example `Example Support <support@example.com>; Founder <founder@example.com>; Sales <sales@example.com>`. | At least one, and no upper limit. Each must be on `ALIASZERO_DOMAIN` and must not start with the reply prefix. |
 | `ALIASZERO_OWNERS` | The mailboxes you reply from, separated by `,`. | At least one. None may be on `ALIASZERO_DOMAIN`, because that would loop. Never list a customer's address. |
 | `ALIASZERO_SMTP_HOST` | Your SMTP provider's host, for example `smtp.resend.com`. | Must be set. |
 | `ALIASZERO_SMTP_PASSWORD` | The SMTP password. For Resend, an API key with sending access. | Kept secret. The installer never prints it. |
@@ -31,7 +31,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_SMTP_PORT` | `587` | The SMTP port. Use `465` or `587`. The installer and `env.example` write `465`. TLS 1.2 or later is always required. |
 | `ALIASZERO_SMTP_USERNAME` | empty | The SMTP user name. For Resend it is `resend`. |
 | `ALIASZERO_FORWARD_TO` | the first owner | Where customer mail goes. One plain address, not on your own domain. |
-| `ALIASZERO_ALIAS_INBOXES` | empty | Gives single support addresses an inbox of their own: `founder@example.com=you@mail.example`, entries separated by `;`, more mailboxes for one address separated by `,`. The first mailbox gets that address's mail, and only the listed mailboxes answer as it. Addresses not listed use `ALIASZERO_FORWARD_TO` and `ALIASZERO_OWNERS`. A mailbox may be in one place only. When every address is listed, `ALIASZERO_OWNERS` may be empty. |
+| `ALIASZERO_ALIAS_INBOXES` | empty | Gives any support address an inbox of its own: `founder@example.com=you@mail.example`, entries separated by `;`, more mailboxes for one address separated by `,`. The first mailbox gets that address's mail, and only the listed mailboxes answer as it. Addresses not listed use `ALIASZERO_FORWARD_TO` and `ALIASZERO_OWNERS`. A mailbox may be in one place only. When every address is listed, `ALIASZERO_OWNERS` may be empty. |
 | `ALIASZERO_LISTEN` | `127.0.0.1:8090` | Where the server listens. Keep it on localhost behind your web server. |
 | `ALIASZERO_DB_PATH` | `aliaszero.db` | The SQLite file. The installer sets `/var/lib/aliaszero/aliaszero.db`, so the command line finds the same file. |
 | `ALIASZERO_DATA_KEY` | empty | The database key, a 1.x key as 64 hex characters or a version 2 key ring. Any process that can read the service's environment can read it, so prefer the encrypted credential. |
@@ -76,8 +76,9 @@ All three are off by default. [Encryption](encryption.md) covers them in full.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ALIASZERO_PGP` | `off` | The main switch. `on` needs at least one of `ALIASZERO_PGP_OWNER_KEY`, `ALIASZERO_PGP_WKD=on` and `ALIASZERO_PGP_RELAY_KEY=on`. |
-| `ALIASZERO_PGP_OWNER_KEY` | empty | The full path to your public key, for example `/etc/aliaszero/owner.asc`. Forwards to you are encrypted to it. Version 4 keys only. |
+| `ALIASZERO_PGP` | `off` | The main switch. `on` needs at least one of `ALIASZERO_PGP_OWNER_KEY`, `ALIASZERO_PGP_INBOX_KEYS`, `ALIASZERO_PGP_WKD=on` and `ALIASZERO_PGP_RELAY_KEY=on`. |
+| `ALIASZERO_PGP_OWNER_KEY` | empty | The full path to the public key of the mailbox in `ALIASZERO_FORWARD_TO` (the first owner by default), for example `/etc/aliaszero/owner.asc`. Forwards to that mailbox are encrypted to it. Version 4 keys only. |
+| `ALIASZERO_PGP_INBOX_KEYS` | empty | Keys for the mailboxes in `ALIASZERO_ALIAS_INBOXES`: `you@example.org=/etc/aliaszero/you.asc`, entries separated by `;`. Each mailbox must be the first one of an inbox entry. A forward is only ever encrypted to the key of the mailbox it goes to, and a mailbox with no key gets plain forwards. |
 | `ALIASZERO_PGP_WKD` | `off` | Encrypts replies to customers who publish a key through WKD. When no key is found, the reply goes out plain. |
 | `ALIASZERO_PGP_RELAY_KEY` | `off` | Gives the relay its own key, published in a Web Key Directory for each support and reply address. Mail encrypted to it is opened, cleaned and passed on. The relay can read that mail, so this is not end-to-end encryption. See [Encryption](encryption.md). |
 | `ALIASZERO_PGP_ROTATE_DAYS` | `10` | Days each subkey of the relay key is used, from 2 to 365. Its secret part is deleted the same number of days after it runs out. |

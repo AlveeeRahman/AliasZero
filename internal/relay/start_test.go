@@ -14,16 +14,40 @@ func TestStartAddressRoundTrip(t *testing.T) {
 		t.Fatalf("StartAddress %q", got)
 	}
 	local := strings.TrimSuffix(strings.TrimPrefix(got, "reply+"+StartMarker), "@example.com")
-	if addr, ok := parseStart(local); !ok || addr != "d.sample@acme-nord.de.example" {
+	if addr, as, ok := parseStart(local, nil); !ok || addr != "d.sample@acme-nord.de.example" || as != "" {
 		t.Fatalf("parseStart %q %v", addr, ok)
 	}
-	for _, bad := range []string{"", "=", "jane=", "=example.com", "jane=localhost", "ja ne=example.com"} {
-		if _, ok := parseStart(bad); ok {
+	for _, bad := range []string{"", "=", "jane=", "=example.com", "jane=localhost", "ja ne=example.com", "jane=customer.example=nobody", "=founder", "jane=founder"} {
+		if _, _, ok := parseStart(bad, map[string]bool{"founder": true}); ok {
 			t.Errorf("parseStart(%q) accepted", bad)
 		}
 	}
 	if StartAddress("reply+", "example.com", "not an address") != "" {
 		t.Fatal("StartAddress accepted a non-address")
+	}
+}
+
+func TestStartAddressCanNameTheSupportAddress(t *testing.T) {
+	locals := map[string]bool{"support": true, "founder": true, "help.desk": true}
+	got := StartAddressAs("reply+", "example.com", "Jane <jane@customer.example>", "Founder")
+	if got != "reply+new.jane=customer.example=founder@example.com" {
+		t.Fatalf("StartAddressAs %q", got)
+	}
+	if StartAddressAs("reply+", "example.com", "jane@customer.example", "") != StartAddress("reply+", "example.com", "jane@customer.example") {
+		t.Fatal("an empty as should give StartAddress")
+	}
+	for spec, want := range map[string][2]string{
+		"jane=customer.example=founder":   {"jane@customer.example", "founder"},
+		"jane=customer.example=FOUNDER":   {"jane@customer.example", "founder"},
+		"jane=customer.example=help.desk": {"jane@customer.example", "help.desk"},
+		"jane=customer.example":           {"jane@customer.example", ""},
+		// A customer at a domain that looks like no support address.
+		"jane=help.example": {"jane@help.example", ""},
+	} {
+		c, as, ok := parseStart(spec, locals)
+		if !ok || c != want[0] || as != want[1] {
+			t.Errorf("parseStart(%q) = %q %q %v, want %q %q", spec, c, as, ok, want[0], want[1])
+		}
 	}
 }
 

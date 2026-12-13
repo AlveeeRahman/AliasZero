@@ -375,3 +375,43 @@ func TestRelayKeyCommandAndDoctor(t *testing.T) {
 		t.Fatalf("doctor:\n%s", out.String())
 	}
 }
+
+// init takes as many support addresses as the owner needs, and gives some of
+// them a mailbox of their own.
+func TestInitTakesManyAddressesAndTheirInboxes(t *testing.T) {
+	var out bytes.Buffer
+	err := initEnv([]string{"--domain", "example.com",
+		"--alias", "Example Support <support@example.com>",
+		"--alias", "Founder <founder@example.com>",
+		"--alias", "Sales <sales@example.com>",
+		"--owners", "me@mail.example",
+		"--inbox", "founder@example.com=boss@work.example",
+		"--inbox", "sales@example.com=sales1@team.example,sales2@team.example"}, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "env")
+	os.WriteFile(p, out.Bytes(), 0o640)
+	file, err := config.ReadEnvFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(func(k string) string { return file[k] })
+	if err != nil {
+		t.Fatalf("the printed file does not load: %v", err)
+	}
+	if len(cfg.Aliases) != 3 || cfg.Aliases[2].Address != "sales@example.com" || len(cfg.Inboxes) != 2 ||
+		cfg.Inboxes[1].Owners[1] != "sales2@team.example" || cfg.ForwardTo != "me@mail.example" {
+		t.Fatalf("aliases %v, inboxes %+v, forward %s", cfg.Aliases, cfg.Inboxes, cfg.ForwardTo)
+	}
+	for _, bad := range [][]string{
+		{"--inbox", "nobody@example.com=x@y.example"},       // not a support address
+		{"--inbox", "founder@example.com=me@mail.example"},  // already in --owners
+		{"--alias", "Ops <ops@example.com>; ALIASZERO_X=1"}, // ';' would add a setting
+	} {
+		args := append([]string{"--domain", "example.com", "--alias", "S <support@example.com>", "--alias", "F <founder@example.com>", "--owners", "me@mail.example"}, bad...)
+		if err := initEnv(args, io.Discard); err == nil {
+			t.Errorf("init accepted %q", bad)
+		}
+	}
+}

@@ -86,7 +86,8 @@ AliasZero can do the encryption itself, so you don't need a PGP mail app for the
 | Setting | What it does |
 | --- | --- |
 | `ALIASZERO_PGP=on` | The main switch. `off`, the default, turns everything below off. With `on`, you also need at least one of the settings below or `ALIASZERO_PGP_RELAY_KEY=on` (Level 4). |
-| `ALIASZERO_PGP_OWNER_KEY=/etc/aliaszero/owner.asc` | Forwards to you are encrypted to this public key, so your mail provider stores only the encrypted copy. It must be a full path. |
+| `ALIASZERO_PGP_OWNER_KEY=/etc/aliaszero/owner.asc` | Forwards to your main inbox (`ALIASZERO_FORWARD_TO`, the first owner by default) are encrypted to this public key, so your mail provider stores only the encrypted copy. It must be a full path. |
+| `ALIASZERO_PGP_INBOX_KEYS=you@example.org=/etc/aliaszero/you.asc` | The same for each mailbox in `ALIASZERO_ALIAS_INBOXES`, entries separated by `;`. A forward is only ever encrypted to the key of the mailbox it goes to, never to another inbox's key. A mailbox with no key gets plain forwards, and `aliaszero doctor` warns about it. |
 | `ALIASZERO_PGP_WKD=on` | Before a reply goes out, AliasZero looks for a key the customer publishes through WKD (Web Key Directory). If it finds one, the reply is encrypted to it. If not, the reply goes out plain. |
 
 ### Encrypt forwards to you
@@ -148,7 +149,7 @@ With `ALIASZERO_PGP=on` and `ALIASZERO_PGP_RELAY_KEY=on`, the relay makes its ow
 What the relay does with mail encrypted to its key:
 
 - **Your reply** is opened, cleaned of your private address like any other reply, and sent to the customer. If the customer's key is known, the reply is encrypted to it and signed by the relay for the support address. If no key is known, it goes out plain, or is bounced back to you with `ALIASZERO_PGP_REPLY_FALLBACK=refuse`.
-- **A customer's mail** to the support address is opened and forwarded to you, encrypted to your key when `ALIASZERO_PGP_OWNER_KEY` is set and plain otherwise. The `X-AliasZero-PGP` header on the forward says which.
+- **A customer's mail** to the support address is opened and forwarded to you, encrypted to the key of the mailbox it goes to when one is set (`ALIASZERO_PGP_OWNER_KEY` or `ALIASZERO_PGP_INBOX_KEYS`) and plain otherwise. The `X-AliasZero-PGP` header on the forward says which.
 - **A customer's key** comes from their Web Key Directory (with `ALIASZERO_PGP_WKD=on`) or from the Autocrypt header in their mail. An Autocrypt key is kept only when Cloudflare reports that the mail passed DMARC and the header names the customer's own From address. A reply is encrypted to a kept Autocrypt key when the customer's header asked for it (`prefer-encrypt=mutual`) or when your reply reached the relay encrypted.
 
 **This is not end-to-end encryption.** The relay opens the mail, so whoever runs the server can read it while it passes, as with no encryption at all. What the relay key adds:
@@ -156,7 +157,7 @@ What the relay does with mail encrypted to its key:
 | Who | Can they read the mail? |
 | --- | --- |
 | Mail providers and networks between the customer and the relay | No, when the customer encrypted to the relay |
-| Your mail provider, for forwards | No, when `ALIASZERO_PGP_OWNER_KEY` is set |
+| Your mail provider, for forwards | No, when that inbox has a key in `ALIASZERO_PGP_OWNER_KEY` or `ALIASZERO_PGP_INBOX_KEYS` |
 | The customer's mail provider, for replies | No, when the customer's key is known |
 | The server running AliasZero, while the mail passes | Yes |
 | Someone who copies the database later | Not mail encrypted to a subkey whose secret part was already deleted, unless an older backup still holds that part |
@@ -166,7 +167,7 @@ What the relay does with mail encrypted to its key:
 
 **To turn it on:**
 
-1. Add `ALIASZERO_PGP=on` and `ALIASZERO_PGP_RELAY_KEY=on` to `/etc/aliaszero/env`. Set `ALIASZERO_PGP_OWNER_KEY` as well, so mail a customer encrypts to the relay reaches you encrypted. The installer's `--relay-key` flag adds the first two lines.
+1. Add `ALIASZERO_PGP=on` and `ALIASZERO_PGP_RELAY_KEY=on` to `/etc/aliaszero/env`. Set `ALIASZERO_PGP_OWNER_KEY` as well, and `ALIASZERO_PGP_INBOX_KEYS` for each separate inbox, so mail a customer encrypts to the relay reaches every inbox encrypted. The installer's `--relay-key` flag adds the first two lines.
 2. Send `/.well-known/openpgpkey/` on your mail domain to the server. `deploy/Caddyfile.snippet` has the block. Then run `sudo systemctl restart aliaszero`.
 3. Run `sudo aliaszero doctor`. It shows the relay key's fingerprint and a GnuPG command that looks the support address up.
 4. For an app that can't look keys up, `aliaszero relay-key` prints the public key for the support address, and `aliaszero relay-key reply+TOKEN@yourdomain` prints it for a reply address.

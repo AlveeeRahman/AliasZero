@@ -56,6 +56,29 @@ func (r *Relay) aliasFor(owner string) *mail.Address {
 	return nil
 }
 
+// aliasLocals is the local part of every support address on the relay's
+// domain, the names a start address can choose from.
+func (r *Relay) aliasLocals() map[string]bool {
+	out := map[string]bool{}
+	for _, a := range r.cfg.Aliases {
+		if local, dom, ok := strings.Cut(strings.ToLower(a.Address), "@"); ok && dom == strings.ToLower(r.cfg.Domain) {
+			out[local] = true
+		}
+	}
+	return out
+}
+
+// aliasByLocal is the support address on the relay's domain with this local
+// part, or nil.
+func (r *Relay) aliasByLocal(local string) *mail.Address {
+	for _, a := range r.cfg.Aliases {
+		if strings.EqualFold(a.Address, local+"@"+r.cfg.Domain) {
+			return a
+		}
+	}
+	return nil
+}
+
 // allOwners is every mailbox allowed to answer as some support address.
 func (r *Relay) allOwners() []string {
 	return unique(r.cfg.Owners, inboxOwners(r.cfg.Inboxes))

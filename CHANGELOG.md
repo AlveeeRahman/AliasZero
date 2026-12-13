@@ -21,14 +21,17 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - Built with Go 1.27.4. Still only the Go standard library.
 - [docs/RECOVERY.md](docs/RECOVERY.md) has the steps for keys, backups and recovery.
 - The database gets one new table for the relay key. Its schema version stays 2, so 1.7.0 can still open it.
-- The Email Worker, the HTTP API and the Go, TypeScript and Python clients are unchanged.
+- The Email Worker and the HTTP API are unchanged. The clients gain one helper each for start addresses (below).
 - [docs/V2-ENCRYPTED-REPLIES.md](docs/V2-ENCRYPTED-REPLIES.md) has the research and the design.
 
-## Unreleased
+### As many support addresses as you need
 
-- `ALIASZERO_ALIAS_INBOXES` gives single support addresses an inbox of their own, for example `founder@example.com=you@mail.example`. That address's mail goes to its mailbox, and only its mailboxes may answer its conversations or start one as it. Without the setting nothing changes.
-- A start address mail now goes out as the support address the writing mailbox answers for. Without `ALIASZERO_ALIAS_INBOXES` that is still the first address, as before.
+- `ALIASZERO_ALIASES` takes any number of support addresses, as before. The installer and `aliaszero init` now take them too: give `--alias` once per address. Before, they took one.
+- `ALIASZERO_ALIAS_INBOXES` gives any support address an inbox of its own, for example `founder@example.com=you@mail.example`. That address's mail goes to its mailbox, and only its mailboxes may answer its conversations or start one as it. Without the setting nothing changes. The installer and `aliaszero init` take it as `--inbox`, once per address, and init checks the result the way the service reads it.
+- New `ALIASZERO_PGP_INBOX_KEYS` gives each inbox its own PGP key, for example `you@mail.example=/etc/aliaszero/you.asc`. A forward is only ever encrypted to the key of the mailbox it goes to. Before, every forward was encrypted to `ALIASZERO_PGP_OWNER_KEY`, which another inbox could not open. That key now covers `ALIASZERO_FORWARD_TO` only, so with no separate inboxes nothing changes. `aliaszero doctor` checks each key and warns about an inbox that gets plain forwards.
+- A start address mail goes out as the first support address the writing mailbox answers for. Without `ALIASZERO_ALIAS_INBOXES` that is still the first address, as before. To choose another, add `=` and its local part before the `@`, as in `reply+new.jane=customer.example=sales@example.com`. A mailbox can't choose an address it does not answer for. The clients build these with `StartAddressAs` in Go, a fourth argument to `startAddress` in TypeScript and `as_local` in Python.
 - A customer's mail to one address no longer continues a conversation of an address with another inbox.
+- `aliaszero doctor` lists every support address the relay key is published for, not only the first.
 
 ## 1.7.0 (2026-12-10)
 

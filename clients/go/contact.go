@@ -126,3 +126,21 @@ func StartAddress(prefix, supportDomain, customer string) string {
 	local, dom, _ := strings.Cut(addr, "@")
 	return strings.ToLower(prefix) + "new." + local + "=" + dom + "@" + strings.ToLower(supportDomain)
 }
+
+// StartAddressAs is StartAddress for writing as one chosen support address,
+// named by its local part, for example "founder": the start address gets
+// "=" + as before the "@", as in reply+new.jane=example.org=founder@example.com.
+// Use it when the owner's mailbox answers for more than one support address.
+// It is "" when StartAddress is, or when as is not a plain local part.
+func StartAddressAs(prefix, supportDomain, customer, as string) string {
+	s := StartAddress(prefix, supportDomain, customer)
+	as = strings.ToLower(strings.TrimSpace(as))
+	if s == "" || as == "" {
+		return s
+	}
+	if strings.ContainsAny(as, "@=<> \t\r\n\"") {
+		return ""
+	}
+	at := strings.LastIndexByte(s, '@')
+	return s[:at] + "=" + as + s[at:]
+}

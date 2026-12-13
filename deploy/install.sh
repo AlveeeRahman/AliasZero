@@ -5,7 +5,9 @@
 #   git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
 #   sudo ./deploy/install.sh --domain example.com \
 #     --alias "Example Support <support@example.com>" \
-#     --owners "you@gmail.com, you@proton.me"
+#     --alias "Founder <founder@example.com>" \
+#     --owners "you@gmail.com, you@proton.me" \
+#     --inbox "founder@example.com=you@work.example"
 #
 # It builds the binary, creates the aliaszero user, writes /etc/aliaszero/env
 # with a new shared secret, puts the database key in an encrypted system
@@ -21,9 +23,13 @@
 # block and the Cloudflare steps that are left for you.
 #
 # Options:
-#   --domain D            the domain of the support address
-#   --alias "N <a@D>"     the support address as customers see it
+#   --domain D            the domain of the support addresses
+#   --alias "N <a@D>"     a support address as customers see it. Give it once
+#                         for each address, as many as you need
 #   --owners "a, b"       the mailboxes you reply from
+#   --inbox "a@D=m"       give one support address its own mailbox (several
+#                         mailboxes: "a@D=m1,m2"). Give it once per address.
+#                         Addresses without one use --owners and --forward-to
 #   --forward-to ADDR     where customer mail goes (default: the first owner)
 #   --smtp-host H         default smtp.resend.com
 #   --smtp-port P         465 or 587, default 465
@@ -42,12 +48,13 @@ set -euo pipefail
 
 die() { echo "install: $*" >&2; exit 1; }
 
-DOMAIN="" ALIAS="" OWNERS="" FORWARD="" PGP_KEY="" WKD=off RELAY_KEY=off RECOVERY_KEY=""
+DOMAIN="" ALIASES=() INBOXES=() OWNERS="" FORWARD="" PGP_KEY="" WKD=off RELAY_KEY=off RECOVERY_KEY=""
 SMTP_HOST=smtp.resend.com SMTP_PORT=465 SMTP_USER=resend
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN=${2:?}; shift 2 ;;
-    --alias) ALIAS=${2:?}; shift 2 ;;
+    --alias) ALIASES+=("${2:?}"); shift 2 ;;
+    --inbox) INBOXES+=("${2:?}"); shift 2 ;;
     --owners) OWNERS=${2:?}; shift 2 ;;
     --forward-to) FORWARD=${2:?}; shift 2 ;;
     --smtp-host) SMTP_HOST=${2:?}; shift 2 ;;
@@ -57,7 +64,7 @@ while [ $# -gt 0 ]; do
     --wkd) WKD=on; shift ;;
     --relay-key) RELAY_KEY=on; shift ;;
     --recovery-key) RECOVERY_KEY=${2:?}; shift 2 ;;
-    -h|--help) sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -111,7 +118,7 @@ put() {
 if [ -f "$ENV" ]; then
   echo "keeping $ENV"
 else
-  [ -n "$DOMAIN" ] && [ -n "$ALIAS" ] && [ -n "$OWNERS" ] || die "the first run needs --domain, --alias and --owners"
+  [ -n "$DOMAIN" ] && [ "${#ALIASES[@]}" -gt 0 ] && [ -n "$OWNERS" ] || die "the first run needs --domain, at least one --alias, and --owners"
   [[ "$SMTP_PORT" =~ ^(465|587)$ ]] || die "--smtp-port must be 465 or 587"
   PASS=${ALIASZERO_SMTP_PASSWORD:-}
   if [ -z "$PASS" ]; then
@@ -121,8 +128,12 @@ else
   fi
   umask 0027
   {
-    # init writes a fresh secret and the domain, alias and owners lines.
-    /usr/local/bin/aliaszero init --domain "$DOMAIN" --alias "$ALIAS" --owners "$OWNERS" | grep -v '^ALIASZERO_SMTP_'
+    # init writes a fresh secret and the domain, address, owner and inbox
+    # lines, and checks them the way the service will read them.
+    INIT=(--domain "$DOMAIN" --owners "$OWNERS")
+    for a in "${ALIASES[@]}"; do INIT+=(--alias "$a"); done
+    for i in "${INBOXES[@]}"; do INIT+=(--inbox "$i"); done
+    /usr/local/bin/aliaszero init "${INIT[@]}" | grep -v '^ALIASZERO_SMTP_'
     [ -z "$FORWARD" ] || put ALIASZERO_FORWARD_TO "$FORWARD"
     put ALIASZERO_SMTP_HOST "$SMTP_HOST"
     put ALIASZERO_SMTP_PORT "$SMTP_PORT"
@@ -241,8 +252,8 @@ $(sed -n '/^@aliaszero/,$p' deploy/Caddyfile.snippet | sed "s|CLOUDFLARE_RANGES|
      npx wrangler@4.171.0 deploy
      sudo sed -n 's/^ALIASZERO_SECRET=//p' $ENV | npx wrangler@4.171.0 secret put ALIASZERO_SECRET
 
-3. In Cloudflare Email Routing, send the support address to the Worker, turn
-   on Subaddressing and add a reply@ rule to the Worker, so reply+<token>@
+3. In Cloudflare Email Routing, send every support address to the Worker
+   (one rule each: support@, founder@, sales@ and so on), turn on Subaddressing and add a reply@ rule to the Worker, so reply+<token>@
    matches it. docs/SETUP.md has every step, and docs/DEPLOY_CHECKLIST.md the
    settings to check before real mail goes through.
 EOF

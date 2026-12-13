@@ -80,7 +80,7 @@ Hosted helpdesks get around this by moving your support into their own inbox, on
 
 ## What you get
 
-- **One support address for every mailbox you use.** Customers write to `support@yourdomain`. You read and reply in the mail app you already have.
+- **As many support addresses as you need.** Customers write to `support@yourdomain`, `founder@yourdomain`, `sales@yourdomain` or any other address you add. Each can share one inbox or go to a mailbox of its own, and you reply in the mail app you already have.
 - **Replies that look like they came from support.** Same thread, your support name, signed for your domain. Nothing in the headers or the quoted text names you.
 - **Only you can reply as support.** Your mailbox's own DKIM signature is the proof. Anyone else who writes to a reply address is refused.
 - **Mail never stops for an outside check.** DNS, DMARC and key lookups only warn. If the server is down or doesn't answer within 90 seconds, the Worker by default tells the sender's server to try again later, so the mail arrives late but through the relay.
@@ -353,10 +353,13 @@ On the server, from a clean checkout:
 git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
 sudo ./deploy/install.sh --domain example.com \
   --alias "Example Support <support@example.com>" \
-  --owners "you@gmail.com, you@proton.me"
+  --alias "Founder <founder@example.com>" \
+  --alias "Sales <sales@example.com>" \
+  --owners "you@gmail.com, you@proton.me" \
+  --inbox "founder@example.com=you@outlook.com"
 ```
 
-It builds AliasZero, creates its own user, writes `/etc/aliaszero/env` with a new shared secret, asks for the SMTP password without showing it, starts the service and runs the doctor. Then it prints what is left for you: the Caddy block, the Worker secret and the Email Routing rules. It never changes Cloudflare, DNS or your web server. Run it again later to update. It keeps your settings and database.
+Give `--alias` once for each support address, as many as you need. `--inbox` sends one address to a mailbox of its own. Addresses without one go to the first owner. It builds AliasZero, creates its own user, writes `/etc/aliaszero/env` with a new shared secret, asks for the SMTP password without showing it, starts the service and runs the doctor. Then it prints what is left for you: the Caddy block, the Worker secret and the Email Routing rules. It never changes Cloudflare, DNS or your web server. Run it again later to update. It keeps your settings and database.
 
 The installer builds from `main` and stamps the binary with the release it was built from, so `aliaszero version` tells you what you run. Every release on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases/latest) is built from `main` and carries Linux amd64 and arm64 binaries and `SHA256SUMS`. Releases 1.0.0 to 1.5.0 also carry signed build provenance, and the 1.6.0 and 1.7.0 downloads don't. To check a download:
 
@@ -366,7 +369,7 @@ sha256sum -c --ignore-missing SHA256SUMS
 
 For 1.5.0 and earlier, `gh attestation verify aliaszero_1.5.0_linux_amd64.tar.gz -R AlveeeRahman/AliasZero` also checks the build provenance.
 
-Add `--pgp-key owner.asc` to encrypt forwards to your PGP public key, and `--wkd` to encrypt replies to customers who publish a key. `./deploy/install.sh --help` lists every option.
+Add `--pgp-key owner.asc` to encrypt forwards to your PGP public key (give other inboxes their keys with `ALIASZERO_PGP_INBOX_KEYS`), and `--wkd` to encrypt replies to customers who publish a key. `./deploy/install.sh --help` lists every option.
 
 - [The AliasZero docs](https://alveeerahman.github.io/AliasZero/docs/) cover setup, every setting, the HTTP API, the clients, troubleshooting and release notes, with search.
 - [docs/SETUP.md](docs/SETUP.md) walks through every step by hand, with the checks to run before real mail goes through.
@@ -398,20 +401,22 @@ sudo systemctl restart aliaszero
 - Customer mail still goes to the first address on the list, or to `ALIASZERO_FORWARD_TO` if you set it. To answer from another app, reply to the forward's `reply+` address from that app. The reply address must be in To or Cc.
 - Outlook.com, Hotmail, Live, MSN and Microsoft 365 work with no extra setting. `ALIASZERO_ALLOW_OUTLOOK` is on by default (the Right conversation rule in [Proving a reply is yours](#3-proving-a-reply-is-yours) says what that accepts).
 
-#### A separate inbox for one address
+#### Many support addresses, each with its own inbox
 
-Every support address shares one inbox by default. To give one address a mailbox of its own, list it in `ALIASZERO_ALIAS_INBOXES` as the address, `=`, and the mailbox:
+There is no limit on support addresses. List every one in `ALIASZERO_ALIASES`, separated by `;`. They all share one inbox by default. To give an address a mailbox of its own, list it in `ALIASZERO_ALIAS_INBOXES` as the address, `=`, and the mailbox:
 
 ```
-ALIASZERO_ALIASES=Example Support <support@example.com>; Founder <founder@example.com>
+ALIASZERO_ALIASES=Example Support <support@example.com>; Founder <founder@example.com>; Sales <sales@example.com>
 ALIASZERO_OWNERS=you@proton.me
-ALIASZERO_ALIAS_INBOXES=founder@example.com=you@mail.example
+ALIASZERO_ALIAS_INBOXES=founder@example.com=you@outlook.com; sales@example.com=sales1@mail.example,sales2@mail.example
 ```
 
-- Mail to `founder@` goes to the first mailbox listed for it. Mail to `support@` still goes to `ALIASZERO_FORWARD_TO`, or the first owner.
-- Only the mailboxes listed for `founder@` can answer its conversations or start one as `founder@`. Only `ALIASZERO_OWNERS` can answer `support@`. A reply from the other inbox bounces with the usual "only accepts replies from the mailbox owner".
-- A start address mail goes out as the address your mailbox answers for.
+- Mail to `founder@` goes to `you@outlook.com`, mail to `sales@` to `sales1@`. Mail to `support@`, and to any address not listed, still goes to `ALIASZERO_FORWARD_TO`, or the first owner.
+- Only the mailboxes listed for an address can answer its conversations or start one as it. Only `ALIASZERO_OWNERS` can answer `support@`. A reply from another inbox bounces with the usual "only accepts replies from the mailbox owner".
+- A start address mail goes out as the first address your mailbox answers for. When your mailbox answers for several, add `=` and the local part of the one to use before the `@`: `reply+new.jane=customer.example=sales@example.com` writes to jane@customer.example as `sales@`.
 - A mailbox can be in one place only: `ALIASZERO_OWNERS`, or one list in `ALIASZERO_ALIAS_INBOXES`. The server refuses to start otherwise. Two addresses with the same list share it.
+- With PGP on, give each inbox its own key with `ALIASZERO_PGP_INBOX_KEYS=you@outlook.com=/etc/aliaszero/outlook.asc`. A forward is only ever encrypted to the key of the mailbox it goes to. A mailbox with no key gets plain forwards, and `aliaszero doctor` warns about it.
+- Each new address needs its own Email Routing rule pointing at the Worker, as for `support@`.
 - Outlook mailboxes follow the same Outlook rules here as anywhere else.
 
 #### Outlook and start addresses
@@ -427,10 +432,10 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 |---|---|
 | `ALIASZERO_SECRET` | Shared with the Worker. At least 32 characters. |
 | `ALIASZERO_DOMAIN` | The domain of the support and reply addresses. |
-| `ALIASZERO_ALIASES` | Support addresses, separated by `;`, each with a display name. |
+| `ALIASZERO_ALIASES` | Every support address, separated by `;`, each with a display name. As many as you need. |
 | `ALIASZERO_OWNERS` | Mailboxes allowed to reply, separated by `,`. |
 | `ALIASZERO_FORWARD_TO` | Where customer mail goes. Default: the first owner. |
-| `ALIASZERO_ALIAS_INBOXES` | Optional. Gives single support addresses an inbox of their own, as `address=mailbox`, separated by `;`. Those mailboxes alone answer as that address. See [A separate inbox for one address](#a-separate-inbox-for-one-address). |
+| `ALIASZERO_ALIAS_INBOXES` | Optional. Gives any support address an inbox of its own, as `address=mailbox`, separated by `;`. Those mailboxes alone answer as that address. See [Many support addresses](#many-support-addresses-each-with-its-own-inbox). |
 | `ALIASZERO_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD` | The outgoing SMTP provider. TLS is required. |
 | `ALIASZERO_KEEP_DAYS` | How long a quiet conversation is kept. Default `180`. |
 | `ALIASZERO_LEAK_POLICY` | Your address in reply text: `rewrite` (default), `block` or `off`. |
@@ -441,7 +446,7 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_OUTLOOK_START` | What happens to your mail to a start address when its signature doesn't cover To (Outlook, Microsoft 365, or `ALIASZERO_ALLOW_UNSIGNED_TO=1`). `confirm` holds it until you answer a note. `refuse` refuses it. Default `confirm`. |
 | `ALIASZERO_CONFIRM_DAILY_LIMIT` | Most confirmation notes sent in 24 hours. Default `20`. `0` turns the cap off. |
 | `ALIASZERO_ALLOW_UNSIGNED_TO` | `1` accepts replies from any other provider that doesn't sign the To header, with the same replay risk. Default `0`. |
-| `ALIASZERO_PGP`, `_PGP_OWNER_KEY`, `_PGP_WKD` | Optional PGP. Off by default. |
+| `ALIASZERO_PGP`, `_PGP_OWNER_KEY`, `_PGP_INBOX_KEYS`, `_PGP_WKD` | Optional PGP. Off by default. `_PGP_INBOX_KEYS` gives each inbox its own key. |
 
 ### Uninstall
 
@@ -508,7 +513,7 @@ What this version does not do yet:
 
 - A reply goes only to the customer. Cc on your reply is dropped.
 - Your typed signature and your provider's footer stay in the body. Your addresses are removed. Proton's own footer line, for one, stays until you turn it off in Proton's settings.
-- A start address (`reply+new.name=example.org@` your domain) starts a conversation from the support address, but someone who keeps mailing your own address directly reaches you there, and a reply from your mailbox app to that mail still goes out from your own address.
+- A start address (`reply+new.name=example.org@` your domain) starts a conversation from one of your support addresses, but someone who keeps mailing your own address directly reaches you there, and a reply from your mailbox app to that mail still goes out from your own address.
 
 Version 2 (not released yet) adds encrypted replies through the alias. With `ALIASZERO_PGP_RELAY_KEY=on` the relay publishes its own OpenPGP key, opens mail encrypted to it, removes your address and encrypts it again for the customer when their key is known. The relay can read that mail, so it is not end-to-end encryption. An encrypted reply the relay can't open is refused by default. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 

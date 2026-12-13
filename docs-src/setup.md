@@ -47,7 +47,10 @@ You need a Linux server with systemd, Go 1.27 or newer, git, and Node 22.12 or n
 git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
 sudo ./deploy/install.sh --domain example.com \
   --alias "Example Support <support@example.com>" \
-  --owners "you@example.net, you@example.org"
+  --alias "Founder <founder@example.com>" \
+  --alias "Sales <sales@example.com>" \
+  --owners "you@example.net" \
+  --inbox "founder@example.com=you@example.org"
 ```
 
 The installer asks for the SMTP password without showing it. To run it without a terminal, export `ALIASZERO_SMTP_PASSWORD` first and keep it through `sudo`:
@@ -60,9 +63,10 @@ sudo --preserve-env=ALIASZERO_SMTP_PASSWORD ./deploy/install.sh --domain example
 
 | Option | Meaning |
 | --- | --- |
-| `--domain D` | The domain of the support address. Needed on the first run. |
-| `--alias "N <a@D>"` | The support address as customers see it. Needed on the first run. |
+| `--domain D` | The domain of the support addresses. Needed on the first run. |
+| `--alias "N <a@D>"` | A support address as customers see it. Give it once for each address, as many as you need. At least one is needed on the first run. |
 | `--owners "a, b"` | The mailboxes you reply from. Needed on the first run. |
+| `--inbox "a@D=m"` | Gives one support address a mailbox of its own (`a@D=m1,m2` for several). Give it once per address. Addresses without one use `--owners`. |
 | `--forward-to ADDR` | Where customer mail goes. The first owner by default. |
 | `--smtp-host H` | `smtp.resend.com` by default. |
 | `--smtp-port P` | `465` or `587`. `465` by default. |
@@ -200,9 +204,9 @@ Now test from a mailbox you control that is not one of your owners:
 
 `sudo journalctl -u aliaszero` shows at least one line per message, with the outcome and a masked token. Customer and owner addresses are masked. The support address is shown as it is.
 
-## 6. Switch the support address
+## 6. Switch the support addresses
 
-Change the Email Routing rule for `support@` from "Send to an email" to "Send to a Worker" with `aliaszero-inbound`. Remove the rule for the test address, take the test address out of `ALIASZERO_ALIASES`, and restart the service.
+For each support address, change its Email Routing rule from "Send to an email" to "Send to a Worker" with `aliaszero-inbound`. Remove the rule for the test address, take the test address out of `ALIASZERO_ALIASES`, and restart the service.
 
 From now on, reply to customer mail that came "via" your support name. Older mail that reached you straight from a customer still replies from your personal address. Answer those with a [start address](concepts.md#start-addresses), or ask the customer to write to support again.
 
@@ -227,23 +231,27 @@ sudo systemctl restart aliaszero
 - Outlook.com, Hotmail, Live, MSN and Microsoft 365 work with no extra setting, because `ALIASZERO_ALLOW_OUTLOOK` is on by default. [Security](security.md#3-proving-a-reply-is-yours) says what that accepts.
 - Add only your own mailboxes. Never add a customer's address, and never one on your support domain, which would make a loop.
 
-## A separate inbox for one address
+## Many support addresses, each with its own inbox
 
-Every support address shares one inbox by default. To give one address a mailbox of its own, for example `founder@` in your Outlook while `support@` stays in Proton, list it in `ALIASZERO_ALIAS_INBOXES`:
+There is no limit on support addresses. Every address in `ALIASZERO_ALIASES` shares one inbox by default. To give an address a mailbox of its own, for example `founder@` in your Outlook and `sales@` with your sales team while `support@` stays in Proton, list it in `ALIASZERO_ALIAS_INBOXES`:
 
 ```bash
 sudo nano /etc/aliaszero/env
-# ALIASZERO_ALIASES=Example Support <support@example.com>; Founder <founder@example.com>
+# ALIASZERO_ALIASES=Example Support <support@example.com>; Founder <founder@example.com>; Sales <sales@example.com>
 # ALIASZERO_OWNERS=you@example.net
-# ALIASZERO_ALIAS_INBOXES=founder@example.com=you@example.org
-sudo -u aliaszero aliaszero doctor
+# ALIASZERO_ALIAS_INBOXES=founder@example.com=you@example.org; sales@example.com=sales1@example.org,sales2@example.org
+sudo aliaszero doctor
 sudo systemctl restart aliaszero
 ```
 
-- Mail to `founder@` goes to `you@example.org`. Mail to `support@` still goes to `ALIASZERO_FORWARD_TO`, or the first owner.
-- Only `you@example.org` can answer `founder@` conversations or start one as `founder@`, and only `ALIASZERO_OWNERS` can answer `support@`. A reply from the wrong inbox bounces.
-- A mailbox can be in one place only, so neither inbox can ever write as the other address. Two addresses with the same list share it.
-- Point the new address's Email Routing rule at the Worker, as for `support@`.
+- Mail to `founder@` goes to `you@example.org`, mail to `sales@` to `sales1@example.org`. Mail to `support@`, and to any address not listed, still goes to `ALIASZERO_FORWARD_TO`, or the first owner.
+- Only the mailboxes listed for an address can answer its conversations or start one as it, and only `ALIASZERO_OWNERS` can answer `support@`. A reply from the wrong inbox bounces.
+- A mailbox can be in one place only, so no inbox can ever write as another inbox's address. Two addresses with the same list share it.
+- A [start address](concepts.md#start-addresses) mail goes out as the first address your mailbox answers for. To choose another, add `=` and its local part before the `@`, for example `reply+new.jane=customer.example=sales@example.com`.
+- With PGP on, give each inbox its own key in `ALIASZERO_PGP_INBOX_KEYS`. See [Encryption](encryption.md).
+- Point each new address's Email Routing rule at the Worker, as for `support@`.
+
+The installer can set this up on the first run: give `--alias` once per address and `--inbox "founder@example.com=you@example.org"` once per address with its own mailbox.
 
 ## Update
 

@@ -245,3 +245,31 @@ func TestWithoutInboxesEveryAddressSharesOneInbox(t *testing.T) {
 		t.Fatalf("start went out as %q", from)
 	}
 }
+
+// A mailbox that answers for several addresses can pick which one a start
+// comes from, and can't pick one it does not answer for.
+func TestAStartCanPickWhichSupportAddressItComesFrom(t *testing.T) {
+	support, _ := newInboxFixture(t, false)
+	// Without a choice it goes out as the first address, founder@.
+	start := StartAddressAs("reply+", "example.com", "dan@dan.example", "support")
+	raw := signNoTime(t, support, strings.ReplaceAll(ownerStartMail(start), "owner@gmail.example", supportOwner), protonKeys)
+	if res, err := support.relay.Handle(context.Background(), envFrom, start, raw); err != nil || res != Replied {
+		t.Fatalf("start as support@: got %v %v", res, err)
+	}
+	if s := support.sender.out[len(support.sender.out)-1]; s.from != "support@example.com" || s.rcpt != "dan@dan.example" {
+		t.Fatalf("start went %s -> %s", s.from, s.rcpt)
+	}
+
+	split, _ := newInboxFixture(t, true)
+	start = StartAddressAs("reply+", "example.com", "eve@eve.example", "founder")
+	raw = signNoTime(t, split, strings.ReplaceAll(ownerStartMail(start), "owner@gmail.example", supportOwner), protonKeys)
+	sent := len(split.sender.out)
+	_, err := split.relay.Handle(context.Background(), envFrom, start, raw)
+	var rej Rejected
+	if !errors.As(err, &rej) || !strings.Contains(rej.Error(), "does not answer for founder@example.com") {
+		t.Fatalf("Proton wrote as founder@: %v", err)
+	}
+	if len(split.sender.out) != sent {
+		t.Fatal("a refused start still sent mail")
+	}
+}

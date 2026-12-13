@@ -29,11 +29,17 @@ const (
 	SourceAutocryptMutual = "autocrypt-mutual"
 )
 
-// Policy says what to encrypt. A nil OwnerKey leaves forwards plain, a nil
+// Policy says what to encrypt. Forwards to a mailbox are encrypted to that
+// mailbox's key in OwnerKeys. With OwnerKeys nil, every forward is encrypted
+// to OwnerKey, and a nil OwnerKey leaves forwards plain. A nil
 // WKD and Relay leave replies plain. It satisfies relay.Encryption.
 type Policy struct {
 	OwnerKey *Key
-	WKD      *WKD
+	// OwnerKeys maps each mailbox that gets forwards to its key. A mailbox
+	// missing from it gets plain forwards, never another mailbox's key,
+	// which it could not open.
+	OwnerKeys map[string]*Key
+	WKD       *WKD
 	// Relay is the relay's own key. With it set, mail encrypted to the
 	// relay is opened, Autocrypt headers go on relayed mail, and replies to
 	// customers are signed.
@@ -54,19 +60,26 @@ func (p *Policy) now() time.Time {
 	return time.Now()
 }
 
-// ForOwner encrypts a forward to the owner's key.
-func (p *Policy) ForOwner(h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader, []byte, string, error) {
+// ForOwner encrypts a forward to the key of the mailbox it goes to.
+func (p *Policy) ForOwner(to string, h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader, []byte, string, error) {
+	var k *Key
+	if p != nil {
+		k = p.OwnerKey
+		if p.OwnerKeys != nil {
+			k = p.OwnerKeys[strings.ToLower(to)]
+		}
+	}
 	switch {
-	case p == nil || p.OwnerKey == nil:
+	case k == nil:
 		return h, body, "off", nil
 	case Encrypted(h, body):
 		return h, body, "already encrypted by the sender", nil
 	}
-	nh, nb, err := Encrypt(p.OwnerKey, h, body, p.now())
+	nh, nb, err := Encrypt(k, h, body, p.now())
 	if err != nil {
 		return h, body, "not encrypted, " + err.Error(), err
 	}
-	return nh, nb, "encrypted to " + p.OwnerKey.Fingerprint(), nil
+	return nh, nb, "encrypted to " + k.Fingerprint(), nil
 }
 
 // ForCustomer encrypts a reply sent as from to the customer's key: the one

@@ -10,7 +10,14 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - `ALIASZERO_PGP_RELAY_KEY=on` gives the relay its own OpenPGP key, published in a Web Key Directory for each support and reply address and sent as an Autocrypt header. Mail encrypted to it is opened, cleaned and passed on, encrypted again where a key is known. The relay can read this mail, so it is not end-to-end encryption. See [Encryption](encryption.md).
 - The relay key's subkeys change every `ALIASZERO_PGP_ROTATE_DAYS` days (10 by default), and each secret part is deleted the same number of days after its subkey runs out.
 - `ALIASZERO_PGP_REPLY_FALLBACK`, the `aliaszero relay-key` command, new doctor checks and the installer's `--relay-key` flag.
-- One new database table. The schema version stays 2. The Email Worker, the HTTP API and the clients are unchanged.
+- One new database table. The schema version stays 2. The Email Worker and the HTTP API are unchanged.
+
+### As many support addresses as you need
+
+- Add as many support addresses as you need in `ALIASZERO_ALIASES`. The installer and `aliaszero init` take `--alias` once per address. Before, they took one.
+- `ALIASZERO_ALIAS_INBOXES` gives any address a mailbox of its own, and only that mailbox can answer as it. The installer and init take it as `--inbox`. See [Many support addresses](setup.md#many-support-addresses-each-with-its-own-inbox).
+- `ALIASZERO_PGP_INBOX_KEYS` gives each inbox its own PGP key. A forward is only ever encrypted to the key of the mailbox it goes to.
+- A start address can choose which support address it writes as: `reply+new.jane=customer.example=sales@example.com`. The clients have a helper for it.
 
 ## 1.7.0
 

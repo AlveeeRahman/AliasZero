@@ -76,4 +76,11 @@ describe("startAddress", () => {
     expect(startAddress("reply+", "example.com", "not an address")).toBe("");
     expect(startAddress("reply+", "example.com", "")).toBe("");
   });
+
+  it("can name the support address to write as", () => {
+    expect(startAddress("reply+", "example.com", "Jane <Jane.Doe@Example.org>", "Founder")).toBe("reply+new.jane.doe=example.org=founder@example.com");
+    expect(startAddress("reply+", "example.com", "jane@example.org", "")).toBe("reply+new.jane=example.org@example.com");
+    expect(startAddress("reply+", "example.com", "jane@example.org", "a@b")).toBe("");
+    expect(startAddress("reply+", "example.com", "jane@example.org", "x=y")).toBe("");
+  });
 });
