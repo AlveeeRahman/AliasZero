@@ -1,0 +1,113 @@
+# AliasZero on every kind of website
+
+Status: draft for 2.0. Written 13 December 2026. Every usage figure and platform fact below has its source and the date it was read.
+
+## The short answer
+
+Websites fall into eight groups by how AliasZero plugs in. Five are covered today, two are covered without code once a live test confirms it, and one is a gap.
+
+| Group | Examples | How AliasZero plugs in | Covered |
+| --- | --- | --- | --- |
+| 1. Hosted shops | Shopify, BigCommerce | Mail route: the shop's contact notification goes to the support address | Yes, no code. Live test still owed |
+| 2. Hosted site builders | Wix, Squarespace, Webflow | Mail route, or a small backend function with a client | Yes, no code for the mail route. Live test still owed |
+| 3. PHP CMS | WordPress, WooCommerce, Joomla, Drupal | WordPress plugin (own form and Contact Form 7); PHP client for the rest | Yes, built in this change |
+| 4. Node CMS | Ghost, Strapi, Payload | Ghost has no built-in contact form. The JavaScript client in a small route | Yes, with the JavaScript client |
+| 5. Web frameworks | Django, Flask, Laravel, Symfony, Rails, Express, Next.js, Go | A client and its ready contact handler | Yes: Python, PHP, Ruby, JavaScript, Go |
+| 6. Static and JAMstack | Hugo, Jekyll, Astro, Eleventy on Netlify, Cloudflare Pages, GitHub Pages | The host's form service on the mail route, or a serverless function | Yes |
+| 7. Serverless and edge | Cloudflare Workers, Vercel and Netlify functions, AWS Lambda | JavaScript or Python client in the function | Yes, with one network rule (below) |
+| 8. .NET and Java | ASP.NET, Spring | No client yet. The mail route works | Gap: no client |
+
+AliasZero only ever needs two things from a site's domain: its mail goes through Cloudflare Email Routing, and its backend (if it has one) can reach AliasZero's `POST /inbound`. Everything else is about where the contact form lives.
+
+## Two ways in
+
+**The mail route.** Many platforms already email each form submission to an address the owner picks, with the visitor in Reply-To. Set that address to the support address, for example `support@example.com`. AliasZero treats it like mail from the visitor: the owner gets it with a reply address, and the answer goes back to the visitor from the support address. No code, nothing to install. This covers groups 1, 2 and 6, and any CMS form plugin that emails.
+
+Before this change, AliasZero dropped such a mail as a loop when the platform wrote it From an address on the site's own domain, such as WordPress's `wordpress@example.com`. It now forwards it when Reply-To names an outside visitor and the mail carries none of the relay's own headers. Mail from the support addresses and from reply addresses is still dropped as a loop.
+
+**The signed call.** A site with its own backend posts the form to that backend, and the backend sends it to AliasZero with a client. The client checks the input with the same rules as every other client, signs the call with `ALIASZERO_SECRET` and gets a clear answer: forwarded, a field error, or refused. This is better than the mail route when the site has a backend, because bad input is caught before anything is sent and the visitor sees the result.
+
+## The groups
+
+### 1. Hosted shops: Shopify, BigCommerce
+
+- **Share.** Shopify runs 5.6% of all websites (8.5% of sites with a known CMS), per W3Techs on 13 December 2026. [W3Techs CMS survey](https://w3techs.com/technologies/overview/content_management)
+- **Code the owner can run.** None on the server. Shopify apps run on the app maker's own host, and an app proxy can pass storefront requests to it, signed by Shopify (Shopify's app proxy docs, read 13 December 2026).
+- **Route.** Mail route. Shopify sends contact form submissions to the store's sender email ([Shopify email settings help](https://help.shopify.com/en/manual/intro-to-shopify/initial-setup/setup-your-email), read 11 December 2026). Set the sender email to the support address. A 2022 Shopify Community answer shows the notification coming From `mailer@shopify.com` with the visitor in Reply-To ([thread](https://community.shopify.com/t/what-is-mailer-shopify-com/118519)). Shopify Forms set Reply-To to the customer since June 2025 ([Shopify changelog](https://changelog.shopify.com/posts/reply-directly-to-customers-who-submit-a-shopify-form)). BigCommerce sends its contact form to the "Email Questions to" address.
+- **What to watch.** Shopify's own order mail keeps going out from Shopify, signed with the CNAME records Shopify gives. The domain keeps one SPF record that names both senders, and one DMARC record. Moving the MX records to Cloudflare turns off any mail forwarding Shopify or the registrar did before.
+- **Missing.** A live test with a real store. If Shopify writes the notification From the support address itself, AliasZero drops it as a loop and the store needs another sender address. A Shopify app (app proxy to a small server with the JavaScript client) only matters if a shop wants a form with field checks. Not built.
+- **Effort and risk.** Setup only. Low risk: nothing runs on the shop.
+
+### 2. Hosted site builders: Wix, Squarespace, Webflow
+
+- **Share.** Wix 4.1%, Squarespace 2.4%, Webflow 0.8% of all websites, W3Techs, 13 December 2026.
+- **Code the owner can run.** Wix runs backend code (Velo) and can call outside services with `wix-fetch` (Wix's Velo docs, read 7 December 2026). Squarespace runs none, and its forms store to email, Google Drive or Mailchimp with no webhook ([Squarespace form storage](https://support.squarespace.com/hc/articles/205814638), updated 13 October 2026). Webflow forms can send Reply-To as the visitor's email and can post to a custom action URL ([Webflow form submissions](https://help.webflow.com/hc/en-us/articles/33961344521235), read 13 December 2026).
+- **Route.** Mail route for all three. Wix can also use a Velo backend function with the same signing code as the JavaScript client.
+- **Missing.** A live test of each builder's notification headers. A Wix Velo snippet.
+- **Effort and risk.** Setup only. Low risk.
+
+### 3. PHP CMS: WordPress, WooCommerce, Joomla, Drupal
+
+- **Share.** WordPress runs 37.7% of all websites (57.2% of known CMS sites). Joomla 1.0%, Drupal 0.6%. PHP is the server language of 67.3% of sites. W3Techs, 13 and 12 December 2026. [W3Techs languages](https://w3techs.com/technologies/overview/programming_language)
+- **Code the owner can run.** Plugins and modules in PHP.
+- **Route.** The AliasZero Contact plugin, [integrations/wordpress](../integrations/wordpress): a `[aliaszero_contact]` form, and a Contact Form 7 switch that sends every Contact Form 7 form through AliasZero and falls back to Contact Form 7's own mail if AliasZero can't be reached. Contact Form 7 lets a plugin skip its mail with the `wpcf7_skip_mail` filter ([Contact Form 7 source](https://github.com/rocklobster-in/contact-form-7/blob/master/includes/submission.php)). Joomla and Drupal sites use the PHP client in a small module, or the mail route.
+- **Built in this change.** The PHP client (`clients/php`, PHP 8.1+, no dependencies), the WordPress plugin, and a build script for the plugin zip. Nothing is published to wordpress.org.
+- **Missing.** WPForms, Gravity Forms and WooCommerce-specific forms still use the mail route. A Drupal module.
+- **Effort and risk.** Install a plugin and set a secret. Medium risk: WordPress sites are attacked often, so the plugin keeps the secret in `wp-config.php`, checks a nonce, has a honeypot and a rate limit.
+
+### 4. Node CMS: Ghost, Strapi, Payload
+
+- **Code the owner can run.** Ghost has no built-in contact form, per Ghost staff on the Ghost forum in February 2025. Strapi and Payload are Node apps the owner runs.
+- **Route.** The JavaScript client in a small route next to the CMS, or the mail route through a form service.
+- **Missing.** A Ghost walkthrough.
+- **Effort and risk.** A small route. Low risk.
+
+### 5. Web frameworks
+
+| Framework | Client | Ready handler |
+| --- | --- | --- |
+| Django, Flask | `clients/python` | Django app and form |
+| Laravel, Symfony, plain PHP | `clients/php` (built in this change) | Laravel controller and service provider; `ContactEndpoint::serve()` for plain PHP |
+| Rails, Sinatra, Rack | `clients/ruby` (built in this change) | `AliasZero::ContactApp`, a Rack app |
+| Express, Next.js, node:http | `clients/js` | `createContactHandler`, `createNodeContactHandler` |
+| Go | `clients/go` | `ContactHandler` |
+
+All five answer the browser with the same JSON, so one front end fits any of them. All five pass the shared signature vector in `internal/server/testdata/signature.json` and the same start address cases as the Go client. Server-side share for context: PHP 67.3%, JavaScript 9.6%, Ruby 7.5%, Python 1.3%, Go under 0.1% of sites (W3Techs, 12 December 2026). Usage share is not the same as how many owners would pick AliasZero, so the order here is by what exists, not by share.
+
+- **Effort and risk.** One route and one secret. Low risk when the backend is on the same host.
+
+### 6. Static and JAMstack
+
+- **Code the owner can run.** None at request time, unless the host adds functions.
+- **Route.** Netlify Forms emails each submission from `formresponses@netlify.com` with Reply-To taken from a field named `email` ([Netlify form notifications](https://docs.netlify.com/manage/forms/notifications/), stored copy of 12 December 2026), so the mail route works. Since November 2026 the recipient must be a member of the Netlify team, or confirm a one-time email that Netlify is still rolling out to teams. That confirmation mail reaches the owner through AliasZero like any other mail. Where confirmation isn't available yet, the owner's own Netlify account email has to be the recipient, and the mail route doesn't fit. Sites without a form service use a serverless function (group 7).
+- **Effort and risk.** Setup only. Low risk.
+
+### 7. Serverless and edge
+
+- **Route.** The JavaScript client is built for Node 20.3 or newer, Bun, Deno and edge runtimes such as Cloudflare Workers and Vercel or Netlify functions. The Python client uses only the standard library, so it fits a Python function such as AWS Lambda, though that has not been tested.
+- **The network rule.** A function on another host can't reach `127.0.0.1`. It must call AliasZero's public inbound route, which only accepts traffic through Cloudflare. Cloudflare's Bot Fight Mode can block such server-to-server calls, so the site's owner adds a WAF skip rule for that one path.
+- **Effort and risk.** A function and a WAF rule. Medium risk: the secret lives in the function's settings, and the call crosses the internet, so it must be HTTPS.
+
+### 8. .NET and Java
+
+- **Share.** ASP.NET 4.1%, Java 5.5% of sites (W3Techs, 12 December 2026).
+- **Route today.** The mail route.
+- **Missing.** A C# and a Java client. My estimate is that each would be about the size of the Ruby client: signature, contact rules, message builder, one handler. Not built in this change.
+
+## Points the first ask missed
+
+- **Hosted platforms send their own mail.** Order confirmations, password resets and shipping mail keep going out from Shopify, Wix or Squarespace. AliasZero only handles mail to the support address. The domain needs one SPF record naming every sender and one DMARC record.
+- **Cloudflare Email Routing needs Cloudflare's nameservers**, replaces the domain's MX records, and adds `include:_spf.mx.cloudflare.net` to SPF ([Cloudflare Email Routing docs](https://developers.cloudflare.com/email-routing/), read 12 December 2026). Any mailbox that lived on the old MX records has to move first.
+- **Spoofed own-domain mail.** The mail route fix forwards mail From the site's own domain when it names a visitor in Reply-To. A forged mail like that reaches the owner as support mail, the same as forged mail from any other domain. A DMARC policy of `quarantine` or `reject` on the domain stops forged copies before they arrive.
+- **Every public form needs a captcha and a rate limit.** Anyone can type anyone's address into a form. The WordPress plugin and the Laravel example rate-limit. The Rails app needs `rack-attack` or similar.
+- **The secret never goes into a page**, a theme file, or a builder's front-end code. Builders without server code use the mail route for this reason.
+
+## What is still open
+
+- Live tests of the mail route with real Shopify, BigCommerce, Wix, Squarespace, Webflow and Netlify forms.
+- C# and Java clients.
+- A Shopify app, a Wix Velo snippet and a Drupal module, only if owners ask for them.
+
+## How this change was tested
+
+`scripts/ci.sh` runs every client against `cmd/aliaszero-devserver`, the real server code with a fake mail sender. New in this change: the PHP client's unit and end to end checks, the Laravel controller on real Illuminate 12 packages from a lock file, a parse check of every WordPress plugin file and a check that the plugin zip loads its bundled client, and the Ruby client's minitest run. The WordPress plugin was also run on a real WordPress 7.2 site with Contact Form 7 6.2.6 using `integrations/wordpress/tests/e2e.py`, including the fallback to Contact Form 7's own mail when AliasZero is down.
