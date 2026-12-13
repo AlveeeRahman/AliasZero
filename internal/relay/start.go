@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"mime"
 	"net/mail"
+	"net/textproto"
 	"strings"
 
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
@@ -87,6 +89,13 @@ func parseCustomer(spec string) (string, bool) {
 // conversation or starts one, so the customer's answer reaches the owner the
 // usual way, with a reply address.
 func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message, raw []byte) (Result, error) {
+	// reply+new.founder@ names a support address and no person: a Subject
+	// start, with the person at the front of the Subject.
+	if !strings.Contains(spec, "=") {
+		if alias := r.aliasByLocal(spec); alias != nil {
+			return r.subjectStart(ctx, alias, rcpt, msg, raw)
+		}
+	}
 	customer, as, ok := parseStart(spec, r.aliasLocals())
 	if !ok {
 		return "", Rejected{"this start address does not name a valid address, write it as " + r.cfg.ReplyPrefix + StartMarker + "name=example.org@" + r.cfg.Domain +
@@ -94,7 +103,7 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	}
 	// The sender is checked first, so only the owner learns whether a
 	// start address names the owner's own mailbox.
-	toSigned, err := r.checkOwnerMail(msg, raw, rcpt, "start", r.allOwners())
+	chk, err := r.checkOwnerMail(msg, raw, rcpt, "start", r.allOwners())
 	if errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
@@ -132,15 +141,17 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 		r.log.Info("duplicate start ignored")
 		return Replied, nil
 	}
-	if !toSigned {
+	if !chk.toSigned {
 		return r.holdStart(ctx, alias, rcpt, customer, owner, ownerID, msg, raw)
 	}
-	return r.sendStart(ctx, alias, rcpt, customer, dedupe, msg)
+	return r.sendStart(ctx, alias, customer, startName(msg, rcpt), nil, dedupe, msg)
 }
 
-// sendStart sends an owner's start mail to customer from alias. dedupe is
-// the mail's Message-ID, or the hash of the whole mail when it has none.
-func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, rcpt, customer, dedupe string, msg *Message) (Result, error) {
+// sendStart sends an owner's start mail to customer from alias. name is the
+// customer's display name for a new conversation. subject, when not nil,
+// replaces the mail's Subject. dedupe is the mail's Message-ID, or the hash
+// of the whole mail when it has none.
+func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, name string, subject *string, dedupe string, msg *Message) (Result, error) {
 	perCustomer := dedupe + " " + customer
 	if err := r.underDailyLimit(ctx, eventOwnerSent); err != nil {
 		return "", err
@@ -153,7 +164,7 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, rcpt, custom
 	if token == "" {
 		token = newToken()
 		if err := r.store.CreateThread(ctx, store.Thread{Token: token, Alias: alias.String(),
-			CustomerName: startName(msg, rcpt), CustomerAddr: customer}); err != nil {
+			CustomerName: name, CustomerAddr: customer}); err != nil {
 			return "", fmt.Errorf("create thread: %w", err)
 		}
 	}
@@ -206,6 +217,19 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, rcpt, custom
 		return "", err
 	}
 	outID := NewMessageID(r.cfg.Domain)
+	if subject != nil {
+		// Read the rest from the Subject after the leak check, so nothing
+		// it removed comes back.
+		rest := *subject
+		dec := new(mime.WordDecoder)
+		if s, err := dec.DecodeHeader(head.Get("Subject")); err == nil {
+			if _, _, r2, ok := parseSubjectStart(s); ok {
+				rest = r2
+			}
+		}
+		head = cloneHeader(head)
+		head.Set("Subject", mime.QEncoding.Encode("utf-8", rest))
+	}
 	out := Outgoing{
 		From:       alias,
 		To:         &mail.Address{Address: customer},
@@ -308,4 +332,14 @@ func startName(msg *Message, rcpt string) string {
 		}
 	}
 	return ""
+}
+
+// cloneHeader copies a header, so a change to the copy leaves the message
+// as it arrived.
+func cloneHeader(h textproto.MIMEHeader) textproto.MIMEHeader {
+	out := make(textproto.MIMEHeader, len(h))
+	for k, v := range h {
+		out[k] = append([]string(nil), v...)
+	}
+	return out
 }

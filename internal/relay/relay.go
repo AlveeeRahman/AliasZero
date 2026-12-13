@@ -333,6 +333,9 @@ func (r *Relay) Handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 	}
 	for _, a := range r.cfg.Aliases {
 		if strings.EqualFold(a.Address, rcpt) {
+			if r.subjectStartFor(msg) {
+				return r.subjectStart(ctx, a, rcpt, msg, raw)
+			}
 			return r.customerMail(ctx, a, from, msg, raw)
 		}
 	}
@@ -896,8 +899,14 @@ var errAutomatic = errors.New("automatic reply")
 // mail let through by the Outlook exception or ALIASZERO_ALLOW_UNSIGNED_TO,
 // and true when DKIM checks are off. owners are the mailboxes allowed to
 // write to rcpt.
-func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, owners []string) (toSigned bool, err error) {
-	toSigned = true
+// ownerCheck is what checkOwnerMail found out about a mail that passed.
+type ownerCheck struct {
+	toSigned      bool // the address it arrived at is in a signed To or Cc
+	subjectSigned bool // the DKIM signature covers Subject
+}
+
+func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, owners []string) (ownerCheck, error) {
+	toSigned, subjectSigned := true, true
 	// DKIM verifies every header line and the bottom copy of each signed
 	// header, while these checks read what the header reader returned and
 	// the top copy. So the reply must read in full, with each of these
@@ -905,42 +914,42 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, own
 	// both sides see the same values.
 	if msg.Incomplete {
 		r.log.Warn("reply with a broken header line refused", "thread", logID)
-		return false, Rejected{"the reply has a broken header line"}
+		return ownerCheck{}, Rejected{"the reply has a broken header line"}
 	}
 	froms := msg.Header.Values("From")
 	if len(froms) != 1 {
 		r.log.Warn("reply with several From headers refused", "thread", logID)
-		return false, Rejected{"the reply must have exactly one From header"}
+		return ownerCheck{}, Rejected{"the reply must have exactly one From header"}
 	}
 	for _, k := range singleHeaders {
 		if len(msg.Header.Values(k)) > 1 {
 			r.log.Warn("reply with a repeated header refused", "thread", logID, "header", k)
-			return false, Rejected{"the reply has more than one " + k + " header"}
+			return ownerCheck{}, Rejected{"the reply has more than one " + k + " header"}
 		}
 	}
 	from, perr := mail.ParseAddress(froms[0])
 	if perr != nil {
-		return false, Rejected{"no valid From address"}
+		return ownerCheck{}, Rejected{"no valid From address"}
 	}
 	// A stranger and a failed signature get the same answer, so the answer
 	// does not tell whether a guessed address is the owner's.
 	if !(group{owners: owners}).has(from.Address) {
 		r.log.Warn("reply from a stranger refused", "thread", logID)
-		return false, Rejected{notOwner}
+		return ownerCheck{}, Rejected{notOwner}
 	}
 	if r.cfg.RequireDKIM {
 		_, fromDomain, _ := strings.Cut(from.Address, "@")
 		v, err := verifyOwner(raw, fromDomain, r.cfg.LookupTXT)
 		if err != nil {
 			r.log.Warn("reply failed sender check", "thread", logID, "err", redact.Err(err))
-			return false, Rejected{notOwner}
+			return ownerCheck{}, Rejected{notOwner}
 		}
 		// The Date window is what stops an old signed mail from being sent
 		// again, so the signature must cover Date and Message-ID. Gmail,
 		// Proton, iCloud and Outlook all sign both.
 		if !signs(v.HeaderKeys, "date") || !signs(v.HeaderKeys, "message-id") {
 			r.log.Warn("reply signature does not cover Date and Message-ID", "thread", logID)
-			return false, Rejected{"the reply's DKIM signature does not cover its Date and Message-ID headers, so it could be sent again later"}
+			return ownerCheck{}, Rejected{"the reply's DKIM signature does not cover its Date and Message-ID headers, so it could be sent again later"}
 		}
 		// A signed mail could be captured and sent to another reply or start
 		// address, with an unsigned To or Cc added on top or swapped in. So
@@ -951,15 +960,16 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, own
 		// iCloud only To counts. Outlook.com and Microsoft 365 sign neither,
 		// so their replies are let through by the Outlook exception below,
 		// which checks that Microsoft really made the signature.
+		subjectSigned = signs(v.HeaderKeys, "subject")
 		if toSigned, err = r.checkSignedRecipient(msg, raw, rcpt, v, logID); err != nil {
-			return false, err
+			return ownerCheck{}, err
 		}
 		// The signature's own time, when it has one, must be as fresh as the
 		// Date header. A signature without t= is legal (RFC 6376 section
 		// 3.5) and skips this check.
 		if signatureTooOld(v, r.now()) {
 			r.log.Warn("reply with an old signature refused", "thread", logID)
-			return false, Rejected{"the reply is too old or dated in the future, write it again"}
+			return ownerCheck{}, Rejected{"the reply is too old or dated in the future, write it again"}
 		}
 	}
 	// An out-of-office or other automatic answer from the owner's mailbox
@@ -969,17 +979,17 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, own
 	// X-Autoreply. It is dropped without a bounce, which would loop too.
 	if automatic(msg) {
 		r.log.Info("automatic reply from the owner not sent", "thread", logID)
-		return false, errAutomatic
+		return ownerCheck{}, errAutomatic
 	}
 	// A signed reply is only good for a few days, so an old captured copy
 	// cannot be sent again once its Message-ID has been pruned.
 	if d, err := mail.ParseDate(msg.Header.Get("Date")); err != nil {
-		return false, Rejected{"the reply has no valid Date header"}
+		return ownerCheck{}, Rejected{"the reply has no valid Date header"}
 	} else if age := r.now().Sub(d); age > MaxReplyAge || age < -24*time.Hour {
 		r.log.Warn("reply with an out-of-range date refused", "thread", logID)
-		return false, Rejected{"the reply is too old or dated in the future, write it again"}
+		return ownerCheck{}, Rejected{"the reply is too old or dated in the future, write it again"}
 	}
-	return toSigned, nil
+	return ownerCheck{toSigned: toSigned, subjectSigned: subjectSigned}, nil
 }
 
 // checkSignedRecipient makes sure rcpt is in a To or Cc header that the

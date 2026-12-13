@@ -100,3 +100,18 @@ export function startAddress(prefix: string, supportDomain: string, customer: st
   if (/[@=<>\s"]/.test(chosen)) return "";
   return `${prefix.toLowerCase()}new.${addr.slice(0, at)}=${addr.slice(at + 1)}${chosen ? "=" + chosen : ""}@${supportDomain.toLowerCase()}`;
 }
+
+/**
+ * The Subject for a Subject start: the owner writes a new mail to the support
+ * address itself, for example founder@example.com, with this Subject, and the
+ * server sends it to `customer` from that address with the Subject `subject`.
+ * For example "jane@example.org: Your listing is live". Empty when `customer`
+ * is not a plain address. Matches SubjectStart in the Go client.
+ */
+export function subjectStart(customer: string, subject: string): string {
+  let addr = cleanLine(customer).toLowerCase();
+  const i = addr.lastIndexOf("<");
+  if (i >= 0 && addr.endsWith(">")) addr = addr.slice(i + 1, -1);
+  if (!START_EMAIL.test(addr)) return "";
+  return `${addr}: ${cleanLine(subject)}`;
+}

@@ -98,3 +98,19 @@ def start_address(prefix: str, support_domain: str, customer: str, as_local: str
         return ""
     chosen = f"={as_local}" if as_local else ""
     return f"{prefix.lower()}new.{local}={dom}{chosen}@{support_domain.lower()}"
+
+
+def subject_start(customer: str, subject: str) -> str:
+    """The Subject for a Subject start: the owner writes a new mail to the
+    support address itself, for example founder@example.com, with this
+    Subject, and the server sends it to ``customer`` from that address with
+    the Subject ``subject``. For example "jane@example.org: Your listing is
+    live". Empty when ``customer`` is not a plain address. Matches
+    SubjectStart in the Go client."""
+    addr = clean_line(customer).lower()
+    i = addr.rfind("<")
+    if i >= 0 and addr.endswith(">"):
+        addr = addr[i + 1 : -1]
+    if not _EMAIL.match(addr):
+        return ""
+    return f"{addr}: {clean_line(subject)}"

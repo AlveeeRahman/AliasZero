@@ -84,3 +84,14 @@ describe("startAddress", () => {
     expect(startAddress("reply+", "example.com", "jane@example.org", "x=y")).toBe("");
   });
 });
+
+import { subjectStart } from "../src/contact.js";
+
+describe("subjectStart", () => {
+  it("matches the Go client", () => {
+    expect(subjectStart("Jane <Jane.Doe@Example.org>", "Your listing is live")).toBe("jane.doe@example.org: Your listing is live");
+    expect(subjectStart("d.sample@acme-nord.de.example", " Hi\r\n")).toBe("d.sample@acme-nord.de.example: Hi");
+    expect(subjectStart("not an address", "Hi")).toBe("");
+    expect(subjectStart("", "Hi")).toBe("");
+  });
+});

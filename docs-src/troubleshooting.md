@@ -74,6 +74,18 @@ The reply address doesn't match a conversation the server knows. The conversatio
 
 Write the start address as `reply+new.jane=customer.example@example.com`, with `=` in place of the `@` of the customer's address. See [start addresses](concepts.md#start-addresses).
 
+### A Subject start came back to you as support mail
+
+The Subject did not start with an address and a colon, or the mail did not come from an owner mailbox, so it was treated as ordinary support mail. Write `jane@customer.example: Your subject`, with nothing before the address.
+
+### "send a Subject start to the support address only"
+
+The person's address was also in To or Cc, so they got a copy straight from your mailbox. Put only the support address in To.
+
+### "your mail provider's DKIM signature does not cover the Subject"
+
+Your provider signed the mail without the Subject, so a Subject start can't be tied to the person. Use a start address instead.
+
 ### Your mail from Outlook didn't go out
 
 That is expected. Mail from Outlook or Microsoft 365 to a start address is held until you confirm it. Look for a note from the support name with "confirmation" after it, and reply to it within 24 hours. If you set `ALIASZERO_OUTLOOK_START=refuse`, the mail bounces instead.

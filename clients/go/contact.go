@@ -144,3 +144,19 @@ func StartAddressAs(prefix, supportDomain, customer, as string) string {
 	at := strings.LastIndexByte(s, '@')
 	return s[:at] + "=" + as + s[at:]
 }
+
+// SubjectStart is the Subject for a Subject start: the owner writes a new
+// mail to the support address itself, for example founder@example.com, with
+// this Subject, and the server sends it to customer from that address with
+// the Subject subject. For example "jane@example.org: Your listing is live".
+// It is "" when customer is not a plain address.
+func SubjectStart(customer, subject string) string {
+	addr := strings.ToLower(CleanLine(customer))
+	if i := strings.LastIndexByte(addr, '<'); i >= 0 && strings.HasSuffix(addr, ">") {
+		addr = addr[i+1 : len(addr)-1]
+	}
+	if !emailRe.MatchString(addr) {
+		return ""
+	}
+	return addr + ": " + CleanLine(subject)
+}

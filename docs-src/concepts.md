@@ -36,6 +36,19 @@ A reply address only lets mail out when it comes from one of your owner mailboxe
 
 You can close a conversation with `aliaszero revoke`, and its reply address stops working. Conversations with no activity for 180 days are deleted.
 
+## Subject start
+
+The easiest way to write first. Write a new mail to the support address itself and put the person's address and a colon at the front of the Subject:
+
+```text
+To:      founder@example.com
+Subject: jane@customer.example: Your listing is live
+```
+
+AliasZero sends it to `jane@customer.example` from `founder@example.com` with the Subject `Your listing is live`. It goes out only when the mail comes from a mailbox that answers for that support address, with a valid DKIM signature from its provider that covers the Subject. Keep the support address alone in To: if the person is also in To or Cc, it is refused, because they already have a copy from your mailbox. Mail from anyone else, or with an ordinary Subject, is forwarded as normal support mail. The clients build the Subject with `SubjectStart` in Go, `subjectStart` in TypeScript and `subject_start` in Python.
+
+An Outlook mailbox that answers for more than one support address gets a confirmation note for a Subject start, because Outlook does not sign To. Any other Outlook mailbox does not.
+
 ## Start addresses
 
 A start address lets you write first, from the support address. It also moves someone who wrote to your own mailbox over to support.
@@ -56,7 +69,7 @@ A start address is refused when it names no valid address, names the support dom
 | --- | --- | --- |
 | A customer wrote to `support@` | Press Reply. Change nothing. | Your answer from `support@` |
 | A customer wrote to your own mailbox | Write a new mail to their start address | Your answer from `support@` |
-| You want to write first | Write a new mail to their start address | A mail from `support@` |
+| You want to write first | Write to `support@` with `their@address: Subject`, or to their start address | A mail from `support@` |
 
 ```{note}
 If someone wrote to your personal address before you set up AliasZero, that conversation lives in your personal mailbox. Pressing Reply there goes straight out from your own address. AliasZero never sees that mail, so it can't stop it. Use their start address instead.
