@@ -21,6 +21,11 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - `ALIASZERO_SPAM_URL` sends customer mail to your own rspamd before it reaches you. Spam arrives marked with `X-Spam: Yes` and `[Spam]` in the Subject, or is refused with `ALIASZERO_SPAM_ACTION=reject`. If rspamd is down, mail still comes through. Off by default. See the setup guide.
 
+### Pause, turn off or block
+
+- `aliaszero pause ADDRESS` holds new mail to one support address until you release it, and `aliaszero disable ADDRESS` refuses it. `aliaszero enable ADDRESS` turns it back on.
+- `aliaszero block` drops mail from one sender, or from a whole domain written as `@domain`, without telling them. See the setup guide.
+
 ### Mail that fits every SMTP server
 
 - Very long lines and 8-bit text are re-encoded when the mail provider needs it, so they arrive intact. Mail to an address with non-ASCII letters gets a clear refusal when the provider can't send it.

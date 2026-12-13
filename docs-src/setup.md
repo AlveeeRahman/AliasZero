@@ -323,6 +323,34 @@ A released mail is forwarded within a minute, still marked `Unverified:`. Held m
 
 `reject` refuses the mail, so the sender gets a bounce. Only a plain DMARC `fail` is held or refused. A domain with no DMARC record, or a broken one, is labelled as before. `sudo aliaszero check` shows the setting.
 
+## Optional: pause or turn off one support address, or block a sender
+
+Each support address listed in `ALIASZERO_ALIASES` can be paused or turned off without changing the settings or restarting:
+
+```
+sudo aliaszero addresses
+sudo aliaszero pause support@example.com
+sudo aliaszero disable support@example.com
+sudo aliaszero enable support@example.com
+```
+
+- `pause` holds new mail to the address. It waits in `sudo aliaszero held` with the reason `paused`, and you release or drop it as above. A released mail is forwarded even while the address stays paused. No note is sent, since you paused it yourself.
+- `disable` refuses new mail, so the sender gets a bounce saying the address no longer takes mail.
+- `enable` forwards new mail again. Mail held while the address was paused stays held until you release or drop it.
+
+These change only mail sent to the address. Replies you send from it work as before.
+
+To stop mail from one sender, block the address, or a whole domain written as `@domain`:
+
+```
+sudo aliaszero block someone@customer.example
+sudo aliaszero block @customer.example
+sudo aliaszero blocks
+sudo aliaszero unblock @customer.example
+```
+
+A blocked sender's mail is dropped without a bounce, so they learn nothing. The relay checks the From address, the Reply-To and the envelope sender. A domain block covers that exact domain, not its subdomains. `blocks` shows how many mails each entry dropped. Blocked addresses are sealed in the database like the others.
+
 ## Optional: counts and failed sends
 
 `sudo aliaszero failures` lists the last 50 sends the mail provider did not take, with the address masked and the provider's answer. They are kept 30 days.

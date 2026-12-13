@@ -53,6 +53,9 @@ func fill(t *testing.T, st *Store) {
 	if err := st.PutRelayKey(ctx, []byte("relay secret")); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.AddBlock(ctx, "pest@c.example"); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.Suppress(ctx, "gone@c.example", SuppressBounced); err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +107,9 @@ func readBack(t *testing.T, st *Store) {
 	}
 	if _, err := st.Suppressed(ctx, "GONE@c.example"); err != nil {
 		t.Fatalf("suppressed lookup: %v", err)
+	}
+	if l, err := st.ListBlocks(ctx); err != nil || len(l) != 1 || l[0].Sender != "pest@c.example" {
+		t.Fatalf("blocks: %+v %v", l, err)
 	}
 	l, err := st.ListQuarantine(ctx)
 	if err != nil || len(l) != 1 {

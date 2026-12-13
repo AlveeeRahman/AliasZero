@@ -144,6 +144,17 @@ CREATE TABLE IF NOT EXISTS sending (
 	date TEXT NOT NULL,            -- the Date the forward used
 	created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS alias_state (
+	alias TEXT PRIMARY KEY,        -- the support address, lower case
+	state TEXT NOT NULL,           -- paused or disabled, an address with no row is on
+	updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS blocked (
+	sender_key TEXT PRIMARY KEY,   -- blind index of the blocked address or @domain
+	sender TEXT NOT NULL,          -- sealed: the blocked address or @domain
+	hits INTEGER NOT NULL DEFAULT 0, -- mails dropped because of this entry
+	created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS key_check (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	value TEXT NOT NULL            -- sealed: a fixed text, so a wrong key is caught at once

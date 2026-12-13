@@ -14,6 +14,13 @@
 //	aliaszero release ID        forward a held mail
 //	aliaszero drop ID           delete a held mail
 //	aliaszero failures          list the last sends the mail provider did not take
+//	aliaszero addresses         list the support addresses and whether they take mail
+//	aliaszero pause ADDRESS     hold new mail to a support address
+//	aliaszero disable ADDRESS   refuse new mail to a support address
+//	aliaszero enable ADDRESS    forward mail to it again
+//	aliaszero block SENDER      drop mail from an address or @domain
+//	aliaszero unblock SENDER    lift a block
+//	aliaszero blocks            list blocked senders
 //	aliaszero wkd ADDRESS       look up a customer's published PGP key
 //	aliaszero relay-key [ADDRESS] print the relay's public key for an address
 //	aliaszero key ...            move, rotate and recover the database key
@@ -74,6 +81,17 @@ const usage = `usage: aliaszero COMMAND
   drop ID                                delete a held mail
   failures                               list the last sends the mail provider
                                          did not take
+  addresses                              list the support addresses and whether
+                                         each one is on, paused or disabled
+  pause ADDRESS                          hold new mail to a support address for
+                                         you to release or drop
+  disable ADDRESS                        refuse new mail to a support address,
+                                         the sender gets a bounce
+  enable ADDRESS                         forward mail to the address again
+  block SENDER                           drop mail from an address, or from a
+                                         whole domain written as @domain
+  unblock SENDER                         lift a block
+  blocks                                 list blocked senders
   wkd ADDRESS                            look up the PGP key an address publishes
   relay-key [ADDRESS]                    print the relay's public key for an address
   key COMMAND                            move, rotate and recover the database key
@@ -115,7 +133,8 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
-	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress", "held", "release", "drop", "failures":
+	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress", "held", "release", "drop", "failures",
+		"addresses", "pause", "disable", "enable", "block", "unblock", "blocks":
 		if err := manage(os.Args[1], os.Args[2:], os.Stdout, log); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
