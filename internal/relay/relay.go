@@ -436,6 +436,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		r.log.Info("delivery or read report dropped", "alias", alias.Address)
 		return Dropped, nil
 	}
+	if err := r.aliasDisabled(ctx, alias); err != nil {
+		return "", err
+	}
 	from, err := mail.ParseAddress(msg.Header.Get("From"))
 	if err != nil || !plainAddress(from.Address) {
 		return "", Rejected{"no valid From address"}
@@ -448,6 +451,12 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	customer := from
 	if rt, err := mail.ParseAddress(msg.Header.Get("Reply-To")); err == nil && plainAddress(rt.Address) && !r.isOurs(rt.Address) {
 		customer = rt
+	}
+	if hit, err := r.senderBlocked(ctx, alias, from.Address, customer.Address, strings.Trim(strings.TrimSpace(envFrom), "<>")); err != nil || hit {
+		if err != nil {
+			return "", err
+		}
+		return Dropped, nil
 	}
 	// Mail from our own domain is a loop: the forward or a reply came back,
 	// or someone forged our domain. The one exception is the website's own
@@ -477,6 +486,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		return Dropped, nil
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return "", err
+	}
+	if res, err := r.aliasPaused(ctx, alias, envFrom, from, raw, dedupe); res != "" || err != nil {
+		return res, err
 	}
 	if res, err := r.dmarcPolicy(ctx, alias, envFrom, from, msg, raw, dedupe); res != "" || err != nil {
 		return res, err

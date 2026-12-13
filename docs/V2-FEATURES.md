@@ -30,7 +30,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
 | 10 | AliasZero Line over QUIC | In progress, not done | `feat/v2-line` |
 | 11 | Tribute README | Written | `docs/v2-docs` |
-| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. The other gaps: open. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 
 ## 1. Subject start
 
@@ -235,6 +235,16 @@ Not yet done: a live newsletter through Cloudflare and a check of the unsubscrib
 Tests: `internal/mimefix/mimefix_test.go` (8-bit text, an 8BITMIME server left alone, a 2,500 character line, a long base64 line, a mixed multipart with text, binary and ASCII parts, a signed message left alone, an attached message, a folded header), `internal/smtpout/mime_test.go` (a 7-bit and an 8BITMIME server over TLS, `BODY=8BITMIME`, the SMTPUTF8 refusal and `MAIL ... SMTPUTF8`).
 
 Not yet done: raw UTF-8 in headers (RFC 6532) to a server without SMTPUTF8 is still sent as it is, since rewriting those headers is a larger change. A test against Resend's own server.
+
+### Pause, disable and block (gap 10)
+
+- `aliaszero pause`, `disable` and `enable` set the state of one support address from `ALIASZERO_ALIASES`, kept in a new `alias_state` table. `aliaszero addresses` lists every address with its state. A command for an address that is not configured is refused.
+- A disabled address refuses customer mail with a 5xx answer once bounces and delivery reports are set aside, and the count `alias-disabled` goes up. A paused address keeps customer mail in the quarantine with the reason `paused` after the duplicate check, so a retried delivery is held once. No note goes to the owner. `aliaszero release` forwards it through the normal path, even while the address is still paused, and it is marked `Unverified:` only when DMARC failed. Replies and starts from the address are not affected.
+- `aliaszero block` takes an address or `@domain`, stored sealed in a new `blocked` table and found by a blind index. Customer mail whose From, Reply-To or envelope sender matches the address or its exact domain is dropped without a bounce, before the loop check and the duplicate check. A released mail is not checked again. Each entry counts the mails it dropped, and `/metrics` shows `sender-blocked`, `alias-paused` and `alias-disabled`.
+
+Tests: `internal/relay/controls_test.go` (a disabled address refuses and turns back on, a paused address holds once and a released mail goes out unmarked, blocks by address, domain, envelope sender and Reply-To, and no match on a similar domain), `internal/store/controls_test.go` (states, block input checks, exact-domain matching, counts, nothing readable on disk), `cmd/aliaszero/controls_test.go` (the commands, masked addresses in `blocks`), and the key rotation round trip in `internal/store/keys_test.go`.
+
+Not yet done: a live test on a running server. A disabled address could also stop replies and starts from it, as Fastmail does for a disabled masked address. That was left out, since it would change what owners can send.
 
 ## Already on main (1.7), carried into version 2
 

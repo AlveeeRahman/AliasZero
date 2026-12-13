@@ -233,11 +233,112 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.At.Local().Format("2006-01-02 15:04"), f.Kind, redact.Email(f.Rcpt), f.Reason)
 		}
 		return tw.Flush()
+	case "addresses":
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "SUPPORT ADDRESS\tSTATE\tSINCE")
+		for _, a := range cfg.Aliases {
+			state, err := st.AliasState(ctx, a.Address)
+			if err != nil {
+				return err
+			}
+			since := ""
+			if state == store.AliasOn {
+				state = "on"
+			} else if l, err := st.ListAliasStates(ctx); err == nil {
+				for _, e := range l {
+					if strings.EqualFold(e.Alias, a.Address) {
+						since = e.Since.Local().Format("2006-01-02 15:04")
+					}
+				}
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\n", a.Address, state, since)
+		}
+		return tw.Flush()
+	case "pause", "disable", "enable":
+		if len(rest) != 1 {
+			return fmt.Errorf("usage: aliaszero %s <support address>", cmd)
+		}
+		alias := ""
+		for _, a := range cfg.Aliases {
+			if strings.EqualFold(a.Address, strings.TrimSpace(rest[0])) {
+				alias = strings.ToLower(a.Address)
+			}
+		}
+		if alias == "" {
+			return fmt.Errorf("%s is not one of the support addresses in ALIASZERO_ALIASES, see aliaszero addresses", rest[0])
+		}
+		state, done := store.AliasOn, "%s forwards mail again. Mail held while it was paused stays in aliaszero held.\n"
+		switch cmd {
+		case "pause":
+			state, done = store.AliasPaused, "%s is paused. New mail to it is held, see aliaszero held.\n"
+		case "disable":
+			state, done = store.AliasDisabled, "%s is disabled. New mail to it is refused, and the sender gets a bounce.\n"
+		}
+		if err := st.SetAliasState(ctx, alias, state); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, done, alias)
+		return nil
+	case "block", "unblock":
+		v := ""
+		if len(rest) == 1 {
+			v = store.NormalizeBlock(rest[0])
+		}
+		if v == "" {
+			return fmt.Errorf("usage: aliaszero %s <address, or @domain for a whole domain>", cmd)
+		}
+		shown := v
+		if !strings.HasPrefix(v, "@") {
+			shown = redact.Email(v)
+		}
+		if cmd == "unblock" {
+			ok, err := st.RemoveBlock(ctx, v)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fmt.Errorf("%s is not blocked, see aliaszero blocks", shown)
+			}
+			fmt.Fprintf(out, "mail from %s is forwarded again\n", shown)
+			return nil
+		}
+		added, err := st.AddBlock(ctx, v)
+		if err != nil {
+			return err
+		}
+		if !added {
+			fmt.Fprintf(out, "%s was already blocked\n", shown)
+			return nil
+		}
+		fmt.Fprintf(out, "blocked %s. Its mail is dropped without a bounce.\n", shown)
+		return nil
+	case "blocks":
+		list, err := st.ListBlocks(ctx)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(out, "no blocked senders")
+			return nil
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "SENDER\tMAILS DROPPED\tSINCE")
+		for _, b := range list {
+			shown := b.Sender
+			if !strings.HasPrefix(shown, "@") {
+				shown = redact.Email(shown)
+			}
+			fmt.Fprintf(tw, "%s\t%d\t%s\n", shown, b.Hits, b.Since.Local().Format("2006-01-02 15:04"))
+		}
+		return tw.Flush()
 	case "release", "drop":
 		if len(rest) != 1 {
 			return fmt.Errorf("usage: aliaszero %s <id from aliaszero held>", cmd)
 		}
 		do, done := st.ReleaseQuarantine, "released %s, the service forwards it within a minute, marked Unverified\n"
+		if h, err := st.Quarantined(ctx, strings.ToLower(strings.TrimSpace(rest[0]))); err == nil && h.Reason != "dmarc" {
+			done = "released %s, the service forwards it within a minute\n"
+		}
 		if cmd == "drop" {
 			do, done = st.DropQuarantine, "deleted held mail %s\n"
 		}

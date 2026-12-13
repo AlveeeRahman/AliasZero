@@ -54,6 +54,7 @@ var metricKinds = []string{
 	eventSent, eventOwnerSent, eventSendFailed, eventConfirmNote, eventBounceNote,
 	"spam-labelled", "spam-refused", eventSpamFailed,
 	eventDMARCHeld, eventDMARCRefused, eventDMARCNote,
+	eventAliasDisabled, eventAliasPaused, eventBlocked,
 	"delivery-" + EventBounced, "delivery-" + EventComplained,
 }
 
