@@ -33,6 +33,10 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - New `ALIASZERO_EVENTS_SECRET` turns on `/events`, which takes the mail provider's signed delivery events (Standard Webhooks signatures, Resend's event body). A permanent bounce, a spam complaint or a provider suppression for a customer's address stops replies and starts to it, and the owner gets one short note, at most 20 a day. A bounce from an owner's own mailbox is only logged. Each event id is acted on once. Off by default.
 - New commands `aliaszero suppressed` and `aliaszero unsuppress ADDRESS`. Stopped addresses are sealed in the database like every other address, and `key rotate` re-seals them. The table is new and the schema version stays 2.
 
+### Spam scoring
+
+- New `ALIASZERO_SPAM_URL` points the relay at a self-hosted rspamd. Customer mail is scored before it is forwarded, and spam arrives with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and top rules, and `[Spam]` before the Subject. `ALIASZERO_SPAM_ACTION=reject` refuses what rspamd would reject. A failed or slow check (10 second limit) forwards the mail unlabelled. Owner replies are not scored. Off by default. `aliaszero check` shows whether it is on.
+
 ### As many support addresses as you need
 
 - `ALIASZERO_ALIASES` takes any number of support addresses, as before. The installer and `aliaszero init` now take them too: give `--alias` once per address. Before, they took one.

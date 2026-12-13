@@ -17,6 +17,10 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - `ALIASZERO_EVENTS_SECRET` turns on `/events` for your mail provider's signed bounce and spam-complaint events. An address that bounced for good or complained gets no more replies or starts, and you get one short note. Your own mailbox is never stopped. Off by default. See the setup guide.
 - `aliaszero suppressed` lists stopped addresses, and `aliaszero unsuppress ADDRESS` allows one again.
 
+### Spam scoring
+
+- `ALIASZERO_SPAM_URL` sends customer mail to your own rspamd before it reaches you. Spam arrives marked with `X-Spam: Yes` and `[Spam]` in the Subject, or is refused with `ALIASZERO_SPAM_ACTION=reject`. If rspamd is down, mail still comes through. Off by default. See the setup guide.
+
 ### As many support addresses as you need
 
 - Add as many support addresses as you need in `ALIASZERO_ALIASES`. The installer and `aliaszero init` take `--alias` once per address. Before, they took one.

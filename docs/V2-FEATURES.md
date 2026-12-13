@@ -2,6 +2,20 @@
 
 This file lists only what is built and tested on `zero_v2`, one entry per item from [V2-PRO-GAP.md](V2-PRO-GAP.md). Each entry names the tests that cover it. Items still open stay in the gap list.
 
+## Spam scoring with rspamd (gap 1)
+
+Off by default. `ALIASZERO_SPAM_URL` turns it on. Free and self-hosted, no outside service.
+
+- Each customer mail goes to rspamd's `POST /checkv2` with `From` (envelope sender) and `Rcpt` (support address) headers, before it is forwarded. One check has a 10 second limit and a 1 MiB answer limit.
+- `add header`, `rewrite subject`, `soft reject` and `reject` are spam. The forward gets `X-Spam: Yes`, `X-AliasZero-Spam` with the score, the required score, the action and up to 5 rules that added most, and `[Spam]` before the Subject once. Rule names are kept to letters, digits and `_`, so the scanner can't add text to a header.
+- `ALIASZERO_SPAM_ACTION=reject` refuses mail rspamd says to reject, and the sender gets a bounce. Everything milder is labelled. The default, `label`, refuses nothing.
+- A failed, slow or bad answer forwards the mail unlabelled and counts `spam-check-failed`. Labelled and refused mail is counted too.
+- Owner replies are not scored.
+- `ALIASZERO_SPAM_URL` takes plain `http` only to `localhost`, `127.0.0.1` or `::1`, and no user name, query or fragment.
+- Not done: the sending server's IP is not passed to rspamd, so IP rules don't fire. There is no hold folder on the server.
+
+Tests: `internal/spam` (fake rspamd over HTTP: verdict, top rules, skipped mail, bad and missing answers, unreachable scanner, address checks), `internal/relay/spam_test.go`, `internal/config` (`ALIASZERO_SPAM_URL`, `ALIASZERO_SPAM_ACTION`).
+
 ## Bounces and spam complaints (gap 2)
 
 Off by default. `ALIASZERO_EVENTS_SECRET` turns it on.

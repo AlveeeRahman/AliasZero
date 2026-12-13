@@ -285,6 +285,23 @@ What happens on an event:
 
 Any provider that signs its webhooks the Standard Webhooks way (`svix-` or `webhook-` headers) can post here, but only Resend's event body is read today.
 
+## Optional: spam scoring with rspamd
+
+Paid mail hosts score every incoming mail and file spam away from your inbox. AliasZero can do the same with [rspamd](https://rspamd.com), a free, open-source spam filter that runs on your own server. No mail goes to an outside service. Off by default.
+
+1. Install rspamd on the same server, from your distribution's packages or rspamd's own. Its scanner listens on port 11333, and rspamd's own examples use `localhost:11333`. Keep it bound to this machine.
+2. Set `ALIASZERO_SPAM_URL=http://127.0.0.1:11333` in `/etc/aliaszero/env`, then `sudo systemctl restart aliaszero`. Plain `http` is allowed only to `localhost`, `127.0.0.1` or `::1`, because the whole mail crosses the connection. Use `https` for a scanner on another host.
+3. `sudo aliaszero check` shows whether spam scoring is on.
+
+What happens to customer mail:
+
+- The relay sends each customer mail to rspamd's `/checkv2` with the envelope sender and the support address, before it is forwarded.
+- Mail rspamd marks as spam (`add header`, `rewrite subject`, `soft reject` or `reject`) is forwarded with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and the rules that added most to it, and `[Spam]` before the Subject. A mail app filter on `X-Spam: Yes` can file it in a folder.
+- `ALIASZERO_SPAM_ACTION=reject` refuses mail rspamd would reject, so the sender gets a bounce and you never see it. Milder spam is still labelled. The default, `label`, never refuses mail, so a wrong score costs you nothing but a folder.
+- If rspamd is down, slow (over 10 seconds) or answers badly, the mail is forwarded unlabelled and the failure is logged and counted. Support mail is never held up by the scanner.
+- Your replies to customers are not scored.
+- The relay doesn't pass the sending server's IP address to rspamd, because it doesn't know it. Rules that check the connecting IP, such as SPF and IP blocklists, don't fire. Content rules, URL blocklists and rspamd's learning still do.
+
 ## Update
 
 Pull the new code and run the installer again. It keeps `/etc/aliaszero/env` and the database, and only rebuilds:

@@ -1,0 +1,120 @@
+// Package spam asks a self-hosted rspamd how spammy a customer's mail is.
+// rspamd is free and open source. The relay works without it: when the
+// check fails or times out, the mail is forwarded as if it were clean.
+package spam
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/relay"
+)
+
+// Timeout bounds one check. A slow scanner must not hold up support mail.
+const Timeout = 10 * time.Second
+
+// maxAnswer caps rspamd's JSON answer.
+const maxAnswer = 1 << 20
+
+// Rspamd checks mail with rspamd's /checkv2 endpoint.
+type Rspamd struct {
+	URL  string // base address, for example http://127.0.0.1:11333
+	HTTP *http.Client
+}
+
+// ParseURL checks a base address for rspamd. Plain http is allowed only to
+// this machine, because the mail crosses the connection in full.
+func ParseURL(s string) (string, error) {
+	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(s), "/"))
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("must be an address such as http://127.0.0.1:11333")
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		h := u.Hostname()
+		if h != "localhost" && h != "127.0.0.1" && h != "::1" {
+			return "", errors.New("plain http is allowed only to localhost, 127.0.0.1 or ::1, use https for another host")
+		}
+	default:
+		return "", errors.New("must start with http:// or https://")
+	}
+	return u.String(), nil
+}
+
+type answer struct {
+	Action   string   `json:"action"`
+	Score    *float64 `json:"score"`
+	Required float64  `json:"required_score"`
+	Skipped  bool     `json:"is_skipped"`
+	Symbols  map[string]struct {
+		Score float64 `json:"score"`
+	} `json:"symbols"`
+}
+
+// Check sends the mail with its envelope sender and recipient.
+func (c *Rspamd) Check(ctx context.Context, from, rcpt string, raw []byte) (relay.SpamVerdict, error) {
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+"/checkv2", bytes.NewReader(raw))
+	if err != nil {
+		return relay.SpamVerdict{}, err
+	}
+	if from != "" {
+		req.Header.Set("From", from)
+	}
+	req.Header.Set("Rcpt", rcpt)
+	hc := c.HTTP
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return relay.SpamVerdict{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return relay.SpamVerdict{}, fmt.Errorf("rspamd answered %d", resp.StatusCode)
+	}
+	var a answer
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(&a); err != nil {
+		return relay.SpamVerdict{}, errors.New("rspamd answer is not valid JSON")
+	}
+	if a.Skipped {
+		return relay.SpamVerdict{Action: relay.SpamNoAction}, nil
+	}
+	if a.Action == "" || a.Score == nil {
+		return relay.SpamVerdict{}, errors.New("rspamd answer has no action or score")
+	}
+	v := relay.SpamVerdict{Action: a.Action, Score: *a.Score, Required: a.Required}
+	// The few symbols that add most to the score, for the owner's header.
+	type sym struct {
+		name  string
+		score float64
+	}
+	var syms []sym
+	for name, s := range a.Symbols {
+		if s.Score > 0 {
+			syms = append(syms, sym{name, s.Score})
+		}
+	}
+	sort.Slice(syms, func(i, j int) bool {
+		if syms[i].score != syms[j].score {
+			return syms[i].score > syms[j].score
+		}
+		return syms[i].name < syms[j].name
+	})
+	for i := 0; i < len(syms) && i < 5; i++ {
+		v.Symbols = append(v.Symbols, syms[i].name)
+	}
+	return v, nil
+}
