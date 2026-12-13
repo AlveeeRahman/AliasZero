@@ -199,6 +199,42 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 		}
 		fmt.Fprintf(out, "replies and new mails to %s work again\n", redact.Email(rest[0]))
 		return nil
+	case "held":
+		list, err := st.ListQuarantine(ctx)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(out, "no held mail")
+			return nil
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tSENDER (UNVERIFIED)\tSUPPORT ADDRESS\tREASON\tHELD SINCE\tSTATE")
+		for _, h := range list {
+			state := "held"
+			if h.Released {
+				state = "released, waiting for the service"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", h.ID, redact.Email(h.Sender), h.Alias, h.Reason, h.At.Local().Format("2006-01-02 15:04"), state)
+		}
+		return tw.Flush()
+	case "release", "drop":
+		if len(rest) != 1 {
+			return fmt.Errorf("usage: aliaszero %s <id from aliaszero held>", cmd)
+		}
+		do, done := st.ReleaseQuarantine, "released %s, the service forwards it within a minute, marked Unverified\n"
+		if cmd == "drop" {
+			do, done = st.DropQuarantine, "deleted held mail %s\n"
+		}
+		ok, err := do(ctx, rest[0])
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("no held mail %s, see aliaszero held", rest[0])
+		}
+		fmt.Fprintf(out, done, strings.ToLower(strings.TrimSpace(rest[0])))
+		return nil
 	}
 	return fmt.Errorf("unknown command %s", cmd)
 }

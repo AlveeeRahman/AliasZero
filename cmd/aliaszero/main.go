@@ -10,6 +10,9 @@
 //	aliaszero revoke-customer ADDRESS
 //	aliaszero suppressed        list customer addresses that stopped taking mail
 //	aliaszero unsuppress ADDRESS allow mail to one of them again
+//	aliaszero held              list mail held because DMARC failed
+//	aliaszero release ID        forward a held mail
+//	aliaszero drop ID           delete a held mail
 //	aliaszero wkd ADDRESS       look up a customer's published PGP key
 //	aliaszero relay-key [ADDRESS] print the relay's public key for an address
 //	aliaszero key ...            move, rotate and recover the database key
@@ -63,6 +66,11 @@ const usage = `usage: aliaszero COMMAND
   suppressed                             list customer addresses that bounced or
                                          complained, which get no more replies
   unsuppress ADDRESS                     allow replies to one of them again
+  held                                   list mail held because the sender's
+                                         domain failed DMARC
+  release ID                             forward a held mail (the service sends
+                                         it within a minute)
+  drop ID                                delete a held mail
   wkd ADDRESS                            look up the PGP key an address publishes
   relay-key [ADDRESS]                    print the relay's public key for an address
   key COMMAND                            move, rotate and recover the database key
@@ -104,7 +112,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
-	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress":
+	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress", "held", "release", "drop":
 		if err := manage(os.Args[1], os.Args[2:], os.Stdout, log); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -172,6 +180,7 @@ func main() {
 		} else {
 			fmt.Printf("spam scoring: rspamd, spam is %s (ALIASZERO_SPAM_ACTION)\n", map[string]string{"label": "labelled", "reject": "refused when rspamd says reject, labelled otherwise"}[cfg.SpamAction])
 		}
+		fmt.Printf("mail that fails DMARC: %s (ALIASZERO_DMARC_ACTION)\n", map[string]string{"label": "forwarded with Unverified in the sender's name", "hold": "held for you to release or drop, with a note", "reject": "refused"}[cfg.DMARCAction])
 		if !cfg.RequireDKIM {
 			fmt.Println("WARNING: ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
 		}
@@ -367,7 +376,7 @@ func serve(log *slog.Logger) error {
 		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
-		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction),
+		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
 	}, st, smtpRelay(cfg, log), log)
 
 	srv := &http.Server{
@@ -409,6 +418,25 @@ func serve(log *slog.Logger) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+			}
+		}
+	}()
+
+	// Held mail the owner released with aliaszero release is forwarded by
+	// this process, which holds the settings and the sending setup.
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			if n, err := rl.ForwardReleased(ctx); err != nil {
+				log.Error("released mail", "err", err)
+			} else if n > 0 {
+				log.Info("released mail handled", "count", n)
 			}
 		}
 	}()

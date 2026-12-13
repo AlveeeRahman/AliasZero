@@ -21,6 +21,10 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - `ALIASZERO_SPAM_URL` sends customer mail to your own rspamd before it reaches you. Spam arrives marked with `X-Spam: Yes` and `[Spam]` in the Subject, or is refused with `ALIASZERO_SPAM_ACTION=reject`. If rspamd is down, mail still comes through. Off by default. See the setup guide.
 
+### Mail that fails DMARC
+
+- `ALIASZERO_DMARC_ACTION=hold` keeps mail that fails DMARC on the server and sends you a note. Release it with `aliaszero release ID` or delete it with `aliaszero drop ID`. `reject` refuses it. The default, `label`, forwards it marked `Unverified:` as before. See the setup guide.
+
 ### As many support addresses as you need
 
 - Add as many support addresses as you need in `ALIASZERO_ALIASES`. The installer and `aliaszero init` take `--alias` once per address. Before, they took one.
