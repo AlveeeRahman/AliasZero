@@ -2,7 +2,9 @@
 
 AliasZero version 2 is a tribute from the future Pirate King to his big brother, Dr. Hee-Yong Kwon.
 
-The way version 2 will move mail over its own secure line is built on his research. His paper showed how one lost packet can hold up every message queued behind it on a connection, and how an attacker can cause that quietly, with encrypted traffic that set off no alerts in the intrusion detection run. AliasZero Line, the secure line planned for version 2, will give each message its own QUIC stream, so a lost packet holds up only its own message. Line is designed and not built yet. The design is in [docs/V2-E2EE-PQ-RESEARCH.md](https://github.com/AlveeeRahman/AliasZero/blob/docs/v2-encryption-research/docs/V2-E2EE-PQ-RESEARCH.md#head-of-line-blocking-attacks-and-how-line-handles-them).
+The way version 2 moves mail is built on his research. His paper showed how one lost packet can hold up every message behind it, and how an attacker can do that quietly without setting off alarms. Version 2 gives each message its own stream, so that can't happen here.
+
+That stream design is AliasZero Line, the secure line planned for version 2. Each message gets its own QUIC stream, so a lost packet holds up only its own message. Line is designed and not built yet, and its design is in [docs/V2-E2EE-PQ-RESEARCH.md](https://github.com/AlveeeRahman/AliasZero/blob/docs/v2-encryption-research/docs/V2-E2EE-PQ-RESEARCH.md#head-of-line-blocking-attacks-and-how-line-handles-them).
 
 > H.-Y. Kwon, A. Kareti, K.-T. Kim, B. Ahn, A. R. Akash and T. Kim, "Disrupting IEEE 2030.5 Standard Distributed Energy Resources (DER) Networks: Head-of-Line Blocking," in 2026 IEEE International Conference on Smart Grid Communications (SmartGridComm), 2026. DOI: [10.1109/SMARTGRIDCOMM69338.2026.11801632](https://doi.org/10.1109/SMARTGRIDCOMM69338.2026.11801632)
 
