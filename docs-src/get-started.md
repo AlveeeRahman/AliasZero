@@ -8,7 +8,7 @@ This page gets your support addresses working end to end, as many as you need. T
 - A Linux server with systemd, git and Go 1.27 or newer. Any host works. A small VM you already run is enough.
 - Node 22.12 or newer on the same server, to deploy the Email Worker with wrangler.
 - A web server in front of AliasZero. The examples use Caddy.
-- Outgoing port 25. AliasZero sends mail itself, with no outside sending service. Where your host blocks port 25 (most large clouds do), a small VPS that allows it carries port 25 over WireGuard. [Sending mail](sending.md) has both ways.
+- A way to send mail. The default is an SMTP relay such as Resend, as in 1.x. Or AliasZero sends mail itself on port 25, with no outside sending service, and where your host blocks port 25 (most large clouds do) a small VPS that allows it carries port 25 over WireGuard. [Sending mail](sending.md) has all three ways.
 - The mailboxes you reply from. Outlook.com, Microsoft 365, Proton and iCloud all work.
 
 Cloudflare Email Routing and Email Workers are part of Cloudflare's Free plan. Cloudflare only brings mail in. Replies leave from your own server or exit server.

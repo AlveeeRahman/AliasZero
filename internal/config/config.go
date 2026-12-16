@@ -132,12 +132,20 @@ type Config struct {
 	// the relay can't open.
 	EncryptedReplies string
 
-	// Send is how mail leaves. It is always direct: AliasZero delivers each
-	// mail to the recipient's own mail servers on port 25, signed with its
-	// own DKIM key, with no outside service (internal/directsend). Version 2
-	// has no SMTP relay, so ALIASZERO_SEND=relay and the ALIASZERO_SMTP_*
-	// settings are refused rather than ignored.
+	// Send is how mail leaves, from ALIASZERO_SEND. relay hands each mail to
+	// the SMTP account in ALIASZERO_SMTP_HOST (such as Resend), as 1.x did.
+	// direct delivers each mail to the recipient's own mail servers on port
+	// 25, signed with AliasZero's own DKIM key, from this server or through
+	// an exit server (internal/directsend). auto, the default, uses whichever
+	// is set up: with both, direct when port 25 answers at start, and the
+	// SMTP relay when it does not.
 	Send string
+	// SMTPHost, SMTPPort, SMTPUsername and SMTPPassword are the outgoing
+	// SMTP account used when Send is relay.
+	SMTPHost, SMTPPort, SMTPUsername, SMTPPassword string
+	// SMTPRequirePQ is ALIASZERO_SMTP_PQ=require: send to the SMTP relay
+	// only over TLS 1.3 with a hybrid post-quantum key exchange.
+	SMTPRequirePQ bool
 	// DKIMKey is the private key file that signs direct deliveries, from
 	// ALIASZERO_DKIM_KEY, published at DKIMSelector._domainkey.DOMAIN.
 	DKIMKey, DKIMSelector string
@@ -216,20 +224,17 @@ func Load(getenv func(string) string) (Config, error) {
 		Secret:      get("ALIASZERO_SECRET", ""),
 		Domain:      strings.ToLower(get("ALIASZERO_DOMAIN", "")),
 		ReplyPrefix: strings.ToLower(get("ALIASZERO_REPLY_PREFIX", "reply+")),
+
+		SMTPHost:     get("ALIASZERO_SMTP_HOST", ""),
+		SMTPPort:     get("ALIASZERO_SMTP_PORT", "587"),
+		SMTPUsername: get("ALIASZERO_SMTP_USERNAME", ""),
+		SMTPPassword: get("ALIASZERO_SMTP_PASSWORD", ""),
 	}
-	// Relay-only settings from 1.x that change nothing on their own. They
-	// are ignored, not refused.
-	for _, k := range []string{"ALIASZERO_EVENTS_SECRET", "ALIASZERO_SMTP_IDEMPOTENCY", "ALIASZERO_SMTP_PQ"} {
+	// Settings from earlier 2.0 builds that change nothing now. They are
+	// ignored, not refused.
+	for _, k := range []string{"ALIASZERO_EVENTS_SECRET", "ALIASZERO_SMTP_IDEMPOTENCY"} {
 		if get(k, "") != "" {
 			c.Retired = append(c.Retired, k)
-		}
-	}
-	// A 1.x relay account is refused: ignoring it would switch the install
-	// to port 25 without a word, and mail would stop where port 25 is
-	// blocked.
-	for _, k := range []string{"ALIASZERO_SMTP_HOST", "ALIASZERO_SMTP_PORT", "ALIASZERO_SMTP_USERNAME", "ALIASZERO_SMTP_PASSWORD"} {
-		if get(k, "") != "" {
-			errs = append(errs, fmt.Errorf("%s is set, but AliasZero 2 has no SMTP relay and delivers mail itself on port 25. Remove the ALIASZERO_SMTP_ lines and follow the docs page Sending mail", k))
 		}
 	}
 	if len(c.Secret) < 32 {
@@ -251,7 +256,7 @@ func Load(getenv func(string) string) (Config, error) {
 			c.MoreDomains = append(c.MoreDomains, v)
 		}
 	}
-	c.Send = strings.ToLower(get("ALIASZERO_SEND", "direct"))
+	c.Send = strings.ToLower(get("ALIASZERO_SEND", "auto"))
 	c.DKIMKey = get("ALIASZERO_DKIM_KEY", "")
 	c.DKIMSelector = strings.ToLower(get("ALIASZERO_DKIM_SELECTOR", "aliaszero"))
 	c.DirectTLS = strings.ToLower(get("ALIASZERO_DIRECT_TLS", "verify"))
@@ -272,7 +277,32 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 	switch c.Send {
-	case "direct":
+	case "relay", "direct":
+	case "auto":
+		if c.SMTPHost == "" && c.DKIMKey == "" {
+			errs = append(errs, errors.New("no way to send mail: set ALIASZERO_SMTP_HOST for an SMTP relay such as smtp.resend.com, or ALIASZERO_DKIM_KEY to deliver mail yourself (aliaszero dkim-key makes the key)"))
+		}
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SEND must be auto, relay or direct"))
+	}
+	if c.Send == "relay" && c.SMTPHost == "" {
+		errs = append(errs, errors.New("ALIASZERO_SMTP_HOST must be set, for example smtp.resend.com, or set ALIASZERO_SEND=direct to deliver mail yourself"))
+	}
+	if c.SOCKS5 != "" && !c.CanDirect() {
+		errs = append(errs, errors.New("ALIASZERO_SOCKS5 only applies to direct delivery, which needs ALIASZERO_DKIM_KEY"))
+	}
+	if c.CanRelay() {
+		if p, err := strconv.Atoi(c.SMTPPort); err != nil || p <= 0 || p > 65535 {
+			errs = append(errs, errors.New("ALIASZERO_SMTP_PORT must be a port number such as 587 or 465"))
+		}
+		switch pq := strings.ToLower(get("ALIASZERO_SMTP_PQ", "prefer")); pq {
+		case "prefer", "require":
+			c.SMTPRequirePQ = pq == "require"
+		default:
+			errs = append(errs, errors.New("ALIASZERO_SMTP_PQ must be prefer or require"))
+		}
+	}
+	if c.Send == "direct" || c.CanDirect() {
 		if c.DKIMKey == "" {
 			errs = append(errs, errors.New("ALIASZERO_SEND=direct needs ALIASZERO_DKIM_KEY, a key file made with aliaszero dkim-key, since receiving servers drop unsigned mail"))
 		}
@@ -282,8 +312,6 @@ func Load(getenv func(string) string) (Config, error) {
 		if c.DirectTLS != "verify" && c.DirectTLS != "encrypt" {
 			errs = append(errs, errors.New("ALIASZERO_DIRECT_TLS must be verify or encrypt"))
 		}
-	default:
-		errs = append(errs, errors.New("ALIASZERO_SEND must be direct. AliasZero 2 has no SMTP relay"))
 	}
 	if c.ReplyPrefix == "" || strings.ContainsAny(c.ReplyPrefix, "@ ") {
 		errs = append(errs, errors.New("ALIASZERO_REPLY_PREFIX must be a local-part prefix such as reply+"))
@@ -756,3 +784,11 @@ func validPort(p string) bool {
 	n, err := strconv.Atoi(p)
 	return err == nil && n > 0 && n < 65536
 }
+
+// CanRelay reports whether mail may go out through the SMTP relay: an SMTP
+// host is set and ALIASZERO_SEND is not direct.
+func (c Config) CanRelay() bool { return c.SMTPHost != "" && c.Send != "direct" }
+
+// CanDirect reports whether AliasZero may deliver mail itself: a DKIM key is
+// set and ALIASZERO_SEND is not relay.
+func (c Config) CanDirect() bool { return c.DKIMKey != "" && c.Send != "relay" }

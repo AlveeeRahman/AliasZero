@@ -1,5 +1,6 @@
-// Package smtpout hands finished messages to an SMTP server, which is the
-// receiving mail server when internal/directsend delivers mail itself. It
+// Package smtpout hands finished messages to an SMTP server: the SMTP relay
+// with ALIASZERO_SEND=relay, or the receiving mail server when
+// internal/directsend delivers mail itself. It
 // only talks over TLS: STARTTLS on port 587 or 25, implicit TLS on port 465.
 package smtpout
 

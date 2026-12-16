@@ -157,7 +157,7 @@ The README opens with the tribute to Dr. Hee-Yong Kwon, in the approved words, f
 
 ### Bounces and spam complaints (gap 2)
 
-Reworked for own delivery in 2.0.0. The provider event path (`POST /events`, `ALIASZERO_EVENTS_SECRET`) is gone, since there is no outside sending service to send events.
+Reworked for own delivery in 2.0.0. The provider event path (`POST /events`, `ALIASZERO_EVENTS_SECRET`) is gone, since a mail that fails now goes back to the Worker (relay) or waits in the queue (direct).
 
 - A 5xx refusal from the receiving server comes back at send time. It is not retried, and the owner's mail app gets the reason back, without the address.
 - A temporary failure waits in the queue (see the sending section of `docs-src/sending.md`).

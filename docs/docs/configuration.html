@@ -589,9 +589,17 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <td><p>The mailboxes you reply from, separated by <code class="docutils literal notranslate"><span class="pre">,</span></code>.</p></td>
 <td><p>At least one. None may be on <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN</span></code> or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MORE_DOMAINS</span></code>, because that would loop. Never list a customer’s address.</p></td>
 </tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_HOST</span></code></p></td>
+<td><p>With the SMTP relay (the default), the relay’s host name, such as <code class="docutils literal notranslate"><span class="pre">smtp.resend.com</span></code>.</p></td>
+<td><p>Required for the relay.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_USERNAME</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PASSWORD</span></code></p></td>
+<td><p>The relay’s user name and password. For Resend, <code class="docutils literal notranslate"><span class="pre">resend</span></code> and an API key with sending access.</p></td>
+<td><p></p></td>
+</tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code></p></td>
-<td><p>The private key that signs outgoing mail. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">dkim-key</span> <span class="pre">FILE</span></code> makes it and prints the DNS record.</p></td>
-<td><p>The installer makes <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/dkim.pem</span></code>.</p></td>
+<td><p>With own server or exit server, the private key that signs outgoing mail. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">dkim-key</span> <span class="pre">FILE</span></code> makes it and prints the DNS record.</p></td>
+<td><p>Required for <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND=direct</span></code>. The installer makes <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/dkim.pem</span></code>.</p></td>
 </tr>
 </tbody>
 </table>
@@ -808,16 +816,24 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">direct</span></code></p></td>
-<td><p>The only value. AliasZero delivers to each recipient’s mail servers on port 25, always over STARTTLS, honouring MTA-STS and DANE, signed with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>. Mail that can’t go out yet waits in the queue for 4 days. See <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">auto</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">auto</span></code> uses whichever way is set up. With both an SMTP relay and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>, it delivers mail itself when port 25 answers at start (through <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SOCKS5</span></code> if set) and falls back to the SMTP relay when it does not. <code class="docutils literal notranslate"><span class="pre">relay</span></code> always sends through the SMTP relay in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_HOST</span></code>, as 1.x did. <code class="docutils literal notranslate"><span class="pre">direct</span></code> delivers to each recipient’s mail servers on port 25 (own server or exit server), always over STARTTLS, honouring MTA-STS and DANE, signed with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>, and keeps mail that can’t go out yet in the queue for 4 days. See <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PORT</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">587</span></code></p></td>
+<td><p>Relay only. <code class="docutils literal notranslate"><span class="pre">465</span></code> is TLS from the start, <code class="docutils literal notranslate"><span class="pre">587</span></code> is STARTTLS. The relay is never used without TLS.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PQ</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">prefer</span></code></p></td>
+<td><p>Relay only. <code class="docutils literal notranslate"><span class="pre">require</span></code> refuses a relay that does not agree on a post-quantum key exchange (TLS 1.3 with X25519MLKEM768 or another hybrid group). The doctor shows which one it agreed.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_EHLO_NAME</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN</span></code></p></td>
-<td><p>The name given in EHLO. Set it to the reverse DNS name of the IP mail leaves from.</p></td>
+<td><p>Direct only. The name given in EHLO. Set it to the reverse DNS name of the IP mail leaves from.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SOCKS5</span></code></p></td>
 <td><p>empty</p></td>
-<td><p>Send port 25 through a SOCKS5 proxy on an exit server: <code class="docutils literal notranslate"><span class="pre">host:port</span></code> or <code class="docutils literal notranslate"><span class="pre">socks5://user:password&#64;host:port</span></code>. Not needed with a WireGuard tunnel.</p></td>
+<td><p>Direct only. Send port 25 through a SOCKS5 proxy on an exit server: <code class="docutils literal notranslate"><span class="pre">host:port</span></code> or <code class="docutils literal notranslate"><span class="pre">socks5://user:password&#64;host:port</span></code>. Not needed with a WireGuard tunnel.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DANE_RESOLVER</span></code></p></td>
 <td><p>empty</p></td>

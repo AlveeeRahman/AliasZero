@@ -31,6 +31,20 @@ func writeEnv(t *testing.T, dir string, extra ...string) string {
 		"ALIASZERO_DKIM_KEY=" + filepath.Join(dir, "dkim.pem"),
 		"ALIASZERO_DB_PATH=" + filepath.Join(dir, "aliaszero.db"),
 	}, extra...)
+	// Direct delivery unless the test sets up the SMTP relay, which then is
+	// the only way out unless the test sets ALIASZERO_SEND itself.
+	relaySet, sendSet := false, false
+	for _, e := range extra {
+		relaySet = relaySet || strings.HasPrefix(e, "ALIASZERO_SMTP_HOST=")
+		sendSet = sendSet || strings.HasPrefix(e, "ALIASZERO_SEND=")
+	}
+	switch {
+	case sendSet:
+	case relaySet:
+		lines = append(lines, "ALIASZERO_SEND=relay")
+	default:
+		lines = append(lines, "ALIASZERO_SEND=direct")
+	}
 	if _, err := os.Stat(filepath.Join(dir, "dkim.pem")); err != nil {
 		if err := dkimKeyCmd([]string{"--domain", "example.com", filepath.Join(dir, "dkim.pem")}, io.Discard); err != nil {
 			t.Fatal(err)

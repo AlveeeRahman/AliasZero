@@ -46,6 +46,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -182,14 +183,22 @@ func main() {
 		}
 		fmt.Println("domains and support addresses added with aliaszero domains add and aliaszero addresses add are in the database: list them with aliaszero domains and aliaszero addresses")
 		fmt.Printf("DKIM check of owner replies: %v\n", cfg.RequireDKIM)
-		fmt.Printf("outgoing mail: delivered directly to each recipient's mail servers on port 25, DKIM selector %s, TLS %s, EHLO name %s\n", cfg.DKIMSelector, cfg.DirectTLS, cfg.EHLOName)
-		if cfg.SOCKS5 != "" {
-			host, _, _ := config.SOCKS5Parts(cfg.SOCKS5)
-			fmt.Printf("port 25 goes through the SOCKS5 proxy at %s\n", host)
+		if cfg.Send == "auto" && cfg.CanDirect() && cfg.CanRelay() {
+			fmt.Printf("outgoing mail: ALIASZERO_SEND=auto picks at each start. When port 25 answers, AliasZero delivers mail itself. When it does not, the SMTP relay %s:%s sends\n", cfg.SMTPHost, cfg.SMTPPort)
+		}
+		if cfg.CanDirect() {
+			fmt.Printf("outgoing mail: delivered directly to each recipient's mail servers on port 25, DKIM selector %s, TLS %s, EHLO name %s (ALIASZERO_SEND=%s)\n", cfg.DKIMSelector, cfg.DirectTLS, cfg.EHLOName, cfg.Send)
+			if cfg.SOCKS5 != "" {
+				host, _, _ := config.SOCKS5Parts(cfg.SOCKS5)
+				fmt.Printf("port 25 goes through the SOCKS5 proxy at %s\n", host)
+			}
+		}
+		if cfg.CanRelay() {
+			fmt.Printf("outgoing mail: through the SMTP relay %s:%s (ALIASZERO_SEND=%s)\n", cfg.SMTPHost, cfg.SMTPPort, cfg.Send)
 		}
 		fmt.Printf("conversations kept %v after the last message\n", cfg.Keep)
 		for _, k := range cfg.Retired {
-			fmt.Printf("%s is set but no longer used (it was for the 1.x SMTP relay), you can remove it\n", k)
+			fmt.Printf("%s is set but no longer used (it was for an earlier 2.0 build), you can remove it\n", k)
 		}
 		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d forwards and %d replies per day (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit, cfg.DailySendLimit)
 		switch {
@@ -465,38 +474,31 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	direct, err := outSender(cfg, log)
+	var smtp relay.Sender
+	mode, why := pickSend(cfg, netLookup{net.DefaultResolver})
+	log.Info("outgoing mail", "mode", mode, "why", why)
+	if mode == "relay" {
+		// As in 1.x: a failed hand-off goes back to the inbound side, which
+		// tries again, so the relay account's own queue does the waiting.
+		smtp = smtpRelay(cfg, log)
+	} else {
+		direct, err := outSender(cfg, log)
+		if err != nil {
+			return err
+		}
+		oq := &outqueue.Queue{
+			Next: direct, Store: st, Keep: ownerMailbox(cfg), Late: lateNotice(cfg, direct, log),
+			Log: func(msg string, args ...any) { log.Warn(msg, args...) },
+		}
+		go oq.Run(ctx)
+		smtp = oq
+	}
+	wm, err := wireMail(cfg, st, enc, pr, smtp, log)
 	if err != nil {
 		return err
 	}
-	oq := &outqueue.Queue{
-		Next: direct, Store: st, Keep: ownerMailbox(cfg), Late: lateNotice(cfg, direct, log),
-		Log: func(msg string, args ...any) { log.Warn(msg, args...) },
-	}
-	go oq.Run(ctx)
-	var smtp relay.Sender = oq
-	if pr != nil {
-		smtp = &pipe.Sealer{Next: smtp, Resolver: pr.res, Signer: pr.id.Key, Log: log, Stats: pr.stats}
-	}
-	sender, lr, err := lineSender(cfg, smtp, pr, log)
-	if err != nil {
-		return err
-	}
-	rl := relay.New(relay.Config{
-		Domain: cfg.Domain, MoreDomains: cfg.MoreDomains, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
-		Inboxes:     relayInboxes(cfg.Inboxes),
-		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
-		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
-		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
-		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
-		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
-		ReplyCc: cfg.ReplyCc,
-	}, st, sender, log)
-	var inbound pipe.Handler = rl
-	if pr != nil {
-		inbound = &pipe.Opener{Next: rl, Keys: pr.keys, Resolver: pr.res, Domain: cfg.Domain, Log: log, Stats: pr.stats}
-		pr.maintain(ctx, cfg, log)
-	}
+	inbound, rl, lr := wm.inbound, wm.relay, wm.line
+	pr.maintain(ctx, cfg, log)
 	lineErr := lr.start(ctx, cfg, inbound, pr.lineAccept(), log)
 
 	srv := &http.Server{
@@ -586,8 +588,65 @@ func relayInboxes(in []config.Inbox) []relay.Inbox {
 	return out
 }
 
-// outSender is how mail leaves: direct delivery to each recipient's own
-// mail servers, with no relay in between.
+// smtpRelay is the outgoing SMTP account (ALIASZERO_SEND=relay). Each
+// connection's TLS version and key exchange go to the debug log, and a
+// classical key exchange to the warning log once.
+// wireMail builds the mail path that serve runs around base, the sender that
+// hands mail to the SMTP relay or delivers it directly. Outgoing mail tries
+// Line first when it is on, then goes out sealed (internal encryption, part B)
+// to a domain whose sealing key is trusted through DNS (part A), then plain
+// through base. Incoming mail is opened when sealed, then goes to the relay.
+func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipeRun, base relay.Sender, log *slog.Logger) (*mailWiring, error) {
+	smtp := base
+	if pr != nil {
+		smtp = &pipe.Sealer{Next: smtp, Resolver: pr.res, Signer: pr.id.Key, Log: log, Stats: pr.stats}
+	}
+	sender, lr, err := lineSender(cfg, smtp, pr, log)
+	if err != nil {
+		return nil, err
+	}
+	rl := relay.New(relay.Config{
+		Domain: cfg.Domain, MoreDomains: cfg.MoreDomains, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
+		Inboxes:     relayInboxes(cfg.Inboxes),
+		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
+		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
+		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
+		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
+		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
+		ReplyCc: cfg.ReplyCc,
+	}, st, sender, log)
+	var inbound pipe.Handler = rl
+	if pr != nil {
+		inbound = &pipe.Opener{Next: rl, Keys: pr.keys, Resolver: pr.res, Domain: cfg.Domain, Log: log, Stats: pr.stats}
+	}
+	return &mailWiring{inbound: inbound, relay: rl, line: lr, out: sender}, nil
+}
+
+// mailWiring is what wireMail builds. out is the outgoing sender the relay
+// uses: Line around the sealed envelope around base, as far as each is on.
+type mailWiring struct {
+	inbound pipe.Handler
+	relay   *relay.Relay
+	line    *lineRun
+	out     relay.Sender
+}
+
+func smtpRelay(cfg config.Config, log *slog.Logger) smtpout.Relay {
+	var warned atomic.Bool
+	return smtpout.Relay{
+		Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
+		HelloName: cfg.Domain, RequirePQ: cfg.SMTPRequirePQ,
+		OnTLS: func(i smtpout.TLSInfo) {
+			log.Debug("smtp relay tls", "tls", i.String(), "post_quantum", i.PostQuantum())
+			if !i.PostQuantum() && warned.CompareAndSwap(false, true) {
+				log.Warn("the SMTP relay connection has no post-quantum key exchange", "tls", i.String())
+			}
+		},
+	}
+}
+
+// outSender is direct delivery (ALIASZERO_SEND=direct) to each recipient's
+// own mail servers, from this server or through ALIASZERO_SOCKS5.
 func outSender(cfg config.Config, log *slog.Logger) (relay.Sender, error) {
 	key, err := directsend.LoadKey(cfg.DKIMKey)
 	if err != nil {

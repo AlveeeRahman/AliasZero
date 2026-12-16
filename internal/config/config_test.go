@@ -14,6 +14,7 @@ func base() map[string]string {
 		"ALIASZERO_SECRET":   strings.Repeat("a", 64),
 		"ALIASZERO_DOMAIN":   "example.com",
 		"ALIASZERO_DKIM_KEY": "/etc/aliaszero/dkim.pem",
+		"ALIASZERO_SEND":     "direct",
 		"ALIASZERO_ALIASES":  "Example Support <support@example.com>",
 		"ALIASZERO_OWNERS":   "Owner@Gmail.example, owner@proton.example",
 	}
@@ -201,26 +202,87 @@ func TestBadLineValuesNameTheVariable(t *testing.T) {
 	}
 }
 
-func TestOldRelaySettingsAreIgnoredOrRefused(t *testing.T) {
+func TestOldSettingsFromEarlier2BuildsAreIgnored(t *testing.T) {
 	m := base()
 	m["ALIASZERO_EVENTS_SECRET"] = "whsec_" + base64.StdEncoding.EncodeToString(make([]byte, 32))
 	m["ALIASZERO_SMTP_IDEMPOTENCY"] = "on"
-	m["ALIASZERO_SMTP_PQ"] = "require"
 	c, err := Load(env(m))
-	if err != nil || len(c.Retired) != 3 {
+	if err != nil || len(c.Retired) != 2 {
 		t.Fatalf("%v %v", c.Retired, err)
-	}
-	// A 1.7 env file must stop the start, not quietly switch to port 25.
-	for _, k := range []string{"ALIASZERO_SMTP_HOST", "ALIASZERO_SMTP_PORT", "ALIASZERO_SMTP_USERNAME", "ALIASZERO_SMTP_PASSWORD"} {
-		bad := base()
-		bad[k] = "x"
-		if _, err := Load(env(bad)); err == nil || !strings.Contains(err.Error(), k) || !strings.Contains(err.Error(), "no SMTP relay") {
-			t.Fatalf("%s: %v", k, err)
-		}
 	}
 }
 
-func TestSendIsAlwaysDirect(t *testing.T) {
+// A 1.7 settings file, with no ALIASZERO_SEND and no DKIM key, keeps sending
+// through its SMTP relay.
+func TestA17SettingsFileSendsThroughTheRelay(t *testing.T) {
+	m := base()
+	delete(m, "ALIASZERO_SEND")
+	delete(m, "ALIASZERO_DKIM_KEY")
+	m["ALIASZERO_SMTP_HOST"] = "smtp.resend.com"
+	m["ALIASZERO_SMTP_PORT"] = "465"
+	m["ALIASZERO_SMTP_USERNAME"] = "resend"
+	m["ALIASZERO_SMTP_PASSWORD"] = "re_test"
+	c, err := Load(env(m))
+	if err != nil || c.Send != "auto" || !c.CanRelay() || c.CanDirect() || c.SMTPHost != "smtp.resend.com" || c.SMTPPort != "465" || c.SMTPUsername != "resend" || c.SMTPRequirePQ {
+		t.Fatalf("%+v %v", c, err)
+	}
+	m["ALIASZERO_SMTP_PQ"] = "require"
+	if c, err = Load(env(m)); err != nil || !c.SMTPRequirePQ {
+		t.Fatalf("pq require: %v %v", c.SMTPRequirePQ, err)
+	}
+	for k, v := range map[string]string{"ALIASZERO_SMTP_PORT": "x", "ALIASZERO_SMTP_PQ": "always", "ALIASZERO_SOCKS5": "10.8.0.1:1080", "ALIASZERO_SMTP_HOST": ""} {
+		bad := map[string]string{}
+		for a, b := range m {
+			bad[a] = b
+		}
+		bad[k] = v
+		if _, err := Load(env(bad)); err == nil || !strings.Contains(err.Error(), k) {
+			t.Fatalf("%s=%q: %v", k, v, err)
+		}
+	}
+	none := base()
+	delete(none, "ALIASZERO_SEND")
+	delete(none, "ALIASZERO_DKIM_KEY")
+	if _, err := Load(env(none)); err == nil || !strings.Contains(err.Error(), "no way to send mail") {
+		t.Fatalf("neither an SMTP relay nor a DKIM key: %v", err)
+	}
+	relay := map[string]string{}
+	for a, b := range m {
+		relay[a] = b
+	}
+	relay["ALIASZERO_SEND"] = "relay"
+	relay["ALIASZERO_SMTP_HOST"] = ""
+	if _, err := Load(env(relay)); err == nil || !strings.Contains(err.Error(), "ALIASZERO_SMTP_HOST must be set") {
+		t.Fatalf("relay with no SMTP host: %v", err)
+	}
+}
+
+// With both an SMTP relay and a DKIM key, auto may use either, and the two
+// explicit modes use only their own.
+func TestAutoHasBothWays(t *testing.T) {
+	m := base()
+	delete(m, "ALIASZERO_SEND")
+	m["ALIASZERO_SMTP_HOST"] = "smtp.resend.com"
+	m["ALIASZERO_SOCKS5"] = "10.8.0.1:1080"
+	c, err := Load(env(m))
+	if err != nil || c.Send != "auto" || !c.CanRelay() || !c.CanDirect() {
+		t.Fatalf("auto: %+v %v", c, err)
+	}
+	m["ALIASZERO_SEND"] = "direct"
+	if c, err = Load(env(m)); err != nil || c.CanRelay() || !c.CanDirect() {
+		t.Fatalf("direct: %v %v %v", c.CanRelay(), c.CanDirect(), err)
+	}
+	m["ALIASZERO_SEND"] = "relay"
+	if _, err = Load(env(m)); err == nil || !strings.Contains(err.Error(), "ALIASZERO_SOCKS5") {
+		t.Fatalf("relay with SOCKS5: %v", err)
+	}
+	delete(m, "ALIASZERO_SOCKS5")
+	if c, err = Load(env(m)); err != nil || !c.CanRelay() || c.CanDirect() {
+		t.Fatalf("relay: %v %v %v", c.CanRelay(), c.CanDirect(), err)
+	}
+}
+
+func TestDirectDelivery(t *testing.T) {
 	m := base()
 	delete(m, "ALIASZERO_DKIM_KEY")
 	if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "ALIASZERO_DKIM_KEY") {
@@ -230,7 +292,7 @@ func TestSendIsAlwaysDirect(t *testing.T) {
 	if err != nil || c.Send != "direct" || c.DKIMSelector != "aliaszero" || c.DirectTLS != "verify" || c.SOCKS5 != "" || c.DANEResolver != "" {
 		t.Fatalf("direct: %+v %v", c, err)
 	}
-	for k, v := range map[string]string{"ALIASZERO_DKIM_SELECTOR": "a b", "ALIASZERO_DIRECT_TLS": "never", "ALIASZERO_SEND": "relay"} {
+	for k, v := range map[string]string{"ALIASZERO_DKIM_SELECTOR": "a b", "ALIASZERO_DIRECT_TLS": "never", "ALIASZERO_SEND": "smtp"} {
 		bad := base()
 		bad[k] = v
 		if _, err := Load(env(bad)); err == nil || !strings.Contains(err.Error(), k) {

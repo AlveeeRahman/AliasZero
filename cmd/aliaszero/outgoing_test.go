@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
 	"path/filepath"
@@ -10,7 +11,40 @@ import (
 	"testing"
 
 	"github.com/AlveeeRahman/AliasZero/internal/directsend"
+	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 )
+
+// stubSMTP keeps the doctor from dialling a real SMTP relay.
+func stubSMTP(t *testing.T, info smtpout.TLSInfo, err error) {
+	old := probeSMTP
+	t.Cleanup(func() { probeSMTP = old })
+	probeSMTP = func(context.Context, smtpout.Relay) (smtpout.TLSInfo, error) { return info, err }
+}
+
+func TestDoctorShowsTheKeyExchangeToTheSMTPRelay(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		extra []string
+		info  smtpout.TLSInfo
+		err   error
+		fail  bool
+		want  string
+	}{
+		{name: "hybrid", info: smtpout.TLSInfo{Version: tls.VersionTLS13, Group: tls.X25519MLKEM768}, want: "ok   SMTP relay smtp.example.net: TLS 1.3, key exchange X25519MLKEM768 (post-quantum)"},
+		{name: "classical", info: smtpout.TLSInfo{Version: tls.VersionTLS13, Group: tls.X25519}, want: "no post-quantum key exchange on this hop"},
+		{name: "required", extra: []string{"ALIASZERO_SMTP_PQ=require"}, info: smtpout.TLSInfo{Version: tls.VersionTLS12, Group: tls.CurveP256}, err: smtpout.ErrNotPostQuantum, fail: true, want: "mail would not go out"},
+	} {
+		stubSMTP(t, tc.info, tc.err)
+		extra := append([]string{"ALIASZERO_SMTP_HOST=smtp.example.net"}, tc.extra...)
+		var out bytes.Buffer
+		if got := doctor([]string{"--env", writeEnv(t, t.TempDir(), extra...)}, &out, quiet, fakeDNS{err: errors.New("offline")}); got != tc.fail {
+			t.Fatalf("%s: failed=%v, want %v:\n%s", tc.name, got, tc.fail, out.String())
+		}
+		if !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), "port 25") {
+			t.Fatalf("%s: want %q and no port 25 check in:\n%s", tc.name, tc.want, out.String())
+		}
+	}
+}
 
 func TestDKIMKeyCmdMakesOnceAndPrintsTheRecord(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "dkim.pem")
@@ -102,5 +136,37 @@ func TestDoctorSaysWhenDirectDeliveryCannotWork(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in:\n%s", want, got)
 		}
+	}
+}
+
+// With both ways set up, auto delivers mail itself when port 25 answers and
+// falls back to the SMTP relay when it does not.
+func TestAutoFallsBackToTheRelayWhenPort25IsBlocked(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := loadConfig(writeEnv(t, dir, "ALIASZERO_SEND=auto", "ALIASZERO_SMTP_HOST=smtp.example.net"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := probePort25
+	t.Cleanup(func() { probePort25 = old })
+	dns := fakeDNS{mx: []string{"mx.mail.example."}}
+	probePort25 = func(context.Context, func(context.Context, string, string) (net.Conn, error), string) error {
+		return nil
+	}
+	if mode, why := pickSend(cfg, dns); mode != "direct" {
+		t.Fatalf("port 25 open: %s (%s)", mode, why)
+	}
+	probePort25 = func(context.Context, func(context.Context, string, string) (net.Conn, error), string) error {
+		return errors.New("connection timed out")
+	}
+	if mode, why := pickSend(cfg, dns); mode != "relay" || !strings.Contains(why, "mx.mail.example") {
+		t.Fatalf("port 25 blocked: %s (%s)", mode, why)
+	}
+	if mode, _ := pickSend(cfg, fakeDNS{err: errors.New("offline")}); mode != "relay" {
+		t.Fatalf("no MX: %s", mode)
+	}
+	cfg.Send = "direct"
+	if mode, _ := pickSend(cfg, dns); mode != "direct" {
+		t.Fatalf("ALIASZERO_SEND=direct always delivers itself, got %s", mode)
 	}
 }
