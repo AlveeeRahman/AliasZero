@@ -61,6 +61,9 @@ type Config struct {
 	// SpamSenderIP, from ALIASZERO_SPAM_SENDER_IP (off by default), gives
 	// rspamd the sending server's IP and HELO from Cloudflare's Received line.
 	SpamSenderIP bool
+	// SpamSpamhaus, from ALIASZERO_SPAM_SPAMHAUS (off by default), lets
+	// rspamd's Spamhaus rules run. Off, the relay asks rspamd to skip them.
+	SpamSpamhaus bool
 	// DMARCAction is what happens to customer mail whose From domain failed
 	// DMARC, from ALIASZERO_DMARC_ACTION: label, hold or reject.
 	DMARCAction string
@@ -486,6 +489,13 @@ func Load(getenv func(string) string) (Config, error) {
 	case "off", "false", "0", "no":
 	default:
 		errs = append(errs, errors.New("ALIASZERO_SPAM_SENDER_IP must be on or off"))
+	}
+	switch v := strings.ToLower(get("ALIASZERO_SPAM_SPAMHAUS", "off")); v {
+	case "on", "true", "1", "yes":
+		c.SpamSpamhaus = true
+	case "off", "false", "0", "no":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SPAM_SPAMHAUS must be on or off"))
 	}
 	c.SpamAction = strings.ToLower(get("ALIASZERO_SPAM_ACTION", "label"))
 	if c.SpamAction != "label" && c.SpamAction != "reject" {

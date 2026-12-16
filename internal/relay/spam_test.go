@@ -1,8 +1,10 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -148,5 +150,31 @@ func TestSubjectIsMarkedOnce(t *testing.T) {
 	SpamVerdict{Action: SpamRewriteSubject}.label(out)
 	if out.Subject != "[Spam] hello" {
 		t.Fatalf("%q", out.Subject)
+	}
+}
+
+func TestSpamhausRefusalIsLoggedOnceAndCounted(t *testing.T) {
+	f := newFixture(t)
+	var buf bytes.Buffer
+	f.relay.log = slog.New(slog.NewTextHandler(&buf, nil))
+	f.relay.cfg.Spam = &fakeSpam{v: SpamVerdict{Action: SpamNoAction, Required: 15, ListRefused: ListOpenResolver}}
+	for _, id := range []string{"c1", "c2"} {
+		msg := strings.Replace(customerMail, "<c1@", "<"+id+"@", 1)
+		res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(crlf(msg)))
+		if err != nil || res != Forwarded {
+			t.Fatalf("got %v %v", res, err)
+		}
+	}
+	if n := strings.Count(buf.String(), "Spamhaus refused"); n != 1 {
+		t.Fatalf("warned %d times: %s", n, buf.String())
+	}
+	if !strings.Contains(buf.String(), "reason="+ListOpenResolver) {
+		t.Fatalf("no reason: %s", buf.String())
+	}
+	if f.count(t, "spam-list-refused") != 2 {
+		t.Fatal("not counted")
+	}
+	if m := header(t, f.sender.out[0].raw); m.Header.Get("X-Spam") != "" {
+		t.Fatal("a refused list labelled the mail")
 	}
 }

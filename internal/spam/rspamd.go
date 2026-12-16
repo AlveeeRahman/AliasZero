@@ -23,7 +23,14 @@ import (
 const Timeout = 10 * time.Second
 
 // noHostRules turns off the rules that judge the connecting host.
-const noHostRules = `{"groups_disabled":["hfilter"]}`
+// noHostOrSpamhaus also turns off rspamd's Spamhaus rules, whose free public
+// servers are only for non-commercial use. rspamd puts every Spamhaus rule
+// it ships (zen.spamhaus.org and dbl.spamhaus.org) in the group "spamhaus",
+// and with the group off it sends Spamhaus no query at all.
+const (
+	noHostRules      = `{"groups_disabled":["hfilter"]}`
+	noHostOrSpamhaus = `{"groups_disabled":["hfilter","spamhaus"]}`
+)
 
 // maxAnswer caps rspamd's JSON answer.
 const maxAnswer = 1 << 20
@@ -32,6 +39,8 @@ const maxAnswer = 1 << 20
 type Rspamd struct {
 	URL  string // base address, for example http://127.0.0.1:11333
 	HTTP *http.Client
+	// Spamhaus lets rspamd's Spamhaus rules run (ALIASZERO_SPAM_SPAMHAUS).
+	Spamhaus bool
 }
 
 // ParseURL checks a base address for rspamd. Plain http is allowed only to
@@ -89,7 +98,11 @@ func (c *Rspamd) Check(ctx context.Context, env relay.SpamEnvelope, raw []byte) 
 	// Without it rspamd's hfilter rules score every mail as coming from
 	// an unknown host (2.5 points with rspamd 3.8's defaults), so they are
 	// skipped. This replaces any settings rule rspamd would pick itself.
-	req.Header.Set("Settings", noHostRules)
+	if c.Spamhaus {
+		req.Header.Set("Settings", noHostRules)
+	} else {
+		req.Header.Set("Settings", noHostOrSpamhaus)
+	}
 	hc := c.HTTP
 	if hc == nil {
 		hc = http.DefaultClient
@@ -118,6 +131,9 @@ func (c *Rspamd) Check(ctx context.Context, env relay.SpamEnvelope, raw []byte) 
 		return relay.SpamVerdict{}, errors.New("rspamd answer has no action or score")
 	}
 	v := relay.SpamVerdict{Action: a.Action, Score: *a.Score, Required: a.Required}
+	if c.Spamhaus {
+		v.ListRefused = spamhausRefusal(a)
+	}
 	// The few symbols that add most to the score, for the owner's header.
 	type sym struct {
 		name  string
@@ -139,4 +155,24 @@ func (c *Rspamd) Check(ctx context.Context, env relay.SpamEnvelope, raw []byte) 
 		v.Symbols = append(v.Symbols, syms[i].name)
 	}
 	return v, nil
+}
+
+// spamhausRefusal reads why Spamhaus answered rspamd with a refusal instead
+// of a listing. rspamd adds these rules with no score, for example
+// RBL_SPAMHAUS_BLOCKED_OPENRESOLVER for 127.255.255.254 and
+// DBL_BLOCKED for a query over the free limit.
+func spamhausRefusal(a answer) string {
+	why := ""
+	for name := range a.Symbols {
+		if !strings.Contains(name, "SPAMHAUS") && !strings.HasPrefix(name, "DBL_") {
+			continue
+		}
+		switch {
+		case strings.HasSuffix(name, "_BLOCKED_OPENRESOLVER"):
+			return relay.ListOpenResolver
+		case strings.HasSuffix(name, "_BLOCKED"):
+			why = relay.ListOverLimit
+		}
+	}
+	return why
 }

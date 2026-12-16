@@ -50,6 +50,7 @@ Internal encryption is AliasZero's own encryption between servers, in two parts:
 
 - New `ALIASZERO_SPAM_URL` points the relay at a self-hosted rspamd. Customer mail is scored before it is forwarded, and spam arrives with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and top rules, and `[Spam]` before the Subject. `ALIASZERO_SPAM_ACTION=reject` refuses what rspamd would reject. A failed or slow check (10 second limit) forwards the mail unlabelled. Owner replies are not scored. Off by default. `aliaszero check` shows whether it is on.
 - New `ALIASZERO_SPAM_SENDER_IP=on` passes the sending server's IP address and HELO name to rspamd, taken only from the `Received` line Cloudflare's mail server adds, so SPF and IP blocklist rules run. Off by default.
+- New `ALIASZERO_SPAM_SPAMHAUS=on` lets rspamd's Spamhaus rules run. Off by default, and while it is off the relay asks rspamd to skip them, which stock rspamd otherwise runs on every mail. When Spamhaus refuses rspamd's questions, the relay logs one warning and counts `spam-list-refused`.
 
 ### Pause, disable and block
 

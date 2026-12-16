@@ -25,7 +25,7 @@ func TestCheckSendsTheSendingServerWhenKnown(t *testing.T) {
 	if _, err := c.Check(context.Background(), env, []byte(mail)); err != nil {
 		t.Fatal(err)
 	}
-	if got.Get("IP") != "198.51.100.7" || got.Get("Helo") != "mail.customer.example" || got.Get("Settings") != noHostRules {
+	if got.Get("IP") != "198.51.100.7" || got.Get("Helo") != "mail.customer.example" || got.Get("Settings") != noHostOrSpamhaus {
 		t.Fatalf("headers %v", got)
 	}
 
