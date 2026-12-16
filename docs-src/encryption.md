@@ -8,7 +8,7 @@ The provider facts here were read on each provider's own help pages on 2026-11-3
 
 You don't set anything up for these.
 
-- Every hop uses TLS. The Email Worker posts only to an `https://` address. The server sends through your SMTP provider with implicit TLS on port 465 or STARTTLS on port 587, needs TLS 1.2 or later and checks the certificate.
+- Every hop uses TLS. The Email Worker posts only to an `https://` address. The server delivers to each recipient's mail servers with STARTTLS on port 25, needs TLS 1.2 or later and checks the certificate, with MTA-STS and DANE where the domain publishes them. It never sends in clear: mail waits in the queue instead.
 - The database is sealed. Customer addresses, names and reply tokens are stored with AES-256-GCM. Since version 2 the key is kept away from the database, in an encrypted system credential, so a copy of the database folder can't be opened. Backups are sealed to an offline recovery key with ML-KEM-1024 + P-384 and signed with ML-DSA-87. Without the key nobody can read the stored conversations, and replies to old threads stop working.
 - Mail bodies are not stored. The one exception is an Outlook start mail held for your confirmation. It is sealed. It is deleted once it is sent, or at the next daily clean-up after its 24 hour hold ends. The ids needed to thread replies are kept, and they expire after `ALIASZERO_KEEP_DAYS`.
 

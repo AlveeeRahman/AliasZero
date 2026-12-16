@@ -1,5 +1,7 @@
 # Live stack test
 
+Note: this stack was written for 1.x, which sent through an SMTP relay (Mailpit here). 2.0.0 refuses the `ALIASZERO_SMTP_*` settings and delivers on port 25 itself, so running this on 2.0 needs a local MX for the test domains. Not yet updated.
+
 `scripts/platform_replay.py` and `scripts/ci.sh` test against the dev server, which has a fake mail sender. `scripts/live_stack.py` goes one step further: a real site, the real `aliaszero serve` with its own database and key, and real SMTP. Every mail goes to Mailpit, a local mail catcher, so nothing leaves the machine.
 
 Everything below uses made-up addresses on `example.com` and `.example` domains. Make a fresh random secret for each run. Don't commit it.

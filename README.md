@@ -28,16 +28,16 @@ That stream design is AliasZero Line, the secure line in version 2. Each message
 <img src="https://img.shields.io/badge/Go-1.27-00ADD8.svg" alt="Go 1.27">
 <img src="https://img.shields.io/badge/clients-Go%20%7C%20TypeScript%20%7C%20Python-lightgrey.svg" alt="Clients for Go, TypeScript and Python">
 <img src="https://img.shields.io/badge/Cloudflare-Email%20Workers-F38020.svg" alt="Cloudflare Email Workers">
-<img src="https://img.shields.io/badge/SMTP-465%20%7C%20587-lightgrey.svg" alt="SMTP on port 465 or 587">
+<img src="https://img.shields.io/badge/SMTP-port%2025%2C%20STARTTLS-lightgrey.svg" alt="SMTP on port 25 with STARTTLS">
 </p>
 
 Email-forwarding services forward mail for `support@yourdomain` to your inbox for free. Replying from `support@` is the part they charge for. Their free plans send nothing, so you pay every month before a single answer can go out from your domain. Gmail's "Send as" used to be the free way around that, and [Google's help page](https://support.google.com/mail/answer/17101213) says Gmail stops supporting it for outside addresses from January 2027.
 
 AliasZero gives you both halves for free, as open source you run yourself. Mail to `support@yourdomain` reaches your Gmail, Proton, Outlook or iCloud inbox. You press Reply as usual, and the customer gets the answer from `support@yourdomain` in the same thread, signed for your domain so it passes DMARC. Your personal address never reaches them.
 
-It is a small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and sends either through an SMTP relay on port 465 or 587, such as Cloudflare Email Sending, so it works where port 25 is blocked, or straight to the receiving servers with its own DKIM signature and no outside account.
+It is a small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and delivers replies itself, straight to the receiving servers with its own DKIM signature and no outside sending account. Where your host blocks port 25, a small exit server you rent carries port 25 over WireGuard and sees only TLS it can't read ([Sending mail](docs-src/sending.md)).
 
-Licence: MIT. It needs no account with us, no dashboard and no hosted service: you run it, and your mail stays between you, Cloudflare and your SMTP provider.
+Licence: MIT. It needs no account with us, no dashboard and no hosted service: you run it, and your mail stays between you, Cloudflare and your server.
 
 <details>
 <summary><b>Stats for nerds</b> (how a reply is trusted)</summary>
@@ -170,7 +170,7 @@ Into one SQLite file on your own server, with addresses and names sealed. No mes
 3. You reply. Your provider sends it to the reply address, so Cloudflare hands it back to the Worker.
 4. AliasZero checks that the reply came from one of your mailboxes, with a valid DKIM signature from that mailbox's own domain.
 5. It builds a new message from your support address to the customer, threaded onto the messages the customer already has. The body and attachments go through untouched.
-6. The SMTP provider signs it for your domain and sends it. The customer's next message joins the same thread.
+6. AliasZero signs it for your domain and delivers it over TLS. The customer's next message joins the same thread.
 
 To write first, or to answer someone who wrote to your own mailbox, send a new mail to their start address, `reply+new.jane=customer.example@yourdomain`. In version 2 you can also send it to the support address itself and put their address and a colon at the front of the Subject: `jane@customer.example: Your listing is live`. It goes out from that support address with the Subject `Your listing is live`. [docs/REPLY-ROUTING.md](docs/REPLY-ROUTING.md) explains each route, the leak they close and how to check routing. [AGENTS.md](AGENTS.md) has the same rules for AI agents that draft or send mail for you.
 
@@ -185,7 +185,7 @@ sequenceDiagram
     actor J as Jane (customer)
     participant CF as Cloudflare Email Routing and Worker
     participant AZ as AliasZero relay
-    participant SP as SMTP provider
+    participant SP as Your mail provider's servers
     participant IN as Your inbox
     J->>CF: Mail to support@example.com
     CF->>AZ: HTTPS POST, signed with HMAC-SHA256
@@ -204,7 +204,7 @@ sequenceDiagram
     else Plain mail
         AZ->>AZ: Re-encode only parts the next server can't take
     end
-    AZ->>SP: SMTP over TLS, hybrid ML-KEM offered
+    AZ->>SP: Port 25, STARTTLS required, signed with your DKIM key
     SP->>IN: "Jane via Support", From and Reply-To reply+token@example.com
 ```
 
@@ -220,7 +220,7 @@ sequenceDiagram
     participant P as Your mail provider
     participant CF as Cloudflare and Worker
     participant AZ as AliasZero relay
-    participant SP as SMTP provider
+    participant SP as Jane's mail servers
     actor J as Jane
     Y->>P: Press Reply. To is reply+token@example.com
     P->>CF: Reply, DKIM signed by your provider
@@ -239,7 +239,7 @@ sequenceDiagram
         opt ALIASZERO_REPLY_CC is on
             AZ->>AZ: Add the others Jane wrote to as Cc
         end
-        AZ->>SP: SMTP over TLS, hybrid ML-KEM offered
+        AZ->>SP: Port 25, STARTTLS required, signed with your DKIM key
         SP->>J: From support@example.com, same thread, signed for example.com
     end
 ```
@@ -389,6 +389,8 @@ AliasZero makes three promises. Nobody else can send as support, your private ad
 
 <p align="center"><img src="docs/images/workflow/trust-boundaries.png" width="900" alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support@, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare&#x27;s addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support@. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each."></p>
 
+The picture still shows the SMTP provider of 1.x. From 2.0.0, AliasZero signs and delivers mail itself on port 25, over TLS, from your server or through your exit server.
+
 The same system as a data-flow diagram, the way threat models draw it. Each dashed box is a trust boundary, and the numbers follow one customer mail and your answer. Your reply in step 6 comes in through Cloudflare like any other mail, so steps 2 to 4 repeat for it before step 7.
 
 ```mermaid
@@ -403,7 +405,7 @@ flowchart LR
     AZ <-->|"sealed reads and writes"| DB
     AZ -- "timed backup" --> BK
     OFF -. "opens backups only" .-> BK
-    AZ -- "4. SMTP over TLS, ML-KEM offered in version 2" --> SP
+    AZ -- "4. port 25, STARTTLS required" --> SP
     SP -- "5. forward, body untouched if encrypted" --> IN
     SP -- "7. answer from support@" --> CI
 
@@ -425,7 +427,7 @@ flowchart LR
         BK[("Backups<br/>sealed and signed")]
     end
     subgraph ACC["Boundary 4: your mail accounts"]
-        SP["SMTP provider<br/>signs for example.com"]
+        SP["Receiving mail servers<br/>yours, then the customer's"]
         IN["Your inbox<br/>Proton, Gmail, Outlook, iCloud"]
     end
     subgraph NET2["Boundary 1: the internet, as the answer arrives"]
@@ -460,7 +462,7 @@ flowchart LR
 | --- | --- | --- |
 | Customer's server to Cloudflare | TLS. MTA-STS on your domain tells senders to require it | The customer's provider and Cloudflare |
 | Worker to your server | HTTPS plus the HMAC signature | Cloudflare and your server |
-| Your server to the SMTP provider | TLS 1.2 or later. Version 2 offers the hybrid ML-KEM key exchange and can require it | The SMTP provider, unless the customer encrypted the body |
+| Your server to the receiving mail server | STARTTLS on port 25 with TLS 1.2 or later and a checked certificate (MTA-STS, DANE). Never sent in clear: mail waits in the queue instead. An exit server, if you use one, passes on TLS it can't read | The receiving provider |
 | A body the customer encrypted | S/MIME, PGP or Outlook's Encrypt, passed on untouched | Only the reader. Subject, From, To and Date stay readable |
 | Your inbox, plain mail | Your provider's own storage | Your provider |
 | Your AliasZero server | Bodies are never stored. Addresses, names and tokens are AES-256-GCM | Whoever runs the server, while mail passes |
@@ -545,7 +547,7 @@ The Go client is the reference and the one tested with real mail. The TypeScript
 
 ## Install
 
-You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and a way to send: Cloudflare Email Sending with your domain onboarded, any other SMTP relay that verified your domain, or direct delivery where port 25 is open.
+You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and outgoing port 25, on the host itself or through a small exit server over WireGuard ([Sending mail](docs-src/sending.md)).
 
 <p align="center"><img src="docs/images/workflow/install-deploy.png" width="900" alt="Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply@ rule and point support@ at the Worker. To update later, pull the new code and run install.sh again."></p>
 
@@ -638,7 +640,8 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_OWNERS` | Mailboxes allowed to reply, separated by `,`. |
 | `ALIASZERO_FORWARD_TO` | Where customer mail goes. Default: the first owner. |
 | `ALIASZERO_ALIAS_INBOXES` | Optional. Gives any support address an inbox of its own, as `address=mailbox`, separated by `;`. Those mailboxes alone answer as that address. See [Many support addresses](#many-support-addresses-each-with-its-own-inbox). |
-| `ALIASZERO_SMTP_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD` | The outgoing SMTP provider. TLS is required. |
+| `ALIASZERO_DKIM_KEY` | The key that signs outgoing mail. `aliaszero dkim-key` makes it. AliasZero delivers mail itself, and STARTTLS is always required. |
+| `ALIASZERO_EHLO_NAME`, `ALIASZERO_SOCKS5`, `ALIASZERO_DANE_RESOLVER` | Optional. The EHLO name, a SOCKS5 proxy on an exit server for port 25, and a validating resolver for DANE. |
 | `ALIASZERO_KEEP_DAYS` | How long a quiet conversation is kept. Default `180`. |
 | `ALIASZERO_LEAK_POLICY` | Your address in reply text: `rewrite` (default), `block` or `off`. |
 | `ALIASZERO_OWNER_NAMES` | Extra names your mail apps put in quote lines, separated by `,`. The name in your reply's From is always covered. |
@@ -715,9 +718,9 @@ No message bodies or subjects are stored, except a start mail held for your conf
 - **The reply bounced with "does not cover its Date and Message-ID headers".** Your provider's signature leaves out headers that stop a signed mail from being sent again. Reply from another mailbox.
 - **The customer's answer started a new thread on your side.** Their mail app sent no threading headers. The mail still reaches you.
 - **Customer mail arrives with an `X-AliasZero-Fallback` header.** The Worker couldn't reach the server. Check `journalctl -u aliaszero` and the health check. Don't reply to that copy, because the reply would come from your private address.
-- **Mail lands in spam.** Check that your SMTP provider shows the domain as verified, and that the received headers show `dkim=pass` and `dmarc=pass` for your domain.
+- **Mail lands in spam.** Run `sudo aliaszero doctor` and fix its DKIM, SPF and reverse DNS lines, and check that the received headers show `dkim=pass` and `dmarc=pass` for your domain.
 - **Customer mail arrives marked `X-AliasZero-Fallback` only when many arrive at once.** A Cloudflare rate-limit rule that matches every POST also counts the Worker's posts to `/aliaszero/inbound`. Leave the inbound path out of that rule, as step 3 of [docs/SETUP.md](docs/SETUP.md#3-expose-the-endpoint) shows.
-- **The Message-ID on the customer's copy is not the one AliasZero set.** Some SMTP relays put in their own. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
+- **The Message-ID on the customer's copy is not the one AliasZero set.** Some receiving servers put in their own. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
 - **`aliaszero doctor` warns about DMARC, MTA-STS or TLS-RPT on a new install.** These are DNS warnings and never stop mail. Tighten them after the first week, as [docs/SETUP.md](docs/SETUP.md#7-tighten-dmarc-and-transport) says.
 
 ## Status and limits

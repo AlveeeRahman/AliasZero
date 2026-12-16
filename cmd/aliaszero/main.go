@@ -182,10 +182,14 @@ func main() {
 		}
 		fmt.Println("domains and support addresses added with aliaszero domains add and aliaszero addresses add are in the database: list them with aliaszero domains and aliaszero addresses")
 		fmt.Printf("DKIM check of owner replies: %v\n", cfg.RequireDKIM)
-		fmt.Printf("outgoing mail: delivered directly to each recipient's mail servers on port 25, DKIM selector %s, TLS %s\n", cfg.DKIMSelector, cfg.DirectTLS)
+		fmt.Printf("outgoing mail: delivered directly to each recipient's mail servers on port 25, DKIM selector %s, TLS %s, EHLO name %s\n", cfg.DKIMSelector, cfg.DirectTLS, cfg.EHLOName)
+		if cfg.SOCKS5 != "" {
+			host, _, _ := config.SOCKS5Parts(cfg.SOCKS5)
+			fmt.Printf("port 25 goes through the SOCKS5 proxy at %s\n", host)
+		}
 		fmt.Printf("conversations kept %v after the last message\n", cfg.Keep)
 		for _, k := range cfg.Retired {
-			fmt.Printf("%s is set but no longer used (it was for Resend), you can remove it\n", k)
+			fmt.Printf("%s is set but no longer used (it was for the 1.x SMTP relay), you can remove it\n", k)
 		}
 		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d forwards and %d replies per day (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit, cfg.DailySendLimit)
 		switch {

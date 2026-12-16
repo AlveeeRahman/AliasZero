@@ -10,7 +10,7 @@ The server takes one signed HTTP call, `POST /inbound`. Each client package make
 The browser posts the form to your own backend. Your backend holds `ALIASZERO_SECRET`, checks the fields, and sends the message to AliasZero. AliasZero forwards it to you with a reply address, like any other support mail. Your reply reaches the visitor from the support address.
 
 :::{warning}
-Never put `ALIASZERO_SECRET` or your SMTP key in browser code. The server clients refuse to run in a browser. Only the separate browser entry of the JavaScript package runs there, and it holds no secret.
+Never put `ALIASZERO_SECRET` or your DKIM key in browser code. The server clients refuse to run in a browser. Only the separate browser entry of the JavaScript package runs there, and it holds no secret.
 :::
 
 There are three packages, and they behave the same way. They compute the same signature, run the same field checks and answer a form with the same JSON. One browser form can post to any of them.

@@ -65,7 +65,7 @@ On a new install, the DMARC, MTA-STS and TLS-RPT warnings are expected. Tighten 
 sudo aliaszero check
 ```
 
-`check` loads the settings and prints what they will do, without opening the database. It shows each support address and where its mail goes, the owner mailboxes and whether DKIM is required, the SMTP provider, how long conversations are kept, the leak policy and limits, where the database key comes from, and the PGP state. It also says whether Outlook replies are accepted and how Outlook start mail is handled. If `ALIASZERO_ALLOW_UNSIGNED_TO` is on or `ALIASZERO_REQUIRE_DKIM` is off, it prints a `WARNING` line.
+`check` loads the settings and prints what they will do, without opening the database. It shows each support address and where its mail goes, the owner mailboxes and whether DKIM is required, how outgoing mail is sent (EHLO name and any SOCKS5 proxy), how long conversations are kept, the leak policy and limits, where the database key comes from, and the PGP state. It also says whether Outlook replies are accepted and how Outlook start mail is handled. If `ALIASZERO_ALLOW_UNSIGNED_TO` is on or `ALIASZERO_REQUIRE_DKIM` is off, it prints a `WARNING` line.
 
 ## threads, revoke and reopen
 
@@ -87,7 +87,16 @@ The ID is the first 10 characters of the conversation's id, and the customer add
 
 ## suppressed and unsuppress
 
-An address AliasZero stopped is refused for replies and starts. Bounces and spam complaints for Cloudflare Email Sending are kept on Cloudflare's own suppression list. `suppressed` lists stopped addresses with the reason and date, masked like `threads`. `unsuppress jane@customer.example` allows mail to that address again.
+An address AliasZero stopped is refused for replies and starts. `suppressed` lists stopped addresses with the reason and date, masked like `threads`. `unsuppress jane@customer.example` allows mail to that address again.
+
+## queue
+
+```bash
+sudo aliaszero queue
+sudo aliaszero queue drop 42
+```
+
+`queue` lists the mail waiting to go out: its id, how many tries, the next try and the last error, with addresses masked. A reply waits there when the receiving server is down, says "try later", offers no TLS or shows a certificate that fails the checks. It is tried again after 5 minutes, then at gaps that double up to 4 hours. After 4 days a reply to a customer is given up and you get a notice. Mail to your own owner mailboxes is never given up. `queue drop ID` removes one mail for good. See [Sending mail](sending.md).
 
 ## init
 
@@ -101,7 +110,7 @@ aliaszero init --domain example.com \
 
 Give `--alias` once for each support address, as many as you need, and `--inbox` once for each address that gets a mailbox of its own. init checks the result the way the service reads it, so a typo, an unknown address in `--inbox` or a mailbox listed twice stops it.
 
-Prints a settings file to standard output with a fresh secret, your domain, support addresses, owners and inboxes, the Cloudflare Email Sending SMTP defaults on port 465, and the database path. The installer uses it on the first run. Save the output to `/etc/aliaszero/env` and fill in the SMTP password.
+Prints a settings file to standard output with a fresh secret, your domain, support addresses, owners and inboxes, direct delivery with the DKIM key at `/etc/aliaszero/dkim.pem`, commented lines for an exit server, and the database path. The installer uses it on the first run. Save the output to `/etc/aliaszero/env` and make the key with `aliaszero dkim-key`.
 
 ## wkd
 

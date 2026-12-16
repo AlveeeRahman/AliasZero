@@ -18,6 +18,8 @@ AliasZero lets you answer support mail from your personal mailbox while customer
 
 <p align="center"><img src="images/workflow/trust-boundaries.png" width="900" alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support@, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare&#x27;s addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support@. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each."></p>
 
+The picture still shows the SMTP provider of 1.x. From 2.0.0, AliasZero signs and delivers mail itself on port 25, over TLS, from your server or through your exit server.
+
 The server runs on any Linux host. DNS and the mail edge are on Cloudflare.
 
 ## Who it plans for
@@ -27,7 +29,7 @@ The server runs on any Linux host. DNS and the mail edge are on Cloudflare.
 | Any outsider | Send mail to `support@` or to a reply address they learned, post to your website's contact form |
 | A customer | Keep copies of your signed replies and try to post them again |
 | Someone on a network hop | Read or change traffic on any hop that is not TLS |
-| Someone who takes over your mailbox, Cloudflare, the SMTP provider or the host | Out of scope for the relay. The setup guide covers two-step sign-in and key handling |
+| Someone who takes over your mailbox, Cloudflare, the host or the exit server | Out of scope for the relay. The setup guide covers two-step sign-in and key handling |
 
 ## Defences, mapped to ATT&CK and D3FEND
 
@@ -49,7 +51,7 @@ The server runs on any Linux host. DNS and the mail edge are on Cloudflare.
 | T1195.001 Supply Chain Compromise: Software Dependencies | pinned dependencies and Actions, clean pinned builds, release checksums, release provenance up to 1.5.0 | D3-SU | in place |
 | T1583.001 Acquire Infrastructure: Domains | the real sender address is shown. No look-alike domain check | D3-HD | partly |
 | T1586.002 Compromise Accounts: Email Accounts | out of scope: a taken-over mailbox passes every check | D3-CH | your setting, two-step sign-in |
-| T1078 Valid Accounts | out of scope: Cloudflare, SMTP provider and host logins | D3-CH | your setting |
+| T1078 Valid Accounts | out of scope: Cloudflare, host and exit server logins | D3-CH | your setting |
 | T1584.001 Compromise Infrastructure: Domains | out of scope: registrar and DNS takeover | D3-CH | your setting |
 | T1499 Endpoint Denial of Service | a byte budget for unsigned posts, read deadlines, per-customer and daily limits | none (D3FEND has no rate-limit technique) | in place |
 
@@ -75,7 +77,7 @@ AliasZero blocks only what a real mail app would never send. Anything that depen
 | Customer key lookup fails or finds nothing | the reply goes out plain | `ALIASZERO_PGP_WKD` |
 | Encrypted reply the relay can't open, so can't check for your address | blocks by default (since 2.0.0) | `ALIASZERO_ENCRYPTED_REPLIES` (refuse, pass) |
 | Reply locked with Outlook's Encrypt or Do Not Forward (`message.rpmsg`) | blocks, the bounce says why | always on while `ALIASZERO_LEAK_POLICY` is not off |
-| SMTP relay that does not agree on a post-quantum key exchange | warns in the log and in `aliaszero doctor`, or blocks sending | `ALIASZERO_SMTP_PQ` (prefer, require) |
+| Receiving server with no STARTTLS, or a certificate that fails MTA-STS or DANE | mail waits in the queue, tried again for 4 days, never sent in clear | `ALIASZERO_DIRECT_TLS`, `ALIASZERO_DANE_RESOLVER` |
 | Reply that reached the relay encrypted, for a customer with no known key | goes out plain, or blocks | `ALIASZERO_PGP_REPLY_FALLBACK` (plain, refuse) |
 | Customer Autocrypt key in mail that failed DMARC, or naming another address | ignored | always on with the relay key |
 | Relay key secret parts | each deleted a set time after its subkey runs out | `ALIASZERO_PGP_ROTATE_DAYS` |

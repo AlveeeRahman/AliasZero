@@ -72,7 +72,7 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 		via = " through the SOCKS5 proxy"
 	}
 	if err := probePort25(ctx, dial, host); err != nil {
-		say("FAIL", "port 25 to %s did not answer%s (%v). Many clouds block it. Mail waits in the queue until it can leave. Send port 25 through a machine that allows it, over WireGuard or ALIASZERO_SOCKS5, see the docs page Sending mail", host, via, err)
+		say("WARN", "port 25 to %s did not answer%s (%v). Many clouds block it. Incoming mail is not affected, and replies wait in the queue for up to 4 days. Send port 25 through an exit server, over WireGuard or ALIASZERO_SOCKS5, see the docs page Sending mail", host, via, err)
 		return
 	}
 	say("ok", "port 25 to %s answers%s, so direct delivery can leave this machine", host, via)
@@ -125,6 +125,6 @@ func dkimKeyCmd(args []string, out io.Writer) error {
 	for _, d := range names {
 		fmt.Fprintf(out, "%s._domainkey.%s TXT %q\n", *sel, d, rec)
 	}
-	fmt.Fprintln(out, "Also list this server's public IP in each domain's SPF record, and set its reverse DNS to the domain.")
+	fmt.Fprintln(out, "Also list the public IP that mail leaves from (this server, or your exit server) in each domain's SPF record, and set that IP's reverse DNS to the EHLO name (ALIASZERO_EHLO_NAME, the domain by default).")
 	return nil
 }

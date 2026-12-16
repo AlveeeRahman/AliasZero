@@ -101,6 +101,7 @@ AliasZero is open source under the MIT licence. The code is at [github.com/Alvee
 get-started
 concepts
 setup
+sending
 deploy-checklist
 configuration
 command-line

@@ -13,6 +13,8 @@ This page says how the code keeps each promise, and where it stops. The reposito
 :width: 100%
 ```
 
+The picture still shows the SMTP provider of 1.x. From 2.0.0, AliasZero signs and delivers mail itself on port 25, over TLS, from your server or through your exit server ([Sending mail](sending.md)).
+
 ## Who it plans for
 
 | Who | What they can do |
@@ -20,7 +22,7 @@ This page says how the code keeps each promise, and where it stops. The reposito
 | Any outsider | Send mail to `support@` or to a reply address they learned, and post to your website's contact form. |
 | A customer | Keep copies of your signed replies and try to send them again. |
 | Someone on a network hop | Read or change traffic on any hop that isn't TLS. |
-| Someone who takes over your mailbox, Cloudflare, the SMTP provider or the host | Out of scope for the relay. Turn on two-step sign-in everywhere and keep your keys private. |
+| Someone who takes over your mailbox, Cloudflare, the host or the exit server | Out of scope for the relay. Turn on two-step sign-in everywhere and keep your keys private. |
 
 ## What the code does
 
@@ -55,7 +57,7 @@ In `internal/server`, `workers/inbound` and `internal/smtpout`:
 - The Worker signs each post with HMAC-SHA256 over a timestamp, the envelope and a hash of the body. The server accepts it only within 5 minutes and remembers each signature, so a captured post can't be sent again.
 - The Worker posts only to an `https` address, with a secret of 32 characters or more. It never follows a redirect.
 - When the server can't be reached, the Worker by default tells the sender's server to try again later. No copy reaches your inbox without a `reply+` address unless you choose `forward-unsafe`.
-- Outgoing SMTP needs TLS 1.2 or later.
+- Outgoing mail needs STARTTLS with TLS 1.2 or later and a certificate that passes the checks (MTA-STS and DANE where published). Without it, the mail waits in the queue and is never sent in clear.
 - Posts that are too large or badly formed are refused before or while the body is read.
 - A per-customer hourly limit and a daily send cap stop floods.
 
@@ -264,7 +266,7 @@ Technique ids follow ATT&CK Enterprise v20 and D3FEND 1.6.0.
 | T1566.001, T1566.002 Phishing: Attachment, Link | Forwards labelled, not filtered | D3-EF | Partly, spam filtering is Cloudflare's |
 | T1598 Phishing for Information | Your address removed from replies, quotes and signatures | D3-MH | In place |
 | T1557 Adversary-in-the-Middle | TLS on every hop, no redirects, HMAC-signed posts with a replay window | D3-ET, D3-MAN | In place, the origin TLS mode is your setting |
-| T1040 Network Sniffing | https only from the Worker, TLS required for SMTP | D3-ET | In place |
+| T1040 Network Sniffing | https only from the Worker, TLS required on port 25, queued instead of sent in clear | D3-ET | In place |
 | T1190 Exploit Public-Facing Application | Strict header parsing, size checks before the body is read | D3-ITF | In place |
 | T1190 (server-side request forgery through a customer's domain) | Key lookups reach only public addresses, https only, size and time limits | D3-OTF | In place |
 | T1114.002 Email Collection: Remote Email Collection | Optional PGP/MIME, so a copy taken from a provider is ciphertext | D3-MENCR | In place, opt-in |
@@ -275,7 +277,7 @@ Technique ids follow ATT&CK Enterprise v20 and D3FEND 1.6.0.
 | T1195.001 Supply Chain Compromise: Software Dependencies | Pinned dependencies and Actions, clean pinned builds, release checksums, release provenance up to 1.5.0 | D3-SU | In place |
 | T1583.001 Acquire Infrastructure: Domains | The real sender address is shown. No look-alike domain check | D3-HD | Partly |
 | T1586.002 Compromise Accounts: Email Accounts | Out of scope: a taken-over mailbox passes every check | D3-CH | Your setting, two-step sign-in |
-| T1078 Valid Accounts | Out of scope: Cloudflare, SMTP provider and host logins | D3-CH | Your setting |
+| T1078 Valid Accounts | Out of scope: Cloudflare, host and exit server logins | D3-CH | Your setting |
 | T1584.001 Compromise Infrastructure: Domains | Out of scope: registrar and DNS takeover | D3-CH | Your setting |
 | T1499 Endpoint Denial of Service | A byte budget for unsigned posts, read deadlines, per-customer and daily limits | None, D3FEND has no rate-limit technique | In place |
 

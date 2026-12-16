@@ -53,7 +53,7 @@
     <link rel="icon" href="_static/favicon.ico"/>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
-    <link rel="next" title="Deploy checklist" href="deploy-checklist.html" />
+    <link rel="next" title="Sending mail" href="sending.html" />
     <link rel="prev" title="How it works" href="concepts.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
@@ -170,6 +170,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -182,13 +189,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="command-line.html">
-    Command line
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -197,6 +197,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="clients.html">
     Client libraries
@@ -358,6 +365,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -471,6 +485,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
 <li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
@@ -541,7 +556,7 @@
   <section class="tex2jax_ignore mathjax_ignore" id="full-setup">
 <h1>Full setup<a class="headerlink" href="#full-setup" title="Link to this heading">#</a></h1>
 <p>This guide walks through every step by hand, with the checks to run before real mail goes through. <a class="reference internal" href="get-started.html"><span class="std std-doc">Get started</span></a> is the short version.</p>
-<p>It uses one example setup: a domain on Cloudflare (the Free plan is enough), Cloudflare Email Routing for mail coming in, Cloudflare Email Sending for mail going out, and a Linux server behind Caddy. Any SMTP relay that verifies your domain and listens on port 465 or 587 works in its place, and where port 25 is open <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND=direct</span></code> needs no relay at all (see Optional: direct delivery).</p>
+<p>It uses one example setup: a domain on Cloudflare (the Free plan is enough), Cloudflare Email Routing for mail coming in, AliasZero’s own delivery for mail going out, and a Linux server behind Caddy. AliasZero sends mail itself on port 25, with no outside sending service. Where your host blocks port 25, it sends through a small exit server over WireGuard (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>).</p>
 <a class="reference internal image-reference" href="_images/install-deploy.png"><img alt="Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply&#64; rule and point support&#64; at the Worker. To update later, pull the new code and run install.sh again." src="_images/install-deploy.png" style="width: 100%;" />
 </a>
 <p>Work through the steps in order. Nothing changes for real customers until step 6, so you can stop at any point before it.</p>
@@ -556,22 +571,13 @@
 <li><p>Mail on the same domain. Email Routing needs Cloudflare’s MX records. If another provider already receives mail for the domain, only one set of MX records can win. Use Email Routing for the domain, or put AliasZero on a subdomain with its own MX records.</p></li>
 </ul>
 </section>
-<section id="check-the-sending-domain">
-<span id="1-check-the-sending-domain"></span><h2>1. Check the sending domain<a class="headerlink" href="#check-the-sending-domain" title="Link to this heading">#</a></h2>
-<p>Your SMTP provider must be allowed to sign mail for your domain, or replies land in spam.</p>
-<ul class="simple">
-<li><p>In the Cloudflare dashboard, open Email Service, Email Sending, and onboard your domain. Cloudflare adds an MX and an SPF record on <code class="docutils literal notranslate"><span class="pre">cf-bounce.example.com</span></code> and a DKIM key at <code class="docutils literal notranslate"><span class="pre">cf-bounce._domainkey.example.com</span></code>.</p></li>
-<li><p>Make an API token with the Email Sending: Edit permission. It is your SMTP password, and the user name is <code class="docutils literal notranslate"><span class="pre">api_token</span></code>.</p></li>
-<li><p>Cloudflare’s free Workers plan sends only to addresses you have verified in Email Routing. Replies to customers go to addresses you have not verified, so they need the Workers Paid plan (3,000 mails a month included).</p></li>
-</ul>
-<p>To check from a shell (this needs <code class="docutils literal notranslate"><span class="pre">dig</span></code>):</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>dig<span class="w"> </span>+short<span class="w"> </span>TXT<span class="w"> </span>cf-bounce._domainkey.example.com<span class="w">   </span><span class="c1"># DKIM public key</span>
-dig<span class="w"> </span>+short<span class="w"> </span>MX<span class="w"> </span>cf-bounce.example.com<span class="w">                </span><span class="c1"># bounce domain</span>
-dig<span class="w"> </span>+short<span class="w"> </span>TXT<span class="w"> </span>cf-bounce.example.com<span class="w">               </span><span class="c1"># SPF for the bounce domain</span>
-dig<span class="w"> </span>+short<span class="w"> </span>TXT<span class="w"> </span>_dmarc.example.com<span class="w">                  </span><span class="c1"># DMARC policy</span>
+<section id="plan-outgoing-mail">
+<span id="1-plan-outgoing-mail"></span><h2>1. Plan outgoing mail<a class="headerlink" href="#plan-outgoing-mail" title="Link to this heading">#</a></h2>
+<p>AliasZero delivers replies itself on port 25. Check now whether this host can, because most large clouds block it:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>timeout<span class="w"> </span><span class="m">10</span><span class="w"> </span>bash<span class="w"> </span>-c<span class="w"> </span><span class="s1">'exec 3&lt;&gt;/dev/tcp/gmail-smtp-in.l.google.com/25 &amp;&amp; head -c 3 &lt;&amp;3'</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">" port 25 is open"</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"port 25 is blocked"</span>
 </pre></div>
 </div>
-<p>Leave DMARC at <code class="docutils literal notranslate"><span class="pre">p=none</span></code> until step 7.</p>
+<p>If it is open, nothing more is needed. If it is blocked, rent a small VPS that allows port 25 and follow “Exit server” in <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>. Either way you will add a DKIM record, an SPF record and reverse DNS for the sending IP after the install. Leave DMARC at <code class="docutils literal notranslate"><span class="pre">p=none</span></code> until step 7.</p>
 </section>
 <section id="install-the-server">
 <span id="2-install-the-server"></span><h2>2. Install the server<a class="headerlink" href="#install-the-server" title="Link to this heading">#</a></h2>
@@ -585,10 +591,7 @@ sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<
 <span class="w">  </span>--inbox<span class="w"> </span><span class="s2">"founder@example.com=you@example.org"</span>
 </pre></div>
 </div>
-<p>The installer asks for the SMTP password without showing it. To run it without a terminal, export <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PASSWORD</span></code> first and keep it through <code class="docutils literal notranslate"><span class="pre">sudo</span></code>:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>--preserve-env<span class="o">=</span>ALIASZERO_SMTP_PASSWORD<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<span class="w"> </span>example.com<span class="w"> </span>...
-</pre></div>
-</div>
+<p>The installer makes the DKIM key that signs outgoing mail, at <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/dkim.pem</span></code>, and prints its DNS record. If this host blocks port 25, set up the exit server from <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a> first, or after: until port 25 is open, replies wait in the queue for up to 4 days and incoming mail is not affected.</p>
 <section id="installer-options">
 <h3>Installer options<a class="headerlink" href="#installer-options" title="Link to this heading">#</a></h3>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -613,19 +616,16 @@ sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--forward-to</span> <span class="pre">ADDR</span></code></p></td>
 <td><p>Where customer mail goes. The first owner by default.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-host</span> <span class="pre">H</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">smtp.mx.cloudflare.net</span></code> by default.</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--ehlo-name</span> <span class="pre">NAME</span></code></p></td>
+<td><p>The name given in EHLO, the reverse DNS name of the IP mail leaves from. The domain by default.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-port</span> <span class="pre">P</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">465</span></code> or <code class="docutils literal notranslate"><span class="pre">587</span></code>. <code class="docutils literal notranslate"><span class="pre">465</span></code> by default.</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--socks5</span> <span class="pre">HOST:PORT</span></code></p></td>
+<td><p>Send port 25 through a SOCKS5 proxy on an exit server. Not needed with a WireGuard tunnel.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-user</span> <span class="pre">U</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">api_token</span></code> by default.</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--pgp-key</span> <span class="pre">FILE</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--pgp-key</span> <span class="pre">FILE</span></code></p></td>
 <td><p>Your PGP public key. Forwards are encrypted to it.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--wkd</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--wkd</span></code></p></td>
 <td><p>Encrypt replies to customers who publish a PGP key.</p></td>
 </tr>
 </tbody>
@@ -639,11 +639,11 @@ sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<
 <li><p>It checks that it runs as root, with systemd, Go and git, from a checkout with no local changes. It also looks for Go in <code class="docutils literal notranslate"><span class="pre">/usr/local/go/bin</span></code>, because <code class="docutils literal notranslate"><span class="pre">sudo</span></code> drops that folder from the path.</p></li>
 <li><p>It prints the commit it builds and a version taken from the nearest <code class="docutils literal notranslate"><span class="pre">v</span></code> tag before that commit. A build after that tag gets a longer name. For example, 12 commits after <code class="docutils literal notranslate"><span class="pre">v1.6.0</span></code> the version reads like <code class="docutils literal notranslate"><span class="pre">1.6.0-12-gabc1234</span></code>, where the last part is the start of the commit id.</p></li>
 <li><p>It builds <code class="docutils literal notranslate"><span class="pre">/usr/local/bin/aliaszero</span></code> and creates the <code class="docutils literal notranslate"><span class="pre">aliaszero</span></code> user.</p></li>
-<li><p>On the first run, it writes <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> with a new secret. The file is owned by <code class="docutils literal notranslate"><span class="pre">root:aliaszero</span></code> with mode <code class="docutils literal notranslate"><span class="pre">0640</span></code>. On later runs it says “keeping /etc/aliaszero/env” and changes nothing in it.</p></li>
+<li><p>On the first run, it writes <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> with a new secret and makes the DKIM key. The file is owned by <code class="docutils literal notranslate"><span class="pre">root:aliaszero</span></code> with mode <code class="docutils literal notranslate"><span class="pre">0640</span></code>. On later runs it says “keeping /etc/aliaszero/env” and changes nothing in it.</p></li>
 <li><p>It runs <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">check</span></code>. A settings problem stops the install here.</p></li>
 <li><p>It installs the systemd service, starts it and waits for the health check.</p></li>
 <li><p>It runs the doctor. If the doctor prints a <code class="docutils literal notranslate"><span class="pre">FAIL</span></code> line, the installer stops the service.</p></li>
-<li><p>It prints the steps left for you: backing up the key, the Caddy block, the Worker commands and the Email Routing rules.</p></li>
+<li><p>It prints the steps left for you: the DKIM, SPF and reverse DNS records, backing up the key, the Caddy block, the Worker commands and the Email Routing rules.</p></li>
 </ol>
 <p>The installer never changes Cloudflare, your DNS or your web server.</p>
 </section>
@@ -824,22 +824,8 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </section>
 <section id="bounces-and-spam-complaints">
 <h2>Bounces and spam complaints<a class="headerlink" href="#bounces-and-spam-complaints" title="Link to this heading">#</a></h2>
-<p>Cloudflare Email Sending handles them. A spam complaint puts the address on Cloudflare’s suppression list for good, a hard bounce for 7 days (for good when the mailbox or domain does not exist), and a soft bounce for 24 hours. A later send to it is refused. Leave the Email Sending setting Drop suppressed recipients off: with it on, a send to only suppressed addresses is answered as accepted and nothing is delivered, so AliasZero can’t tell you. AliasZero sees that refusal at send time: the customer’s address is not reached, and your mail app gets the reason back. With direct delivery the receiving server’s refusal comes back the same way. A bounce that arrives later, after the receiving server first took the mail, comes back to the support address as a normal bounce mail.</p>
-<p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">suppressed</span></code> lists addresses AliasZero itself stopped, and <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">unsuppress</span> <span class="pre">ADDRESS</span></code> allows mail to one again.</p>
-</section>
-<section id="optional-direct-delivery-no-relay-account">
-<h2>Optional: direct delivery, no relay account<a class="headerlink" href="#optional-direct-delivery-no-relay-account" title="Link to this heading">#</a></h2>
-<p>Where port 25 is open, AliasZero can deliver straight to each recipient’s mail servers. No outside account is involved.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>dkim-key<span class="w"> </span>/etc/aliaszero/dkim.pem<span class="w">   </span><span class="c1"># prints the DNS record</span>
-sudo<span class="w"> </span>chown<span class="w"> </span>root:aliaszero<span class="w"> </span>/etc/aliaszero/dkim.pem<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>chmod<span class="w"> </span><span class="m">0640</span><span class="w"> </span>/etc/aliaszero/dkim.pem
-</pre></div>
-</div>
-<p>Publish the printed TXT record at <code class="docutils literal notranslate"><span class="pre">aliaszero._domainkey.example.com</span></code>, add this server’s public IP to the domain’s SPF record, and set its reverse DNS to your domain. Then in <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code>:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ALIASZERO_SEND</span><span class="o">=</span><span class="n">direct</span>
-<span class="n">ALIASZERO_DKIM_KEY</span><span class="o">=/</span><span class="n">etc</span><span class="o">/</span><span class="n">aliaszero</span><span class="o">/</span><span class="n">dkim</span><span class="o">.</span><span class="n">pem</span>
-</pre></div>
-</div>
-<p>Every delivery uses STARTTLS and checks the server’s certificate. A domain’s MTA-STS policy is followed. There is no queue on disk: a temporary failure is answered as temporary, so the sending server tries again. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> checks the DKIM record and whether port 25 answers. Most clouds block port 25, so check that first.</p>
+<p>A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers “try later” leaves the reply in the queue, tried again for 4 days. A bounce that arrives later, after the receiving server first took the mail, comes back to the support address as a normal bounce mail.</p>
+<p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">suppressed</span></code> lists addresses AliasZero itself stopped, and <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">unsuppress</span> <span class="pre">ADDRESS</span></code> allows mail to one again. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">queue</span></code> lists the mail waiting to go out.</p>
 </section>
 <section id="optional-spam-scoring-with-rspamd">
 <h2>Optional: spam scoring with rspamd<a class="headerlink" href="#optional-spam-scoring-with-rspamd" title="Link to this heading">#</a></h2>
@@ -930,8 +916,8 @@ sudo<span class="w"> </span>chown<span class="w"> </span>root:aliaszero<span cla
 <li><p>Each support address in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code> may be on <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN</span></code> or on any of these domains. The owners in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code> may be on none of them, because that would loop.</p></li>
 <li><p>A conversation stays on the domain of its support address. Its reply addresses and Message-IDs use that domain, so a customer of <code class="docutils literal notranslate"><span class="pre">second.example</span></code> never sees <code class="docutils literal notranslate"><span class="pre">example.com</span></code>.</p></li>
 <li><p>A start address works on each domain, and the start goes out as a support address on the domain you sent it to.</p></li>
-<li><p>Each extra domain needs the same mail setup as the main one: Email Routing in Cloudflare with its support addresses and a <code class="docutils literal notranslate"><span class="pre">reply&#64;</span></code> rule sent to the same <code class="docutils literal notranslate"><span class="pre">aliaszero-inbound</span></code> Worker, Subaddressing turned on, a DMARC record, and the sending records your mail provider asks for. For MTA-STS, run <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mta-sts</span> <span class="pre">--domain</span> <span class="pre">second.example</span></code>.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It also checks SPF and DKIM for each domain. For Cloudflare Email Sending, SendGrid and Mailjet, which it knows from <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_HOST</span></code>, it looks for the DKIM key and SPF record where that provider’s setup page puts them. For any other provider it only checks that the domain has at most one SPF record and that it does not end in <code class="docutils literal notranslate"><span class="pre">+all</span></code>, and asks you to check DKIM in the provider’s dashboard.</p></li>
+<li><p>Each extra domain needs the same mail setup as the main one: Email Routing in Cloudflare with its support addresses and a <code class="docutils literal notranslate"><span class="pre">reply&#64;</span></code> rule sent to the same <code class="docutils literal notranslate"><span class="pre">aliaszero-inbound</span></code> Worker, Subaddressing turned on, a DMARC record, the DKIM record and the SPF record from <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>. For MTA-STS, run <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mta-sts</span> <span class="pre">--domain</span> <span class="pre">second.example</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It also checks that each domain publishes the DKIM key in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>, has at most one SPF record and that it does not end in <code class="docutils literal notranslate"><span class="pre">+all</span></code>.</p></li>
 <li><p>The Web Key Directory answers for each domain at the host it is asked on.</p></li>
 </ul>
 <p>Restart the service after you change <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MORE_DOMAINS</span></code> or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code>.</p>
@@ -1009,11 +995,11 @@ sudo<span class="w"> </span>userdel<span class="w"> </span>aliaszero
       </div>
     </a>
     <a class="right-next"
-       href="deploy-checklist.html"
+       href="sending.html"
        title="next page">
       <div class="prev-next-info">
         <p class="prev-next-subtitle">next</p>
-        <p class="prev-next-title">Deploy checklist</p>
+        <p class="prev-next-title">Sending mail</p>
       </div>
       <i class="fa-solid fa-angle-right"></i>
     </a>
@@ -1037,7 +1023,7 @@ sudo<span class="w"> </span>userdel<span class="w"> </span>aliaszero
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#before-you-start">Before you start</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#check-the-sending-domain">1. Check the sending domain</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#plan-outgoing-mail">1. Plan outgoing mail</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install-the-server">2. Install the server</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#installer-options">Installer options</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-installer-does">What the installer does</a></li>
@@ -1056,7 +1042,6 @@ sudo<span class="w"> </span>userdel<span class="w"> </span>aliaszero
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reply-from-more-mail-apps">Reply from more mail apps</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#many-support-addresses-each-with-its-own-inbox">Many support addresses, each with its own inbox</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#bounces-and-spam-complaints">Bounces and spam complaints</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#optional-direct-delivery-no-relay-account">Optional: direct delivery, no relay account</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#optional-spam-scoring-with-rspamd">Optional: spam scoring with rspamd</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#optional-hold-mail-that-fails-dmarc">Optional: hold mail that fails DMARC</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#optional-pause-or-turn-off-one-support-address-or-block-a-sender">Optional: pause or turn off one support address, or block a sender</a></li>

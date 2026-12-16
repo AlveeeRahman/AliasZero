@@ -14,7 +14,7 @@ Line moves the message from one AliasZero server to another. It does not open or
 
 - Encrypted mail (S/MIME, Outlook Encrypt, PGP, Proton) passes through byte for byte. The lab run checked this for plain, S/MIME and PGP bodies.
 - Subject start, owner rules, MTA-STS, `aliaszero doctor` and DKIM signing work as before. The receiving server runs the same relay code it runs for mail from the Cloudflare Email Worker.
-- Mail to anyone who is not a Line peer goes by SMTP exactly as before, through your SMTP relay (Resend, a big provider or your own). Gmail, Outlook and other big providers stay on SMTP over TCP.
+- Mail to anyone who is not a Line peer goes by SMTP exactly as before, delivered by AliasZero itself on port 25 with STARTTLS required (see `docs-src/sending.md`). Gmail, Outlook and other big providers stay on SMTP over TCP.
 
 ## Settings
 

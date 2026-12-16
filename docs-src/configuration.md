@@ -21,15 +21,12 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_DOMAIN` | The domain of the support addresses and of every reply address. | Stored in lower case. |
 | `ALIASZERO_ALIASES` | Every support address, each with the name customers see, separated by `;`. For example `Example Support <support@example.com>; Founder <founder@example.com>; Sales <sales@example.com>`. | At least one, and no upper limit. Each must be on `ALIASZERO_DOMAIN` or one of `ALIASZERO_MORE_DOMAINS`, and must not start with the reply prefix. |
 | `ALIASZERO_OWNERS` | The mailboxes you reply from, separated by `,`. | At least one. None may be on `ALIASZERO_DOMAIN` or `ALIASZERO_MORE_DOMAINS`, because that would loop. Never list a customer's address. |
-| `ALIASZERO_SMTP_HOST` | Your SMTP provider's host, for example `smtp.mx.cloudflare.net`. Not needed with `ALIASZERO_SEND=direct`. | Must be set. |
-| `ALIASZERO_SMTP_PASSWORD` | The SMTP password. For Cloudflare Email Sending, an API token with Email Sending: Edit. | Kept secret. The installer never prints it. |
+| `ALIASZERO_DKIM_KEY` | The private key that signs outgoing mail. `aliaszero dkim-key FILE` makes it and prints the DNS record. | The installer makes `/etc/aliaszero/dkim.pem`. |
 
 ## Mail and storage
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ALIASZERO_SMTP_PORT` | `587` | The SMTP port. Use `465` or `587`. The installer and `env.example` write `465`. TLS 1.2 or later is always required. |
-| `ALIASZERO_SMTP_USERNAME` | empty | The SMTP user name. For Cloudflare Email Sending it is `api_token`. |
 | `ALIASZERO_FORWARD_TO` | the first owner | Where customer mail goes. One plain address, not on your own domain. |
 | `ALIASZERO_ALIAS_INBOXES` | empty | Gives any support address an inbox of its own: `founder@example.com=you@mail.example`, entries separated by `;`, more mailboxes for one address separated by `,`. The first mailbox gets that address's mail, and only the listed mailboxes answer as it. Addresses not listed use `ALIASZERO_FORWARD_TO` and `ALIASZERO_OWNERS`. A mailbox may be in one place only. When every address is listed, `ALIASZERO_OWNERS` may be empty. |
 | `ALIASZERO_LISTEN` | `127.0.0.1:8090` | Where the server listens. Keep it on localhost behind your web server. |
@@ -91,8 +88,10 @@ The server checks every setting at start. If one is wrong, it prints every probl
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ALIASZERO_SEND` | `relay` with `ALIASZERO_SMTP_HOST` set, else `direct` | `relay` hands mail to the SMTP relay. `direct` delivers to each recipient's mail servers on port 25, always over STARTTLS, honouring MTA-STS, signed with `ALIASZERO_DKIM_KEY`. |
-| `ALIASZERO_DKIM_KEY` | empty | The private key file for direct delivery. `aliaszero dkim-key FILE` makes it and prints the DNS record. |
+| `ALIASZERO_SEND` | `direct` | The only value. AliasZero delivers to each recipient's mail servers on port 25, always over STARTTLS, honouring MTA-STS and DANE, signed with `ALIASZERO_DKIM_KEY`. Mail that can't go out yet waits in the queue for 4 days. See [Sending mail](sending.md). |
+| `ALIASZERO_EHLO_NAME` | `ALIASZERO_DOMAIN` | The name given in EHLO. Set it to the reverse DNS name of the IP mail leaves from. |
+| `ALIASZERO_SOCKS5` | empty | Send port 25 through a SOCKS5 proxy on an exit server: `host:port` or `socks5://user:password@host:port`. Not needed with a WireGuard tunnel. |
+| `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. |
 | `ALIASZERO_DKIM_SELECTOR` | `aliaszero` | The selector, so the record goes at `aliaszero._domainkey.DOMAIN`. |
 | `ALIASZERO_DIRECT_TLS` | `verify` | `verify` checks the receiving server's certificate on every delivery. `encrypt` checks it only where the domain's MTA-STS policy is `enforce`, and still never sends in plain text. |
 

@@ -23,14 +23,14 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 2 | Several support-style addresses per user | Tested in CI only | `zero_v2` b814672 |
 | 3 | Each address lands in its own mailbox, and replies go out as that address | Tested live (return path, Dec 13, 2026) | `main` (PR 29), merged into `zero_v2` |
 | 4 | Pass-through of mail the sender encrypted | Inbound on by default, tested live with an Outlook Encrypt mail on Dec 13, 2026. Outbound off unless the owner opts in, tested in CI only. | `zero_v2` 60c72fd |
-| 5 | Post-quantum TLS that a man in the middle can't read | Relay to SMTP service: tested live. MTA-STS and TLS-RPT: tested live in testing mode. Other hops: out of AliasZero's hands or planned. | `zero_v2` 60c72fd, a3b51cd |
+| 5 | Post-quantum TLS that a man in the middle can't read | Own delivery on port 25 (STARTTLS required, MTA-STS and DANE checks, hybrid ML-KEM offered, queued instead of sent in clear): tested in CI only. MTA-STS and TLS-RPT for your own domain: tested live in testing mode. Other hops: out of AliasZero's hands or planned. | `zero_v2` 60c72fd, 9150717 and later |
 | 6 | PGP forwarding | Dropped | `zero_v2` (off by default) |
 | 7 | Relay key and its rotation | Dropped with PGP. Code tested in CI only and off by default. | `zero_v2` 994374c and later |
 | 8 | Post-quantum protection for stored data and backups | Tested in CI only | `zero_v2` 48ae515 to 0870176 |
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node, PHP and Laravel, WordPress and Ruby: tested in CI only. Shopify and other hosted shops by mail route, live test owed. | `zero_v2`, merged from `feat/v2-backend-compat` at fc508f7 |
 | 10 | AliasZero Line over QUIC | Built, off by default. Tested in CI and with two servers in a cloud lab. Not tested live. | `zero_v2`, merged from `feat/v2-line` |
 | 11 | Tribute README | Written | `zero_v2`, merged from `docs/v2-docs` |
-| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. Gap 6 (replies to everyone on the conversation): tested in CI only. Gap 4 (many domains on one install, also added without a restart): tested in CI only. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): reworked for own delivery, refusals come back at send time, later bounces as bounce mail. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): reworked, a temporary failure now waits in AliasZero's own queue, so the inbound side never sends it twice. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. Gap 6 (replies to everyone on the conversation): tested in CI only. Gap 4 (many domains on one install, also added without a restart): tested in CI only. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 | 13 | Internal encryption: sealed mail between AliasZero owners (A, trusted keys through DNS, and B, the sealed envelope) | Built, off by default. Tested in CI only. Not tested live or with real DNS. | `zero_v2`, merged from `feat/v2-owner-pipe` |
 
 ## 1. Subject start
@@ -81,8 +81,7 @@ Where it stands, hop by hop:
 |---|---|---|
 | Sender's mail server to the domain's inbound mail service | `aliaszero mta-sts` prints the `_mta-sts` and `_smtp._tls` records, the policy file and the settings for a free Worker (`workers/mta-sts`) that serves it, in testing mode unless you pass `--mode enforce`. `aliaszero doctor` fetches the policy, checks it names every MX (a failure in enforce mode) and shows where TLS reports go. The key exchange itself is the two mail services' choice. | Tested in CI (`internal/mtasts`, `cmd/aliaszero/mtasts_test.go`, the Worker's node tests). Checked live on one domain in testing mode, Dec 13, 2026. |
 | Inbound mail service (Worker) to the relay | The relay listens on plain HTTP and expects TLS in front of it. Each post carries an HMAC-SHA256 signature (5 minute window, each signature used once), so a changed or replayed post is refused. Whether that TLS is post-quantum depends on what the operator puts in front. | Planned |
-| Relay to the outbound SMTP service | STARTTLS is required, the certificate is checked, and login happens only after TLS. The relay always offers the hybrid groups X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024, even when GODEBUG turns Go's defaults off. `ALIASZERO_SMTP_PQ=prefer` (default) falls back to a classical group and logs a warning once. `require` sends only over TLS 1.3 with a hybrid group and checks it before logging in. `aliaszero doctor` shows the TLS version and key exchange the service agreed, without logging in or sending. | Tested in CI (`internal/smtpout/pq_test.go`, 6 tests). Tested live, Dec 13, 2026: a hosted SMTP service agreed TLS 1.3 with X25519MLKEM768 on port 465 and on port 587, with no mail sent. |
-| Outbound SMTP service to the person's mail server | Nothing. The services pick the TLS. | Out of AliasZero's hands |
+| Relay to the person's mail server, port 25 | AliasZero delivers itself, through an exit server over WireGuard or SOCKS5 where the host blocks port 25. STARTTLS is required with TLS 1.2 or later. The certificate is checked: valid for the MX name by default, matched to MTA-STS where published, and to DANE TLSA where published and `ALIASZERO_DANE_RESOLVER` is set. The hybrid groups X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 are offered first. A failed check leaves the mail in the queue, tried for 4 days, never sent in clear. | Tested in CI only (`internal/directsend`, `internal/outqueue`) |
 
 ML-DSA: Go 1.27.4's TLS code lists no ML-DSA signature scheme, so no TLS hop uses ML-DSA today. AliasZero uses ML-DSA-87 only to sign backups (section 8).
 
@@ -158,20 +157,16 @@ The README opens with the tribute to Dr. Hee-Yong Kwon, in the approved words, f
 
 ### Bounces and spam complaints (gap 2)
 
-Off by default. `ALIASZERO_EVENTS_SECRET` turns it on.
+Reworked for own delivery in 2.0.0. The provider event path (`POST /events`, `ALIASZERO_EVENTS_SECRET`) is gone, since there is no outside sending service to send events.
 
-- `POST /events` takes the mail provider's signed delivery events. The signature is checked the Standard Webhooks way, with `svix-` or `webhook-` headers, HMAC-SHA256 over `id.timestamp.body`, a 5 minute window, and any of several `v1` signatures accepted so a secret can be rotated. Resend's event body is read.
-- A permanent bounce, a spam complaint or a provider suppression stops replies and starts to that customer address. The owner's mail app gets the reason back, without the address. Mail from the customer still reaches the owner.
-- The owner gets one short note per stopped address, from the support address, marked `Auto-Submitted: auto-generated`, at most 20 in 24 hours.
-- A bounce from an owner mailbox or forward address is only logged.
-- Events for mail from another domain on the same provider account, temporary delays and deliveries stop nothing.
-- Each event id is acted on once, so the provider's retries do nothing more.
-- Stopped addresses are sealed in the database with a blind index, like every other address, and `aliaszero key rotate` re-seals them.
-- `aliaszero suppressed` lists them, masked. `aliaszero unsuppress ADDRESS` allows one again.
+- A 5xx refusal from the receiving server comes back at send time. It is not retried, and the owner's mail app gets the reason back, without the address.
+- A temporary failure waits in the queue (see the sending section of `docs-src/sending.md`).
+- A bounce that arrives later, after the receiving server first took the mail, comes back to the support address as a normal bounce mail.
+- `aliaszero suppressed` and `aliaszero unsuppress ADDRESS` still list and clear addresses AliasZero stopped.
 
-Tests: `internal/webhook` (signature and parsing), `internal/relay/suppress_test.go`, `internal/server/events_test.go`, `internal/store/suppress_test.go` and the reseal tests in `internal/store/keys_test.go`, `internal/config` (`ALIASZERO_EVENTS_SECRET`).
+Tests: `internal/outqueue` (a 5xx is returned at once, a 4xx is queued), `internal/store/suppress_test.go`.
 
-Not yet done: a live bounce or complaint from the mail provider.
+Not yet done: a live bounce from a real receiving server.
 
 ### Spam scoring with rspamd (gap 1)
 
@@ -223,13 +218,14 @@ Not yet done: DMARC aggregate reports (`rua`). Reading them needs a report addre
 
 ### A forward goes out once (gap 8)
 
-- `ALIASZERO_SMTP_IDEMPOTENCY` is `auto` by default, which turns it on when the SMTP host is `smtp.resend.com`. `on` and `off` force it.
-- Before a forward is handed to the provider, the reply token, Message-ID and Date it uses are sealed in a `sending` table, keyed by a blind index of the mailbox and the mail's dedupe key. A retry of the same mail reuses them, so the message is the same, and it carries `Resend-Idempotency-Key: aliaszero-forward-` and an HMAC of that key. The record is removed once the forward is recorded, or when the provider refuses it outright. It is kept 48 hours at most. Resend keeps a key for 24.
-- A refusal naming `invalid_idempotent_request` counts as already sent, and the forward is recorded. `concurrent_idempotent_requests` answers "try again later".
+Reworked in 2.0.0. The idempotency key of the 1.x relay (`ALIASZERO_SMTP_IDEMPOTENCY`) is gone.
 
-Tests: `internal/relay/idempotency_test.go` (a lost answer then a retry gives two identical messages, one key and the thread of the sent token, the provider's "already sent" answer, a concurrent send, a refusal clears the record, no header when off), `internal/store/sending_test.go`, the reseal tests in `internal/store/keys_test.go`, `internal/config` (`ALIASZERO_SMTP_IDEMPOTENCY`).
+- A temporary failure no longer goes back to the inbound side as "try again later". The mail is sealed into AliasZero's own queue and the send counts as done, so the inbound side never hands the same mail over twice.
+- The queue tries each mail once at a time, in order, and removes it as soon as one MX host accepts it.
 
-Not yet done: a test against a live Resend account. Resend documents the header for SMTP, but not the SMTP reply text for its idempotency errors, so only the exact error names are matched. It also doesn't say whether a key is kept after a failed request. With PGP on, a retry is encrypted again and differs, so it relies on the "already sent" answer. Other providers get no header. Owner replies already have their own reservation before the send.
+Tests: `internal/outqueue` (`TestATemporaryFailureIsQueuedAndAPermanentOneIsNot`, `TestRetriesThenGivesUpAfterFourDaysButKeepsOwnerMail`), `internal/store/outqueue_test.go`.
+
+Not yet done: a live run where a receiving server takes the mail but the answer is lost, which could still deliver it twice, as with any mail server.
 
 ### Newsletters keep their unsubscribe button (gap 7)
 
@@ -248,7 +244,7 @@ Not yet done: a live newsletter through Cloudflare and a check of the unsubscrib
 
 Tests: `internal/mimefix/mimefix_test.go` (8-bit text, an 8BITMIME server left alone, a 2,500 character line, a long base64 line, a mixed multipart with text, binary and ASCII parts, a signed message left alone, an attached message, a folded header), `internal/smtpout/mime_test.go` (a 7-bit and an 8BITMIME server over TLS, `BODY=8BITMIME`, the SMTPUTF8 refusal and `MAIL ... SMTPUTF8`).
 
-Not yet done: raw UTF-8 in headers (RFC 6532) to a server without SMTPUTF8 is still sent as it is, since rewriting those headers is a larger change. A test against Resend's own server.
+Not yet done: raw UTF-8 in headers (RFC 6532) to a server without SMTPUTF8 is still sent as it is, since rewriting those headers is a larger change.
 
 ### Pause, disable and block (gap 10)
 
@@ -275,7 +271,7 @@ Not yet done: a live test with a real mail provider and real mail apps. Bcc can'
 - `ALIASZERO_MORE_DOMAINS` (empty by default) adds domains to `ALIASZERO_DOMAIN`. Support addresses may be on any of them. Owners, `ALIASZERO_FORWARD_TO` and inbox owners may be on none, and a repeat of the main domain is refused.
 - A conversation's reply address and the Message-IDs of its forwards and replies use the domain of its support address. A reply token is only taken at that domain. A start picks a support address on the domain it was sent to. Mail to a domain not on the list is refused.
 - The Web Key Directory serves each domain, at the host asked for the direct method and at the named domain for the advanced one.
-- `aliaszero doctor` checks MX, DMARC, MTA-STS and TLS reporting per domain, and its MTA-STS hints name `--domain`. It also checks SPF and DKIM per domain: the DKIM key and SPF record where Resend (`resend._domainkey`, `send`), SendGrid (`s1._domainkey` or `m1._domainkey`) and Mailjet (`mailjet._domainkey`, `include:spf.mailjet.com` on the domain) put them, chosen from `ALIASZERO_SMTP_HOST`. For every provider it warns about more than one SPF record on the domain (a permerror under RFC 7208 section 4.5), an SPF record that passes any server (`all` or `+all`), and a revoked DKIM key (empty `p=`). These are warnings only. Tests: `cmd/aliaszero/senderauth_test.go`.
+- `aliaszero doctor` checks MX, DMARC, MTA-STS and TLS reporting per domain, and its MTA-STS hints name `--domain`. It also checks the DKIM record of `ALIASZERO_DKIM_KEY` per domain, and warns about more than one SPF record on the domain (a permerror under RFC 7208 section 4.5), an SPF record that passes any server (`all` or `+all`), and a revoked DKIM key (empty `p=`). These are warnings only. Tests: `cmd/aliaszero/outgoing_test.go`.
 
 Tests: `internal/relay/domains_test.go` (a forward and reply stay on the second domain, only listed domains take mail, a start goes out from the domain it was sent to), `internal/config/config_test.go` (the list, case and spaces, an alias off every domain, an owner or forward address on a second domain, a bad entry, a repeat), `internal/server/wkd_test.go` (both WKD methods per domain), and `cmd/aliaszero/cli_test.go` (doctor checks every domain).
 
@@ -291,7 +287,7 @@ What it does: internal encryption is AliasZero's own encryption, in two parts, A
 
 Evidence: 9 tests in `internal/pipe/pipe_test.go`, among them `TestSealOpen` (a changed byte, another recipient, another domain and another key all fail to open), `TestResolver` (a blocked refetch keeps the kept policy until it runs out) and `TestSealerOpener` (a forged signer and an unsigned message without the receiving server's Authentication-Results are refused). 2 tests in `internal/line/discover_test.go` for published Line keys, 1 in `internal/server/pipe_test.go` for the policy file, 3 in `cmd/aliaszero/pipecmd_test.go` for setup and key renewal. `go test -race ./...` passed on Dec 16, 2026.
 
-Not yet done: two real servers with real DNS, DNSSEC and a real SMTP relay in between.
+Not yet done: two real servers with real DNS and DNSSEC.
 
 ## Already on main (1.7), carried into version 2
 

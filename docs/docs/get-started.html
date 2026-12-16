@@ -170,6 +170,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -182,13 +189,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="command-line.html">
-    Command line
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -197,6 +197,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="clients.html">
     Client libraries
@@ -358,6 +365,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -471,6 +485,7 @@
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
 <li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
@@ -548,10 +563,10 @@
 <li><p>A Linux server with systemd, git and Go 1.27 or newer. Any host works. A small VM you already run is enough.</p></li>
 <li><p>Node 22.12 or newer on the same server, to deploy the Email Worker with wrangler.</p></li>
 <li><p>A web server in front of AliasZero. The examples use Caddy.</p></li>
-<li><p>A way to send. The examples use Cloudflare Email Sending over SMTP on port 465, so cloud hosts that block port 25 are fine. Any SMTP relay that verified your domain works too. Where port 25 is open, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND=direct</span></code> delivers with no outside account.</p></li>
+<li><p>Outgoing port 25. AliasZero sends mail itself, with no outside sending service. Where your host blocks port 25 (most large clouds do), a small VPS that allows it carries port 25 over WireGuard. <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a> has both ways.</p></li>
 <li><p>The mailboxes you reply from. Outlook.com, Microsoft 365, Proton and iCloud all work.</p></li>
 </ul>
-<p>Cloudflare Email Routing and Email Workers are part of Cloudflare’s Free plan. Cloudflare’s free Workers plan sends only to addresses you have verified in Email Routing. Replies to customers go to addresses you have not verified, so they need the Workers Paid plan (3,000 mails a month included). Or skip the relay with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND=direct</span></code>, which needs port 25.</p>
+<p>Cloudflare Email Routing and Email Workers are part of Cloudflare’s Free plan. Cloudflare only brings mail in. Replies leave from your own server or exit server.</p>
 </section>
 <section id="install-the-server">
 <h2>Install the server<a class="headerlink" href="#install-the-server" title="Link to this heading">#</a></h2>
@@ -570,10 +585,10 @@ sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<
 <ol class="arabic simple">
 <li><p>Builds AliasZero into <code class="docutils literal notranslate"><span class="pre">/usr/local/bin/aliaszero</span></code> and stamps it with the release it was built from.</p></li>
 <li><p>Makes an <code class="docutils literal notranslate"><span class="pre">aliaszero</span></code> system user, <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero</span></code> and <code class="docutils literal notranslate"><span class="pre">/var/lib/aliaszero</span></code>.</p></li>
-<li><p>Asks for the SMTP password without showing it. For Cloudflare Email Sending that is an API token with Email Sending: Edit.</p></li>
+<li><p>Makes the DKIM key that signs outgoing mail and prints its DNS record.</p></li>
 <li><p>Writes <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> with a new shared secret. The file is readable only by root and the <code class="docutils literal notranslate"><span class="pre">aliaszero</span></code> group.</p></li>
 <li><p>Checks the settings, installs the systemd service, starts it and runs the doctor. A <code class="docutils literal notranslate"><span class="pre">FAIL</span></code> line from the doctor stops the service again.</p></li>
-<li><p>Prints what is left for you: the Caddy block, the Worker steps and the Email Routing rules.</p></li>
+<li><p>Prints what is left for you: the DKIM, SPF and reverse DNS records, the Caddy block, the Worker steps and the Email Routing rules.</p></li>
 </ol>
 <p>It never changes Cloudflare, DNS or your web server. Run it again later to update. It keeps your settings and database. <code class="docutils literal notranslate"><span class="pre">./deploy/install.sh</span> <span class="pre">--help</span></code> lists every option.</p>
 <div class="warning admonition">

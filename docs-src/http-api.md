@@ -59,7 +59,7 @@ Every answer is a small JSON object.
 | 413 | `{"reject": "message too large"}` | Over 25 MiB. Refused for good. |
 | 422 | `{"reject": "<reason>"}` | Refused for good. The reason is the text the sender's bounce carries. |
 | 429 | `{"error": "too many messages from this sender"}` | One customer passed the hourly limit. Try again later. |
-| 502 | `{"error": "temporary failure"}` | Something failed on the way, such as the SMTP provider. Try again later. |
+| 502 | `{"error": "temporary failure"}` | Something failed on the way, such as the database. Try again later. |
 | 503 | `{"error": "busy"}` | Too much unchecked data at once, the replay set is full, or a first send of the same mail is still under way. |
 | 503 | `{"error": "body not received in time"}` | The body took longer than 30 seconds to arrive. |
 | 503 | `{"error": "sending limit reached"}` | The daily send limit is reached. |

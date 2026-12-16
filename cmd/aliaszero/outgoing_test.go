@@ -93,10 +93,12 @@ func TestDoctorSaysWhenDirectDeliveryCannotWork(t *testing.T) {
 		txt: map[string][]string{"aliaszero._domainkey.example.com": {"v=DKIM1; k=rsa; p=OTHER"}},
 	})
 	got := out.String()
-	if !failed {
-		t.Fatalf("a closed port 25 should fail the doctor:\n%s", got)
+	// A closed port 25 does not stop the service: incoming mail still
+	// works and replies wait in the queue.
+	if failed {
+		t.Fatalf("a closed port 25 should warn, not fail:\n%s", got)
 	}
-	for _, want := range []string{"WARN the DKIM record at aliaszero._domainkey.example.com is not the key", "FAIL port 25 to mx1.mail.example did not answer"} {
+	for _, want := range []string{"WARN the DKIM record at aliaszero._domainkey.example.com is not the key", "WARN port 25 to mx1.mail.example did not answer"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in:\n%s", want, got)
 		}
