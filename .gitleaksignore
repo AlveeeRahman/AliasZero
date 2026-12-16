@@ -1,0 +1,6 @@
+# The made-up test secret that commit 4c1f5aa added to the PHP and Ruby client
+# tests. The tests now make a random secret each run. These two lines ignore
+# only those findings in that one old commit, so any new secret in these files
+# is still caught.
+4c1f5aa78d612c2970d4d3efd8aab86505b5b8a9:clients/php/tests/run.php:generic-api-key:20
+4c1f5aa78d612c2970d4d3efd8aab86505b5b8a9:clients/ruby/test/test_aliaszero.rb:generic-api-key:10

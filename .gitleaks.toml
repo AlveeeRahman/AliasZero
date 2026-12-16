@@ -8,15 +8,3 @@ description = "Published test vectors and dev values, not real secrets"
 paths = [
   '''^internal/server/testdata/signature\.json$''',
 ]
-
-[[allowlists]]
-description = "The made-up test secret in the PHP and Ruby client tests"
-condition = "AND"
-paths = [
-  '''^clients/php/tests/run\.php$''',
-  '''^clients/ruby/test/test_aliaszero\.rb$''',
-]
-regexTarget = "line"
-regexes = [
-  '''0123456789abcdef0123456789abcdef''',
-]
