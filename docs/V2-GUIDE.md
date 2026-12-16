@@ -37,7 +37,7 @@ All addresses here are placeholders. `example.com` is your domain, `support@exam
 | Mail that fails DMARC | Can be labelled, held for you to release, or refused. | In CI |
 | Pause, disable and block | Turn one support address off for a while, or block a sender or a whole domain. | In CI |
 | Replies to everyone | Your reply can reach everyone the customer wrote to. | In CI |
-| More domains | One install can answer for support addresses on several domains. | In CI |
+| More domains | One install can answer for support addresses on several domains, and you can add a domain or an address without a restart. | In CI |
 | Counts and failed sends | A list of sends the provider refused, and counts for Prometheus. | In CI |
 | A forward goes out once | A retried forward is sent once, for providers that take an idempotency key. | In CI |
 | Newsletters keep their unsubscribe link | Signed `List-Id` and `https` unsubscribe headers are kept on forwards. | In CI |
@@ -320,7 +320,7 @@ You need what 1.7 needs: a domain on Cloudflare with Email Routing, a Linux serv
      --recovery-key recovery.key.pub
    ```
 
-   On an install that already runs 1.7, the installer keeps `/etc/aliaszero/env` and the database and only rebuilds, though it still moves the database key into the encrypted credential and adds your recovery key. Add new support addresses and inboxes to `ALIASZERO_ALIASES` and `ALIASZERO_ALIAS_INBOXES` in that file yourself, then restart the service.
+   On an install that already runs 1.7, the installer keeps `/etc/aliaszero/env` and the database and only rebuilds, though it still moves the database key into the encrypted credential and adds your recovery key. Add new support addresses and inboxes to `ALIASZERO_ALIASES` and `ALIASZERO_ALIAS_INBOXES` in that file yourself and restart the service, or add them later with `aliaszero addresses add`, which needs no restart.
 
 4. Add an Email Routing rule for each support address in Cloudflare, pointing at the Worker, as you did for `support@`.
 
@@ -369,6 +369,7 @@ Each one is off until you set it. [SETUP.md](SETUP.md) has the steps.
 | Answer someone who wrote to your own mailbox | Same as writing first | Your answer from the support address, never from your mailbox |
 | Write first where Subject start doesn't fit | Write to their start address, `reply+new.jane=customer.example@example.com` | A new mail from the support address |
 | Close a conversation | `sudo aliaszero revoke ID` | Their next mail starts a new conversation |
+| Add a support address or a domain | `sudo aliaszero addresses add "Billing <billing@example.com>"`, or `domains add` for a new domain. No restart | Nothing yet. A new domain still needs its Cloudflare and DNS setup first |
 | Take a break from one address | `sudo aliaszero pause founder@example.com`, later `enable` | Nothing yet. Their mail waits for `release` |
 | Stop someone writing to you | `sudo aliaszero block jane@customer.example` or `@customer.example` | Nothing. Their mail is dropped without a bounce |
 | See what was held | `sudo aliaszero held`, then `release ID` or `drop ID` | The mail you release, within a minute |

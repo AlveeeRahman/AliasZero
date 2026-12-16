@@ -17,7 +17,8 @@ use AliasZero\Signature;
 use AliasZero\ValidationException;
 
 const DEV_SECRET = 'aliaszero-dev-secret-do-not-use-in-production';
-const SECRET = '0123456789abcdef0123456789abcdef';
+// A fresh random secret for each run, so no fixed value sits in the repo.
+define('SECRET', bin2hex(random_bytes(16)));
 
 $tests = [];
 $skipped = 0;

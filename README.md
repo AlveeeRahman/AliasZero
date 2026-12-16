@@ -683,6 +683,8 @@ aliaszero revoke ID                close a conversation, so its reply address st
 aliaszero reopen ID                open it again
 aliaszero revoke-customer ADDRESS  close every open conversation with one customer
 aliaszero wkd ADDRESS              show the PGP key an address publishes, if any
+aliaszero domains [add|remove D]   list, add or remove domains without a restart (version 2)
+aliaszero addresses [add|remove]   list, add or remove support addresses without a restart (version 2)
 aliaszero relay-key [ADDRESS]      print the relay's public key for an address (version 2)
 aliaszero key COMMAND              move, rotate and recover the database key (version 2)
 aliaszero backup                   write one sealed, signed backup now (version 2)

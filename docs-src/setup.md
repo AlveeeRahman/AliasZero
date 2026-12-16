@@ -325,7 +325,7 @@ A released mail is forwarded within a minute, still marked `Unverified:`. Held m
 
 ## Optional: pause or turn off one support address, or block a sender
 
-Each support address listed in `ALIASZERO_ALIASES` can be paused or turned off without changing the settings or restarting:
+Each support address, from `ALIASZERO_ALIASES` or added with `aliaszero addresses add`, can be paused or turned off without changing the settings or restarting:
 
 ```
 sudo aliaszero addresses
@@ -382,7 +382,26 @@ ALIASZERO_ALIASES=Example Support <support@example.com>; Second Help <help@secon
 - `sudo aliaszero doctor` checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It does not check SPF or DKIM, since those depend on your mail provider.
 - The Web Key Directory answers for each domain at the host it is asked on.
 
-Restart the service after you change the list.
+Restart the service after you change `ALIASZERO_MORE_DOMAINS` or `ALIASZERO_ALIASES`.
+
+### Adding a domain or an address without a restart
+
+You can also add domains and support addresses while the service runs. They are kept sealed in the database, and the service picks up a change with the next message, so no restart is needed:
+
+```
+sudo aliaszero domains add second.example
+sudo aliaszero addresses add "Second Help <help@second.example>"
+sudo aliaszero addresses add "Billing <billing@second.example>" --owners books@mail.example
+sudo aliaszero domains
+sudo aliaszero addresses
+```
+
+- An address added without `--owners` forwards to the shared mailbox in `ALIASZERO_OWNERS`. With `--owners` it gets mailboxes of its own, like an entry in `ALIASZERO_ALIAS_INBOXES`. Run `addresses add` again for the same address to change its name or mailboxes.
+- The same checks as for the settings file apply. A new domain may not hold an owner's mailbox, an address must be on one of your domains and must not start with the reply prefix, and a mailbox can answer for one group of addresses only.
+- `sudo aliaszero addresses remove help@second.example` stops new mail to an address at once. Conversations already started keep their history in `sudo aliaszero threads`. `sudo aliaszero domains remove second.example` works once no address is left on it.
+- What is in the settings file always wins. These commands can't change or remove a domain or an address from the settings file, and an address listed in both uses the settings file's name and mailboxes.
+- `pause`, `disable`, `enable`, `relay-key` and `doctor` include the added domains and addresses, and so does the Web Key Directory.
+- A new domain still needs its own mail setup in Cloudflare and DNS, as listed above, before mail reaches it.
 
 ## Optional: counts and failed sends
 

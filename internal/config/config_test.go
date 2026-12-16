@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"strings"
 	"testing"
 	"time"
@@ -219,8 +221,12 @@ func TestEventsAreOffUnlessASecretIsSet(t *testing.T) {
 		t.Fatalf("default: %v %v", c.EventsSecret, err)
 	}
 	m := base()
-	m["ALIASZERO_EVENTS_SECRET"] = "whsec_MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
-	if c, err := Load(env(m)); err != nil || string(c.EventsSecret) != "0123456789abcdef0123456789abcdef" {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	m["ALIASZERO_EVENTS_SECRET"] = "whsec_" + base64.StdEncoding.EncodeToString(key)
+	if c, err := Load(env(m)); err != nil || string(c.EventsSecret) != string(key) {
 		t.Fatalf("set: %q %v", c.EventsSecret, err)
 	}
 }

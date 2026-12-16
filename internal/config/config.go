@@ -603,6 +603,10 @@ func (c Config) OnOurDomain(addr string) bool {
 	return contains(c.Domains(), strings.ToLower(addr[i+1:]))
 }
 
+// DomainName reports whether d looks like a domain name such as
+// example.org, in lower case.
+func DomainName(d string) bool { return domainName(d) }
+
 // domainName reports whether d looks like a domain name: letters, digits,
 // hyphens and dots, with at least one dot.
 func domainName(d string) bool {
