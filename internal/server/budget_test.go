@@ -24,7 +24,7 @@ func (okRelay) Handle(context.Context, string, string, []byte) (relay.Result, er
 // Unsigned posts that trickle a byte at a time must not hold more of the
 // budget than the memory they use, so signed mail still gets through.
 func TestTricklingPostsCannotFillTheBudget(t *testing.T) {
-	s := &Server{Secret: []byte("0123456789abcdef0123456789abcdef"), Relay: okRelay{}}
+	s := &Server{Secret: newTestSecret(), Relay: okRelay{}}
 	ts := httptest.NewServer(s.Routes())
 	defer ts.Close()
 	var conns []net.Conn
