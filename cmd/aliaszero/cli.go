@@ -497,6 +497,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 			say("ok", "DMARC for %s is p=reject", dom)
 		}
 		mtaSTSCheck(ctx, dom, lookup, mx, mxErr, say)
+		senderAuthCheck(ctx, dom, cfg.SMTPHost, lookup, say)
 		cancel()
 	}
 	pctx, pcancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -629,6 +630,133 @@ func mtaSTSCheck(ctx context.Context, domain string, lookup dnsLookup, mx []stri
 	} else {
 		say("ok", "TLS reports go to %s", strings.Join(rua, ", "))
 	}
+}
+
+// sendingProvider says where an SMTP relay keeps a domain's DKIM key and
+// SPF record. Each comes from the provider's own setup page. A provider
+// that picks a random record name, or one this list does not know, gets
+// only the generic SPF checks.
+type sendingProvider struct {
+	name string
+	dkim []string // DKIM names under the domain, any one is enough
+	spf  string   // where the provider's SPF record lives ("" = the domain itself)
+	inc  string   // the include: it must carry, "" if the name is random
+}
+
+func providerFor(smtpHost string) (sendingProvider, bool) {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(smtpHost), "."))
+	switch {
+	case h == "resend.com" || strings.HasSuffix(h, ".resend.com"):
+		// resend.com/docs/knowledge-base/cloudflare: TXT resend._domainkey,
+		// MX and TXT "v=spf1 include:amazonses.com ~all" on send.
+		return sendingProvider{"Resend", []string{"resend._domainkey"}, "send", "include:amazonses.com"}, true
+	case h == "sendgrid.net" || strings.HasSuffix(h, ".sendgrid.net"):
+		// SendGrid domain authentication: CNAME s1._domainkey (automated
+		// security) or TXT m1._domainkey. The SPF host em#### is random.
+		return sendingProvider{"SendGrid", []string{"s1._domainkey", "m1._domainkey"}, "", ""}, true
+	case h == "mailjet.com" || strings.HasSuffix(h, ".mailjet.com"):
+		// dev.mailjet.com: TXT mailjet._domainkey, SPF include:spf.mailjet.com.
+		return sendingProvider{"Mailjet", []string{"mailjet._domainkey"}, "", "include:spf.mailjet.com"}, true
+	}
+	return sendingProvider{}, false
+}
+
+// senderAuthCheck checks that replies sent through the SMTP relay can pass
+// SPF and DKIM for the domain. It only warns: DNS can be slow to update, and
+// DMARC needs just one of the two to pass and line up.
+func senderAuthCheck(ctx context.Context, dom, smtpHost string, lookup dnsLookup, say func(level, msg string, a ...any)) {
+	prov, known := providerFor(smtpHost)
+	if known && prov.spf != "" {
+		spfRecordCheck(ctx, prov.spf+"."+dom, prov, true, lookup, say)
+	}
+	// The domain's own SPF record matters for every provider: two records
+	// there break SPF for everything sent as the domain.
+	spfRecordCheck(ctx, dom, prov, known && prov.spf == "" && prov.inc != "", lookup, say)
+
+	if !known {
+		say("WARN", "cannot tell where %s keeps the DKIM key for %s, check that your provider shows the domain as verified", smtpHost, dom)
+		return
+	}
+	var tried []string
+	for _, sel := range prov.dkim {
+		name := sel + "." + dom
+		tried = append(tried, name)
+		key, err := dkimKey(ctx, lookup, name)
+		if err != nil || key == nil {
+			continue
+		}
+		if *key == "" {
+			say("WARN", "the DKIM key at %s is revoked (empty p=), so %s cannot sign for %s", name, prov.name, dom)
+		} else {
+			say("ok", "DKIM key for %s found at %s", prov.name, name)
+		}
+		return
+	}
+	say("WARN", "no DKIM key for %s at %s, replies from %s will fail DKIM. Add the record your %s dashboard shows", prov.name, strings.Join(tried, " or "), dom, prov.name)
+}
+
+// spfRecordCheck looks at the SPF record at name. must says whether a
+// missing record is a problem (true when the provider needs it there).
+func spfRecordCheck(ctx context.Context, name string, prov sendingProvider, must bool, lookup dnsLookup, say func(level, msg string, a ...any)) {
+	recs, err := lookup.TXT(ctx, name)
+	var spf []string
+	for _, r := range recs {
+		if f := strings.Fields(strings.ToLower(r)); len(f) > 0 && f[0] == "v=spf1" {
+			spf = append(spf, f[0]+" "+strings.Join(f[1:], " "))
+		}
+	}
+	switch {
+	case len(spf) > 1:
+		// RFC 7208 section 4.5: more than one record is a permerror.
+		say("WARN", "%s has %d SPF records. SPF then fails for every message, merge them into one", name, len(spf))
+		return
+	case len(spf) == 0:
+		if must {
+			if err != nil {
+				say("WARN", "could not read the SPF record at %s: %v", name, err)
+			} else {
+				say("WARN", "no SPF record at %s, %s needs one with %s", name, prov.name, prov.inc)
+			}
+		}
+		return
+	}
+	terms := strings.Fields(spf[0])
+	for _, t := range terms[1:] {
+		if t == "all" || t == "+all" {
+			say("WARN", "the SPF record at %s ends in %s, which lets any server send as this domain. Use ~all or -all", name, t)
+			return
+		}
+	}
+	if prov.inc == "" || !must {
+		return
+	}
+	for _, t := range terms[1:] {
+		if strings.TrimLeft(t, "+") == prov.inc {
+			say("ok", "SPF at %s includes %s", name, strings.TrimPrefix(prov.inc, "include:"))
+			return
+		}
+	}
+	say("WARN", "the SPF record at %s does not include %s, so %s replies fail SPF", name, strings.TrimPrefix(prov.inc, "include:"), prov.name)
+}
+
+// dkimKey returns the p= value of a DKIM key record at name, nil when there
+// is none. An empty value means the key was revoked (RFC 6376 section 3.6.1).
+// TXT lookups follow a CNAME, which is how some providers publish the key.
+func dkimKey(ctx context.Context, lookup dnsLookup, name string) (*string, error) {
+	recs, err := lookup.TXT(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range recs {
+		for _, tag := range strings.Split(r, ";") {
+			k, v, ok := strings.Cut(tag, "=")
+			if ok && strings.TrimSpace(k) == "p" {
+				v = strings.Join(strings.Fields(v), "")
+				return &v, nil
+			}
+		}
+	}
+	return nil, nil
 }
 
 type dnsLookup interface {
