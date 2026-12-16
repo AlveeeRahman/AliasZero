@@ -52,7 +52,7 @@ func (r *Relay) failed(ctx context.Context, kind, rcpt string, err error) {
 // a dashboard sees every series from the start.
 var metricKinds = []string{
 	eventSent, eventOwnerSent, eventSendFailed, eventConfirmNote, eventBounceNote,
-	"spam-labelled", "spam-refused", eventSpamFailed,
+	"spam-labelled", "spam-refused", eventSpamFailed, "spam-list-refused",
 	eventDMARCHeld, eventDMARCRefused, eventDMARCNote,
 	eventAliasDisabled, eventAliasPaused, eventBlocked,
 	"delivery-" + EventBounced, "delivery-" + EventComplained,

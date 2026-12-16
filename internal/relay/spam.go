@@ -25,7 +25,19 @@ type SpamVerdict struct {
 	Score    float64  // the mail's score
 	Required float64  // the score at which the scanner calls it spam
 	Symbols  []string // the rules that added most to the score
+	// ListRefused says a blocklist refused the scanner's question, so its
+	// rules did not count: ListOpenResolver or ListOverLimit.
+	ListRefused string
 }
+
+// Why a blocklist refused the scanner's question.
+const (
+	// ListOpenResolver: the scanner asks through a shared public DNS
+	// resolver, which Spamhaus's free servers refuse.
+	ListOpenResolver = "public-resolver"
+	// ListOverLimit: too many questions for the free service.
+	ListOverLimit = "over-limit"
+)
 
 // SpamEnvelope is what the scanner learns about a mail besides its text.
 // IP and Helo are empty unless ALIASZERO_SPAM_SENDER_IP is on and
@@ -75,6 +87,12 @@ func (r *Relay) checkSpam(ctx context.Context, msg *Message, envFrom, rcpt strin
 		r.log.Warn("spam check failed, mail forwarded unchecked", "err", redact.Err(err))
 		r.sent(ctx, eventSpamFailed)
 		return SpamVerdict{}, nil
+	}
+	if v.ListRefused != "" {
+		r.sent(ctx, "spam-list-refused")
+		if r.listWarned.CompareAndSwap(false, true) {
+			r.log.Warn("Spamhaus refused rspamd's questions, so its lists did not count. Point rspamd at a DNS resolver on this server, or use a free Spamhaus query key", "reason", v.ListRefused)
+		}
 	}
 	if v.Action == SpamReject && r.cfg.SpamPolicy == SpamRefuse {
 		r.log.Info("mail refused as spam", "score", fmt.Sprintf("%.2f", v.Score))

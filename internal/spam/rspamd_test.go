@@ -20,7 +20,7 @@ func fake(t *testing.T, status int, answer string) *Rspamd {
 		if r.Method != http.MethodPost || r.URL.Path != "/checkv2" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if r.Header.Get("From") != "jane@customer.example" || r.Header.Get("Rcpt") != "support@example.com" || r.Header.Get("Settings") != `{"groups_disabled":["hfilter"]}` {
+		if r.Header.Get("From") != "jane@customer.example" || r.Header.Get("Rcpt") != "support@example.com" || r.Header.Get("Settings") != `{"groups_disabled":["hfilter","spamhaus"]}` {
 			t.Errorf("headers %v", r.Header)
 		}
 		if b, _ := io.ReadAll(r.Body); string(b) != mail {

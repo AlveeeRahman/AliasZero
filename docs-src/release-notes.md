@@ -21,6 +21,7 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - `ALIASZERO_SPAM_URL` sends customer mail to your own rspamd before it reaches you. Spam arrives marked with `X-Spam: Yes` and `[Spam]` in the Subject, or is refused with `ALIASZERO_SPAM_ACTION=reject`. If rspamd is down, mail still comes through. Off by default. See the setup guide.
 - `ALIASZERO_SPAM_SENDER_IP=on` tells rspamd which server sent the mail, so it can check SPF and IP blocklists too. Off by default. Look at one real mail first, as the setup guide says.
+- `ALIASZERO_SPAM_SPAMHAUS=on` adds Spamhaus's blocklists to the spam check. Off by default, because Spamhaus's free lists are for non-commercial, low-volume use. The setup guide says what Spamhaus asks for.
 
 ### Pause, turn off or block
 

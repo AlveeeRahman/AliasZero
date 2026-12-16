@@ -7,7 +7,7 @@ AliasZero has two kinds of encryption, and this page names them the same way eve
 
 Mail can carry both at once: an externally encrypted mail is sealed again by internal encryption and arrives byte for byte.
 
-When two people each run AliasZero on their own domain, mail between them can travel sealed. Only the receiving AliasZero server can open it, even when it passes through an SMTP relay such as Resend on the way. The pipe works both ways: each server publishes its own keys, so neither owner has to add the other by hand.
+When two people each run AliasZero on their own domain, mail between them can travel sealed. Only the receiving AliasZero server can open it, whether it leaves by AliasZero's own direct delivery or through the optional Cloudflare relay. The pipe works both ways: each server publishes its own keys, so neither owner has to add the other by hand.
 
 It is off unless you turn it on, and mail to anyone who does not run it goes exactly as before.
 
@@ -45,7 +45,7 @@ When your server sends to another domain:
 
 1. It looks up `_aliaszero.<their domain>` and fetches their policy. No record means mail goes as before.
 2. If both servers have Line turned on and theirs publishes an SRV record, the message goes straight to their server over Line, checked against their published Line key.
-3. Otherwise, or when Line falls back to SMTP, the message is sealed in the envelope (part B) to their sealing key with HPKE (RFC 9180): ML-KEM-768 with X25519, HKDF-SHA256 and AES-256-GCM. It is signed with your Line key and sent through your SMTP relay as an ordinary mail with one attachment.
+3. Otherwise, or when Line falls back to SMTP, the message is sealed in the envelope (part B) to their sealing key with HPKE (RFC 9180): ML-KEM-768 with X25519, HKDF-SHA256 and AES-256-GCM. It is signed with your Line key and sent as an ordinary mail with one attachment, by direct delivery or the optional Cloudflare relay.
 
 When a sealed message reaches your server, it is opened before the relay sees it. The server checks that it was sealed for your domain, that it names the same sender inside and out, and that it is less than 7 days old. When the message is signed and the sender's domain publishes a Line key, the signature must match it. Otherwise the server keeps the Authentication-Results header that Cloudflare added to the outer mail, and the relay checks DMARC on it as it does for any other mail. A message without that header is refused. Then it goes through the relay like any other mail. If anything does not match, the message is refused with one short reason. The detail goes only to your own log, so the sender cannot use refusals to test guesses about the seal.
 
@@ -68,12 +68,12 @@ The sealing key is used only when the policy names the same Line key that won ab
 | `ALIASZERO_PIPE_RESOLVER` | `host:port` | A DNSSEC validating resolver for DANE. When empty, the first loopback resolver in `/etc/resolv.conf` (such as 127.0.0.1) is used if there is one. Without one, DANE is skipped and the HTTPS policy still works. |
 | `ALIASZERO_LINE_KEY` | absolute path | Needed with the pipe on, even when Line itself is off, because it signs your policy and your sealed mail. |
 
-With the pipe on, the Line listener also takes keys that are not in `ALIASZERO_LINE_PEERS`. It then accepts each message only when the sender's domain publishes that key, and refuses it otherwise. With `ALIASZERO_LINE=require`, mail to servers found this way also never falls back to SMTP.
+With the pipe on, the Line listener also takes keys that are not in `ALIASZERO_LINE_PEERS`. It then accepts each message only when the sender's domain publishes that key, and refuses it otherwise. With `ALIASZERO_LINE=require`, mail to servers found this way also never falls back to SMTP. With `ALIASZERO_LINE_FALLBACK=protected` (the default), Line falls back to SMTP only for peers whose mail stays protected: MTA-STS in enforce mode, DANE, or, with the pipe on, a sealing key this server trusts. A fallback of that last kind always goes sealed. If sealing fails, the message waits and is tried again, and it is never sent plain.
 
 ## What it does not protect
 
 - The outer From and To stay readable, because SMTP needs them to deliver the mail. The subject and body are sealed.
-- The receiving AliasZero opens the mail to remove the owner's address, as it does with all mail. It then hands it to its own SMTP relay and the owner's mailbox provider, and both can read it, as they can today. Only the trip between the two AliasZero servers is sealed.
+- The receiving AliasZero opens the mail to remove the owner's address, as it does with all mail. It then passes it on to the owner's mailbox, and the owner's mailbox provider can read it, as it can today. If that server uses the optional Cloudflare relay, Cloudflare can read it on that last step too. Only the trip between the two AliasZero servers is sealed.
 - The signatures are Ed25519, which is not post-quantum. The sealing itself is post-quantum hybrid.
 - Without DNSSEC, trust rests on the TLS certificate of `aliaszero.<domain>`. Someone who can get a certificate for that name can publish a fake policy.
 - The first time your server meets a domain, someone who blocks the policy fetch makes that mail go unsealed. The service logs a warning and counts it in the daily pipe line of its log. After that the kept policy protects you until it runs out.
@@ -84,8 +84,8 @@ With the pipe on, the Line listener also takes keys that are not in `ALIASZERO_L
 
 These points could not be checked against a primary source and are UNVERIFIED:
 
-- UNVERIFIED: whether Resend supports REQUIRETLS (RFC 8689).
-- UNVERIFIED: how SMTP relays, Resend included, treat a sealed attachment of type `application/aliaszero-sealed`. If one changes or strips it, the receiving server refuses the message.
+- UNVERIFIED: whether Cloudflare Email Sending, when it is used as the optional relay, honours REQUIRETLS (RFC 8689).
+- UNVERIFIED: how the optional Cloudflare relay and the mail servers on the way treat a sealed attachment of type `application/aliaszero-sealed`. If one changes or strips it, the receiving server refuses the message.
 - UNVERIFIED: whether Proton runs its diverted-ECDH forwarding in production.
 
 The claim that no SMTP-over-QUIC draft exists and that no other mail system does what this pipe does rests only on our own searches in December 2026, not on proof that none exists.

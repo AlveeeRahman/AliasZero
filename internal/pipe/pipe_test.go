@@ -524,3 +524,54 @@ func TestSealerOpener(t *testing.T) {
 		t.Fatal("a week-old sealed message was accepted")
 	}
 }
+
+type fakeLooker struct{ t Trust }
+
+func (f fakeLooker) Lookup(context.Context, string) (Trust, error) { return f.t, nil }
+
+func TestGuard(t *testing.T) {
+	now := t0
+	w := &world{txt: map[string][]string{}, policy: map[string][]byte{}, srv: map[string][]*net.SRV{}}
+	bSeal := sealKey(t, t0)
+	publish(w, "a.example", NewPolicy("a.example", lineKey(t), nil, time.Hour))
+	publish(w, "b.example", NewPolicy("b.example", lineKey(t), []*SealPublic{bSeal.Public}, time.Hour))
+	ctx := context.Background()
+
+	asked := map[string]bool{}
+	mtaSTSOnly := func(_ context.Context, d string) (string, error) {
+		asked[d] = true
+		return "", errors.New("no MTA-STS enforce, no DANE")
+	}
+	g := Guard(w.resolver(&now), mtaSTSOnly)
+
+	how, err := g(ctx, "b.example")
+	if err != nil || !strings.Contains(how, "sealed envelope") {
+		t.Fatalf("fallback to a domain with a sealing key: %q %v", how, err)
+	}
+	if asked["b.example"] {
+		t.Fatal("MX check asked for a domain whose fallback is sealed")
+	}
+	// A policy without a sealing key, or no policy at all, leaves the
+	// decision to the MX check.
+	for _, d := range []string{"a.example", "c.example"} {
+		if _, err := g(ctx, d); err == nil || !asked[d] {
+			t.Fatalf("%s: fallback let through without the MX check", d)
+		}
+	}
+	if _, err := Guard(w.resolver(&now), nil)(ctx, "c.example"); err != nil {
+		t.Fatal("a nil next must let the fallback through")
+	}
+}
+
+func TestSealerNeverSendsPlainWhenSealingFails(t *testing.T) {
+	out := &capture{}
+	bad := &SealPublic{KEM: 0xffff, Expires: t0.Add(time.Hour)}
+	s := &Sealer{Next: out, Resolver: fakeLooker{Trust{Domain: "b.example", Seal: bad}}, Signer: lineKey(t), Now: func() time.Time { return t0 }, Stats: &Stats{}}
+	err := s.Send(context.Background(), "sam@a.example", "you@b.example", []byte(innerMsg))
+	if !errors.Is(err, ErrSealFailed) {
+		t.Fatalf("err %v, want ErrSealFailed", err)
+	}
+	if out.raw != nil {
+		t.Fatal("mail went out plain after sealing failed")
+	}
+}

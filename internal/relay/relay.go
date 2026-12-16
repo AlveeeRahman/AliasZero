@@ -24,6 +24,7 @@ import (
 	"net/textproto"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
@@ -187,8 +188,10 @@ type Relay struct {
 	log   *slog.Logger
 	now   func() time.Time
 
-	mu   sync.Mutex
-	busy map[string]bool // messages being handled now, by recipient and dedupe key
+	// listWarned is set once Spamhaus's refusal has been logged.
+	listWarned atomic.Bool
+	mu         sync.Mutex
+	busy       map[string]bool // messages being handled now, by recipient and dedupe key
 
 	dirMu sync.Mutex
 	dir   directory // domains and support addresses added in the database
