@@ -97,7 +97,7 @@ Hosted helpdesks get around this by moving your support into their own inbox, on
 - **Only you can reply as support.** Your mailbox's own DKIM signature is the proof. Anyone else who writes to a reply address is refused.
 - **Mail never stops for an outside check.** DNS, DMARC and key lookups only warn. If the server is down or doesn't answer within 90 seconds, the Worker by default tells the sender's server to try again later, so the mail arrives late but through the relay.
 - **Write first from your own inbox (version 2).** Send to the support address with the person's address at the front of the Subject, like `jane@example.org: Your listing is live`, and it goes out from that support address.
-- **Optional PGP.** Forwards can be encrypted to your key, and each inbox can have a key of its own. Replies go out encrypted to customers who publish one. In version 2 the relay can publish its own key, so encrypted mail can pass through the alias.
+- **Optional PGP.** Forwards can be encrypted to your key, and each inbox can have a key of its own. Replies go out encrypted to customers who publish one. Version 2 doesn't need PGP for encrypted mail: mail a customer encrypts with S/MIME, PGP or Outlook's Encrypt passes through untouched, and PGP stays off by default.
 - **Keys and backups kept apart from the data (version 2).** The database key moves into an encrypted systemd credential, and backups are sealed to a recovery key that stays offline with you.
 - **A one-command installer** with a doctor that checks your settings, key, database and DNS records before mail flows.
 - **Contact forms from any backend.** Clients for Go, TypeScript and Python, with a ready Go handler, a Django app, and Node, Express and React examples.
@@ -143,7 +143,7 @@ Yes. `clients/go` is its own Go module with no dependencies outside the standard
 <details>
 <summary><b>"Is this end-to-end encrypted?"</b></summary>
 
-No, and no relay that rewrites mail can be. AliasZero has to read each mail to take your address out of it, so whoever runs the server can read mail while it passes. TLS protects mail on the way between servers. PGP, when you turn it on, keeps the body locked in your inbox so only your key opens it. [docs/V2-GUIDE.md](docs/V2-GUIDE.md#what-is-encrypted-and-where) shows what is encrypted at each step.
+No, and no relay that rewrites mail can be. AliasZero has to read each mail to take your address out of it, so whoever runs the server can read mail while it passes. TLS protects mail on the way between servers. Mail the customer encrypts before sending stays closed to the relay. [docs/V2-GUIDE.md](docs/V2-GUIDE.md#what-is-encrypted-and-where) shows what is encrypted at each step.
 
 </details>
 
@@ -190,19 +190,22 @@ sequenceDiagram
     J->>CF: Mail to support@example.com
     CF->>AZ: HTTPS POST, signed with HMAC-SHA256
     AZ->>AZ: Check the signature, its age and that it is new
+    AZ->>AZ: Address paused, disabled or sender blocked?
     AZ->>AZ: Drop bounces, loops and repeats. Check the hourly limit
+    opt ALIASZERO_DMARC_ACTION is hold or reject
+        AZ->>AZ: Sender's domain failed DMARC: hold for you, or refuse
+    end
+    opt ALIASZERO_SPAM_URL is set
+        AZ->>AZ: Ask rspamd. Label as spam, or refuse
+    end
     AZ->>AZ: Find or open the conversation and its reply+ token
-    opt Jane encrypted to the relay's key
-        AZ->>AZ: Open it with the relay's current subkey
+    alt The body is encrypted (S/MIME, PGP, Outlook Encrypt, Proton)
+        AZ->>AZ: Leave the body byte for byte
+    else Plain mail
+        AZ->>AZ: Re-encode only parts the next server can't take
     end
-    alt This inbox has a PGP public key
-        AZ->>AZ: Encrypt the forward to that key (PGP/MIME)
-    else No key for this inbox, Outlook for example
-        AZ->>AZ: Leave the body as it is
-    end
-    AZ->>SP: SMTP over TLS 1.2 or later
+    AZ->>SP: SMTP over TLS, hybrid ML-KEM offered
     SP->>IN: "Jane via Support", From and Reply-To reply+token@example.com
-    Note over IN: With a key, only your private key opens the body.<br/>Without one, your provider stores it readable.
 ```
 
 </details>
@@ -225,16 +228,18 @@ sequenceDiagram
     AZ->>AZ: One From, an owner of this address, aligned DKIM valid
     AZ->>AZ: Signature covers Date, Message-ID and To, or Microsoft signed it
     AZ->>AZ: Dated at most 7 days back and 1 day ahead, never sent before
-    alt A check fails
+    alt A check fails, or the reply is encrypted and pass-through is off
         AZ-->>CF: Refused with the reason
         CF-->>Y: Bounce that says why
+    else Jane's address bounced or complained before
+        AZ-->>Y: Bounce: replies to this address are stopped
     else Every check passes
         AZ->>AZ: Rebuild the mail and drop your headers
         AZ->>AZ: Your address becomes support@, threading ids are mapped
-        opt PGP is on and Jane's key is known
-            AZ->>AZ: Encrypt to Jane's key
+        opt ALIASZERO_REPLY_CC is on
+            AZ->>AZ: Add the others Jane wrote to as Cc
         end
-        AZ->>SP: SMTP over TLS 1.2 or later
+        AZ->>SP: SMTP over TLS, hybrid ML-KEM offered
         SP->>J: From support@example.com, same thread, signed for example.com
     end
 ```
@@ -398,8 +403,8 @@ flowchart LR
     AZ <-->|"sealed reads and writes"| DB
     AZ -- "timed backup" --> BK
     OFF -. "opens backups only" .-> BK
-    AZ -- "4. SMTP over TLS 1.2+" --> SP
-    SP -- "5. forward, PGP if this inbox has a key" --> IN
+    AZ -- "4. SMTP over TLS, ML-KEM offered in version 2" --> SP
+    SP -- "5. forward, body untouched if encrypted" --> IN
     SP -- "7. answer from support@" --> CI
 
     subgraph NET["Boundary 1: the internet, nothing trusted"]
@@ -449,15 +454,15 @@ flowchart LR
 | Backups | Disclosure and tampering | Sealed to an offline key with ML-KEM-1024 + P-384, signed with ML-DSA-87 |
 | Public endpoint | Denial of service | 20 forwards per sender per hour, 500 sends a day, size limits before the body is read |
 
-**What is encrypted, and where.** TLS protects mail on the way: each server that receives it can read it. PGP protects mail where it is stored: only your key opens it. A forward to an inbox with no PGP key, such as Outlook today, is encrypted all the way there and readable to that provider once it arrives.
+**What is encrypted, and where.** TLS protects mail on the way: each server that receives it can read it. Encryption the customer adds, such as S/MIME, PGP or Outlook's Encrypt, keeps the body closed until the reader opens it, and AliasZero passes it on untouched. A plain forward is encrypted all the way to your inbox and readable to your provider once it arrives.
 
 | Step or place | Protected by | Who can read the body |
 | --- | --- | --- |
 | Customer's server to Cloudflare | TLS. MTA-STS on your domain tells senders to require it | The customer's provider and Cloudflare |
 | Worker to your server | HTTPS plus the HMAC signature | Cloudflare and your server |
-| Your server to the SMTP provider | TLS 1.2 or later | The SMTP provider, unless the body is PGP |
-| Your inbox, with a PGP key for it | PGP/MIME | Only you. Subject, From, To and Date stay readable |
-| Your inbox, without a key | Your provider's own storage | Your provider |
+| Your server to the SMTP provider | TLS 1.2 or later. Version 2 offers the hybrid ML-KEM key exchange and can require it | The SMTP provider, unless the customer encrypted the body |
+| A body the customer encrypted | S/MIME, PGP or Outlook's Encrypt, passed on untouched | Only the reader. Subject, From, To and Date stay readable |
+| Your inbox, plain mail | Your provider's own storage | Your provider |
 | Your AliasZero server | Bodies are never stored. Addresses, names and tokens are AES-256-GCM | Whoever runs the server, while mail passes |
 
 **Only you can send as support** (`internal/relay`)
@@ -646,9 +651,9 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_CONFIRM_DAILY_LIMIT` | Most confirmation notes sent in 24 hours. Default `20`. `0` turns the cap off. |
 | `ALIASZERO_ALLOW_UNSIGNED_TO` | `1` accepts replies from any other provider that doesn't sign the To header, with the same replay risk. Default `0`. |
 | `ALIASZERO_PGP`, `_PGP_OWNER_KEY`, `_PGP_INBOX_KEYS`, `_PGP_WKD` | Optional PGP. Off by default. `_PGP_INBOX_KEYS` gives each inbox its own key, as `mailbox=/full/path.asc`, separated by `;`. |
-| `ALIASZERO_PGP_RELAY_KEY` | Version 2. `on`, with `ALIASZERO_PGP=on`, makes the relay publish its own OpenPGP key, so encrypted mail can pass through the alias. Default `off`. |
-| `ALIASZERO_PGP_ROTATE_DAYS` | Version 2. Days each relay encryption subkey is used. Default `10`, from `2` to `365`. |
-| `ALIASZERO_ENCRYPTED_REPLIES` | Version 2. A reply encrypted to a key the relay doesn't hold: `refuse` (default) or `pass`. |
+| `ALIASZERO_PGP_RELAY_KEY` | Version 2 dropped the relay key. The code stays, off by default. `on`, with `ALIASZERO_PGP=on`, makes the relay publish its own OpenPGP key. Default `off`. |
+| `ALIASZERO_PGP_ROTATE_DAYS` | Goes with the dropped relay key. Days each relay encryption subkey is used. Default `10`, from `2` to `365`. |
+| `ALIASZERO_ENCRYPTED_REPLIES` | Version 2. Your reply when it is encrypted: `refuse` (default) bounces it with the reason, `pass` sends it unchanged. |
 | `ALIASZERO_PGP_REPLY_FALLBACK` | Version 2. When the customer has no key: `plain` (default) sends it plain, `refuse` refuses it. |
 | `ALIASZERO_RECOVERY_PUBLIC_KEY` | Version 2. Your offline recovery key's public half. Turns on backups and the recovery copy of the key. |
 | `ALIASZERO_BACKUP_DIR`, `_BACKUP_EVERY`, `_BACKUP_KEEP` | Version 2. Where backups go, how often (default `24h`, `0` is off) and how many to keep (default `7`). |
@@ -727,7 +732,7 @@ What this version does not do yet:
 - Your typed signature and your provider's footer stay in the body. Your addresses are removed. Proton's own footer line, for one, stays until you turn it off in Proton's settings.
 - A start address (`reply+new.name=example.org@` your domain) starts a conversation from one of your support addresses, but someone who keeps mailing your own address directly reaches you there, and a reply from your mailbox app to that mail still goes out from your own address.
 
-Version 2 is not released yet. It is on the `zero_v2` branch, and [docs/V2-GUIDE.md](docs/V2-GUIDE.md) covers setup, day-to-day use and every diagram. It adds Subject start, a PGP key per inbox, encrypted replies through the alias, the database key in an encrypted credential, and post-quantum backups. With `ALIASZERO_PGP_RELAY_KEY=on` the relay publishes its own OpenPGP key, opens mail encrypted to it, removes your address and encrypts it again for the customer when their key is known. The relay can read that mail, so it is not end-to-end encryption. An encrypted reply the relay can't open is refused by default. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
+Version 2 is not released yet. It is on the `zero_v2` branch, and [docs/V2-GUIDE.md](docs/V2-GUIDE.md) covers setup, day-to-day use and every diagram. It adds Subject start, many support addresses, encrypted customer mail passed through untouched, post-quantum TLS to your SMTP provider, MTA-STS, the database key in an encrypted credential, post-quantum backups and the optional AliasZero Line. An encrypted reply from you is refused by default. PGP forwarding and the relay key are dropped from version 2, and their code stays off by default. [docs/V2-FEATURES.md](docs/V2-FEATURES.md) says how far each feature has been tested.
 
 ## Repository layout
 
