@@ -211,6 +211,11 @@ func main() {
 			fmt.Println("spam scoring: off (ALIASZERO_SPAM_URL)")
 		} else {
 			fmt.Printf("spam scoring: rspamd, spam is %s (ALIASZERO_SPAM_ACTION)\n", map[string]string{"label": "labelled", "reject": "refused when rspamd says reject, labelled otherwise"}[cfg.SpamAction])
+			if cfg.SpamSpamhaus {
+				fmt.Println("Spamhaus lists: on, check that your use fits Spamhaus's terms (ALIASZERO_SPAM_SPAMHAUS)")
+			} else {
+				fmt.Println("Spamhaus lists: off (ALIASZERO_SPAM_SPAMHAUS)")
+			}
 		}
 		if cfg.MetricsToken == "" {
 			fmt.Println("metrics: off (ALIASZERO_METRICS_TOKEN)")
@@ -561,7 +566,7 @@ func spamChecker(cfg config.Config) relay.SpamChecker {
 	if cfg.SpamURL == "" {
 		return nil
 	}
-	return &spam.Rspamd{URL: cfg.SpamURL}
+	return &spam.Rspamd{URL: cfg.SpamURL, Spamhaus: cfg.SpamSpamhaus}
 }
 
 // addrDomain is the lower-case domain of an address.

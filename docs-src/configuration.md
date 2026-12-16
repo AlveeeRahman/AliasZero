@@ -71,7 +71,8 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | --- | --- | --- |
 | `ALIASZERO_SPAM_URL` | empty | A self-hosted rspamd, for example `http://127.0.0.1:11333`. When set, customer mail is scored before it is forwarded. Plain `http` only to this machine. Empty turns this off. See the setup guide. |
 | `ALIASZERO_SPAM_ACTION` | `label` | `label` forwards spam with `X-Spam: Yes` and `[Spam]` before the Subject. `reject` refuses mail rspamd would reject, so the sender gets a bounce, and labels the rest. |
-| `ALIASZERO_SPAM_SENDER_IP` | `off` | `on` passes the sending server's IP address and HELO name to rspamd, read from the `Received` line Cloudflare's mail server adds, so SPF and IP blocklist rules run. Check one real mail's top `Received` line and your blocklists' terms first. |
+| `ALIASZERO_SPAM_SENDER_IP` | `off` | `on` passes the sending server's IP address and HELO name to rspamd, read from the `Received` line Cloudflare's mail server adds, so SPF and IP blocklist rules run. Check one real mail's top `Received` line first. |
+| `ALIASZERO_SPAM_SPAMHAUS` | `off` | `on` lets rspamd's Spamhaus rules run (ZEN for the addresses in `Received` lines, DBL for the domains in the mail). Off, the relay asks rspamd to skip them. Spamhaus's free lists are for non-commercial, low-volume use through your own DNS resolver. See the setup guide. |
 
 ## Mail that fails DMARC
 

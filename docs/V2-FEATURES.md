@@ -180,15 +180,18 @@ Off by default. `ALIASZERO_SPAM_URL` turns it on. Free and self-hosted, no outsi
 - `add header`, `rewrite subject`, `soft reject` and `reject` count as spam. The forward gets `X-Spam: Yes`, `X-AliasZero-Spam` with the score, the required score, the action and up to 5 rules that added most, and `[Spam]` before the Subject once. Rule names are kept to letters, digits and `_`, so the scanner can't add text to a header.
 - `ALIASZERO_SPAM_ACTION=reject` refuses mail rspamd says to reject, and the sender gets a bounce. Everything milder is labelled. The default, `label`, refuses nothing.
 - An answer with `is_skipped` and an action, such as GTUBE or another pre-filter, keeps that action.
-- The relay never knows the sending host's name from reverse DNS, so it sends `Settings: {"groups_disabled":["hfilter"]}`. Without it every mail got 2.5 points for an unknown host.
+- The relay never knows the sending host's name from reverse DNS, so it sends `Settings: {"groups_disabled":["hfilter","spamhaus"]}`, or only `hfilter` when `ALIASZERO_SPAM_SPAMHAUS=on`. Without `hfilter` off, every mail got 2.5 points for an unknown host.
 - `ALIASZERO_SPAM_SENDER_IP=on` (off by default) sends rspamd the sending server's IP address and HELO name as the `IP` and `Helo` headers. They come from the first `Received` field only, and only when its `by` host is `mx.cloudflare.net` or a name under it, its address is in brackets, and the address is public. Cloudflare's Worker API has no sender IP, and Cloudflare doesn't document this line, so it is opt-in.
+- `ALIASZERO_SPAM_SPAMHAUS=on` (off by default) lets rspamd's `spamhaus` group run. Spamhaus's free public lists are for non-commercial, low-volume use through your own resolver, so other users opt in. When rspamd answers with a Spamhaus `BLOCKED` symbol, the relay logs one warning and counts `spam-list-refused`.
 - A failed, slow or bad answer forwards the mail unlabelled and counts `spam-check-failed`. Labelled and refused mail is counted too.
 - Owner replies are not scored.
 - `ALIASZERO_SPAM_URL` takes plain `http` only to `localhost`, `127.0.0.1` or `::1`, and no user name, query or fragment.
 
-Tests: `internal/spam/rspamd_test.go` (a fake rspamd over HTTP: verdict, top rules, skipped mail with and without an action, bad and missing answers, an unreachable scanner, address checks), `internal/relay/spam_test.go`, `internal/relay/senderip_test.go` (a look-alike host, a forged lower line, private and loopback addresses), `internal/spam/senderip_test.go`, `internal/config` (`ALIASZERO_SPAM_URL`, `ALIASZERO_SPAM_ACTION`), `cmd/aliaszero/spam_test.go`.
+Tests: `internal/spam/rspamd_test.go` (a fake rspamd over HTTP: verdict, top rules, skipped mail with and without an action, bad and missing answers, an unreachable scanner, address checks), `internal/relay/spam_test.go`, `internal/relay/senderip_test.go` (a look-alike host, a forged lower line, private and loopback addresses), `internal/spam/senderip_test.go`, `internal/spam/spamhaus_test.go`, `internal/config` (`ALIASZERO_SPAM_URL`, `ALIASZERO_SPAM_ACTION`), `cmd/aliaszero/spam_test.go`.
 
 Local check, Dec 13, 2026: rspamd 3.8.1 from Ubuntu's packages on the build machine. The GTUBE test mail came back `reject` with score 15. A plain question came back `no action` with score -0.1. Before the two fixes in 47ccf42, GTUBE read as clean and the plain question scored 3.9.
+
+Local check, Dec 16, 2026: the same rspamd with a logging DNS server and no `IP` header sent. Stock rspamd asked `zen.spamhaus.org` about the address in the mail's `Received` line and `dbl.spamhaus.org` about domains in it. With the `spamhaus` group off it asked Spamhaus nothing. Answering `127.255.255.254`, the code Spamhaus gives a public resolver, made rspamd add `RBL_SPAMHAUS_BLOCKED_OPENRESOLVER` and `DBL_BLOCKED_OPENRESOLVER` with no score.
 
 Not yet done: a run with real customer mail, and a check of the `Received` line on a real mail through Cloudflare, so `ALIASZERO_SPAM_SENDER_IP` stays off by default. There is no hold folder on the server.
 
