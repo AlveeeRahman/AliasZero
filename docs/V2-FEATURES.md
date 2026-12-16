@@ -142,7 +142,7 @@ Status: built and off by default (`ALIASZERO_LINE=off`). Tested in CI and with t
 
 - Each message gets its own QUIC stream. TLS 1.3 with the X25519MLKEM768 hybrid is required unless `ALIASZERO_LINE_PQ=prefer`.
 - Peers are listed with the pin of their key. A peer publishes an SRV record `_aliaszero-line._udp.<domain>`.
-- Fallback to SMTP happens only for a named reason (UDP timeout or unreachable, handshake failure, no post-quantum key exchange, DNS error), is counted per peer and shows in `aliaszero line status` and `aliaszero doctor`. With `ALIASZERO_LINE=require` it never falls back.
+- Fallback to SMTP happens only for a named reason (UDP timeout or unreachable, handshake failure, no post-quantum key exchange, DNS error), is counted per peer and shows in `aliaszero line status` and `aliaszero doctor`. With `ALIASZERO_LINE=require` it never falls back. With `prefer` it falls back only to peers whose domain has MTA-STS in enforce mode or DANE (`ALIASZERO_LINE_FALLBACK=protected`, the default).
 - Two servers in the lab: plain, S/MIME and PGP bodies arrived byte for byte, and every fallback case behaved as designed.
 - The paper's second test (four 1 MiB messages ahead of a small one, 20 Mbit/s): the small one took 37 ms on Line and about 1.76 s on one TCP connection. The third test (a slow message ahead): 23 ms against about 3.0 s.
 - Random loss with a steady flow of messages: Line had the lowest p99 at every loss level from 2% to 10%, for example 94 ms against 208 ms (TCP CUBIC) and 200 ms (TCP BBR) at 2%.

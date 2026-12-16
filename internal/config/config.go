@@ -142,6 +142,10 @@ type Config struct {
 	// LineRequirePQ is ALIASZERO_LINE_PQ, require by default: Line accepts
 	// only a hybrid post-quantum key exchange.
 	LineRequirePQ bool
+	// LineFallbackAny is ALIASZERO_LINE_FALLBACK=any. By default
+	// (protected) a prefer-mode fallback to SMTP happens only when the peer's
+	// domain makes senders use TLS, with MTA-STS in enforce mode or DANE.
+	LineFallbackAny bool
 	// LineListen is ALIASZERO_LINE_LISTEN, the UDP address to receive Line
 	// mail on. Empty means this instance only sends.
 	LineListen string
@@ -354,6 +358,12 @@ func Load(getenv func(string) string) (Config, error) {
 		c.LineRequirePQ = pq == "require"
 	default:
 		errs = append(errs, errors.New("ALIASZERO_LINE_PQ must be prefer or require"))
+	}
+	switch fb := strings.ToLower(get("ALIASZERO_LINE_FALLBACK", "protected")); fb {
+	case "protected", "any":
+		c.LineFallbackAny = fb == "any"
+	default:
+		errs = append(errs, errors.New("ALIASZERO_LINE_FALLBACK must be protected or any"))
 	}
 	c.LineListen = get("ALIASZERO_LINE_LISTEN", "")
 	if c.LineListen != "" {

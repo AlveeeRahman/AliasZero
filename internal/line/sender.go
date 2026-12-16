@@ -39,9 +39,15 @@ type Sender struct {
 	Discovery *Discovery
 	Fallback  relay.Sender
 	Require   bool
-	Stats     *Stats
-	Log       *slog.Logger
-	Now       func() time.Time
+	// Guard, when set, decides whether a prefer-mode fallback may leave by
+	// SMTP. It returns how the peer's domain makes senders use TLS
+	// ("MTA-STS enforce", "DANE"), or an error when it does not, and the
+	// message then waits and is tried again instead of going out over a
+	// weaker path. Nil allows every fallback (ALIASZERO_LINE_FALLBACK=any).
+	Guard func(ctx context.Context, domain string) (string, error)
+	Stats *Stats
+	Log   *slog.Logger
+	Now   func() time.Time
 
 	mu       sync.Mutex
 	cooldown map[string]time.Time
@@ -56,6 +62,10 @@ func (s *Sender) now() time.Time {
 
 // ErrLineRequired is returned instead of falling back when Require is on.
 var ErrLineRequired = errors.New("Line is required for this peer (ALIASZERO_LINE=require) and could not be used, try again later")
+
+// ErrUnprotectedFallback is returned instead of falling back when Guard
+// finds that SMTP to the peer's domain can be pushed down to plain text.
+var ErrUnprotectedFallback = errors.New("Line could not be used and SMTP to this peer is not protected by MTA-STS enforce or DANE (ALIASZERO_LINE_FALLBACK=protected), try again later")
 
 // Send implements relay.Sender.
 func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error {
@@ -121,8 +131,18 @@ func (s *Sender) fallback(ctx context.Context, domain string, fe *FallbackError,
 		s.Log.Warn("line: could not use Line and Line is required, not falling back", "peer", domain, "reason", fe.Reason, "err", fe.Err)
 		return fmt.Errorf("%w: %v", ErrLineRequired, fe)
 	}
+	how := "not checked (ALIASZERO_LINE_FALLBACK=any)"
+	if s.Guard != nil {
+		var err error
+		if how, err = s.Guard(ctx, domain); err != nil {
+			s.Stats.Failed(domain)
+			s.Log.Warn("line: could not use Line, and SMTP to this peer is not protected, not falling back",
+				"peer", domain, "reason", fe.Reason, "err", fe.Err, "smtp_protection", err)
+			return fmt.Errorf("%w: %v", ErrUnprotectedFallback, fe)
+		}
+	}
 	s.Stats.Fallback(domain, fe.Reason)
-	s.Log.Warn("line: fallback to SMTP", "peer", domain, "reason", fe.Reason, "err", fe.Err)
+	s.Log.Warn("line: fallback to SMTP", "peer", domain, "reason", fe.Reason, "err", fe.Err, "smtp_protection", how)
 	return s.Fallback.Send(ctx, from, rcpt, raw)
 }
 

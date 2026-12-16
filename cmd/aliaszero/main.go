@@ -68,6 +68,8 @@ const usage = `usage: aliaszero COMMAND
   line keygen FILE | pin FILE | status   Line keys and fallback counts
   mta-sts [--mode testing|enforce]       print the MTA-STS and TLS reporting
                                          records and policy for your domain
+  resend-tls [--set enforced]            show or set Resend's TLS to receiving
+                                         servers (enforced never sends in plain text)
   check                                  show what the settings will do
   threads                                list conversations
   revoke ID                              close a conversation
@@ -129,6 +131,11 @@ func main() {
 	case "doctor":
 		if doctor(os.Args[2:], os.Stdout, log, netLookup{net.DefaultResolver}) {
 			os.Exit(1)
+		}
+	case "resend-tls":
+		if err := resendTLSCmd(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
 		}
 	case "mta-sts":
 		if err := mtaSTS(os.Args[2:], os.Stdout, netLookup{net.DefaultResolver}, time.Now()); err != nil {
