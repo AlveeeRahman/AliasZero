@@ -2,7 +2,7 @@
 
 This guide walks through every step by hand, with the checks to run before real mail goes through. [Get started](get-started.md) is the short version.
 
-It uses one example setup: a domain on Cloudflare (the Free plan is enough), Cloudflare Email Routing for mail coming in, AliasZero's own delivery for mail going out, and a Linux server behind Caddy. AliasZero sends mail itself on port 25, with no outside sending service. Where your host blocks port 25, it sends through a small exit server over WireGuard ([Sending mail](sending.md)).
+It uses one example setup: a domain on Cloudflare (the Free plan is enough), Cloudflare Email Routing for mail coming in, an SMTP relay such as Resend for mail going out, and a Linux server behind Caddy. To send without an outside service, AliasZero can deliver mail itself on port 25 instead, or through a small exit server over WireGuard where your host blocks port 25 ([Sending mail](sending.md)).
 
 ```{image} ../docs/images/workflow/install-deploy.png
 :alt: Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply@ rule and point support@ at the Worker. To update later, pull the new code and run install.sh again.
@@ -23,13 +23,15 @@ The server can run on any host. What matters is that your DNS and your mail edge
 
 ## 1. Plan outgoing mail
 
-AliasZero delivers replies itself on port 25. Check now whether this host can, because most large clouds block it:
+The installer's default is an SMTP relay such as Resend. It asks for the SMTP password (for Resend, an API key with sending access), and after the install you add the DKIM and SPF records your provider shows. Nothing else is needed here.
+
+To send without an outside service, run the installer with `--send direct` and AliasZero delivers replies itself on port 25. Check now whether this host can, because most large clouds block it:
 
 ```bash
 timeout 10 bash -c 'exec 3<>/dev/tcp/gmail-smtp-in.l.google.com/25 && head -c 3 <&3' && echo " port 25 is open" || echo "port 25 is blocked"
 ```
 
-If it is open, nothing more is needed. If it is blocked, rent a small VPS that allows port 25 and follow "Exit server" in [Sending mail](sending.md). Either way you will add a DKIM record, an SPF record and reverse DNS for the sending IP after the install. Leave DMARC at `p=none` until step 7.
+If it is open, own server works. If it is blocked, rent a small VPS that allows port 25 and follow "Exit server" in [Sending mail](sending.md). With `--send direct` you will add a DKIM record, an SPF record and reverse DNS for the sending IP after the install. Leave DMARC at `p=none` until step 7.
 
 ## 2. Install the server
 

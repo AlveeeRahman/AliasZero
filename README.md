@@ -35,7 +35,7 @@ Email-forwarding services forward mail for `support@yourdomain` to your inbox fo
 
 AliasZero gives you both halves for free, as open source you run yourself. Mail to `support@yourdomain` reaches your Gmail, Proton, Outlook or iCloud inbox. You press Reply as usual, and the customer gets the answer from `support@yourdomain` in the same thread, signed for your domain so it passes DMARC. Your personal address never reaches them.
 
-It is a small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and delivers replies itself, straight to the receiving servers with its own DKIM signature and no outside sending account. Where your host blocks port 25, a small exit server you rent carries port 25 over WireGuard and sees only TLS it can't read ([Sending mail](docs-src/sending.md)).
+It is a small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and sends replies one of three ways: through an SMTP relay such as Resend (the default, as in 1.x), itself straight to the receiving servers with its own DKIM signature and no outside sending account, or itself through a small exit server you rent that carries port 25 over WireGuard and sees only TLS it can't read ([Sending mail](docs-src/sending.md)).
 
 Licence: MIT. It needs no account with us, no dashboard and no hosted service: you run it, and your mail stays between you, Cloudflare and your server.
 
@@ -389,7 +389,7 @@ AliasZero makes three promises. Nobody else can send as support, your private ad
 
 <p align="center"><img src="docs/images/workflow/trust-boundaries.png" width="900" alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support@, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare&#x27;s addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support@. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each."></p>
 
-The picture still shows the SMTP provider of 1.x. From 2.0.0, AliasZero signs and delivers mail itself on port 25, over TLS, from your server or through your exit server.
+The picture still shows the SMTP provider of 1.x. From 2.0.0 that SMTP relay is still the default, and AliasZero can instead sign and deliver mail itself on port 25, over TLS, from your server or through your exit server.
 
 The same system as a data-flow diagram, the way threat models draw it. Each dashed box is a trust boundary, and the numbers follow one customer mail and your answer. Your reply in step 6 comes in through Cloudflare like any other mail, so steps 2 to 4 repeat for it before step 7.
 
@@ -640,7 +640,8 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_OWNERS` | Mailboxes allowed to reply, separated by `,`. |
 | `ALIASZERO_FORWARD_TO` | Where customer mail goes. Default: the first owner. |
 | `ALIASZERO_ALIAS_INBOXES` | Optional. Gives any support address an inbox of its own, as `address=mailbox`, separated by `;`. Those mailboxes alone answer as that address. See [Many support addresses](#many-support-addresses-each-with-its-own-inbox). |
-| `ALIASZERO_DKIM_KEY` | The key that signs outgoing mail. `aliaszero dkim-key` makes it. AliasZero delivers mail itself, and STARTTLS is always required. |
+| `ALIASZERO_SEND` | `auto` (default) delivers mail itself when `ALIASZERO_DKIM_KEY` is set and port 25 answers, and otherwise uses the SMTP relay. `relay` sends through `ALIASZERO_SMTP_HOST`, `_PORT`, `_USERNAME` and `_PASSWORD`, such as Resend, as in 1.x. `direct` has AliasZero deliver mail itself on port 25, STARTTLS always required. |
+| `ALIASZERO_DKIM_KEY` | With `direct`, the key that signs outgoing mail. `aliaszero dkim-key` makes it. |
 | `ALIASZERO_EHLO_NAME`, `ALIASZERO_SOCKS5`, `ALIASZERO_DANE_RESOLVER` | Optional. The EHLO name, a SOCKS5 proxy on an exit server for port 25, and a validating resolver for DANE. |
 | `ALIASZERO_KEEP_DAYS` | How long a quiet conversation is kept. Default `180`. |
 | `ALIASZERO_LEAK_POLICY` | Your address in reply text: `rewrite` (default), `block` or `off`. |

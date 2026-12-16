@@ -12,17 +12,18 @@
 # It builds the binary, creates the aliaszero user, writes /etc/aliaszero/env
 # with a new shared secret, puts the database key in an encrypted system
 # credential (or a root-owned file where systemd-creds is missing), installs
-# and starts the systemd service, and runs the doctor. It makes the DKIM key
-# that signs outgoing mail. Secrets are never printed.
+# and starts the systemd service, and runs the doctor. Secrets are never
+# printed.
 #
-# AliasZero sends mail itself, straight to each recipient's mail servers on
-# port 25. There is no outside sending service and no account to make. Pick
-# one of two ways (docs-src/sending.md has both in full):
-#   own server   this machine can open port 25 itself (most small VPS hosts
-#                and home servers). Nothing more to give.
-#   exit server  this host blocks port 25 (most big clouds do). Rent a small
-#                VPS that allows it and carry port 25 to it over WireGuard (no
-#                option needed here) or give --socks5 for a proxy on it.
+# Outgoing mail goes one of three ways (docs-src/sending.md has all three):
+#   SMTP relay   the default. An SMTP account such as Resend sends for you,
+#                as in 1.x. The installer asks for the SMTP password without
+#                showing it, or reads it from ALIASZERO_SMTP_PASSWORD.
+#   own server   --send direct. AliasZero delivers each mail itself on port
+#                25 and signs it with its own DKIM key, which this makes.
+#   exit server  --send direct on a host that blocks port 25 (most big clouds
+#                do). Rent a small VPS that allows it and carry port 25 to it
+#                over WireGuard (no option needed here) or give --socks5.
 #
 # A second run keeps /etc/aliaszero/env and the database and only rebuilds.
 # On a 1.x install it also moves the database key away from the database. The
@@ -40,9 +41,15 @@
 #                         mailboxes: "a@D=m1,m2"). Give it once per address.
 #                         Addresses without one use --owners and --forward-to
 #   --forward-to ADDR     where customer mail goes (default: the first owner)
-#   --ehlo-name NAME      the name given in EHLO, the reverse DNS name of the
-#                         IP mail leaves from (default: --domain)
-#   --socks5 HOST:PORT    send port 25 through a SOCKS5 proxy on an exit server
+#   --send MODE           relay (default) or direct. To keep the relay as a
+#                         fallback, add ALIASZERO_DKIM_KEY to a relay install
+#   --smtp-host H         relay: default smtp.resend.com
+#   --smtp-port P         relay: 465 or 587, default 465
+#   --smtp-user U         relay: default resend
+#   --ehlo-name NAME      direct: the name given in EHLO, the reverse DNS name
+#                         of the IP mail leaves from (default: --domain)
+#   --socks5 HOST:PORT    direct: send port 25 through a SOCKS5 proxy on an
+#                         exit server
 #   --pgp-key FILE        your PGP public key: forwards are encrypted to it
 #   --wkd                 encrypt replies to customers who publish a key
 #   --relay-key           give the relay its own key, published for your
@@ -58,6 +65,7 @@ set -euo pipefail
 die() { echo "install: $*" >&2; exit 1; }
 
 DOMAIN="" ALIASES=() INBOXES=() OWNERS="" FORWARD="" PGP_KEY="" WKD=off RELAY_KEY=off RECOVERY_KEY=""
+SEND=relay SMTP_HOST=smtp.resend.com SMTP_PORT=465 SMTP_USER=resend
 EHLO_NAME="" SOCKS5=""
 DKIM=/etc/aliaszero/dkim.pem
 while [ $# -gt 0 ]; do
@@ -67,13 +75,17 @@ while [ $# -gt 0 ]; do
     --inbox) INBOXES+=("${2:?}"); shift 2 ;;
     --owners) OWNERS=${2:?}; shift 2 ;;
     --forward-to) FORWARD=${2:?}; shift 2 ;;
+    --send) SEND=${2:?}; shift 2 ;;
+    --smtp-host) SMTP_HOST=${2:?}; shift 2 ;;
+    --smtp-port) SMTP_PORT=${2:?}; shift 2 ;;
+    --smtp-user) SMTP_USER=${2:?}; shift 2 ;;
     --ehlo-name) EHLO_NAME=${2:?}; shift 2 ;;
     --socks5) SOCKS5=${2:?}; shift 2 ;;
     --pgp-key) PGP_KEY=${2:?}; shift 2 ;;
     --wkd) WKD=on; shift ;;
     --relay-key) RELAY_KEY=on; shift ;;
     --recovery-key) RECOVERY_KEY=${2:?}; shift 2 ;;
-    -h|--help) sed -n '2,55p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,62p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -128,6 +140,19 @@ if [ -f "$ENV" ]; then
   echo "keeping $ENV"
 else
   [ -n "$DOMAIN" ] && [ "${#ALIASES[@]}" -gt 0 ] && [ -n "$OWNERS" ] || die "the first run needs --domain, at least one --alias, and --owners"
+  case "$SEND" in
+    relay)
+      [ -z "$SOCKS5" ] || die "--socks5 only applies to --send direct"
+      [[ "$SMTP_PORT" =~ ^(465|587)$ ]] || die "--smtp-port must be 465 or 587"
+      PASS=${ALIASZERO_SMTP_PASSWORD:-}
+      if [ -z "$PASS" ]; then
+        [ -t 0 ] || die "set ALIASZERO_SMTP_PASSWORD, or run in a terminal to type it"
+        read -rsp "SMTP password (for Resend, an API key with sending access): " PASS; echo
+        [ -n "$PASS" ] || die "the SMTP password is empty"
+      fi ;;
+    direct) ;;
+    *) die "--send must be relay or direct" ;;
+  esac
   umask 0027
   {
     # init writes a fresh secret and the domain, address, owner and inbox
@@ -135,11 +160,21 @@ else
     INIT=(--domain "$DOMAIN" --owners "$OWNERS")
     for a in "${ALIASES[@]}"; do INIT+=(--alias "$a"); done
     for i in "${INBOXES[@]}"; do INIT+=(--inbox "$i"); done
-    /usr/local/bin/aliaszero init "${INIT[@]}"
+    /usr/local/bin/aliaszero init "${INIT[@]}" | grep -v '^ALIASZERO_SMTP_'
     [ -z "$FORWARD" ] || put ALIASZERO_FORWARD_TO "$FORWARD"
-    [ -z "$EHLO_NAME" ] || put ALIASZERO_EHLO_NAME "$EHLO_NAME"
-    [ -z "$SOCKS5" ] || put ALIASZERO_SOCKS5 "$SOCKS5"
+    if [ "$SEND" = relay ]; then
+      put ALIASZERO_SMTP_HOST "$SMTP_HOST"
+      put ALIASZERO_SMTP_PORT "$SMTP_PORT"
+      put ALIASZERO_SMTP_USERNAME "$SMTP_USER"
+      put ALIASZERO_SMTP_PASSWORD "$PASS"
+    else
+      put ALIASZERO_SEND direct
+      put ALIASZERO_DKIM_KEY "$DKIM"
+      [ -z "$EHLO_NAME" ] || put ALIASZERO_EHLO_NAME "$EHLO_NAME"
+      [ -z "$SOCKS5" ] || put ALIASZERO_SOCKS5 "$SOCKS5"
+    fi
   } >"$TMPD/env"
+  unset PASS
   if [ -n "$PGP_KEY" ]; then
     install -m 0640 -o root -g aliaszero "$PGP_KEY" /etc/aliaszero/owner.asc
     { put ALIASZERO_PGP on; put ALIASZERO_PGP_OWNER_KEY /etc/aliaszero/owner.asc; } >>"$TMPD/env"
@@ -153,18 +188,30 @@ else
     put ALIASZERO_PGP_RELAY_KEY on >>"$TMPD/env"
   fi
   install -m 0640 -o root -g aliaszero "$TMPD/env" "$ENV"
-  echo "wrote $ENV (secret not shown)"
-fi
-if grep -q '^ALIASZERO_SMTP_' "$ENV"; then
-  die "$ENV still has ALIASZERO_SMTP_ lines from a 1.x install. AliasZero 2 sends mail itself and has no SMTP relay. Remove those lines, add ALIASZERO_DKIM_KEY=$DKIM, and run this again (docs-src/sending.md)"
+  echo "wrote $ENV (secret and SMTP password not shown)"
 fi
 
-# The DKIM key that signs outgoing mail. A second run keeps it.
-DKIM_PATH=$(sed -n 's/^ALIASZERO_DKIM_KEY=//p' "$ENV" | tail -1)
-DKIM_PATH=${DKIM_PATH:-$DKIM}
-umask 0027
-/usr/local/bin/aliaszero dkim-key --env "$ENV" "$DKIM_PATH" >"$TMPD/dkim.txt"
-chown root:aliaszero "$DKIM_PATH" && chmod 0640 "$DKIM_PATH"
+# Own server and exit server sign with their own DKIM key. A second run keeps
+# it. The SMTP relay signs for you, so it needs none.
+if grep -qi '^ALIASZERO_SEND=direct' "$ENV"; then
+  DKIM_PATH=$(sed -n 's/^ALIASZERO_DKIM_KEY=//p' "$ENV" | tail -1)
+  DKIM_PATH=${DKIM_PATH:-$DKIM}
+  grep -q '^ALIASZERO_DKIM_KEY=' "$ENV" || put ALIASZERO_DKIM_KEY "$DKIM_PATH" >>"$ENV"
+  umask 0027
+  /usr/local/bin/aliaszero dkim-key --env "$ENV" "$DKIM_PATH" >"$TMPD/dkim.txt"
+  chown root:aliaszero "$DKIM_PATH" && chmod 0640 "$DKIM_PATH"
+  OUTGOING="Outgoing mail (own server or exit server). Publish the DKIM record:
+$(sed 's/^/   /' "$TMPD/dkim.txt")
+   Then, for the IP that mail leaves from (this server, or your exit server):
+   add it to each domain's SPF record, set its reverse DNS to the EHLO name,
+   and check that port 25 is open: sudo aliaszero doctor
+   If port 25 is blocked here, see docs-src/sending.md, \"Exit server\". Until
+   it is open, replies wait in the queue (sudo aliaszero queue) for 4 days."
+else
+  OUTGOING="Outgoing mail (SMTP relay). Add the sending domain in your SMTP
+   provider and publish the DKIM and SPF records it shows. The doctor checks
+   them: sudo aliaszero doctor"
+fi
 
 # The recovery key is a public key, so the service may read it.
 if [ -n "$RECOVERY_KEY" ]; then
@@ -248,13 +295,7 @@ fi)
 
 What is left is yours to do. Nothing below has been changed.
 
-0. Outgoing mail. Publish the DKIM record:
-$(sed 's/^/   /' "$TMPD/dkim.txt")
-   Then, for the IP that mail leaves from (this server, or your exit server):
-   add it to each domain's SPF record, set its reverse DNS to the EHLO name,
-   and check that port 25 is open: sudo aliaszero doctor
-   If port 25 is blocked here, see docs-src/sending.md, "Exit server". Until
-   it is open, replies wait in the queue (sudo aliaszero queue) for 4 days.
+0. $OUTGOING
 
 1. In your site's block in the Caddyfile, above any catch-all handle:
 

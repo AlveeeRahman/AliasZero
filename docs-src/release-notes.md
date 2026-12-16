@@ -14,13 +14,13 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 ### Sending
 
-- Breaking: AliasZero now sends mail itself, with no outside sending service. It delivers to each recipient's mail servers on port 25, signed with `ALIASZERO_DKIM_KEY`. `aliaszero dkim-key FILE` makes the key and prints the DNS record. `ALIASZERO_SMTP_HOST`, `ALIASZERO_SMTP_PORT`, `ALIASZERO_SMTP_USERNAME` and `ALIASZERO_SMTP_PASSWORD` now stop the service with a message, so remove them when you move to 2.0.0. See [Sending mail](sending.md).
-- Two ways to run it: on a host where port 25 is open, or with port 25 sent through a small exit server over WireGuard or `ALIASZERO_SOCKS5`. The exit server only passes on TLS it can't read.
-- STARTTLS is always required, with TLS 1.2 or later and a checked certificate. MTA-STS is followed, and DANE TLSA records are checked when `ALIASZERO_DANE_RESOLVER` points to a validating resolver.
-- Mail that can't go out yet waits in a sealed queue on disk and is tried again for 4 days, then given up with a notice. Mail to your own owner mailboxes is never given up. A 5xx refusal is not retried. New commands `aliaszero queue` and `aliaszero queue drop ID`.
+- New `ALIASZERO_SEND` picks how mail goes out. `auto`, the default, uses whichever way is set up: with both, it delivers itself when port 25 answers at start and falls back to the SMTP relay when it does not. `relay` sends through an SMTP relay such as Resend, exactly as 1.x did, so a 1.x settings file works unchanged. `direct` has AliasZero deliver each mail itself to the recipient's mail servers on port 25, signed with `ALIASZERO_DKIM_KEY`, with no outside sending service. `aliaszero dkim-key FILE` makes the key and prints the DNS record. [Sending mail](sending.md) has all three ways.
+- Two ways to run `direct`: on a host where port 25 is open (own server), or with port 25 sent through a small exit server over WireGuard or `ALIASZERO_SOCKS5`. The exit server only passes on TLS it can't read.
+- With `direct`, STARTTLS is always required, with TLS 1.2 or later and a checked certificate. MTA-STS is followed, and DANE TLSA records are checked when `ALIASZERO_DANE_RESOLVER` points to a validating resolver.
+- With `direct`, mail that can't go out yet waits in a sealed queue on disk and is tried again for 4 days, then given up with a notice. Mail to your own owner mailboxes is never given up. A 5xx refusal is not retried. New commands `aliaszero queue` and `aliaszero queue drop ID`.
 - New `ALIASZERO_EHLO_NAME` sets the name given in EHLO, to match reverse DNS.
-- `aliaszero doctor` now warns, and no longer fails, when port 25 is blocked, because incoming mail still works and replies wait in the queue.
-- Removed: the Resend and SMTP relay parts. `/events`, `ALIASZERO_EVENTS_SECRET`, `ALIASZERO_SMTP_IDEMPOTENCY`, `ALIASZERO_SMTP_PQ` and `aliaszero resend-tls` are gone. Those settings are ignored if still set, and `aliaszero check` names them. The installer's `--smtp-host`, `--smtp-port` and `--smtp-user` are replaced by `--ehlo-name` and `--socks5`.
+- With `direct`, `aliaszero doctor` warns, and does not fail, when port 25 is blocked, because incoming mail still works and replies wait in the queue.
+- Removed: the Resend event path. `/events`, `ALIASZERO_EVENTS_SECRET`, `ALIASZERO_SMTP_IDEMPOTENCY` and `aliaszero resend-tls` are gone. Those settings are ignored if still set, and `aliaszero check` names them. The SMTP relay itself, `ALIASZERO_SMTP_PQ` and the doctor's relay checks stay. The installer keeps `--smtp-host`, `--smtp-port` and `--smtp-user`, and adds `--send direct`, `--ehlo-name` and `--socks5`.
 - Every forward carries a Message-ID. A customer's id too long to write is replaced with a fresh one.
 
 ### Spam scoring

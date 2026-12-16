@@ -1,5 +1,33 @@
 # Sending mail
 
+AliasZero sends forwards and replies one of three ways. With `ALIASZERO_SEND=auto` (the default) it uses whichever way you set up. Set up both an SMTP relay and a DKIM key, and it delivers mail itself when port 25 answers at start, and falls back to the SMTP relay when it does not. The choice is made at each start, logged, and shown by `sudo aliaszero doctor`. A mail never changes route halfway, so the TLS rules of own delivery are never weakened by a fallback. `relay` or `direct` fixes one way.
+
+| | SMTP relay (default) | Own server | Exit server |
+| --- | --- | --- | --- |
+| Set up | `ALIASZERO_SMTP_HOST` and the rest | `ALIASZERO_DKIM_KEY` | `ALIASZERO_DKIM_KEY`, plus WireGuard or `ALIASZERO_SOCKS5` |
+| How mail leaves | Through an SMTP account at a sending service such as Resend, as in 1.x. | AliasZero delivers each mail itself to the recipient's mail servers on port 25. | The same, through a small VPS that allows port 25. |
+| When | Your host blocks port 25 and you would rather not run a second server, or you want the quickest start. | The machine can open port 25 (most small VPS hosts once asked, a home server where the ISP allows it). | The machine's host blocks port 25 (most large clouds). |
+| What you need | An account with the service and its DKIM and SPF records. | A DKIM key, SPF and reverse DNS. | The same, plus the VPS and a WireGuard tunnel to it. |
+| Who sees the mail | The sending service reads each mail it sends and may keep it for a time set by its own policy. | Only the recipient's server. | Only the recipient's server. The exit VPS sees which server you connect to and the EHLO greeting, and the mail passes it inside TLS. |
+| If a send fails | The mail goes back to the Email Worker, which hands it to the sender's server to try again, as in 1.x. | It waits in AliasZero's own queue for 4 days. | The same. |
+
+## SMTP relay (the default)
+
+This is how 1.x sent mail, and a 1.x settings file works unchanged. For Resend, add your domain in Resend, publish the DKIM and SPF records it shows, make an API key with sending access, and set:
+
+```text
+ALIASZERO_SMTP_HOST=smtp.resend.com
+ALIASZERO_SMTP_PORT=465
+ALIASZERO_SMTP_USERNAME=resend
+ALIASZERO_SMTP_PASSWORD=<the API key>
+```
+
+Any SMTP service works the same way with its own host, port, user name and password. The relay is only used over TLS: port 465 is TLS from the start, port 587 must offer STARTTLS. `ALIASZERO_SMTP_PQ=require` refuses a relay that does not agree on a post-quantum key exchange. `sudo aliaszero doctor` connects to the relay, shows the key exchange it agreed, and checks the DKIM and SPF records for Resend, SendGrid and Mailjet.
+
+The rest of this page is for own server and exit server.
+
+## Own server and exit server
+
 AliasZero sends every forward and reply itself, straight to the recipient's mail servers on port 25 (RFC 5321). It signs each mail with its own DKIM key. There is no outside sending service and no account to make, so no third party keeps a copy of your mail.
 
 - **TLS is always required.** AliasZero sends only after STARTTLS. A server that offers no STARTTLS, or a certificate that fails the check, leaves the mail in the queue to try again. Mail never goes out in plain text.
@@ -7,14 +35,7 @@ AliasZero sends every forward and reply itself, straight to the recipient's mail
 - **Nothing is lost while a server is down.** Mail that fails for now (a 4xx answer, no answer, no STARTTLS) waits in a queue in the database, sealed like the rest of it. It is tried again after 5 minutes, then with gaps that double up to 4 hours. After 4 days a customer's mail is given up and the owners get a "Delivery failed" notice. Mail for the owners' own mailboxes is never given up: the owners are told once, and it keeps being tried every 4 hours. `sudo aliaszero queue` lists the queue and `sudo aliaszero queue drop ID` removes one mail.
 - **A refusal comes back at once.** A 5xx answer is not tried again. It is bounced to the person who sent it, as before.
 
-There are two ways to run it. Pick the one that fits the machine AliasZero runs on.
-
-| | Own server | Exit server |
-| --- | --- | --- |
-| When | The machine can open port 25 to the internet (most small VPS hosts once asked, a home server where the ISP allows it). | The machine's host blocks port 25 (most large clouds). |
-| What you add | Nothing. | A small VPS that allows port 25, and a WireGuard tunnel to it. |
-| Who sees what | Only the recipient's server. | The exit VPS sees which server you connect to and the EHLO greeting. The addresses and the mail travel inside TLS, so it can't read them. |
-| SPF and reverse DNS | This machine's IP. | The exit VPS's IP. |
+SPF and reverse DNS use the IP mail leaves from: this machine's for own server, the exit VPS's for exit server. Set `ALIASZERO_DKIM_KEY`, or run the installer with `--send direct`. Keep the SMTP relay lines too if you want it as the fallback.
 
 ## 1. Check port 25
 
@@ -178,4 +199,4 @@ AliasZero then asks it for the MX and TLSA records with the DNSSEC bit set. Wher
 
 ## Moving from 1.x
 
-AliasZero 2 has no SMTP relay. A settings file with `ALIASZERO_SMTP_HOST`, `ALIASZERO_SMTP_PORT`, `ALIASZERO_SMTP_USERNAME` or `ALIASZERO_SMTP_PASSWORD` stops the service with an error that names the line, so mail never switches route without you knowing. Do steps 1 to 5 first, then remove those lines, add `ALIASZERO_SEND=direct` and `ALIASZERO_DKIM_KEY`, and restart. `ALIASZERO_SMTP_PQ`, `ALIASZERO_SMTP_IDEMPOTENCY` and `ALIASZERO_EVENTS_SECRET` are ignored, and the doctor lists them so you can remove them.
+A 1.x settings file keeps sending through its SMTP relay, since it has no DKIM key. To add own server or exit server, do steps 1 to 5 first, then add `ALIASZERO_DKIM_KEY` and restart. With the SMTP lines kept, the relay is the fallback. Set `ALIASZERO_SEND=direct` to never use it. `ALIASZERO_SMTP_IDEMPOTENCY` and `ALIASZERO_EVENTS_SECRET` from earlier 2.0 builds are ignored, and the doctor lists them so you can remove them.

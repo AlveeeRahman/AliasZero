@@ -25,6 +25,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
+	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -391,6 +392,9 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 	return fmt.Errorf("unknown command %s", cmd)
 }
 
+// probeSMTP connects to the SMTP relay without sending. Tests replace it.
+var probeSMTP = func(ctx context.Context, r smtpout.Relay) (smtpout.TLSInfo, error) { return r.Probe(ctx) }
+
 func shortID(id string) string {
 	if len(id) > 10 {
 		return id[:10]
@@ -527,9 +531,21 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 			say("ok", "DMARC for %s is p=reject", dom)
 		}
 		mtaSTSCheck(ctx, dom, lookup, mx, mxErr, say)
+		if cfg.CanRelay() {
+			senderAuthCheck(ctx, dom, cfg.SMTPHost, lookup, say)
+		}
 		cancel()
 	}
-	directDoctor(cfg, domains, lookup, say)
+	if cfg.CanDirect() {
+		directDoctor(cfg, domains, lookup, say)
+	}
+	if cfg.CanRelay() {
+		relayDoctor(cfg, log, say)
+	}
+	if cfg.Send == "auto" && cfg.CanDirect() && cfg.CanRelay() {
+		mode, why := pickSend(cfg, lookup)
+		say("ok", "ALIASZERO_SEND=auto would send by %s now: %s", mode, why)
+	}
 	lineDoctor(cfg, say)
 	pipeDoctor(cfg, say, lookup)
 	if failed {
@@ -647,11 +663,67 @@ func mtaSTSCheck(ctx context.Context, domain string, lookup dnsLookup, mx []stri
 	}
 }
 
-// sendingProvider names who must have an SPF record in place. Direct
-// delivery passes the zero value.
+// sendingProvider says where an SMTP relay keeps a domain's DKIM key and
+// SPF record. Each comes from the provider's own setup page. A provider
+// that picks a random record name, or one this list does not know, gets
+// only the generic SPF checks.
 type sendingProvider struct {
 	name string
-	inc  string // the include: the record must carry, "" for none
+	dkim []string // DKIM names under the domain, any one is enough
+	spf  string   // where the provider's SPF record lives ("" = the domain itself)
+	inc  string   // the include: it must carry, "" if the name is random
+}
+
+func providerFor(smtpHost string) (sendingProvider, bool) {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(smtpHost), "."))
+	switch {
+	case h == "resend.com" || strings.HasSuffix(h, ".resend.com"):
+		// resend.com/docs/knowledge-base/cloudflare: TXT resend._domainkey,
+		// MX and TXT "v=spf1 include:amazonses.com ~all" on send.
+		return sendingProvider{"Resend", []string{"resend._domainkey"}, "send", "include:amazonses.com"}, true
+	case h == "sendgrid.net" || strings.HasSuffix(h, ".sendgrid.net"):
+		// SendGrid domain authentication: CNAME s1._domainkey (automated
+		// security) or TXT m1._domainkey. The SPF host em#### is random.
+		return sendingProvider{"SendGrid", []string{"s1._domainkey", "m1._domainkey"}, "", ""}, true
+	case h == "mailjet.com" || strings.HasSuffix(h, ".mailjet.com"):
+		// dev.mailjet.com: TXT mailjet._domainkey, SPF include:spf.mailjet.com.
+		return sendingProvider{"Mailjet", []string{"mailjet._domainkey"}, "", "include:spf.mailjet.com"}, true
+	}
+	return sendingProvider{}, false
+}
+
+// senderAuthCheck checks that replies sent through the SMTP relay can pass
+// SPF and DKIM for the domain. It only warns: DNS can be slow to update, and
+// DMARC needs just one of the two to pass and line up.
+func senderAuthCheck(ctx context.Context, dom, smtpHost string, lookup dnsLookup, say func(level, msg string, a ...any)) {
+	prov, known := providerFor(smtpHost)
+	if known && prov.spf != "" {
+		spfRecordCheck(ctx, prov.spf+"."+dom, prov, true, lookup, say)
+	}
+	// The domain's own SPF record matters for every provider: two records
+	// there break SPF for everything sent as the domain.
+	spfRecordCheck(ctx, dom, prov, known && prov.spf == "" && prov.inc != "", lookup, say)
+
+	if !known {
+		say("WARN", "cannot tell where %s keeps the DKIM key for %s, check that your provider shows the domain as verified", smtpHost, dom)
+		return
+	}
+	var tried []string
+	for _, sel := range prov.dkim {
+		name := sel + "." + dom
+		tried = append(tried, name)
+		key, err := dkimKey(ctx, lookup, name)
+		if err != nil || key == nil {
+			continue
+		}
+		if *key == "" {
+			say("WARN", "the DKIM key at %s is revoked (empty p=), so %s cannot sign for %s", name, prov.name, dom)
+		} else {
+			say("ok", "DKIM key for %s found at %s", prov.name, name)
+		}
+		return
+	}
+	say("WARN", "no DKIM key for %s at %s, replies from %s will fail DKIM. Add the record your %s dashboard shows", prov.name, strings.Join(tried, " or "), dom, prov.name)
 }
 
 // spfRecordCheck looks at the SPF record at name. must says whether a
@@ -674,7 +746,11 @@ func spfRecordCheck(ctx context.Context, name string, prov sendingProvider, must
 			if err != nil {
 				say("WARN", "could not read the SPF record at %s: %v", name, err)
 			} else {
-				say("WARN", "no SPF record at %s, %s needs one there", name, prov.name)
+				if prov.inc != "" {
+					say("WARN", "no SPF record at %s, %s needs one with %s", name, prov.name, prov.inc)
+				} else {
+					say("WARN", "no SPF record at %s, %s needs one there", name, prov.name)
+				}
 			}
 		}
 		return
@@ -827,8 +903,10 @@ func initEnv(args []string, out io.Writer) error {
 			return *owners
 		case "ALIASZERO_ALIAS_INBOXES":
 			return strings.Join(inboxes, ";")
-		case "ALIASZERO_DKIM_KEY":
-			return "/etc/aliaszero/dkim.pem"
+		case "ALIASZERO_SMTP_HOST":
+			return "smtp.resend.com"
+		case "ALIASZERO_SMTP_PASSWORD":
+			return "x"
 		}
 		return ""
 	}); err != nil {
@@ -846,22 +924,19 @@ ALIASZERO_DOMAIN=%s
 # Every support address, separated by ';'. Add as many as you need.
 ALIASZERO_ALIASES=%s
 ALIASZERO_OWNERS=%s
-%s# Outgoing mail. AliasZero delivers each mail itself to the recipient's mail
-# servers on port 25, signed with its own DKIM key, with no outside sending
-# service. Make the key and print its DNS record with:
-#   sudo aliaszero dkim-key /etc/aliaszero/dkim.pem
-# Two ways to run it (the docs page "Sending mail" has both in full):
-#   1. Own server: this machine can open port 25 itself. Nothing more to set.
-#   2. Exit server: this host blocks port 25 (most big clouds do). Rent a small
-#      VPS that allows port 25 and send through it over WireGuard (no setting
-#      here, the tunnel carries port 25) or through a SOCKS5 proxy on it:
-# ALIASZERO_SOCKS5=10.8.0.1:1080
-# The name given in EHLO. Make it the reverse DNS name of the IP mail leaves from.
-# ALIASZERO_EHLO_NAME=mail.example.com
-# Check DANE (TLSA) records through a local DNSSEC-validating resolver:
-# ALIASZERO_DANE_RESOLVER=127.0.0.1:53
-ALIASZERO_SEND=direct
-ALIASZERO_DKIM_KEY=/etc/aliaszero/dkim.pem
+%s# Outgoing mail. Three ways (the docs page "Sending mail" has all three):
+#   1. SMTP relay, the default: an SMTP account such as Resend sends for you.
+#      For Resend: smtp.resend.com, 465, the user name resend, and an API key.
+#   2. Own server: AliasZero delivers each mail itself on port 25, signed with
+#      its own DKIM key. Remove the four SMTP lines, make the key with
+#        sudo aliaszero dkim-key /etc/aliaszero/dkim.pem
+#      and set ALIASZERO_SEND=direct and ALIASZERO_DKIM_KEY=/etc/aliaszero/dkim.pem
+#   3. Exit server: as 2, for a host that blocks port 25. Port 25 goes to a
+#      small VPS over WireGuard, or through ALIASZERO_SOCKS5=10.8.0.1:1080
+ALIASZERO_SMTP_HOST=smtp.resend.com
+ALIASZERO_SMTP_PORT=465
+ALIASZERO_SMTP_USERNAME=resend
+ALIASZERO_SMTP_PASSWORD=
 ALIASZERO_DB_PATH=/var/lib/aliaszero/aliaszero.db
 # Everything else has a safe default. deploy/env.example lists them all.
 # Then run: aliaszero doctor

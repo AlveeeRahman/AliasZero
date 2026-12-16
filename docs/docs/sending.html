@@ -555,6 +555,63 @@
                   
   <section class="tex2jax_ignore mathjax_ignore" id="sending-mail">
 <h1>Sending mail<a class="headerlink" href="#sending-mail" title="Link to this heading">#</a></h1>
+<p>AliasZero sends forwards and replies one of three ways. With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND=auto</span></code> (the default) it uses whichever way you set up. Set up both an SMTP relay and a DKIM key, and it delivers mail itself when port 25 answers at start, and falls back to the SMTP relay when it does not. The choice is made at each start, logged, and shown by <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code>. A mail never changes route halfway, so the TLS rules of own delivery are never weakened by a fallback. <code class="docutils literal notranslate"><span class="pre">relay</span></code> or <code class="docutils literal notranslate"><span class="pre">direct</span></code> fixes one way.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p></p></th>
+<th class="head"><p>SMTP relay (default)</p></th>
+<th class="head"><p>Own server</p></th>
+<th class="head"><p>Exit server</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Set up</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_HOST</span></code> and the rest</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>, plus WireGuard or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SOCKS5</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>How mail leaves</p></td>
+<td><p>Through an SMTP account at a sending service such as Resend, as in 1.x.</p></td>
+<td><p>AliasZero delivers each mail itself to the recipient’s mail servers on port 25.</p></td>
+<td><p>The same, through a small VPS that allows port 25.</p></td>
+</tr>
+<tr class="row-even"><td><p>When</p></td>
+<td><p>Your host blocks port 25 and you would rather not run a second server, or you want the quickest start.</p></td>
+<td><p>The machine can open port 25 (most small VPS hosts once asked, a home server where the ISP allows it).</p></td>
+<td><p>The machine’s host blocks port 25 (most large clouds).</p></td>
+</tr>
+<tr class="row-odd"><td><p>What you need</p></td>
+<td><p>An account with the service and its DKIM and SPF records.</p></td>
+<td><p>A DKIM key, SPF and reverse DNS.</p></td>
+<td><p>The same, plus the VPS and a WireGuard tunnel to it.</p></td>
+</tr>
+<tr class="row-even"><td><p>Who sees the mail</p></td>
+<td><p>The sending service reads each mail it sends and may keep it for a time set by its own policy.</p></td>
+<td><p>Only the recipient’s server.</p></td>
+<td><p>Only the recipient’s server. The exit VPS sees which server you connect to and the EHLO greeting, and the mail passes it inside TLS.</p></td>
+</tr>
+<tr class="row-odd"><td><p>If a send fails</p></td>
+<td><p>The mail goes back to the Email Worker, which hands it to the sender’s server to try again, as in 1.x.</p></td>
+<td><p>It waits in AliasZero’s own queue for 4 days.</p></td>
+<td><p>The same.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<section id="smtp-relay-the-default">
+<h2>SMTP relay (the default)<a class="headerlink" href="#smtp-relay-the-default" title="Link to this heading">#</a></h2>
+<p>This is how 1.x sent mail, and a 1.x settings file works unchanged. For Resend, add your domain in Resend, publish the DKIM and SPF records it shows, make an API key with sending access, and set:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>ALIASZERO_SMTP_HOST=smtp.resend.com
+ALIASZERO_SMTP_PORT=465
+ALIASZERO_SMTP_USERNAME=resend
+ALIASZERO_SMTP_PASSWORD=&lt;the API key&gt;
+</pre></div>
+</div>
+<p>Any SMTP service works the same way with its own host, port, user name and password. The relay is only used over TLS: port 465 is TLS from the start, port 587 must offer STARTTLS. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PQ=require</span></code> refuses a relay that does not agree on a post-quantum key exchange. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> connects to the relay, shows the key exchange it agreed, and checks the DKIM and SPF records for Resend, SendGrid and Mailjet.</p>
+<p>The rest of this page is for own server and exit server.</p>
+</section>
+<section id="own-server-and-exit-server">
+<h2>Own server and exit server<a class="headerlink" href="#own-server-and-exit-server" title="Link to this heading">#</a></h2>
 <p>AliasZero sends every forward and reply itself, straight to the recipient’s mail servers on port 25 (RFC 5321). It signs each mail with its own DKIM key. There is no outside sending service and no account to make, so no third party keeps a copy of your mail.</p>
 <ul class="simple">
 <li><p><strong>TLS is always required.</strong> AliasZero sends only after STARTTLS. A server that offers no STARTTLS, or a certificate that fails the check, leaves the mail in the queue to try again. Mail never goes out in plain text.</p></li>
@@ -562,34 +619,8 @@
 <li><p><strong>Nothing is lost while a server is down.</strong> Mail that fails for now (a 4xx answer, no answer, no STARTTLS) waits in a queue in the database, sealed like the rest of it. It is tried again after 5 minutes, then with gaps that double up to 4 hours. After 4 days a customer’s mail is given up and the owners get a “Delivery failed” notice. Mail for the owners’ own mailboxes is never given up: the owners are told once, and it keeps being tried every 4 hours. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">queue</span></code> lists the queue and <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">queue</span> <span class="pre">drop</span> <span class="pre">ID</span></code> removes one mail.</p></li>
 <li><p><strong>A refusal comes back at once.</strong> A 5xx answer is not tried again. It is bounced to the person who sent it, as before.</p></li>
 </ul>
-<p>There are two ways to run it. Pick the one that fits the machine AliasZero runs on.</p>
-<div class="pst-scrollable-table-container"><table class="table">
-<thead>
-<tr class="row-odd"><th class="head"><p></p></th>
-<th class="head"><p>Own server</p></th>
-<th class="head"><p>Exit server</p></th>
-</tr>
-</thead>
-<tbody>
-<tr class="row-even"><td><p>When</p></td>
-<td><p>The machine can open port 25 to the internet (most small VPS hosts once asked, a home server where the ISP allows it).</p></td>
-<td><p>The machine’s host blocks port 25 (most large clouds).</p></td>
-</tr>
-<tr class="row-odd"><td><p>What you add</p></td>
-<td><p>Nothing.</p></td>
-<td><p>A small VPS that allows port 25, and a WireGuard tunnel to it.</p></td>
-</tr>
-<tr class="row-even"><td><p>Who sees what</p></td>
-<td><p>Only the recipient’s server.</p></td>
-<td><p>The exit VPS sees which server you connect to and the EHLO greeting. The addresses and the mail travel inside TLS, so it can’t read them.</p></td>
-</tr>
-<tr class="row-odd"><td><p>SPF and reverse DNS</p></td>
-<td><p>This machine’s IP.</p></td>
-<td><p>The exit VPS’s IP.</p></td>
-</tr>
-</tbody>
-</table>
-</div>
+<p>SPF and reverse DNS use the IP mail leaves from: this machine’s for own server, the exit VPS’s for exit server. Set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>, or run the installer with <code class="docutils literal notranslate"><span class="pre">--send</span> <span class="pre">direct</span></code>. Keep the SMTP relay lines too if you want it as the fallback.</p>
+</section>
 <section id="check-port-25">
 <span id="1-check-port-25"></span><h2>1. Check port 25<a class="headerlink" href="#check-port-25" title="Link to this heading">#</a></h2>
 <p>Run this on the machine AliasZero runs on. It asks Gmail’s mail server for its greeting and sends nothing.</p>
@@ -758,7 +789,7 @@ sudo<span class="w"> </span>chown<span class="w"> </span>root:aliaszero<span cla
 </section>
 <section id="moving-from-1-x">
 <span id="moving-from-1x"></span><h2>Moving from 1.x<a class="headerlink" href="#moving-from-1-x" title="Link to this heading">#</a></h2>
-<p>AliasZero 2 has no SMTP relay. A settings file with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_HOST</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PORT</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_USERNAME</span></code> or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PASSWORD</span></code> stops the service with an error that names the line, so mail never switches route without you knowing. Do steps 1 to 5 first, then remove those lines, add <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND=direct</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>, and restart. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PQ</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_IDEMPOTENCY</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SECRET</span></code> are ignored, and the doctor lists them so you can remove them.</p>
+<p>A 1.x settings file keeps sending through its SMTP relay, since it has no DKIM key. To add own server or exit server, do steps 1 to 5 first, then add <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code> and restart. With the SMTP lines kept, the relay is the fallback. Set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND=direct</span></code> to never use it. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_IDEMPOTENCY</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SECRET</span></code> from earlier 2.0 builds are ignored, and the doctor lists them so you can remove them.</p>
 </section>
 </section>
 
@@ -809,6 +840,8 @@ sudo<span class="w"> </span>chown<span class="w"> </span>root:aliaszero<span cla
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#smtp-relay-the-default">SMTP relay (the default)</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#own-server-and-exit-server">Own server and exit server</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#check-port-25">1. Check port 25</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#make-the-dkim-key">2. Make the DKIM key</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#publish-spf">3. Publish SPF</a></li>

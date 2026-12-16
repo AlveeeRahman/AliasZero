@@ -26,8 +26,9 @@ All addresses here are placeholders. `example.com` is your domain, `support@exam
 | --- | --- | --- |
 | Many support addresses | `support@`, `founder@`, `sales@` or as many as you need. Each can share one inbox or go to a mailbox of its own, and only the mailboxes listed for an address can answer as it. | Live, Dec 13, 2026 |
 | Subject start | Write first from your own inbox. Send to the support address itself and put the person's address at the front of the Subject. | In CI |
+| SMTP relay such as Resend, and auto fallback | A 1.7 settings file sends through its SMTP account exactly as 1.7 does. With a DKIM key added, `ALIASZERO_SEND=auto` delivers itself when port 25 answers at start and falls back to the relay when it does not. | In CI |
 | Encrypted mail passes through | Mail a customer encrypts reaches you untouched, with nothing to set up. | Live with Outlook Encrypt, Dec 13, 2026 |
-| Own delivery, no sending service | The relay delivers replies itself on port 25, STARTTLS always, certificates checked with MTA-STS and DANE, and a 4-day queue instead of sending in clear. Port 25 can go through a small exit server over WireGuard. | In CI |
+| Own delivery, no sending service (optional) | With `ALIASZERO_SEND=direct` the relay delivers replies itself on port 25, STARTTLS always, certificates checked with MTA-STS and DANE, and a 4-day queue instead of sending in clear. Port 25 can go through a small exit server over WireGuard. | In CI |
 | MTA-STS and TLS reporting | One command prints the records and the policy that tell other mail servers to use TLS when they send to you. | Live in testing mode, Dec 13, 2026 |
 | Key kept away from the database | The database key moves into an encrypted systemd credential, tied to the machine's TPM2 chip when it has one. | In CI |
 | Post-quantum backups | Backups are sealed to an offline recovery key with ML-KEM-1024 + P-384 and signed with ML-DSA-87. | In CI |
@@ -346,7 +347,9 @@ Each one is off until you set it. [SETUP.md](SETUP.md) has the steps.
 
 | Setting | Default | What it turns on |
 | --- | --- | --- |
-| `ALIASZERO_SOCKS5` | empty | Port 25 through a SOCKS5 proxy on an exit server. A WireGuard exit needs no setting |
+| `ALIASZERO_SEND` | `auto` | `auto` delivers itself when a DKIM key is set and port 25 answers at start, else uses the SMTP relay. `relay` sends through `ALIASZERO_SMTP_HOST` (such as smtp.resend.com), as 1.7 does. `direct` delivers itself on port 25 and needs `ALIASZERO_DKIM_KEY` |
+| `ALIASZERO_SMTP_PQ` | `prefer` | Relay only. `require` refuses a relay with no post-quantum key exchange |
+| `ALIASZERO_SOCKS5` | empty | Direct only. Port 25 through a SOCKS5 proxy on an exit server. A WireGuard exit needs no setting |
 | `ALIASZERO_DANE_RESOLVER` | empty | DANE TLSA checks through your own validating resolver |
 | `ALIASZERO_ENCRYPTED_REPLIES` | `refuse` | `pass` lets your encrypted replies go out unchanged |
 | `ALIASZERO_SPAM_URL`, `ALIASZERO_SPAM_ACTION` | empty, `label` | Scoring by your own rspamd on localhost. `reject` refuses what rspamd says to reject |
@@ -354,7 +357,6 @@ Each one is off until you set it. [SETUP.md](SETUP.md) has the steps.
 | `ALIASZERO_REPLY_CC` | `off` | Your reply reaches everyone the customer wrote to, up to 19 |
 | `ALIASZERO_MORE_DOMAINS` | empty | Support addresses on more than one domain |
 | `ALIASZERO_METRICS_TOKEN` | empty | Counts for Prometheus at `GET /metrics`, behind that token |
-| `ALIASZERO_SMTP_IDEMPOTENCY` | `auto` | Sends a retried forward once, for a provider whose idempotency header AliasZero knows |
 | `ALIASZERO_LINE` | `off` | AliasZero Line to listed peers, see below |
 
 ## Day to day

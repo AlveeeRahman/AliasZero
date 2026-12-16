@@ -1,6 +1,6 @@
 # Setting up AliasZero
 
-This guide uses one example setup: a domain on Cloudflare (Free plan), Cloudflare Email Routing for inbound mail, AliasZero's own delivery for outbound mail, and a Linux VM behind Caddy. AliasZero sends mail itself on port 25 with no outside sending service. Where the host blocks port 25, a small exit server carries port 25 over WireGuard ([Sending mail](../docs-src/sending.md)).
+This guide uses one example setup: a domain on Cloudflare (Free plan), Cloudflare Email Routing for inbound mail, an SMTP relay such as Resend for outbound mail, and a Linux VM behind Caddy. AliasZero can instead send mail itself on port 25 with no outside sending service, or through a small exit server over WireGuard where the host blocks port 25 ([Sending mail](../docs-src/sending.md)).
 
 Work through the steps in order. Nothing changes for real customers until step 6, so you can stop at any point before it.
 
@@ -16,13 +16,15 @@ The server can run on any host. What matters is that DNS and the mail edge are o
 
 ## 1. Plan outgoing mail
 
-AliasZero delivers replies itself on port 25. Check whether this host can, because most large clouds block it:
+The installer's default is an SMTP relay such as Resend: it asks for the SMTP password, and you add the DKIM and SPF records your provider shows.
+
+With `--send direct`, AliasZero delivers replies itself on port 25. Check whether this host can, because most large clouds block it:
 
 ```
 timeout 10 bash -c 'exec 3<>/dev/tcp/gmail-smtp-in.l.google.com/25 && head -c 3 <&3' && echo " port 25 is open" || echo "port 25 is blocked"
 ```
 
-If it is blocked, rent a small VPS that allows port 25 and follow "Exit server" in [Sending mail](../docs-src/sending.md). After the install you add a DKIM record, an SPF record and reverse DNS for the IP mail leaves from:
+If it is blocked, rent a small VPS that allows port 25 and follow "Exit server" in [Sending mail](../docs-src/sending.md). With `--send direct`, after the install you add a DKIM record, an SPF record and reverse DNS for the IP mail leaves from:
 
 ```
 dig +short TXT aliaszero._domainkey.yourdomain   # DKIM public key

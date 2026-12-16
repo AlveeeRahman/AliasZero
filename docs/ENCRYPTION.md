@@ -49,14 +49,16 @@ Cloudflare Email Routing users can also use Cloudflare's own policy, which follo
 
 ## Level 1b: TLS from AliasZero to the customer's mail server
 
-AliasZero delivers each reply itself, straight to the customer's mail servers on port 25 ([Sending mail](../docs-src/sending.md)). There is no outside sending service in between.
+With `ALIASZERO_SEND=relay` (the default) the reply goes to the SMTP relay, such as Resend, over TLS (port 465, or STARTTLS on 587). The relay can read it and sends it on under its own TLS policy. `ALIASZERO_SMTP_PQ=require` refuses a relay that does not agree on a post-quantum key exchange, and the doctor shows which one it agreed.
+
+With `ALIASZERO_SEND=direct` AliasZero delivers each reply itself, straight to the customer's mail servers on port 25 ([Sending mail](../docs-src/sending.md)). There is no outside sending service in between. The rest of this section is about this mode.
 
 - STARTTLS is always required, with TLS 1.2 or later. A server with no STARTTLS gets nothing: the reply waits in the queue and is tried again for 4 days, then you get a notice. Mail never goes out in plain text.
 - The certificate is checked. With `ALIASZERO_DIRECT_TLS=verify` (the default) it must be valid for the MX name. Where the customer's domain publishes MTA-STS, the MX must match the policy. Where it publishes DANE TLSA records and `ALIASZERO_DANE_RESOLVER` points to a validating resolver, the certificate must match those records.
 - The hybrid post-quantum key exchanges X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 are offered first on every connection. Whether one is used depends on the receiving server.
 - With an exit server (WireGuard or `ALIASZERO_SOCKS5`), the TLS session still runs from AliasZero to the receiving server. The exit server passes on bytes it can't read.
 
-`ALIASZERO_SMTP_PQ`, `aliaszero resend-tls` and the relay checks of 1.x are gone.
+`aliaszero resend-tls` of 1.x is gone.
 
 ## Every hop, and what each one is protected against
 
