@@ -8,8 +8,8 @@ import (
 )
 
 // SendingKeep is how long the record of a forward that may have gone out is
-// kept. Resend keeps an idempotency key for 24 hours, so a retry after that
-// would be sent again anyway.
+// kept. Only 1.x builds wrote these records, for Resend's idempotency keys.
+// Version 2 writes none, and the cleanup removes the old ones.
 const SendingKeep = 48 * time.Hour
 
 // Sending is what a forward used, written before it is handed to the mail

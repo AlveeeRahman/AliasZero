@@ -497,25 +497,16 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 			say("ok", "DMARC for %s is p=reject", dom)
 		}
 		mtaSTSCheck(ctx, dom, lookup, mx, mxErr, say)
-		senderAuthCheck(ctx, dom, cfg.SMTPHost, lookup, say)
+		if cfg.Send != "direct" {
+			senderAuthCheck(ctx, dom, cfg.SMTPHost, lookup, say)
+		}
 		cancel()
 	}
-	pctx, pcancel := context.WithTimeout(context.Background(), 20*time.Second)
-	info, err := probeSMTP(pctx, smtpRelay(cfg, log))
-	pcancel()
-	switch {
-	case errors.Is(err, smtpout.ErrNotPostQuantum):
-		say("FAIL", "SMTP relay %s: %s, but ALIASZERO_SMTP_PQ=require, so mail would not go out", cfg.SMTPHost, info)
-	case err != nil && cfg.SMTPRequirePQ:
-		say("FAIL", "SMTP relay %s: TLS with a post-quantum key exchange failed: %v", cfg.SMTPHost, err)
-	case err != nil:
-		say("WARN", "could not check TLS to the SMTP relay %s: %v", cfg.SMTPHost, err)
-	case !info.PostQuantum():
-		say("WARN", "SMTP relay %s: %s, no post-quantum key exchange on this hop", cfg.SMTPHost, info)
-	default:
-		say("ok", "SMTP relay %s: %s (post-quantum)", cfg.SMTPHost, info)
+	if cfg.Send == "direct" {
+		directDoctor(cfg, domains, lookup, say)
+	} else {
+		relayDoctor(cfg, log, say)
 	}
-	resendTLSDoctor(cfg, say)
 	lineDoctor(cfg, say)
 	pipeDoctor(cfg, say, lookup)
 	if failed {
@@ -647,10 +638,12 @@ type sendingProvider struct {
 func providerFor(smtpHost string) (sendingProvider, bool) {
 	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(smtpHost), "."))
 	switch {
-	case h == "resend.com" || strings.HasSuffix(h, ".resend.com"):
-		// resend.com/docs/knowledge-base/cloudflare: TXT resend._domainkey,
-		// MX and TXT "v=spf1 include:amazonses.com ~all" on send.
-		return sendingProvider{"Resend", []string{"resend._domainkey"}, "send", "include:amazonses.com"}, true
+	case strings.HasSuffix(h, ".mx.cloudflare.net"):
+		// developers.cloudflare.com/email-service/configuration/domains:
+		// onboarding adds TXT cf-bounce._domainkey and MX + SPF TXT on
+		// cf-bounce. Cloudflare does not publish the SPF include, so only
+		// the record's presence is checked.
+		return sendingProvider{"Cloudflare Email Sending", []string{"cf-bounce._domainkey"}, "cf-bounce", ""}, true
 	case h == "sendgrid.net" || strings.HasSuffix(h, ".sendgrid.net"):
 		// SendGrid domain authentication: CNAME s1._domainkey (automated
 		// security) or TXT m1._domainkey. The SPF host em#### is random.
@@ -716,7 +709,7 @@ func spfRecordCheck(ctx context.Context, name string, prov sendingProvider, must
 			if err != nil {
 				say("WARN", "could not read the SPF record at %s: %v", name, err)
 			} else {
-				say("WARN", "no SPF record at %s, %s needs one with %s", name, prov.name, prov.inc)
+				say("WARN", "no SPF record at %s, %s needs one there", name, prov.name)
 			}
 		}
 		return
@@ -890,10 +883,14 @@ ALIASZERO_DOMAIN=%s
 # Every support address, separated by ';'. Add as many as you need.
 ALIASZERO_ALIASES=%s
 ALIASZERO_OWNERS=%s
-%s# Outgoing SMTP. For Resend: smtp.resend.com, 465, resend, and an API key.
-ALIASZERO_SMTP_HOST=smtp.resend.com
+%s# Outgoing mail. Cloudflare Email Sending: smtp.mx.cloudflare.net, 465, the
+# user name api_token, and an API token with Email Sending: Edit.
+# To deliver straight to the receiving servers with no relay account, drop
+# the four SMTP lines and set ALIASZERO_SEND=direct and ALIASZERO_DKIM_KEY
+# (aliaszero dkim-key makes the key). Port 25 must be open for that.
+ALIASZERO_SMTP_HOST=smtp.mx.cloudflare.net
 ALIASZERO_SMTP_PORT=465
-ALIASZERO_SMTP_USERNAME=resend
+ALIASZERO_SMTP_USERNAME=api_token
 ALIASZERO_SMTP_PASSWORD=
 ALIASZERO_DB_PATH=/var/lib/aliaszero/aliaszero.db
 # Everything else has a safe default. deploy/env.example lists them all.

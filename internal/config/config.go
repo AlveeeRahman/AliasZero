@@ -15,7 +15,6 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/line"
 	"github.com/AlveeeRahman/AliasZero/internal/spam"
-	"github.com/AlveeeRahman/AliasZero/internal/webhook"
 )
 
 // Config is everything aliaszero needs.
@@ -23,10 +22,10 @@ type Config struct {
 	Listen string
 	DBPath string
 	Secret string
-	// EventsSecret is the mail provider's webhook signing secret
-	// (whsec_...), from ALIASZERO_EVENTS_SECRET. Empty turns /events off.
-	EventsSecret webhook.Secret
-	Domain       string
+	// Retired lists settings this version no longer reads that are still
+	// set, so aliaszero doctor can say they can be removed.
+	Retired []string
+	Domain  string
 	// MoreDomains are other domains served by the same install, from
 	// ALIASZERO_MORE_DOMAINS. Support addresses may be on any of them.
 	MoreDomains []string
@@ -70,10 +69,6 @@ type Config struct {
 	// MetricsToken turns on GET /metrics for requests that send it as a
 	// bearer token, from ALIASZERO_METRICS_TOKEN. Empty turns it off.
 	MetricsToken string
-	// IdempotencyKeys adds a Resend-Idempotency-Key header to forwards, from
-	// ALIASZERO_SMTP_IDEMPOTENCY: auto (on when the SMTP host is
-	// smtp.resend.com), on or off.
-	IdempotencyKeys bool
 	// ReplyCc keeps the other people a customer wrote to with the
 	// conversation, so the owner's replies reach them too, from
 	// ALIASZERO_REPLY_CC (on or off, default off).
@@ -135,6 +130,19 @@ type Config struct {
 	// EncryptedReplies is refuse or pass: what to do with an encrypted reply
 	// the relay can't open.
 	EncryptedReplies string
+
+	// Send is how mail leaves, from ALIASZERO_SEND: relay hands it to the
+	// SMTP server in ALIASZERO_SMTP_HOST (for example Cloudflare Email
+	// Sending), direct delivers it to each recipient's own mail servers with
+	// no outside service (internal/directsend). The default is relay when
+	// ALIASZERO_SMTP_HOST is set and direct otherwise.
+	Send string
+	// DKIMKey is the private key file that signs direct deliveries, from
+	// ALIASZERO_DKIM_KEY, published at DKIMSelector._domainkey.DOMAIN.
+	DKIMKey, DKIMSelector string
+	// DirectTLS is verify or encrypt, from ALIASZERO_DIRECT_TLS. See
+	// internal/directsend.
+	DirectTLS string
 
 	SMTPHost, SMTPPort, SMTPUsername, SMTPPassword string
 	// SMTPRequirePQ is ALIASZERO_SMTP_PQ=require: send only over TLS 1.3
@@ -206,12 +214,12 @@ func Load(getenv func(string) string) (Config, error) {
 		SMTPUsername: get("ALIASZERO_SMTP_USERNAME", ""),
 		SMTPPassword: get("ALIASZERO_SMTP_PASSWORD", ""),
 	}
-	if v := get("ALIASZERO_EVENTS_SECRET", ""); v != "" {
-		k, err := webhook.ParseSecret(v)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("ALIASZERO_EVENTS_SECRET: %w", err))
+	// Resend-only settings from 1.x. They are ignored, not refused, so an
+	// upgrade does not stop the service.
+	for _, k := range []string{"ALIASZERO_EVENTS_SECRET", "ALIASZERO_SMTP_IDEMPOTENCY"} {
+		if get(k, "") != "" {
+			c.Retired = append(c.Retired, k)
 		}
-		c.EventsSecret = k
 	}
 	if len(c.Secret) < 32 {
 		errs = append(errs, errors.New("ALIASZERO_SECRET must be at least 32 characters (openssl rand -hex 32)"))
@@ -232,11 +240,34 @@ func Load(getenv func(string) string) (Config, error) {
 			c.MoreDomains = append(c.MoreDomains, v)
 		}
 	}
-	if c.SMTPHost == "" {
-		errs = append(errs, errors.New("ALIASZERO_SMTP_HOST must be set, for example smtp.resend.com"))
+	def := "direct"
+	if c.SMTPHost != "" {
+		def = "relay"
 	}
-	if p, err := strconv.Atoi(c.SMTPPort); err != nil || p <= 0 || p > 65535 {
-		errs = append(errs, errors.New("ALIASZERO_SMTP_PORT must be a port number such as 587 or 465"))
+	c.Send = strings.ToLower(get("ALIASZERO_SEND", def))
+	c.DKIMKey = get("ALIASZERO_DKIM_KEY", "")
+	c.DKIMSelector = strings.ToLower(get("ALIASZERO_DKIM_SELECTOR", "aliaszero"))
+	c.DirectTLS = strings.ToLower(get("ALIASZERO_DIRECT_TLS", "verify"))
+	switch c.Send {
+	case "relay":
+		if c.SMTPHost == "" {
+			errs = append(errs, errors.New("ALIASZERO_SEND=relay needs ALIASZERO_SMTP_HOST, for example smtp.mx.cloudflare.net"))
+		}
+		if p, err := strconv.Atoi(c.SMTPPort); err != nil || p <= 0 || p > 65535 {
+			errs = append(errs, errors.New("ALIASZERO_SMTP_PORT must be a port number such as 587 or 465"))
+		}
+	case "direct":
+		if c.DKIMKey == "" {
+			errs = append(errs, errors.New("ALIASZERO_SEND=direct needs ALIASZERO_DKIM_KEY, a key file made with aliaszero dkim-key, since receiving servers drop unsigned mail"))
+		}
+		if !dkimSelector(c.DKIMSelector) {
+			errs = append(errs, errors.New("ALIASZERO_DKIM_SELECTOR must be letters, digits and hyphens, such as aliaszero"))
+		}
+		if c.DirectTLS != "verify" && c.DirectTLS != "encrypt" {
+			errs = append(errs, errors.New("ALIASZERO_DIRECT_TLS must be verify or encrypt"))
+		}
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SEND must be relay or direct"))
 	}
 	if c.ReplyPrefix == "" || strings.ContainsAny(c.ReplyPrefix, "@ ") {
 		errs = append(errs, errors.New("ALIASZERO_REPLY_PREFIX must be a local-part prefix such as reply+"))
@@ -509,15 +540,6 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.MetricsToken != "" && (len(c.MetricsToken) < 32 || strings.ContainsAny(c.MetricsToken, " \t\r\n")) {
 		errs = append(errs, errors.New("ALIASZERO_METRICS_TOKEN must be at least 32 characters with no spaces, for example from openssl rand -hex 32"))
 	}
-	switch strings.ToLower(get("ALIASZERO_SMTP_IDEMPOTENCY", "auto")) {
-	case "auto":
-		c.IdempotencyKeys = strings.EqualFold(strings.TrimSuffix(c.SMTPHost, "."), "smtp.resend.com")
-	case "on":
-		c.IdempotencyKeys = true
-	case "off":
-	default:
-		errs = append(errs, errors.New("ALIASZERO_SMTP_IDEMPOTENCY must be auto, on or off"))
-	}
 	days, err := strconv.Atoi(get("ALIASZERO_KEEP_DAYS", "180"))
 	if err != nil || days < 1 {
 		errs = append(errs, errors.New("ALIASZERO_KEEP_DAYS must be a whole number of days"))
@@ -681,6 +703,20 @@ func domainName(d string) bool {
 	}
 	for _, r := range d {
 		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+// dkimSelector reports whether s is one DNS label of letters, digits and
+// hyphens.
+func dkimSelector(s string) bool {
+	if s == "" || len(s) > 63 || s[0] == '-' || s[len(s)-1] == '-' {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
 			return false
 		}
 	}

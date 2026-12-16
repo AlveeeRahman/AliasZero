@@ -24,7 +24,6 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
-	"github.com/AlveeeRahman/AliasZero/internal/webhook"
 )
 
 // MaxMessage is the largest message accepted, the same 25 MiB limit as
@@ -43,12 +42,6 @@ type Handler interface {
 // MetricsWriter writes the relay's counts in the Prometheus text format.
 type MetricsWriter interface {
 	WriteMetrics(ctx context.Context, w io.Writer) error
-}
-
-// EventHandler takes the mail provider's delivery events. id is the
-// provider's event id.
-type EventHandler interface {
-	HandleDeliveryEvent(ctx context.Context, id string, ev relay.DeliveryEvent) error
 }
 
 // UnverifiedBytes is how many bytes of request bodies may be held at once
@@ -90,10 +83,6 @@ type Server struct {
 	// aliaszero.<domain>. A file is read again on each request so a key
 	// rotation needs no restart (docs/V2-OWNER-PIPE.md).
 	PipePolicies map[string]string
-	// EventsKey and Events, when both are set, serve POST /events: the mail
-	// provider's signed delivery events (bounces, spam complaints).
-	EventsKey webhook.Secret
-	Events    EventHandler
 	// MetricsToken and Metrics, when both are set, serve GET /metrics to a
 	// request with "Authorization: Bearer MetricsToken".
 	MetricsToken string
@@ -203,9 +192,6 @@ func (s *Server) Routes() http.Handler {
 	if len(s.PipePolicies) > 0 {
 		mux.HandleFunc("GET /.well-known/aliaszero.txt", s.pipePolicy)
 	}
-	if len(s.EventsKey) > 0 && s.Events != nil {
-		mux.HandleFunc("POST /events", s.events)
-	}
 	if s.MetricsToken != "" && s.Metrics != nil {
 		mux.HandleFunc("GET /metrics", s.metrics)
 	}
@@ -264,43 +250,6 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(b.Bytes())
-}
-
-// events takes one delivery event from the mail provider. A bad signature
-// gets 401. A store error gets 500, so the provider sends the event again.
-// Every other event gets 200, also one the relay ignores, so the provider
-// does not retry it.
-func (s *Server) events(w http.ResponseWriter, r *http.Request) {
-	now := time.Now
-	if s.Now != nil {
-		now = s.Now
-	}
-	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(BodyReadTime))
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, webhook.MaxBody))
-	if err != nil {
-		s.reply(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "body too large"})
-		return
-	}
-	id, err := webhook.Verify(s.EventsKey, r.Header, body, now())
-	if err != nil {
-		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
-		return
-	}
-	ev, err := webhook.Parse(body)
-	if err != nil {
-		s.reply(w, http.StatusBadRequest, map[string]string{"error": "bad event"})
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), RelayTime)
-	defer cancel()
-	if err := s.Events.HandleDeliveryEvent(ctx, id, ev); err != nil {
-		if s.Log != nil {
-			s.Log.Error("delivery event", "err", redact.Err(err))
-		}
-		s.reply(w, http.StatusInternalServerError, map[string]string{"error": "try again"})
-		return
-	}
-	s.reply(w, http.StatusOK, map[string]string{"result": "ok"})
 }
 
 func (s *Server) reply(w http.ResponseWriter, code int, v map[string]string) {

@@ -122,7 +122,7 @@ Their mail app sent no threading headers. The mail still reaches you.
 
 ### The Message-ID on the customer's copy is not the one AliasZero set
 
-Some SMTP providers, Resend among them, put in their own Message-ID. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
+Some SMTP relays put in their own Message-ID. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
 
 ### Mail lands in spam
 

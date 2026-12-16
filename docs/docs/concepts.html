@@ -572,6 +572,16 @@
 <p>A reply address only lets mail out when it comes from one of your owner mailboxes, signed by that mailbox’s provider. Anyone else who writes to it gets a bounce: “this address only accepts replies from the mailbox owner”. A stranger and a failed signature get the same bounce, so the bounce can’t be used to test a guess of your address.</p>
 <p>You can close a conversation with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">revoke</span></code>, and its reply address stops working. Conversations with no activity for 180 days are deleted.</p>
 </section>
+<section id="subject-start">
+<h2>Subject start<a class="headerlink" href="#subject-start" title="Link to this heading">#</a></h2>
+<p>The easiest way to write first. Write a new mail to the support address itself and put the person’s address and a colon at the front of the Subject:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>To:      founder@example.com
+Subject: jane@customer.example: Your listing is live
+</pre></div>
+</div>
+<p>AliasZero sends it to <code class="docutils literal notranslate"><span class="pre">jane&#64;customer.example</span></code> from <code class="docutils literal notranslate"><span class="pre">founder&#64;example.com</span></code> with the Subject <code class="docutils literal notranslate"><span class="pre">Your</span> <span class="pre">listing</span> <span class="pre">is</span> <span class="pre">live</span></code>. It goes out only when the mail comes from a mailbox that answers for that support address, with a valid DKIM signature from its provider that covers the Subject. Keep the support address alone in To: if the person is also in To or Cc, it is refused, because they already have a copy from your mailbox. Mail from anyone else, or with an ordinary Subject, is forwarded as normal support mail. The clients build the Subject with <code class="docutils literal notranslate"><span class="pre">SubjectStart</span></code> in Go, <code class="docutils literal notranslate"><span class="pre">subjectStart</span></code> in TypeScript and <code class="docutils literal notranslate"><span class="pre">subject_start</span></code> in Python.</p>
+<p>An Outlook mailbox that answers for more than one support address gets a confirmation note for a Subject start, because Outlook does not sign To. Any other Outlook mailbox does not.</p>
+</section>
 <section id="start-addresses">
 <h2>Start addresses<a class="headerlink" href="#start-addresses" title="Link to this heading">#</a></h2>
 <p>A start address lets you write first, from the support address. It also moves someone who wrote to your own mailbox over to support.</p>
@@ -599,7 +609,7 @@
 <td><p>Your answer from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p>You want to write first</p></td>
-<td><p>Write a new mail to their start address</p></td>
+<td><p>Write to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> with <code class="docutils literal notranslate"><span class="pre">their&#64;address:</span> <span class="pre">Subject</span></code>, or to their start address</p></td>
 <td><p>A mail from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code></p></td>
 </tr>
 </tbody>
@@ -700,6 +710,7 @@
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-parts">The parts</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#a-customer-writes-in-and-you-reply">A customer writes in, and you reply</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reply-addresses">Reply addresses</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#subject-start">Subject start</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#start-addresses">Start addresses</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#outlook-and-start-addresses">Outlook and start addresses</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-server-keeps">What the server keeps</a></li>

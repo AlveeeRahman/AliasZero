@@ -244,3 +244,22 @@ func TestAStartMailDropsIdsTheCustomerNeverSaw(t *testing.T) {
 		t.Fatalf("References %q, want %q", got, want)
 	}
 }
+
+// Gmail asks for a valid Message-ID on every message. A customer's id too
+// long to write gets a fresh one in the forward, not none.
+func TestAForwardAlwaysHasAMessageID(t *testing.T) {
+	f := newFixture(t)
+	long := "<" + strings.Repeat("x", 950) + "@customer.example>"
+	raw := []byte(strings.Replace(crlf(customerMail), "<c1@customer.example>", long, 1))
+	if _, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", raw); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sender.out) != 1 {
+		t.Fatalf("got %d sends", len(f.sender.out))
+	}
+	out := string(f.sender.out[0].raw)
+	i := strings.Index(out, "\r\nMessage-ID: <")
+	if i < 0 || strings.Contains(out, strings.Repeat("x", 950)) {
+		t.Fatalf("the forward has no usable Message-ID:\n%.600s", out)
+	}
+}

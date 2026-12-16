@@ -1,6 +1,7 @@
-// Package smtpout hands finished messages to an SMTP relay such as Resend,
-// Brevo or SMTP2GO. It only authenticates over TLS: STARTTLS on port 587,
-// implicit TLS on port 465. This follows internal/mailer in example.com.
+// Package smtpout hands finished messages to an SMTP server: a relay such as
+// Cloudflare Email Sending (smtp.mx.cloudflare.net, port 465), or a
+// receiving mail server when internal/directsend delivers mail itself. It
+// only talks over TLS: STARTTLS on port 587 or 25, implicit TLS on port 465.
 package smtpout
 
 import (
@@ -33,6 +34,18 @@ type Relay struct {
 	// OnTLS, if set, is told the TLS version and key exchange of each
 	// connection, so the service can log them.
 	OnTLS func(TLSInfo)
+	// Prepared says raw is already final: CRLF line ends, 7-bit safe and
+	// perhaps DKIM-signed. It is then sent byte for byte, since any change
+	// would break the signature.
+	Prepared bool
+	// SkipVerify takes TLS without checking the server's certificate. Only
+	// internal/directsend sets it, and only when the operator chose
+	// opportunistic TLS and the receiving domain has no enforced MTA-STS
+	// policy. The connection is still encrypted, but not proven to reach
+	// the right server.
+	SkipVerify bool
+	// RootCAs, when set, is trusted instead of the system's roots (tests).
+	RootCAs *x509.CertPool
 
 	roots *x509.CertPool // tests only: trust this pool instead of the system's
 }
@@ -62,7 +75,11 @@ var hybridGroups = []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.
 var ErrNotPostQuantum = errors.New("the SMTP relay did not agree on a post-quantum key exchange (TLS 1.3 with X25519MLKEM768 or another hybrid group), nothing was sent; set ALIASZERO_SMTP_PQ=prefer to allow classical key exchange")
 
 func (r Relay) tlsConfig() *tls.Config {
-	cfg := &tls.Config{ServerName: r.Host, MinVersion: tls.VersionTLS12, RootCAs: r.roots}
+	roots := r.roots
+	if roots == nil {
+		roots = r.RootCAs
+	}
+	cfg := &tls.Config{ServerName: r.Host, MinVersion: tls.VersionTLS12, RootCAs: roots, InsecureSkipVerify: r.SkipVerify}
 	if r.RequirePQ {
 		cfg.MinVersion = tls.VersionTLS13
 		cfg.CurvePreferences = slices.Clone(hybridGroups)
@@ -128,8 +145,11 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	if !utf8OK && (!ascii(from) || !ascii(rcpts[0])) {
 		return nil, noUTF8
 	}
-	eightBit, _ := c.Extension("8BITMIME")
-	data, _ := mimefix.Fix(CanonicalLines(raw), eightBit)
+	data := raw
+	if !r.Prepared {
+		eightBit, _ := c.Extension("8BITMIME")
+		data, _ = mimefix.Fix(CanonicalLines(raw), eightBit)
+	}
 	deadline(commandTimeout)
 	if err := c.Mail(from); err != nil {
 		return nil, fmt.Errorf("smtp mail from: %w", err)

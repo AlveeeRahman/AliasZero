@@ -49,6 +49,7 @@ import (
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
+	"github.com/AlveeeRahman/AliasZero/internal/directsend"
 	"github.com/AlveeeRahman/AliasZero/internal/keystore"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/pipe"
@@ -72,8 +73,8 @@ const usage = `usage: aliaszero COMMAND
                                          test a domain
   mta-sts [--mode testing|enforce]       print the MTA-STS and TLS reporting
                                          records and policy for your domain
-  resend-tls [--set enforced]            show or set Resend's TLS to receiving
-                                         servers (enforced never sends in plain text)
+  dkim-key FILE                          make the DKIM key for direct delivery
+                                         and print its DNS record
   check                                  show what the settings will do
   threads                                list conversations
   revoke ID                              close a conversation
@@ -136,8 +137,8 @@ func main() {
 		if doctor(os.Args[2:], os.Stdout, log, netLookup{net.DefaultResolver}) {
 			os.Exit(1)
 		}
-	case "resend-tls":
-		if err := resendTLSCmd(os.Args[2:], os.Stdout); err != nil {
+	case "dkim-key":
+		if err := dkimKeyCmd(os.Args[2:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
@@ -173,7 +174,15 @@ func main() {
 		}
 		fmt.Println("domains and support addresses added with aliaszero domains add and aliaszero addresses add are in the database: list them with aliaszero domains and aliaszero addresses")
 		fmt.Printf("DKIM check of owner replies: %v\n", cfg.RequireDKIM)
-		fmt.Printf("outgoing SMTP: %s:%s, conversations kept %v after the last message\n", cfg.SMTPHost, cfg.SMTPPort, cfg.Keep)
+		if cfg.Send == "direct" {
+			fmt.Printf("outgoing mail: delivered directly to each recipient's mail servers on port 25, DKIM selector %s, TLS %s (ALIASZERO_SEND=direct)\n", cfg.DKIMSelector, cfg.DirectTLS)
+		} else {
+			fmt.Printf("outgoing mail: through the SMTP relay %s:%s (ALIASZERO_SEND=relay)\n", cfg.SMTPHost, cfg.SMTPPort)
+		}
+		fmt.Printf("conversations kept %v after the last message\n", cfg.Keep)
+		for _, k := range cfg.Retired {
+			fmt.Printf("%s is set but no longer used (it was for Resend), you can remove it\n", k)
+		}
 		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d forwards and %d replies per day (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit, cfg.DailySendLimit)
 		switch {
 		case cfg.DataKey != "":
@@ -225,11 +234,6 @@ func main() {
 			fmt.Println("metrics: off (ALIASZERO_METRICS_TOKEN)")
 		} else {
 			fmt.Println("metrics: GET /metrics with the bearer token (ALIASZERO_METRICS_TOKEN)")
-		}
-		if cfg.IdempotencyKeys {
-			fmt.Println("duplicate guard: forwards carry a Resend-Idempotency-Key (ALIASZERO_SMTP_IDEMPOTENCY)")
-		} else {
-			fmt.Println("duplicate guard: off (ALIASZERO_SMTP_IDEMPOTENCY)")
 		}
 		if cfg.ReplyCc {
 			fmt.Println("people on the customer's To and Cc: kept with the conversation and sent your replies (ALIASZERO_REPLY_CC)")
@@ -453,7 +457,10 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	var smtp relay.Sender = smtpRelay(cfg, log)
+	smtp, err := outSender(cfg, log)
+	if err != nil {
+		return err
+	}
 	if pr != nil {
 		smtp = &pipe.Sealer{Next: smtp, Resolver: pr.res, Signer: pr.id.Key, Log: log, Stats: pr.stats}
 	}
@@ -469,7 +476,7 @@ func serve(log *slog.Logger) error {
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
-		IdempotencyKeys: cfg.IdempotencyKeys, ReplyCc: cfg.ReplyCc,
+		ReplyCc: cfg.ReplyCc,
 	}, st, sender, log)
 	var inbound pipe.Handler = rl
 	if pr != nil {
@@ -480,7 +487,7 @@ func serve(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: inbound, PipePolicies: pr.policies(cfg), Log: log, WKD: wkdFor(cfg, rk, rl), EventsKey: cfg.EventsSecret, Events: rl, MetricsToken: cfg.MetricsToken, Metrics: rl}).Routes(),
+		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: inbound, PipePolicies: pr.policies(cfg), Log: log, WKD: wkdFor(cfg, rk, rl), MetricsToken: cfg.MetricsToken, Metrics: rl}).Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
@@ -580,6 +587,27 @@ func smtpRelay(cfg config.Config, log *slog.Logger) smtpout.Relay {
 			}
 		},
 	}
+}
+
+// outSender is how mail leaves: the SMTP relay, or direct delivery to each
+// recipient's own mail servers (ALIASZERO_SEND).
+func outSender(cfg config.Config, log *slog.Logger) (relay.Sender, error) {
+	if cfg.Send != "direct" {
+		return smtpRelay(cfg, log), nil
+	}
+	key, err := directsend.LoadKey(cfg.DKIMKey)
+	if err != nil {
+		return nil, fmt.Errorf("ALIASZERO_DKIM_KEY: %w", err)
+	}
+	return &directsend.Sender{
+		HelloName: cfg.Domain,
+		DKIM:      &directsend.DKIM{Selector: cfg.DKIMSelector, Key: key},
+		TLS:       cfg.DirectTLS,
+		OnTLS: func(host string, i smtpout.TLSInfo) {
+			log.Debug("direct delivery tls", "host", host, "tls", i.String(), "post_quantum", i.PostQuantum())
+		},
+		Log: func(msg string, args ...any) { log.Warn(msg, args...) },
+	}, nil
 }
 
 // spamChecker is rspamd when ALIASZERO_SPAM_URL is set, and nil otherwise.

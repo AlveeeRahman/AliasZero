@@ -215,8 +215,7 @@ func TestDoctorPassesAFinishedSetup(t *testing.T) {
 	if err := keyCmd([]string{"recovery-new", "--out", recKey}, io.Discard, quiet); err != nil {
 		t.Fatal(err)
 	}
-	fakeResend(t, "enforced", 0, nil)
-	env := writeEnv(t, dir, "ALIASZERO_RECOVERY_PUBLIC_KEY="+recKey+".pub", "ALIASZERO_SMTP_HOST=smtp.resend.com", "ALIASZERO_SMTP_PASSWORD=re_test")
+	env := writeEnv(t, dir, "ALIASZERO_RECOVERY_PUBLIC_KEY="+recKey+".pub", "ALIASZERO_SMTP_HOST=smtp.mx.cloudflare.net", "ALIASZERO_SMTP_PASSWORD=cf_test")
 	for _, args := range [][]string{{"migrate"}, {"rotate"}, {"migrate", "--remove-old"}} {
 		if err := keyCmd(append(args, "--env", env), io.Discard, quiet); err != nil {
 			t.Fatal(args, err)
@@ -233,12 +232,12 @@ func TestDoctorPassesAFinishedSetup(t *testing.T) {
 	dns := fakeDNS{
 		mx: []string{"route1.mx.cloudflare.net."},
 		txt: map[string][]string{
-			"_dmarc.example.com":            {"v=DMARC1; p=reject; rua=mailto:d@example.com"},
-			"_mta-sts.example.com":          {"v=STSv1; id=1"},
-			"_smtp._tls.example.com":        {"v=TLSRPTv1; rua=mailto:t@example.com"},
-			"resend._domainkey.example.com": {"v=DKIM1; p=MIGfMA0G"},
-			"send.example.com":              {"v=spf1 include:amazonses.com ~all"},
-			"example.com":                   {"v=spf1 -all"},
+			"_dmarc.example.com":               {"v=DMARC1; p=reject; rua=mailto:d@example.com"},
+			"_mta-sts.example.com":             {"v=STSv1; id=1"},
+			"_smtp._tls.example.com":           {"v=TLSRPTv1; rua=mailto:t@example.com"},
+			"cf-bounce._domainkey.example.com": {"v=DKIM1; p=MIGfMA0G"},
+			"cf-bounce.example.com":            {"v=spf1 include:_spf.mx.cloudflare.net ~all"},
+			"example.com":                      {"v=spf1 -all"},
 		},
 	}
 	var out bytes.Buffer

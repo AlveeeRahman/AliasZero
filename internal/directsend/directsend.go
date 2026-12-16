@@ -1,0 +1,303 @@
+// Package directsend delivers mail itself, with no outside sending service:
+// it looks up the recipient domain's MX hosts and hands the message to them
+// over SMTP on port 25 (RFC 5321), with STARTTLS and a DKIM signature for
+// the sender's domain.
+//
+// TLS: every connection must use STARTTLS, and a server that does not offer
+// it is never sent plain text. With TLS set to Verify (the default) the
+// server's certificate must be valid for its MX name. With Encrypt the
+// certificate is checked only when the recipient domain publishes an
+// enforced MTA-STS policy (RFC 8461), which every big mail provider does.
+//
+// DANE (RFC 7672) is not checked. It needs DNSSEC-validated TLSA records,
+// and Go's resolver does not validate DNSSEC.
+//
+// There is no queue on disk. A temporary failure (a 4xx answer, a host
+// that can't be reached, a DNS timeout) is returned as an error that is not
+// a Rejected, so the relay answers the inbound Worker with a temporary
+// failure and the sending server tries again later. A permanent refusal (a
+// 5xx answer, a domain with no mail servers) comes back as a 5xx
+// textproto.Error, which the relay turns into a bounce.
+//
+// Many hosting providers block outbound port 25. aliaszero doctor checks it;
+// where it is blocked, use an SMTP relay instead (ALIASZERO_SMTP_HOST).
+package directsend
+
+import (
+	"bytes"
+	"context"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/textproto"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/mimefix"
+	"github.com/AlveeeRahman/AliasZero/internal/mtasts"
+	"github.com/AlveeeRahman/AliasZero/internal/redact"
+	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
+)
+
+// TLS modes.
+const (
+	Verify  = "verify"  // a valid certificate on every connection
+	Encrypt = "encrypt" // STARTTLS always, certificate checked under MTA-STS enforce
+)
+
+// Resolver is the DNS the sender uses. *net.Resolver implements it.
+type Resolver interface {
+	LookupMX(ctx context.Context, name string) ([]*net.MX, error)
+	LookupHost(ctx context.Context, host string) ([]string, error)
+	LookupTXT(ctx context.Context, name string) ([]string, error)
+}
+
+// Sender delivers to the recipient's own mail servers. It implements
+// relay.Sender.
+type Sender struct {
+	// HelloName is the name sent in EHLO. It should be the name the
+	// sending IP's reverse DNS (PTR) gives, since many servers check it.
+	HelloName string
+	DKIM      *DKIM
+	TLS       string // Verify or Encrypt, empty means Verify
+	// OnTLS, if set, is told each connection's TLS version and key exchange.
+	OnTLS func(host string, info smtpout.TLSInfo)
+	// Log, if set, is told about MTA-STS testing-mode failures, which are
+	// reported but do not stop delivery.
+	Log func(msg string, args ...any)
+
+	Resolver Resolver     // nil uses net.DefaultResolver
+	HTTP     *http.Client // MTA-STS policy fetches, nil uses a 30s client
+	Port     string       // tests only, empty means 25
+	RootCAs  *x509.CertPool
+
+	mu       sync.Mutex
+	policies map[string]cached
+}
+
+type cached struct {
+	id      string
+	policy  mtasts.Policy
+	expires time.Time
+}
+
+func (s *Sender) resolver() Resolver {
+	if s.Resolver != nil {
+		return s.Resolver
+	}
+	return net.DefaultResolver
+}
+
+func permanent(code int, msg string) error { return &textproto.Error{Code: code, Msg: msg} }
+
+// Send signs raw for the sender's domain and delivers it to rcpt.
+func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error {
+	_, domain, ok := strings.Cut(rcpt, "@")
+	if !ok || domain == "" {
+		return permanent(553, "5.1.3 the recipient address has no domain")
+	}
+	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
+	data, err := s.prepare(from, raw)
+	if err != nil {
+		return err
+	}
+	hosts, err := s.mxHosts(ctx, domain)
+	if err != nil {
+		return err
+	}
+	policy, err := s.policy(ctx, domain)
+	if err != nil {
+		return err
+	}
+	enforce := policy.Mode == mtasts.ModeEnforce
+	if enforce {
+		var ok []string
+		for _, h := range hosts {
+			if policy.Covers(h) {
+				ok = append(ok, h)
+			}
+		}
+		if len(ok) == 0 {
+			return fmt.Errorf("directsend: no MX host of %s matches its enforced MTA-STS policy, not sent", domain)
+		}
+		hosts = ok
+	}
+	skipVerify := s.TLS == Encrypt && !enforce
+	var last error
+	for _, h := range hosts {
+		c := smtpout.Relay{
+			Host: h, Port: s.port(), HelloName: s.HelloName, Prepared: true,
+			SkipVerify: skipVerify, RootCAs: s.RootCAs,
+		}
+		if s.OnTLS != nil {
+			host := h
+			c.OnTLS = func(i smtpout.TLSInfo) { s.OnTLS(host, i) }
+		}
+		err := c.Send(ctx, from, rcpt, data)
+		if err == nil {
+			return nil
+		}
+		var te *textproto.Error
+		if errors.As(err, &te) && te.Code >= 500 {
+			return err // the domain's server refused it; another MX would too
+		}
+		if policy.Mode == mtasts.ModeTesting && s.Log != nil {
+			s.Log("delivery to an MX host failed under an MTA-STS testing policy", "host", h, "err", redact.Err(err))
+		}
+		last = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return fmt.Errorf("directsend: no mail server of %s took the message: %w", domain, last)
+}
+
+func (s *Sender) port() string {
+	if s.Port != "" {
+		return s.Port
+	}
+	return "25"
+}
+
+// prepare makes raw final: CRLF line ends, 7-bit safe (so no server can
+// re-encode it and break the signature), then DKIM-signed.
+func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
+	data := crlf(smtpout.CanonicalLines(raw))
+	data, _ = mimefix.Fix(data, false)
+	if s.DKIM == nil {
+		return data, nil
+	}
+	_, d, ok := strings.Cut(from, "@")
+	if !ok || d == "" {
+		return nil, errors.New("directsend: the sender address has no domain to sign for")
+	}
+	return s.DKIM.sign(strings.ToLower(d), data)
+}
+
+// crlf turns every bare LF into CRLF.
+func crlf(b []byte) []byte {
+	n := 0
+	for i, c := range b {
+		if c == '\n' && (i == 0 || b[i-1] != '\r') {
+			n++
+		}
+	}
+	if n == 0 {
+		return b
+	}
+	out := make([]byte, 0, len(b)+n)
+	for i, c := range b {
+		if c == '\n' && (i == 0 || b[i-1] != '\r') {
+			out = append(out, '\r')
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// mxHosts lists the hosts that take mail for domain, best first. A domain
+// with no MX record takes mail at its own address (RFC 5321 section 5.1).
+// A null MX (RFC 7505) or a domain that does not exist is refused for good.
+func (s *Sender) mxHosts(ctx context.Context, domain string) ([]string, error) {
+	mx, err := s.resolver().LookupMX(ctx, domain)
+	var dnsErr *net.DNSError
+	switch {
+	case err == nil && len(mx) > 0:
+		if len(mx) == 1 && strings.Trim(mx[0].Host, ".") == "" {
+			return nil, permanent(556, "5.1.10 the recipient domain does not accept mail (null MX)")
+		}
+		hosts := make([]string, 0, len(mx))
+		for _, m := range mx {
+			if h := strings.ToLower(strings.TrimSuffix(m.Host, ".")); h != "" {
+				hosts = append(hosts, h)
+			}
+		}
+		return hosts, nil
+	case err == nil, errors.As(err, &dnsErr) && dnsErr.IsNotFound:
+		if _, herr := s.resolver().LookupHost(ctx, domain); herr != nil {
+			if errors.As(herr, &dnsErr) && dnsErr.IsNotFound {
+				return nil, permanent(550, "5.1.2 the recipient domain has no mail server")
+			}
+			return nil, fmt.Errorf("directsend: look up %s: %w", domain, herr)
+		}
+		return []string{domain}, nil
+	}
+	return nil, fmt.Errorf("directsend: MX lookup for %s: %w", domain, err)
+}
+
+// policy returns the domain's MTA-STS policy, or a policy with mode none
+// when it publishes none or its policy can't be fetched. A fetched policy is
+// kept until its max_age, as RFC 8461 section 5.1 asks, and is fetched
+// again when the TXT record's id changes.
+func (s *Sender) policy(ctx context.Context, domain string) (mtasts.Policy, error) {
+	none := mtasts.Policy{Mode: mtasts.ModeNone}
+	now := time.Now()
+	s.mu.Lock()
+	c, have := s.policies[domain]
+	s.mu.Unlock()
+	if have && now.After(c.expires) {
+		have = false
+	}
+	id := ""
+	txt, err := s.resolver().LookupTXT(ctx, "_mta-sts."+domain)
+	if err == nil {
+		for _, t := range txt {
+			if v, err := mtasts.RecordID(t); err == nil {
+				id = v
+				break
+			}
+		}
+	}
+	if id == "" || (have && c.id == id) {
+		if have {
+			return c.policy, nil
+		}
+		return none, nil
+	}
+	client := s.HTTP
+	if client == nil {
+		client = &http.Client{Timeout: 30 * time.Second}
+	}
+	p, err := mtasts.Fetch(ctx, client, domain)
+	if err != nil {
+		if have {
+			return c.policy, nil
+		}
+		if s.Log != nil {
+			s.Log("an MTA-STS policy could not be fetched, delivering as if there were none", "err", redact.Err(err))
+		}
+		return none, nil
+	}
+	s.mu.Lock()
+	if s.policies == nil {
+		s.policies = map[string]cached{}
+	}
+	s.policies[domain] = cached{id: id, policy: p, expires: now.Add(p.MaxAge)}
+	s.mu.Unlock()
+	return p, nil
+}
+
+// ProbePort25 opens a TCP connection to port 25 of host and reads its
+// greeting, without sending anything. aliaszero doctor uses it to find out
+// whether the machine may send mail directly.
+func ProbePort25(ctx context.Context, host string) error {
+	d := net.Dialer{Timeout: 10 * time.Second}
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, "25"))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	buf := make([]byte, 4)
+	if _, err := conn.Read(buf); err != nil {
+		return err
+	}
+	if !bytes.HasPrefix(buf, []byte("220")) {
+		return fmt.Errorf("unexpected greeting %q", buf)
+	}
+	_, _ = conn.Write([]byte("QUIT\r\n"))
+	return nil
+}
