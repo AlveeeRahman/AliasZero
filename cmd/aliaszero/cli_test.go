@@ -215,7 +215,8 @@ func TestDoctorPassesAFinishedSetup(t *testing.T) {
 	if err := keyCmd([]string{"recovery-new", "--out", recKey}, io.Discard, quiet); err != nil {
 		t.Fatal(err)
 	}
-	env := writeEnv(t, dir, "ALIASZERO_RECOVERY_PUBLIC_KEY="+recKey+".pub", "ALIASZERO_SMTP_HOST=smtp.resend.com")
+	fakeResend(t, "enforced", 0, nil)
+	env := writeEnv(t, dir, "ALIASZERO_RECOVERY_PUBLIC_KEY="+recKey+".pub", "ALIASZERO_SMTP_HOST=smtp.resend.com", "ALIASZERO_SMTP_PASSWORD=re_test")
 	for _, args := range [][]string{{"migrate"}, {"rotate"}, {"migrate", "--remove-old"}} {
 		if err := keyCmd(append(args, "--env", env), io.Discard, quiet); err != nil {
 			t.Fatal(args, err)

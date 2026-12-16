@@ -87,7 +87,8 @@ func TestSenderAuthOnlyWarnsWithoutDNS(t *testing.T) {
 func TestTheDoctorChecksSPFAndDKIMForEachDomain(t *testing.T) {
 	dir := t.TempDir()
 	makeDB(t, dir)
-	env := writeEnv(t, dir, "ALIASZERO_SMTP_HOST=smtp.resend.com", "ALIASZERO_MORE_DOMAINS=second.example")
+	fakeResend(t, "enforced", 0, nil)
+	env := writeEnv(t, dir, "ALIASZERO_SMTP_HOST=smtp.resend.com", "ALIASZERO_SMTP_PASSWORD=re_test", "ALIASZERO_MORE_DOMAINS=second.example")
 	var out bytes.Buffer
 	doctor([]string{"--env", env}, &out, quiet, fakeDNS{txt: map[string][]string{
 		"resend._domainkey.example.com": {"v=DKIM1; p=MIGf"},
