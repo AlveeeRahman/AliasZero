@@ -1,0 +1,246 @@
+package pipe
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/net/dns/dnsmessage"
+)
+
+// DANE for Line (RFC 6698). A Line listener's key is published as
+//
+//	_7443._udp.line.example.net. TLSA 3 1 1 <hex SHA-256 of the SPKI>
+//
+// RFC 6698 section 3 defines the _udp label for TLS and DTLS, and Line's
+// pin is that same SHA-256 of the SubjectPublicKeyInfo, so usage 3
+// (DANE-EE), selector 1 (SPKI) and matching type 1 (SHA-256) say exactly
+// what a Line pin says.
+//
+// A TLSA answer is believed only when it is DNSSEC validated. Go's resolver
+// neither asks for TLSA nor reports the AD (authenticated data) bit, so the
+// query is sent here to a validating resolver and the AD bit is read. The AD
+// bit is only as good as the path to the resolver, so as RFC 4035 section
+// 4.9.3 and RFC 7672 section 2.1.1 say, the resolver must be on this host
+// (127.0.0.1 or ::1) or reached over a path that is trusted some other way.
+// A resolver given in the settings is trusted as given.
+
+const typeTLSA dnsmessage.Type = 52
+
+// TLSAName is the owner name of a Line listener's TLSA record.
+func TLSAName(host string, port int) string {
+	return "_" + strconv.Itoa(port) + "._udp." + strings.TrimSuffix(host, ".") + "."
+}
+
+// TLSARecord is the record text for a Line pin, for the setup command to
+// print. It returns "" for a value that is not a pin.
+func TLSARecord(pin string) string {
+	b, ok := strings.CutPrefix(pin, "sha256/")
+	if !ok {
+		return ""
+	}
+	raw, err := base64.StdEncoding.DecodeString(b)
+	if err != nil || len(raw) != 32 {
+		return ""
+	}
+	return fmt.Sprintf("3 1 1 %X", raw)
+}
+
+// DNSSEC asks one validating resolver for TLSA records.
+type DNSSEC struct {
+	// Server is the resolver, host:port.
+	Server  string
+	Timeout time.Duration
+}
+
+// LocalValidator returns the first nameserver in /etc/resolv.conf that is on
+// this host, or "" when there is none. A remote resolver's AD bit can be
+// forged on the way, so none is chosen by default.
+func LocalValidator(resolvConf string) string {
+	f, err := os.Open(resolvConf)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		fs := strings.Fields(sc.Text())
+		if len(fs) >= 2 && fs[0] == "nameserver" {
+			if ip := net.ParseIP(fs[1]); ip != nil && ip.IsLoopback() {
+				return net.JoinHostPort(fs[1], "53")
+			}
+		}
+	}
+	return ""
+}
+
+// ErrInsecure means the resolver answered without the AD bit: the zone is
+// not signed, or the answer could not be validated. DANE is then not used.
+var ErrInsecure = errors.New("pipe: TLSA answer is not DNSSEC validated")
+
+// Pins returns the Line pins in DANE-EE SPKI SHA-256 records at name. No
+// records is an empty list and no error. An answer without the AD bit is
+// ErrInsecure.
+func (d *DNSSEC) Pins(ctx context.Context, name string) ([]string, error) {
+	q, id, err := tlsaQuery(name)
+	if err != nil {
+		return nil, err
+	}
+	timeout := d.Timeout
+	if timeout == 0 {
+		timeout = 5 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	ans, err := exchange(ctx, "udp", d.Server, q)
+	if err != nil {
+		return nil, err
+	}
+	var h dnsmessage.Header
+	if h, err = peekHeader(ans); err == nil && h.Truncated {
+		if ans, err = exchange(ctx, "tcp", d.Server, q); err != nil {
+			return nil, err
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return parseTLSA(ans, id, name)
+}
+
+func tlsaQuery(name string) ([]byte, uint16, error) {
+	n, err := dnsmessage.NewName(name)
+	if err != nil {
+		return nil, 0, err
+	}
+	var idb [2]byte
+	if _, err := rand.Read(idb[:]); err != nil {
+		return nil, 0, err
+	}
+	id := binary.BigEndian.Uint16(idb[:])
+	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: id, RecursionDesired: true, AuthenticData: true})
+	b.EnableCompression()
+	if err := b.StartQuestions(); err != nil {
+		return nil, 0, err
+	}
+	if err := b.Question(dnsmessage.Question{Name: n, Type: typeTLSA, Class: dnsmessage.ClassINET}); err != nil {
+		return nil, 0, err
+	}
+	if err := b.StartAdditionals(); err != nil {
+		return nil, 0, err
+	}
+	var opt dnsmessage.ResourceHeader
+	// DO bit (RFC 3225) asks for DNSSEC processing, 1232 bytes is the
+	// UDP size the DNS flag day 2020 settled on.
+	if err := opt.SetEDNS0(1232, dnsmessage.RCodeSuccess, true); err != nil {
+		return nil, 0, err
+	}
+	if err := b.OPTResource(opt, dnsmessage.OPTResource{}); err != nil {
+		return nil, 0, err
+	}
+	q, err := b.Finish()
+	return q, id, err
+}
+
+func exchange(ctx context.Context, network, server string, q []byte) ([]byte, error) {
+	var dl net.Dialer
+	c, err := dl.DialContext(ctx, network, server)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	if dl, ok := ctx.Deadline(); ok {
+		c.SetDeadline(dl)
+	}
+	if network == "tcp" {
+		msg := make([]byte, 2+len(q))
+		binary.BigEndian.PutUint16(msg, uint16(len(q)))
+		copy(msg[2:], q)
+		if _, err := c.Write(msg); err != nil {
+			return nil, err
+		}
+		var l [2]byte
+		if _, err := io.ReadFull(c, l[:]); err != nil {
+			return nil, err
+		}
+		ans := make([]byte, binary.BigEndian.Uint16(l[:]))
+		_, err := io.ReadFull(c, ans)
+		return ans, err
+	}
+	if _, err := c.Write(q); err != nil {
+		return nil, err
+	}
+	buf := make([]byte, 65535)
+	n, err := c.Read(buf)
+	if err != nil {
+		return nil, err
+	}
+	return buf[:n], nil
+}
+
+func peekHeader(ans []byte) (dnsmessage.Header, error) {
+	var p dnsmessage.Parser
+	return p.Start(ans)
+}
+
+func parseTLSA(ans []byte, id uint16, name string) ([]string, error) {
+	var p dnsmessage.Parser
+	h, err := p.Start(ans)
+	if err != nil {
+		return nil, err
+	}
+	if h.ID != id || !h.Response {
+		return nil, errors.New("pipe: DNS answer does not match the query")
+	}
+	switch h.RCode {
+	case dnsmessage.RCodeSuccess:
+	case dnsmessage.RCodeNameError:
+		if !h.AuthenticData {
+			return nil, ErrInsecure
+		}
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("pipe: TLSA lookup for %s: %v", name, h.RCode)
+	}
+	if !h.AuthenticData {
+		return nil, ErrInsecure
+	}
+	if err := p.SkipAllQuestions(); err != nil {
+		return nil, err
+	}
+	var pins []string
+	for {
+		rh, err := p.AnswerHeader()
+		if errors.Is(err, dnsmessage.ErrSectionDone) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if rh.Type != typeTLSA {
+			if err := p.SkipAnswer(); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		r, err := p.UnknownResource()
+		if err != nil {
+			return nil, err
+		}
+		// usage 3 (DANE-EE), selector 1 (SPKI), matching type 1 (SHA-256).
+		if len(r.Data) == 3+32 && r.Data[0] == 3 && r.Data[1] == 1 && r.Data[2] == 1 {
+			pins = append(pins, "sha256/"+base64.StdEncoding.EncodeToString(r.Data[3:]))
+		}
+	}
+	return pins, nil
+}

@@ -497,6 +497,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		say("ok", "SMTP relay %s: %s (post-quantum)", cfg.SMTPHost, info)
 	}
 	lineDoctor(cfg, say)
+	pipeDoctor(cfg, say, lookup)
 	if failed {
 		fmt.Fprintln(out, "Fix the FAIL lines before starting the service. WARN lines do not stop mail.")
 	} else {

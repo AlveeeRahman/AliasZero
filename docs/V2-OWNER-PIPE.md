@@ -1,0 +1,86 @@
+# Owner pipe: sealed mail between AliasZero servers
+
+When two people each run AliasZero on their own domain, mail between them can travel sealed. Only the receiving AliasZero server can open it, even when it passes through an SMTP relay such as Resend on the way. The pipe works both ways: each server publishes its own keys, so neither owner has to add the other by hand.
+
+It is off unless you turn it on, and mail to anyone who does not run it goes exactly as before.
+
+## Set it up
+
+You need a running AliasZero, a domain you can add DNS records to, and a way to serve one small file over HTTPS. Run:
+
+```
+sudo aliaszero pipe setup
+```
+
+It makes this server's Line key (if it has none yet) and a sealing key, writes the policy file, and prints everything to publish, with your own domain filled in. On a new server that has no settings file yet, give it the details:
+
+```
+sudo aliaszero pipe setup --domain mail.example --line-key /etc/aliaszero/line.key --dir /var/lib/aliaszero/pipe
+```
+
+Then do the steps it prints, in order:
+
+1. Add `ALIASZERO_PIPE=on` and `ALIASZERO_LINE_KEY=...` to the settings file and restart the service.
+2. Publish one TXT record, `_aliaszero.<your domain>`, with the value printed. It tells other servers that you publish a policy.
+3. Make `https://aliaszero.<your domain>/.well-known/aliaszero.txt` reach this server, with a TLS certificate for that name. The service serves the file itself once the pipe is on. If you would rather host it elsewhere, copy the printed file there. Redirects are not followed.
+4. Optional: to also take mail over Line (QUIC), set `ALIASZERO_LINE=prefer` and `ALIASZERO_LINE_LISTEN=:7443`, open UDP port 7443 and publish the SRV record printed. If your zone is signed with DNSSEC, also publish the TLSA record printed.
+5. Check it from any AliasZero, yours included: `aliaszero pipe check <your domain>`. `aliaszero doctor` also checks the keys, the policy file and the TXT record.
+
+A web developer can do steps 2 and 3 from the printed output alone. An agent can run the same commands and read the same output.
+
+## Day to day
+
+Nothing. The service makes a new sealing key 30 days before the old one expires and rewrites the policy file itself. The TXT record does not need to change, because other servers fetch the policy again at least once a day. `sudo aliaszero pipe rotate` makes a new sealing key at once, for example if you think one was copied. Old sealing keys are deleted 30 days after they expire, so a copy of the server taken after that cannot open sealed mail that someone recorded on the way.
+
+## What happens to a message
+
+When your server sends to another domain:
+
+1. It looks up `_aliaszero.<their domain>` and fetches their policy. No record means mail goes as before.
+2. If both servers have Line turned on and theirs publishes an SRV record, the message goes straight to their server over Line, checked against their published Line key.
+3. Otherwise, or when Line falls back to SMTP, the message is sealed to their sealing key with HPKE (RFC 9180): ML-KEM-768 with X25519, HKDF-SHA256 and AES-256-GCM. It is signed with your Line key and sent through your SMTP relay as an ordinary mail with one attachment.
+
+When a sealed message reaches your server, it is opened before the relay sees it. The server checks that it was sealed for your domain, that it names the same sender inside and out, and that it is less than 7 days old. When the message is signed and the sender's domain publishes a Line key, the signature must match it. Otherwise the server keeps the Authentication-Results header that Cloudflare added to the outer mail, and the relay checks DMARC on it as it does for any other mail. A message without that header is refused. Then it goes through the relay like any other mail. If anything does not match, the message is refused with one short reason. The detail goes only to your own log, so the sender cannot use refusals to test guesses about the seal.
+
+## How a key is trusted
+
+In this order, first match wins:
+
+1. A pin you set by hand in `ALIASZERO_LINE_PEERS`.
+2. DANE: a TLSA record checked by a DNSSEC validating resolver on your own server (or the one in `ALIASZERO_PIPE_RESOLVER`). The answer is trusted only when the resolver says it validated it.
+3. The HTTPS policy, trusted through the TLS certificate of `aliaszero.<their domain>`, the same way MTA-STS (RFC 8461) works.
+
+The sealing key is used only when the policy names the same Line key that won above, and it is signed by that key. A policy is kept for as long as it says (one day by default). If a later fetch fails, the kept policy is used until it runs out, so someone blocking the fetch cannot quietly switch sealing off for a domain you already know.
+
+## Settings
+
+| Setting | Values | What it does |
+|---|---|---|
+| `ALIASZERO_PIPE` | `off` (default), `on` | Seals mail to servers that publish a policy, opens sealed mail sent to you, and serves your policy file. |
+| `ALIASZERO_PIPE_DIR` | absolute path, default `pipe` next to the database | Where sealing keys (`seal-*.key`, mode 600) and policy files are kept. |
+| `ALIASZERO_PIPE_RESOLVER` | `host:port` | A DNSSEC validating resolver for DANE. When empty, the first loopback resolver in `/etc/resolv.conf` (such as 127.0.0.1) is used if there is one. Without one, DANE is skipped and the HTTPS policy still works. |
+| `ALIASZERO_LINE_KEY` | absolute path | Needed with the pipe on, even when Line itself is off, because it signs your policy and your sealed mail. |
+
+With the pipe on, the Line listener also takes keys that are not in `ALIASZERO_LINE_PEERS`. It then accepts each message only when the sender's domain publishes that key, and refuses it otherwise. With `ALIASZERO_LINE=require`, mail to servers found this way also never falls back to SMTP.
+
+## What it does not protect
+
+- The outer From and To stay readable, because SMTP needs them to deliver the mail. The subject and body are sealed.
+- The receiving AliasZero opens the mail to remove the owner's address, as it does with all mail. It then hands it to its own SMTP relay and the owner's mailbox provider, and both can read it, as they can today. Only the trip between the two AliasZero servers is sealed.
+- The signatures are Ed25519, which is not post-quantum. The sealing itself is post-quantum hybrid.
+- Without DNSSEC, trust rests on the TLS certificate of `aliaszero.<domain>`. Someone who can get a certificate for that name can publish a fake policy.
+- The first time your server meets a domain, someone who blocks the policy fetch makes that mail go unsealed. The service logs a warning and counts it in the daily pipe line of its log. After that the kept policy protects you until it runs out.
+- Only owners who run AliasZero with the pipe on get sealed mail.
+- A sealed message stays readable to anyone who later gets the receiving server's sealing key while that key exists, that is up to 90 days plus 30. There is no forward secrecy per message.
+
+## Not checked yet
+
+These points could not be checked against a primary source and are UNVERIFIED:
+
+- UNVERIFIED: whether Resend supports REQUIRETLS (RFC 8689).
+- UNVERIFIED: how SMTP relays, Resend included, treat a sealed attachment of type `application/aliaszero-sealed`. If one changes or strips it, the receiving server refuses the message.
+- UNVERIFIED: whether Proton runs its diverted-ECDH forwarding in production.
+
+The claim that no SMTP-over-QUIC draft exists and that no other mail system does what this pipe does rests only on our own searches in December 2026, not on proof that none exists.
+
+The sealed envelope follows the lessons of IACR ePrint 2026/1911 (CCS 2026) on encrypted mail forwarding: authenticated encryption only, both domains bound into the seal, and no detail in refusals.

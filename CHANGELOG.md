@@ -28,6 +28,14 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - The Email Worker and `POST /inbound` are unchanged. The clients gain helpers for start addresses and Subject starts (below).
 - [docs/V2-ENCRYPTED-REPLIES.md](docs/V2-ENCRYPTED-REPLIES.md) has the research and the design.
 
+### Sealed mail between AliasZero owners
+
+- New `ALIASZERO_PIPE=on` seals mail to other AliasZero servers that publish a policy, so only their server can open it, even when it goes through an SMTP relay. Sealing is HPKE (RFC 9180) with ML-KEM-768 and X25519, HKDF-SHA256 and AES-256-GCM, signed with the server's Line key. Mail to everyone else is unchanged. Off by default.
+- Servers find each other's keys without manual pins: a pin in `ALIASZERO_LINE_PEERS` first, then DANE (a TLSA record checked by a local DNSSEC validating resolver), then an HTTPS policy at `aliaszero.<domain>/.well-known/aliaszero.txt`, announced by a `_aliaszero.<domain>` TXT record. The service serves its own policy file.
+- With the pipe on, Line also sends to and takes mail from servers that publish their Line key.
+- New commands `aliaszero pipe setup` (makes the keys and prints the settings and DNS records), `pipe rotate` and `pipe check DOMAIN`. The service renews the sealing key by itself 30 days before it expires. `aliaszero doctor` checks the keys, the policy file and the TXT record.
+- [docs/V2-OWNER-PIPE.md](docs/V2-OWNER-PIPE.md) has the setup steps, what is and is not protected, and three points still unverified.
+
 ### Bounces and spam complaints
 
 - New `ALIASZERO_EVENTS_SECRET` turns on `/events`, which takes the mail provider's signed delivery events (Standard Webhooks signatures, Resend's event body). A permanent bounce, a spam complaint or a provider suppression for a customer's address stops replies and starts to it, and the owner gets one short note, at most 20 a day. A bounce from an owner's own mailbox is only logged. Each event id is acted on once. Off by default.

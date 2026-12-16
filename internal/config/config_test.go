@@ -329,3 +329,37 @@ func TestMoreDomainsShareOneInstall(t *testing.T) {
 		}
 	}
 }
+
+func TestPipe(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || c.Pipe {
+		t.Fatalf("pipe should be off by default: %v", err)
+	}
+	m := base()
+	m["ALIASZERO_DB_PATH"] = "/var/lib/aliaszero/aliaszero.db"
+	m["ALIASZERO_PIPE"] = "on"
+	m["ALIASZERO_LINE_KEY"] = "/etc/aliaszero/line.key"
+	// With the pipe on, Line and its listener need no peers listed.
+	m["ALIASZERO_LINE"] = "prefer"
+	m["ALIASZERO_LINE_LISTEN"] = ":7443"
+	c, err = Load(env(m))
+	if err != nil || !c.Pipe || c.PipeDir != "/var/lib/aliaszero/pipe" {
+		t.Fatalf("pipe on: %v %+v", err, c.PipeDir)
+	}
+	cases := map[string][2]string{
+		"bad mode":     {"ALIASZERO_PIPE", "yes"},
+		"relative dir": {"ALIASZERO_PIPE_DIR", "pipe"},
+		"bad resolver": {"ALIASZERO_PIPE_RESOLVER", "127.0.0.1"},
+		"no key":       {"ALIASZERO_LINE_KEY", ""},
+	}
+	for name, kv := range cases {
+		m := base()
+		m["ALIASZERO_DB_PATH"] = "/var/lib/aliaszero/aliaszero.db"
+		m["ALIASZERO_PIPE"] = "on"
+		m["ALIASZERO_LINE_KEY"] = "/etc/aliaszero/line.key"
+		m[kv[0]] = kv[1]
+		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), kv[0]) {
+			t.Errorf("%s: error %v should name %s", name, err, kv[0])
+		}
+	}
+}

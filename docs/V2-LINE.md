@@ -35,6 +35,8 @@ A peer publishes one DNS record: `_aliaszero-line._udp.<domain>` of type SRV ([R
 
 Trust never comes from DNS. Each side checks the other's key against the pin in its own settings, in both directions. There is no certificate authority. A changed DNS record can send Line to the wrong address, and the handshake then fails on the pin and the message falls back to SMTP. DNS is only asked about domains listed in `ALIASZERO_LINE_PEERS`, so mail to everyone else causes no extra lookups. Answers are kept for 10 minutes.
 
+With `ALIASZERO_PIPE=on`, a server can also find peers that publish their Line key, through DANE or an HTTPS policy, and then DNS is asked about every domain mail goes to. See [V2-OWNER-PIPE.md](V2-OWNER-PIPE.md). With the pipe off, everything above holds as written.
+
 ## When Line falls back to SMTP
 
 Fallback happens only for these reasons. Each one is written to the log with its reason code and counted per peer.
