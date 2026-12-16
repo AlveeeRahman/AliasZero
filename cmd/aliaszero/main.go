@@ -493,28 +493,12 @@ func serve(log *slog.Logger) error {
 		go oq.Run(ctx)
 		smtp = oq
 	}
-	if pr != nil {
-		smtp = &pipe.Sealer{Next: smtp, Resolver: pr.res, Signer: pr.id.Key, Log: log, Stats: pr.stats}
-	}
-	sender, lr, err := lineSender(cfg, smtp, pr, log)
+	wm, err := wireMail(cfg, st, enc, pr, smtp, log)
 	if err != nil {
 		return err
 	}
-	rl := relay.New(relay.Config{
-		Domain: cfg.Domain, MoreDomains: cfg.MoreDomains, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
-		Inboxes:     relayInboxes(cfg.Inboxes),
-		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
-		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
-		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
-		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
-		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
-		ReplyCc: cfg.ReplyCc,
-	}, st, sender, log)
-	var inbound pipe.Handler = rl
-	if pr != nil {
-		inbound = &pipe.Opener{Next: rl, Keys: pr.keys, Resolver: pr.res, Domain: cfg.Domain, Log: log, Stats: pr.stats}
-		pr.maintain(ctx, cfg, log)
-	}
+	inbound, rl, lr := wm.inbound, wm.relay, wm.line
+	pr.maintain(ctx, cfg, log)
 	lineErr := lr.start(ctx, cfg, inbound, pr.lineAccept(), log)
 
 	srv := &http.Server{
@@ -607,6 +591,46 @@ func relayInboxes(in []config.Inbox) []relay.Inbox {
 // smtpRelay is the outgoing SMTP account (ALIASZERO_SEND=relay). Each
 // connection's TLS version and key exchange go to the debug log, and a
 // classical key exchange to the warning log once.
+// wireMail builds the mail path that serve runs around base, the sender that
+// hands mail to the SMTP relay or delivers it directly. Outgoing mail tries
+// Line first when it is on, then goes out sealed (internal encryption, part B)
+// to a domain whose sealing key is trusted through DNS (part A), then plain
+// through base. Incoming mail is opened when sealed, then goes to the relay.
+func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipeRun, base relay.Sender, log *slog.Logger) (*mailWiring, error) {
+	smtp := base
+	if pr != nil {
+		smtp = &pipe.Sealer{Next: smtp, Resolver: pr.res, Signer: pr.id.Key, Log: log, Stats: pr.stats}
+	}
+	sender, lr, err := lineSender(cfg, smtp, pr, log)
+	if err != nil {
+		return nil, err
+	}
+	rl := relay.New(relay.Config{
+		Domain: cfg.Domain, MoreDomains: cfg.MoreDomains, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
+		Inboxes:     relayInboxes(cfg.Inboxes),
+		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
+		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
+		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
+		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
+		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
+		ReplyCc: cfg.ReplyCc,
+	}, st, sender, log)
+	var inbound pipe.Handler = rl
+	if pr != nil {
+		inbound = &pipe.Opener{Next: rl, Keys: pr.keys, Resolver: pr.res, Domain: cfg.Domain, Log: log, Stats: pr.stats}
+	}
+	return &mailWiring{inbound: inbound, relay: rl, line: lr, out: sender}, nil
+}
+
+// mailWiring is what wireMail builds. out is the outgoing sender the relay
+// uses: Line around the sealed envelope around base, as far as each is on.
+type mailWiring struct {
+	inbound pipe.Handler
+	relay   *relay.Relay
+	line    *lineRun
+	out     relay.Sender
+}
+
 func smtpRelay(cfg config.Config, log *slog.Logger) smtpout.Relay {
 	var warned atomic.Bool
 	return smtpout.Relay{
