@@ -36,6 +36,7 @@ Replies can now be encrypted through the alias, and the relay still removes your
 ### Spam scoring
 
 - New `ALIASZERO_SPAM_URL` points the relay at a self-hosted rspamd. Customer mail is scored before it is forwarded, and spam arrives with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and top rules, and `[Spam]` before the Subject. `ALIASZERO_SPAM_ACTION=reject` refuses what rspamd would reject. A failed or slow check (10 second limit) forwards the mail unlabelled. Owner replies are not scored. Off by default. `aliaszero check` shows whether it is on.
+- New `ALIASZERO_SPAM_SENDER_IP=on` passes the sending server's IP address and HELO name to rspamd, taken only from the `Received` line Cloudflare's mail server adds, so SPF and IP blocklist rules run. Off by default.
 
 ### Pause, disable and block
 
