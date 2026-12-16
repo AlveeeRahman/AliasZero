@@ -23,30 +23,28 @@ func TestSenderAuthChecksEachProvidersRecords(t *testing.T) {
 		txt        map[string][]string
 		want, not  []string
 	}{
-		{"resend all set", "smtp.resend.com", map[string][]string{
-			"resend._domainkey.second.example": {key},
-			"send.second.example":              {"v=spf1 include:amazonses.com ~all"},
-		}, []string{"ok DKIM key for Resend found at resend._domainkey.second.example", "ok SPF at send.second.example includes amazonses.com"}, []string{"WARN"}},
-		{"resend missing both", "smtp.resend.com", map[string][]string{},
-			[]string{"WARN no DKIM key for Resend at resend._domainkey.second.example", "WARN no SPF record at send.second.example, Resend needs one with include:amazonses.com"}, nil},
-		{"resend wrong include", "smtp.resend.com", map[string][]string{
-			"resend._domainkey.second.example": {key},
-			"send.second.example":              {"v=spf1 include:spf.mail.example ~all"},
-		}, []string{"WARN the SPF record at send.second.example does not include amazonses.com"}, nil},
-		{"revoked key", "smtp.resend.com", map[string][]string{
-			"resend._domainkey.second.example": {"v=DKIM1; p="},
-			"send.second.example":              {"v=spf1 include:amazonses.com ~all"},
-		}, []string{"WARN the DKIM key at resend._domainkey.second.example is revoked"}, nil},
-		{"two SPF records at the domain", "smtp.resend.com", map[string][]string{
-			"resend._domainkey.second.example": {key},
-			"send.second.example":              {"v=spf1 include:amazonses.com ~all"},
-			"second.example":                   {"v=spf1 mx ~all", "v=spf1 include:spf.mail.example -all"},
+		{"cloudflare all set", "smtp.mx.cloudflare.net", map[string][]string{
+			"cf-bounce._domainkey.second.example": {key},
+			"cf-bounce.second.example":            {"v=spf1 include:_spf.mx.cloudflare.net ~all"},
+		}, []string{"ok DKIM key for Cloudflare Email Sending found at cf-bounce._domainkey.second.example"}, []string{"WARN"}},
+		{"cloudflare missing both", "smtp.mx.cloudflare.net", map[string][]string{},
+			[]string{"WARN no DKIM key for Cloudflare Email Sending at cf-bounce._domainkey.second.example", "WARN no SPF record at cf-bounce.second.example, Cloudflare Email Sending needs one there"}, nil},
+		{"revoked key", "smtp.mx.cloudflare.net", map[string][]string{
+			"cf-bounce._domainkey.second.example": {"v=DKIM1; p="},
+			"cf-bounce.second.example":            {"v=spf1 include:_spf.mx.cloudflare.net ~all"},
+		}, []string{"WARN the DKIM key at cf-bounce._domainkey.second.example is revoked"}, nil},
+		{"two SPF records at the domain", "smtp.mx.cloudflare.net", map[string][]string{
+			"cf-bounce._domainkey.second.example": {key},
+			"cf-bounce.second.example":            {"v=spf1 include:_spf.mx.cloudflare.net ~all"},
+			"second.example":                      {"v=spf1 mx ~all", "v=spf1 include:spf.mail.example -all"},
 		}, []string{"WARN second.example has 2 SPF records"}, nil},
-		{"plus all", "smtp.resend.com", map[string][]string{
-			"resend._domainkey.second.example": {key},
-			"send.second.example":              {"v=spf1 include:amazonses.com ~all"},
-			"second.example":                   {"v=spf1 a mx +all"},
+		{"plus all", "smtp.mx.cloudflare.net", map[string][]string{
+			"cf-bounce._domainkey.second.example": {key},
+			"cf-bounce.second.example":            {"v=spf1 include:_spf.mx.cloudflare.net ~all"},
+			"second.example":                      {"v=spf1 a mx +all"},
 		}, []string{"WARN the SPF record at second.example ends in +all"}, nil},
+		{"resend is not a known provider any more", "smtp.resend.com", map[string][]string{},
+			[]string{"WARN cannot tell where smtp.resend.com keeps the DKIM key"}, nil},
 		{"sendgrid second selector", "smtp.sendgrid.net", map[string][]string{
 			"m1._domainkey.second.example": {key},
 		}, []string{"ok DKIM key for SendGrid found at m1._domainkey.second.example"}, []string{"WARN"}},
@@ -78,8 +76,8 @@ func TestSenderAuthChecksEachProvidersRecords(t *testing.T) {
 }
 
 func TestSenderAuthOnlyWarnsWithoutDNS(t *testing.T) {
-	got := authLines("smtp.resend.com", "second.example", fakeDNS{err: errors.New("offline")})
-	if strings.Contains(got, "FAIL") || strings.Contains(got, "ok ") || !strings.Contains(got, "could not read the SPF record at send.second.example") {
+	got := authLines("smtp.mx.cloudflare.net", "second.example", fakeDNS{err: errors.New("offline")})
+	if strings.Contains(got, "FAIL") || strings.Contains(got, "ok ") || !strings.Contains(got, "could not read the SPF record at cf-bounce.second.example") {
 		t.Fatalf("unexpected:\n%s", got)
 	}
 }
@@ -87,18 +85,16 @@ func TestSenderAuthOnlyWarnsWithoutDNS(t *testing.T) {
 func TestTheDoctorChecksSPFAndDKIMForEachDomain(t *testing.T) {
 	dir := t.TempDir()
 	makeDB(t, dir)
-	fakeResend(t, "enforced", 0, nil)
-	env := writeEnv(t, dir, "ALIASZERO_SMTP_HOST=smtp.resend.com", "ALIASZERO_SMTP_PASSWORD=re_test", "ALIASZERO_MORE_DOMAINS=second.example")
+	env := writeEnv(t, dir, "ALIASZERO_SMTP_HOST=smtp.mx.cloudflare.net", "ALIASZERO_SMTP_PASSWORD=cf_test", "ALIASZERO_MORE_DOMAINS=second.example")
 	var out bytes.Buffer
 	doctor([]string{"--env", env}, &out, quiet, fakeDNS{txt: map[string][]string{
-		"resend._domainkey.example.com": {"v=DKIM1; p=MIGf"},
-		"send.example.com":              {"v=spf1 include:amazonses.com ~all"},
+		"cf-bounce._domainkey.example.com": {"v=DKIM1; p=MIGf"},
+		"cf-bounce.example.com":            {"v=spf1 include:_spf.mx.cloudflare.net ~all"},
 	}})
 	got := out.String()
 	for _, w := range []string{
-		"ok   DKIM key for Resend found at resend._domainkey.example.com",
-		"ok   SPF at send.example.com includes amazonses.com",
-		"WARN no DKIM key for Resend at resend._domainkey.second.example",
+		"ok   DKIM key for Cloudflare Email Sending found at cf-bounce._domainkey.example.com",
+		"WARN no DKIM key for Cloudflare Email Sending at cf-bounce._domainkey.second.example",
 	} {
 		if !strings.Contains(got, w) {
 			t.Errorf("missing %q in:\n%s", w, got)

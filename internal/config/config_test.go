@@ -1,7 +1,6 @@
 package config
 
 import (
-	"crypto/rand"
 	"encoding/base64"
 	"strings"
 	"testing"
@@ -14,7 +13,7 @@ func base() map[string]string {
 	return map[string]string{
 		"ALIASZERO_SECRET":    strings.Repeat("a", 64),
 		"ALIASZERO_DOMAIN":    "example.com",
-		"ALIASZERO_SMTP_HOST": "smtp.resend.com",
+		"ALIASZERO_SMTP_HOST": "smtp.mx.cloudflare.net",
 		"ALIASZERO_ALIASES":   "Example Support <support@example.com>",
 		"ALIASZERO_OWNERS":    "Owner@Gmail.example, owner@proton.example",
 	}
@@ -54,13 +53,11 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"bad reply fallback":  {"ALIASZERO_PGP_REPLY_FALLBACK", "drop"},
 		"bad encrypted":       {"ALIASZERO_ENCRYPTED_REPLIES", "keep"},
 		"bad smtp pq":         {"ALIASZERO_SMTP_PQ", "always"},
-		"bad events secret":   {"ALIASZERO_EVENTS_SECRET", "not-a-whsec"},
 		"plain http spam url": {"ALIASZERO_SPAM_URL", "http://rspamd.example:11333"},
 		"bad spam action":     {"ALIASZERO_SPAM_ACTION", "drop"},
 		"bad spam sender ip":  {"ALIASZERO_SPAM_SENDER_IP", "maybe"},
 		"bad dmarc action":    {"ALIASZERO_DMARC_ACTION", "quarantine"},
 		"short metrics token": {"ALIASZERO_METRICS_TOKEN", "short"},
-		"bad idempotency":     {"ALIASZERO_SMTP_IDEMPOTENCY", "yes"},
 		"bad reply cc":        {"ALIASZERO_REPLY_CC", "maybe"},
 		"bad more domains":    {"ALIASZERO_MORE_DOMAINS", "not a domain"},
 		"more domains repeat": {"ALIASZERO_MORE_DOMAINS", "Example.com"},
@@ -216,19 +213,43 @@ func TestBadLineValuesNameTheVariable(t *testing.T) {
 	}
 }
 
-func TestEventsAreOffUnlessASecretIsSet(t *testing.T) {
-	c, err := Load(env(base()))
-	if err != nil || len(c.EventsSecret) != 0 {
-		t.Fatalf("default: %v %v", c.EventsSecret, err)
+func TestResendSettingsAreIgnoredAndListed(t *testing.T) {
+	m := base()
+	m["ALIASZERO_EVENTS_SECRET"] = "whsec_" + base64.StdEncoding.EncodeToString(make([]byte, 32))
+	m["ALIASZERO_SMTP_IDEMPOTENCY"] = "on"
+	c, err := Load(env(m))
+	if err != nil || len(c.Retired) != 2 {
+		t.Fatalf("%v %v", c.Retired, err)
+	}
+}
+
+func TestSendModes(t *testing.T) {
+	if c, err := Load(env(base())); err != nil || c.Send != "relay" {
+		t.Fatalf("relay by default with a host: %q %v", c.Send, err)
 	}
 	m := base()
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		t.Fatal(err)
+	delete(m, "ALIASZERO_SMTP_HOST")
+	if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "ALIASZERO_DKIM_KEY") {
+		t.Fatalf("direct without a DKIM key: %v", err)
 	}
-	m["ALIASZERO_EVENTS_SECRET"] = "whsec_" + base64.StdEncoding.EncodeToString(key)
-	if c, err := Load(env(m)); err != nil || string(c.EventsSecret) != string(key) {
-		t.Fatalf("set: %q %v", c.EventsSecret, err)
+	m["ALIASZERO_DKIM_KEY"] = "/etc/aliaszero/dkim.pem"
+	c, err := Load(env(m))
+	if err != nil || c.Send != "direct" || c.DKIMSelector != "aliaszero" || c.DirectTLS != "verify" {
+		t.Fatalf("direct: %+v %v", c, err)
+	}
+	for k, v := range map[string]string{"ALIASZERO_DKIM_SELECTOR": "a b", "ALIASZERO_DIRECT_TLS": "never", "ALIASZERO_SEND": "resend"} {
+		bad := map[string]string{}
+		for a, b := range m {
+			bad[a] = b
+		}
+		bad[k] = v
+		if _, err := Load(env(bad)); err == nil || !strings.Contains(err.Error(), k) {
+			t.Fatalf("%s=%s: %v", k, v, err)
+		}
+	}
+	m["ALIASZERO_SEND"] = "relay"
+	if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "ALIASZERO_SMTP_HOST") {
+		t.Fatalf("relay without a host: %v", err)
 	}
 }
 
@@ -255,30 +276,6 @@ func TestDMARCActionDefaultsToLabel(t *testing.T) {
 		m["ALIASZERO_DMARC_ACTION"] = v
 		if c, err := Load(env(m)); err != nil || c.DMARCAction != strings.ToLower(v) {
 			t.Fatalf("%s: %q %v", v, c.DMARCAction, err)
-		}
-	}
-}
-
-func TestIdempotencyKeysFollowTheSMTPHost(t *testing.T) {
-	cases := []struct {
-		host, set string
-		want      bool
-	}{
-		{"smtp.resend.com", "", true},
-		{"SMTP.Resend.com.", "auto", true},
-		{"smtp.resend.com", "off", false},
-		{"smtp.mail.example", "", false},
-		{"smtp.mail.example", "on", true},
-	}
-	for _, tc := range cases {
-		m := base()
-		m["ALIASZERO_SMTP_HOST"] = tc.host
-		if tc.set != "" {
-			m["ALIASZERO_SMTP_IDEMPOTENCY"] = tc.set
-		}
-		c, err := Load(env(m))
-		if err != nil || c.IdempotencyKeys != tc.want {
-			t.Fatalf("%s %q: %v %v", tc.host, tc.set, c.IdempotencyKeys, err)
 		}
 	}
 }

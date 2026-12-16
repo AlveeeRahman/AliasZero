@@ -1,0 +1,332 @@
+package directsend
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"errors"
+	"math/big"
+	"net"
+	"net/textproto"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/mtasts"
+	"github.com/emersion/go-msgauth/dkim"
+)
+
+func testCert(t *testing.T) (tls.Certificate, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "localhost"},
+		DNSNames: []string{"localhost"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IsCA: true, BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, _ := x509.ParseCertificate(der)
+	pool := x509.NewCertPool()
+	pool.AddCert(leaf)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pool
+}
+
+// mx is a receiving mail server on 127.0.0.1.
+type mx struct {
+	port     string
+	starttls bool
+	rcptCode string // answer to RCPT, "250 ok" by default
+	mu       sync.Mutex
+	data     []byte
+	got      bool
+}
+
+func startMX(t *testing.T, cert tls.Certificate, ln net.Listener, m *mx) {
+	t.Helper()
+	t.Cleanup(func() { ln.Close() })
+	_, m.port, _ = net.SplitHostPort(ln.Addr().String())
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go m.serve(c, cert)
+		}
+	}()
+}
+
+func newMX(t *testing.T, cert tls.Certificate, m *mx) *mx {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	startMX(t, cert, ln, m)
+	return m
+}
+
+func (m *mx) serve(c net.Conn, cert tls.Certificate) {
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	var conn net.Conn = c
+	r := bufio.NewReader(conn)
+	w := func(s string) { conn.Write([]byte(s)) }
+	w("220 mx ESMTP\r\n")
+	inTLS := false
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return
+		}
+		cmd := strings.ToUpper(strings.TrimSpace(line))
+		switch {
+		case strings.HasPrefix(cmd, "EHLO"):
+			if m.starttls && !inTLS {
+				w("250-mx\r\n250 STARTTLS\r\n")
+			} else {
+				w("250 mx\r\n")
+			}
+		case cmd == "STARTTLS" && m.starttls:
+			w("220 go ahead\r\n")
+			tc := tls.Server(c, &tls.Config{Certificates: []tls.Certificate{cert}})
+			if err := tc.Handshake(); err != nil {
+				return
+			}
+			conn, r, inTLS = tc, bufio.NewReader(tc), true
+		case strings.HasPrefix(cmd, "MAIL FROM"):
+			w("250 ok\r\n")
+		case strings.HasPrefix(cmd, "RCPT TO"):
+			if m.rcptCode != "" {
+				w(m.rcptCode + "\r\n")
+			} else {
+				w("250 ok\r\n")
+			}
+		case cmd == "DATA":
+			w("354 go\r\n")
+			var b bytes.Buffer
+			for {
+				l, err := r.ReadString('\n')
+				if err != nil {
+					return
+				}
+				if l == ".\r\n" {
+					break
+				}
+				b.WriteString(strings.TrimPrefix(l, "."))
+			}
+			m.mu.Lock()
+			m.data, m.got = b.Bytes(), true
+			m.mu.Unlock()
+			w("250 queued\r\n")
+		case cmd == "QUIT":
+			w("221 bye\r\n")
+			return
+		default:
+			w("502 no\r\n")
+		}
+	}
+}
+
+func (m *mx) received() ([]byte, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.data, m.got
+}
+
+type fakeDNS struct {
+	mx    map[string][]*net.MX
+	hosts map[string][]string
+	txt   map[string][]string
+}
+
+func notFound(name string) error {
+	return &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
+}
+
+func (f fakeDNS) LookupMX(_ context.Context, n string) ([]*net.MX, error) {
+	if v, ok := f.mx[n]; ok {
+		return v, nil
+	}
+	return nil, notFound(n)
+}
+func (f fakeDNS) LookupHost(_ context.Context, n string) ([]string, error) {
+	if v, ok := f.hosts[n]; ok {
+		return v, nil
+	}
+	return nil, notFound(n)
+}
+func (f fakeDNS) LookupTXT(_ context.Context, n string) ([]string, error) {
+	if v, ok := f.txt[n]; ok {
+		return v, nil
+	}
+	return nil, notFound(n)
+}
+
+const msg = "From: Support <reply+abc@relay.example>\nTo: someone@mail.example\nSubject: hello\nDate: Wed, 16 Dec 2026 21:00:00 +0000\nMessage-ID: <1@relay.example>\n\nHi there.\n"
+
+func dkimKey(t *testing.T) *DKIM {
+	t.Helper()
+	k, err := NewKey(filepath.Join(t.TempDir(), "dkim.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &DKIM{Selector: "az", Key: k}
+}
+
+func oneMX(port string) fakeDNS {
+	return fakeDNS{mx: map[string][]*net.MX{"mail.example": {{Host: "localhost.", Pref: 10}}}}
+}
+
+func TestDeliversSignedOverVerifiedTLS(t *testing.T) {
+	cert, pool := testCert(t)
+	m := newMX(t, cert, &mx{starttls: true})
+	d := dkimKey(t)
+	s := &Sender{HelloName: "relay.example", DKIM: d, Resolver: oneMX(m.port), Port: m.port, RootCAs: pool}
+	if err := s.Send(context.Background(), "reply+abc@relay.example", "someone@mail.example", []byte(msg)); err != nil {
+		t.Fatal(err)
+	}
+	data, ok := m.received()
+	if !ok {
+		t.Fatal("nothing delivered")
+	}
+	rec, _ := Record(d.Key)
+	verifs, err := dkim.VerifyWithOptions(bytes.NewReader(data), &dkim.VerifyOptions{
+		LookupTXT: func(name string) ([]string, error) {
+			if name == "az._domainkey.relay.example" {
+				return []string{rec}, nil
+			}
+			return nil, notFound(name)
+		},
+	})
+	if err != nil || len(verifs) != 1 || verifs[0].Err != nil || verifs[0].Domain != "relay.example" {
+		t.Fatalf("signature does not verify: %v %+v", err, verifs)
+	}
+	if !bytes.Contains(data, []byte("\r\nHi there.\r\n")) {
+		t.Fatalf("body changed: %q", data)
+	}
+}
+
+func TestNoSTARTTLSIsNeverPlain(t *testing.T) {
+	cert, _ := testCert(t)
+	m := newMX(t, cert, &mx{starttls: false})
+	s := &Sender{Resolver: oneMX(m.port), Port: m.port}
+	err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	var te *textproto.Error
+	if err == nil || (errors.As(err, &te) && te.Code >= 500) {
+		t.Fatalf("want a temporary failure, got %v", err)
+	}
+	if _, ok := m.received(); ok {
+		t.Fatal("sent without TLS")
+	}
+}
+
+func TestCertificateChecks(t *testing.T) {
+	cert, _ := testCert(t) // not trusted: no RootCAs given
+	m := newMX(t, cert, &mx{starttls: true})
+	s := &Sender{Resolver: oneMX(m.port), Port: m.port}
+	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err == nil {
+		t.Fatal("verify mode sent to a server with an untrusted certificate")
+	}
+	s.TLS = Encrypt
+	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err != nil {
+		t.Fatalf("encrypt mode without MTA-STS: %v", err)
+	}
+	// An enforced MTA-STS policy makes the certificate count again.
+	m.got = false
+	s.Resolver = fakeDNS{mx: oneMX(m.port).mx, txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=1"}}}
+	s.policies = map[string]cached{"mail.example": {id: "1", policy: mtasts.Policy{Mode: mtasts.ModeEnforce, MX: []string{"localhost"}, MaxAge: time.Hour}, expires: time.Now().Add(time.Hour)}}
+	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err == nil {
+		t.Fatal("encrypt mode ignored an enforced MTA-STS policy")
+	}
+}
+
+func TestEnforcedPolicyLimitsHosts(t *testing.T) {
+	cert, pool := testCert(t)
+	m := newMX(t, cert, &mx{starttls: true})
+	s := &Sender{Port: m.port, RootCAs: pool,
+		Resolver: fakeDNS{mx: oneMX(m.port).mx, txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=7"}}},
+		policies: map[string]cached{"mail.example": {id: "7", policy: mtasts.Policy{Mode: mtasts.ModeEnforce, MX: []string{"mx.mail.example"}, MaxAge: time.Hour}, expires: time.Now().Add(time.Hour)}},
+	}
+	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err == nil {
+		t.Fatal("sent to an MX host the enforced policy does not list")
+	}
+	if _, ok := m.received(); ok {
+		t.Fatal("delivered anyway")
+	}
+}
+
+func TestPermanentRefusalStops(t *testing.T) {
+	cert, pool := testCert(t)
+	m := newMX(t, cert, &mx{starttls: true, rcptCode: "550 5.1.1 no such user"})
+	s := &Sender{Resolver: oneMX(m.port), Port: m.port, RootCAs: pool}
+	err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	var te *textproto.Error
+	if !errors.As(err, &te) || te.Code != 550 {
+		t.Fatalf("want the 550, got %v", err)
+	}
+}
+
+func TestDomainAnswers(t *testing.T) {
+	s := &Sender{Resolver: fakeDNS{mx: map[string][]*net.MX{"null.example": {{Host: ".", Pref: 0}}}}}
+	var te *textproto.Error
+	if err := s.Send(context.Background(), "a@relay.example", "x@null.example", []byte(msg)); !errors.As(err, &te) || te.Code != 556 {
+		t.Fatalf("null MX: %v", err)
+	}
+	if err := s.Send(context.Background(), "a@relay.example", "x@gone.example", []byte(msg)); !errors.As(err, &te) || te.Code != 550 {
+		t.Fatalf("no such domain: %v", err)
+	}
+	hosts, err := (&Sender{Resolver: fakeDNS{hosts: map[string][]string{"bare.example": {"192.0.2.1"}}}}).mxHosts(context.Background(), "bare.example")
+	if err != nil || len(hosts) != 1 || hosts[0] != "bare.example" {
+		t.Fatalf("implicit MX: %v %v", hosts, err)
+	}
+}
+
+func TestNextMXWhenFirstIsDown(t *testing.T) {
+	cert, pool := testCert(t)
+	m := newMX(t, cert, &mx{starttls: true})
+	// The first host name does not resolve, the second is the working one.
+	s := &Sender{Port: m.port, RootCAs: pool, Resolver: fakeDNS{mx: map[string][]*net.MX{"mail.example": {
+		{Host: "down.invalid.", Pref: 5}, {Host: "localhost.", Pref: 10},
+	}}}}
+	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.received(); !ok {
+		t.Fatal("second MX not used")
+	}
+}
+
+func TestLoadKeyRoundTrip(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "k.pem")
+	k, err := NewKey(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewKey(p); err == nil {
+		t.Fatal("NewKey replaced an existing key")
+	}
+	l, err := LoadKey(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := Record(k)
+	b, _ := Record(l)
+	if a != b || !strings.HasPrefix(a, "v=DKIM1; k=rsa; p=") {
+		t.Fatalf("records differ: %q %q", a, b)
+	}
+}

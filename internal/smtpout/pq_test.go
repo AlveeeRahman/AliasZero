@@ -184,7 +184,7 @@ func probe(t *testing.T, r Relay) (TLSInfo, error) {
 
 func TestTheRelayHopUsesAHybridPostQuantumKeyExchange(t *testing.T) {
 	cert, pool := testCert(t)
-	// A server like Resend's that knows the hybrid groups and the classical ones.
+	// A relay that knows the hybrid groups and the classical ones.
 	srv := startTLSServer(t, serverConfig(cert, 0))
 	for _, require := range []bool{false, true} {
 		info, err := probe(t, Relay{Host: "localhost", Port: srv.port, HelloName: "example.com", RequirePQ: require, roots: pool})

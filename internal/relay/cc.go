@@ -11,7 +11,7 @@ import (
 )
 
 // maxCc is how many other people a conversation keeps, so a reply goes to
-// at most 20 recipients. Mail providers cap a send at 50 (Resend) or 100.
+// at most 20 recipients. Mail providers cap a send at 50 (Cloudflare Email Sending) or 100.
 const maxCc = 19
 
 // ccHeader names, on a forward, the others the owner's reply will reach.
