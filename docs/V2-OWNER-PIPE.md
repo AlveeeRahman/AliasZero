@@ -1,4 +1,11 @@
-# Owner pipe: sealed mail between AliasZero servers
+# Internal encryption: sealed mail between AliasZero servers
+
+AliasZero has two kinds of encryption, and this page names them the same way everywhere:
+
+- **External encryption** is when the person writing encrypts the mail themselves, with Outlook, Proton, S/MIME, PGP or anything else. AliasZero passes it on untouched.
+- **Internal encryption** is AliasZero's own feature, on this page. It has two parts: **A, trusted keys through DNS** (each server publishes its keys so others can find and check them) and **B, the sealed envelope** (the mail is sealed so only the receiving AliasZero server can open it). The code and settings call it the owner pipe (`ALIASZERO_PIPE`).
+
+Mail can carry both at once: an externally encrypted mail is sealed again by internal encryption and arrives byte for byte.
 
 When two people each run AliasZero on their own domain, mail between them can travel sealed. Only the receiving AliasZero server can open it, even when it passes through an SMTP relay such as Resend on the way. The pipe works both ways: each server publishes its own keys, so neither owner has to add the other by hand.
 
@@ -38,11 +45,11 @@ When your server sends to another domain:
 
 1. It looks up `_aliaszero.<their domain>` and fetches their policy. No record means mail goes as before.
 2. If both servers have Line turned on and theirs publishes an SRV record, the message goes straight to their server over Line, checked against their published Line key.
-3. Otherwise, or when Line falls back to SMTP, the message is sealed to their sealing key with HPKE (RFC 9180): ML-KEM-768 with X25519, HKDF-SHA256 and AES-256-GCM. It is signed with your Line key and sent through your SMTP relay as an ordinary mail with one attachment.
+3. Otherwise, or when Line falls back to SMTP, the message is sealed in the envelope (part B) to their sealing key with HPKE (RFC 9180): ML-KEM-768 with X25519, HKDF-SHA256 and AES-256-GCM. It is signed with your Line key and sent through your SMTP relay as an ordinary mail with one attachment.
 
 When a sealed message reaches your server, it is opened before the relay sees it. The server checks that it was sealed for your domain, that it names the same sender inside and out, and that it is less than 7 days old. When the message is signed and the sender's domain publishes a Line key, the signature must match it. Otherwise the server keeps the Authentication-Results header that Cloudflare added to the outer mail, and the relay checks DMARC on it as it does for any other mail. A message without that header is refused. Then it goes through the relay like any other mail. If anything does not match, the message is refused with one short reason. The detail goes only to your own log, so the sender cannot use refusals to test guesses about the seal.
 
-## How a key is trusted
+## How a key is trusted (part A)
 
 In this order, first match wins:
 

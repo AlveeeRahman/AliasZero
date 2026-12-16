@@ -31,7 +31,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 10 | AliasZero Line over QUIC | Built, off by default. Tested in CI and with two servers in a cloud lab. Not tested live. | `zero_v2`, merged from `feat/v2-line` |
 | 11 | Tribute README | Written | `zero_v2`, merged from `docs/v2-docs` |
 | 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. Gap 6 (replies to everyone on the conversation): tested in CI only. Gap 4 (many domains on one install, also added without a restart): tested in CI only. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
-| 13 | Sealed mail between AliasZero owners (owner pipe) | Built, off by default. Tested in CI only. Not tested live or with real DNS. | `zero_v2`, merged from `feat/v2-owner-pipe` |
+| 13 | Internal encryption: sealed mail between AliasZero owners (A, trusted keys through DNS, and B, the sealed envelope) | Built, off by default. Tested in CI only. Not tested live or with real DNS. | `zero_v2`, merged from `feat/v2-owner-pipe` |
 
 ## 1. Subject start
 
@@ -282,9 +282,9 @@ Tests for the database directory: `internal/store/directory_test.go` (revision c
 
 Not yet done: a live test with a second real domain.
 
-## 13. Sealed mail between AliasZero owners
+## 13. Internal encryption: sealed mail between AliasZero owners
 
-What it does: with `ALIASZERO_PIPE=on`, mail to another AliasZero server that publishes a policy is sealed so only that server can open it, even when it goes through an SMTP relay. Servers find each other's Line keys without manual pins, through DANE or an HTTPS policy. `aliaszero pipe setup` makes the keys and prints the records to publish. Setup, limits and the three points still unverified are in [V2-OWNER-PIPE.md](V2-OWNER-PIPE.md).
+What it does: internal encryption is AliasZero's own encryption, in two parts, A (trusted keys through DNS) and B (the sealed envelope). External encryption, which a person adds themselves, is unchanged. With `ALIASZERO_PIPE=on`, mail to another AliasZero server that publishes a policy is sealed so only that server can open it, even when it goes through an SMTP relay. Servers find each other's Line keys without manual pins, through DANE or an HTTPS policy. `aliaszero pipe setup` makes the keys and prints the records to publish. Setup, limits and the three points still unverified are in [V2-OWNER-PIPE.md](V2-OWNER-PIPE.md).
 
 Evidence: 9 tests in `internal/pipe/pipe_test.go`, among them `TestSealOpen` (a changed byte, another recipient, another domain and another key all fail to open), `TestResolver` (a blocked refetch keeps the kept policy until it runs out) and `TestSealerOpener` (a forged signer and an unsigned message without the receiving server's Authentication-Results are refused). 2 tests in `internal/line/discover_test.go` for published Line keys, 1 in `internal/server/pipe_test.go` for the policy file, 3 in `cmd/aliaszero/pipecmd_test.go` for setup and key renewal. `go test -race ./...` passed on Dec 16, 2026.
 

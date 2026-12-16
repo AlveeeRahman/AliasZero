@@ -67,8 +67,9 @@ const usage = `usage: aliaszero COMMAND
   init --domain D --alias A --owners O   print a starting settings file
   doctor                                 check settings, key, database and DNS
   line keygen FILE | pin FILE | status   Line keys and fallback counts
-  pipe setup | rotate | check DOMAIN     owner-to-owner sealed mail: make keys,
-                                         print the records, test a domain
+  pipe setup | rotate | check DOMAIN     internal encryption between AliasZero
+                                         servers: make keys, print the records,
+                                         test a domain
   mta-sts [--mode testing|enforce]       print the MTA-STS and TLS reporting
                                          records and policy for your domain
   resend-tls [--set enforced]            show or set Resend's TLS to receiving
