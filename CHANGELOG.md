@@ -38,6 +38,7 @@ Internal encryption is AliasZero's own encryption between servers, in two parts:
 - New `ALIASZERO_PIPE=on` turns on internal encryption. It seals mail to other AliasZero servers that publish a policy, so only their server can open it, even when it goes through an SMTP relay. Sealing is HPKE (RFC 9180) with ML-KEM-768 and X25519, HKDF-SHA256 and AES-256-GCM, signed with the server's Line key. Mail to everyone else is unchanged. Off by default.
 - Servers find each other's keys without manual pins: a pin in `ALIASZERO_LINE_PEERS` first, then DANE (a TLSA record checked by a local DNSSEC validating resolver), then an HTTPS policy at `aliaszero.<domain>/.well-known/aliaszero.txt`, announced by a `_aliaszero.<domain>` TXT record. The service serves its own policy file.
 - With the pipe on, Line also sends to and takes mail from servers that publish their Line key.
+- With the pipe on, `ALIASZERO_LINE_FALLBACK=protected` also lets Line fall back to SMTP for a peer that publishes a trusted sealing key, because that fallback goes sealed. Mail to such a peer is never sent plain: if sealing fails it waits and is tried again.
 - New commands `aliaszero pipe setup` (makes the keys and prints the settings and DNS records), `pipe rotate` and `pipe check DOMAIN`. The service renews the sealing key by itself 30 days before it expires. `aliaszero doctor` checks the keys, the policy file and the TXT record.
 - [docs/V2-OWNER-PIPE.md](docs/V2-OWNER-PIPE.md) has the setup steps, what is and is not protected, and three points still unverified.
 

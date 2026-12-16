@@ -457,7 +457,7 @@ func serve(log *slog.Logger) error {
 	if pr != nil {
 		smtp = &pipe.Sealer{Next: smtp, Resolver: pr.res, Signer: pr.id.Key, Log: log, Stats: pr.stats}
 	}
-	sender, lr, err := lineSender(cfg, smtp, pr.lineDiscover(), log)
+	sender, lr, err := lineSender(cfg, smtp, pr, log)
 	if err != nil {
 		return err
 	}

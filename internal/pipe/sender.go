@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -64,11 +65,35 @@ func (s *Sealer) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	}
 	sealed, err := Seal(t.Seal, from, rcpt, raw, s.Signer, now)
 	if err != nil {
-		s.log().Warn("pipe: sealing failed, sending unsealed", "domain", d, "err", err)
-		s.Stats.add(statPlainLookupError)
-		return s.Next.Send(ctx, from, rcpt, raw)
+		// The domain publishes a sealing key this server trusts, so the
+		// message is never sent plain instead. It waits and is tried again.
+		// Guard relies on this when it lets a Line fallback through.
+		s.log().Warn("pipe: sealing failed, not sending", "domain", d, "err", err)
+		s.Stats.add(statRefused)
+		return fmt.Errorf("%w: %v", ErrSealFailed, err)
 	}
 	s.log().Info("pipe: sealed", "domain", d, "key", t.Seal.ID(), "trust", string(t.Source))
 	s.Stats.add(statSealed)
 	return s.Next.Send(ctx, from, rcpt, sealed)
+}
+
+// ErrSealFailed is returned when mail to a domain with a trusted sealing
+// key could not be sealed. Nothing was sent.
+var ErrSealFailed = errors.New("pipe: could not seal mail to a domain that publishes a sealing key")
+
+// Guard wraps the Line fallback check (line.Sender.Guard). A fallback to a
+// domain that publishes a sealing key this server trusts goes out sealed by
+// the Sealer, which never sends it plain, so it counts as protected however
+// the domain's MX is set up. For any other domain next decides. A nil next
+// lets every fallback through, as line.Sender does with no Guard.
+func Guard(l Looker, next func(context.Context, string) (string, error)) func(context.Context, string) (string, error) {
+	return func(ctx context.Context, domain string) (string, error) {
+		if t, err := l.Lookup(ctx, domain); err == nil && t.Seal != nil {
+			return "AliasZero sealed envelope, key " + t.Seal.ID(), nil
+		}
+		if next == nil {
+			return "not checked (ALIASZERO_LINE_FALLBACK=any)", nil
+		}
+		return next(ctx, domain)
+	}
 }
