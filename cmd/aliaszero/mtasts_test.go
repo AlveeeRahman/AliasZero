@@ -101,3 +101,43 @@ func TestDoctorChecksTheMTASTSPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestMTASTSCommandWidensProviderMX(t *testing.T) {
+	dns := fakeDNS{mx: []string{"route1.mx.example.net.", "route2.mx.example.net.", "Route3.MX.example.net."}}
+	var out bytes.Buffer
+	if err := mtaSTS([]string{"--domain", "example.com"}, &out, dns, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "mx: *.mx.example.net\r\nmax_age") || !strings.Contains(out.String(), `MX = "*.mx.example.net"`) {
+		t.Fatalf("not widened:\n%s", out.String())
+	}
+	out.Reset()
+	if err := mtaSTS([]string{"--domain", "example.com", "--exact-mx"}, &out, dns, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "mx: route1.mx.example.net\r\nmx: route2.mx.example.net\r\nmx: route3.mx.example.net\r\n") {
+		t.Fatalf("--exact-mx widened:\n%s", out.String())
+	}
+}
+
+func TestWidenMXKeepsNamesThatDoNotShareOneProviderParent(t *testing.T) {
+	for _, mx := range [][]string{
+		{"route1.mx.example.net"},                               // one host
+		{"route1.mx.example.net", "mx.other.example.org"},       // two parents
+		{"a.example.net", "b.example.net"},                      // parent too short
+		{"a.mail.example.com", "b.mail.example.com"},            // inside your own domain
+		{"route1.mx.example.net", "deep.route2.mx.example.net"}, // not direct children
+	} {
+		if got := widenMX(mx, "example.com"); strings.Join(got, ",") != strings.Join(mx, ",") {
+			t.Errorf("widenMX(%q) = %q", mx, got)
+		}
+	}
+	for _, h := range []string{"route1.mx.example.net", "route9.mx.example.net"} {
+		if !mtasts.Matches(widenMX([]string{"route1.mx.example.net", "route2.mx.example.net"}, "example.com")[0], h) {
+			t.Errorf("widened pattern does not cover %s", h)
+		}
+	}
+	if mtasts.Matches("*.mx.example.net", "a.b.mx.example.net") || mtasts.Matches("*.mx.example.net", "mx.example.net") {
+		t.Error("wildcard covers more than one label")
+	}
+}

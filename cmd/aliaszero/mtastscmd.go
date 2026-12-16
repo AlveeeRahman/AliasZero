@@ -24,8 +24,9 @@ func mtaSTS(args []string, out io.Writer, lookup dnsLookup, now time.Time) error
 	maxAge := fs.Duration("max-age", 0, "how long senders keep the policy (default 24h in testing, 168h in enforce)")
 	report := fs.String("report", "", "where TLS reports go, mailto:ADDRESS or https://URL (default mailto:tls-reports@DOMAIN)")
 	id := fs.String("id", "", "record id, 1 to 32 letters and digits (default: from the current time)")
+	exact := fs.Bool("exact-mx", false, "list each MX host by name, even when they share one provider parent")
 	if err := fs.Parse(args); err != nil {
-		return fmt.Errorf("%w\nusage: aliaszero mta-sts [--domain D] [--mx HOSTS] [--mode testing|enforce] [--max-age 24h] [--report mailto:A] [--id ID]", err)
+		return fmt.Errorf("%w\nusage: aliaszero mta-sts [--domain D] [--mx HOSTS] [--exact-mx] [--mode testing|enforce] [--max-age 24h] [--report mailto:A] [--id ID]", err)
 	}
 	if *domain == "" {
 		cfg, err := loadConfig(*env)
@@ -59,7 +60,10 @@ func mtaSTS(args []string, out io.Writer, lookup dnsLookup, now time.Time) error
 			return fmt.Errorf("could not read the MX records of %s (%v), give them with --mx", d, err)
 		}
 		for _, h := range hosts {
-			mx = append(mx, strings.TrimSuffix(h, "."))
+			mx = append(mx, strings.ToLower(strings.TrimSuffix(h, ".")))
+		}
+		if !*exact {
+			mx = widenMX(mx, d)
 		}
 	}
 	p := mtasts.Policy{Mode: *mode, MX: mx, MaxAge: maxAge.Round(time.Second)}
@@ -113,4 +117,32 @@ func mtaSTS(args []string, out io.Writer, lookup dnsLookup, now time.Time) error
 		fmt.Fprintln(out, "Enforce mode: senders that support MTA-STS will not deliver to an MX host missing from the policy or without valid TLS. Change the id whenever you change the policy.")
 	}
 	return nil
+}
+
+// widenMX turns MX hosts that are all direct children of one provider name,
+// such as route1.mx.cloudflare.net and route2.mx.cloudflare.net, into the
+// single pattern *.mx.cloudflare.net. A wildcard matches one label only
+// (RFC 8461 section 4.1), so the policy still covers no other host, and it
+// keeps holding when the provider adds or renames a route host. Names inside
+// your own domain, and parents with fewer than three labels, stay exact.
+func widenMX(mx []string, domain string) []string {
+	if len(mx) < 2 {
+		return mx
+	}
+	parent := ""
+	for _, h := range mx {
+		i := strings.IndexByte(h, '.')
+		if i <= 0 || strings.HasPrefix(h, "*.") {
+			return mx
+		}
+		if parent == "" {
+			parent = h[i+1:]
+		} else if h[i+1:] != parent {
+			return mx
+		}
+	}
+	if strings.Count(parent, ".") < 2 || parent == domain || strings.HasSuffix(parent, "."+domain) || strings.HasSuffix(domain, "."+parent) {
+		return mx
+	}
+	return []string{"*." + parent}
 }

@@ -20,7 +20,7 @@ Without MTA-STS, a sending server may fall back to plain SMTP if someone in the 
 aliaszero mta-sts --domain example.com
 ```
 
-It reads your MX records (or takes `--mx mx1.example.com,mx2.example.com`) and prints:
+It reads your MX records (or takes `--mx mx1.example.com,mx2.example.com`) and prints what follows. When every MX host sits one level under the same provider name, such as `route1.mx.example.net` and `route2.mx.example.net`, the policy lists `*.mx.example.net` instead. A `*.` pattern matches exactly one label (RFC 8461, section 4.1), so it covers no other host, and the policy keeps working when the provider adds a route host. `--exact-mx` lists each host by name instead. With Cloudflare Email Routing this gives `*.mx.cloudflare.net`.
 
 1. Two TXT records, `_mta-sts.example.com` with a new policy id and `_smtp._tls.example.com` with the report address (`mailto:tls-reports@example.com` unless you give `--report`).
 2. The policy file to serve at `https://mta-sts.example.com/.well-known/mta-sts.txt`, and the same policy as variables for the Worker below.
@@ -63,9 +63,30 @@ ALIASZERO_SMTP_PQ=require
 
 AliasZero then checks the TLS version and key exchange before it logs in, and sends nothing when the provider offers none of the three. The send fails as a temporary error, so with the Worker's default fallback (`retry`) the sending server is asked to try again later. Run `aliaszero doctor` before you turn it on: a `FAIL` line there means your provider would stop all replies. The default, `prefer`, uses post-quantum when the provider has it.
 
+## Level 1c: TLS from your SMTP provider to the customer
+
+Your SMTP provider carries each reply the last step, to the customer's mail server. Many providers use TLS there only when the receiver offers it, and send in plain text when it does not. Resend calls this opportunistic TLS and it is the default for each domain. Its other setting, enforced TLS, sends nothing to a server without TLS: the message bounces instead.
+
+If you send through Resend, `aliaszero doctor` reads the setting for your domain:
+
+```
+ok   Resend to receiving servers: TLS enforced: mail is not sent to a server without TLS
+```
+
+To show or change it:
+
+```
+aliaszero resend-tls
+aliaszero resend-tls --set enforced
+```
+
+Reading and changing the setting needs a Resend API key with full access. A key that can only send mail is refused, and `doctor` then says so as an info line. Either run the command once with `--key-env NAME`, where `NAME` is an environment variable that holds a full-access key, or set it in the Resend dashboard under Domains, your domain, Configuration, TLS. Every big mailbox provider (Gmail, Outlook, Yahoo, Apple) accepts TLS, so enforced TLS should only stop mail to small servers that have none.
+
+Resend's docs do not say whether it checks MTA-STS, DANE or the receiver's certificate. Enforced TLS means the mail is encrypted, not that the server on the other end was checked. With another provider, look for a setting called enforced or required TLS.
+
 ## Every hop, and what each one is protected against
 
-Mail passes five hops. Only some of them are AliasZero's to set.
+Mail passes five hops, six with Line. Only some of them are AliasZero's to set.
 
 | Hop | Encrypted | Safe from someone in the middle | Post-quantum key exchange | Who sets it |
 |---|---|---|---|---|
@@ -73,7 +94,8 @@ Mail passes five hops. Only some of them are AliasZero's to set.
 | Cloudflare Email Worker to your server | HTTPS, and the Worker refuses anything that isn't `https://` | Yes when Cloudflare checks your server's certificate: SSL/TLS mode "Full (strict)". "Full" does not check it. Each post is also signed with `ALIASZERO_SECRET`, so a changed or made-up post is refused | Cloudflare's docs say it offers X25519MLKEM768 to origins by default, but they do not say whether a Worker's own `fetch()` does unless the zone requires post-quantum. Your web server has to offer it too | You, in Cloudflare and your web server |
 | Web server to AliasZero | Plain HTTP on 127.0.0.1, never leaves the machine | Yes, nothing else can reach the loopback port | Not needed | You |
 | AliasZero to the SMTP relay (Resend) | TLS, implicit on 465 or STARTTLS on 587, never plain | Yes: the certificate is checked, and the password and mail go only inside TLS | Offered first on every connection. `ALIASZERO_SMTP_PQ=require` refuses to send without it. `aliaszero doctor` shows what the relay agrees | AliasZero |
-| SMTP relay to the customer's mail server | STARTTLS when the receiver offers it | Only when the relay checks DANE or MTA-STS for that receiver | Depends on the relay and the receiver | The relay and the receiving provider |
+| SMTP relay to the customer's mail server | STARTTLS when the receiver offers it. With Resend's enforced TLS (Level 1c), never plain | Only when the relay checks DANE or MTA-STS for that receiver. Resend's docs do not say it does | Depends on the relay and the receiver | The relay and the receiving provider. You set enforced TLS |
+| Line, AliasZero to another AliasZero server (optional, [V2-LINE.md](V2-LINE.md)) | QUIC with TLS 1.3, never plain | Yes: each side checks the other's pinned key, both ways, with no certificate authority | X25519MLKEM768 required by default | You and the other server's owner. With `prefer`, a fallback to SMTP happens only for peers whose domain has MTA-STS enforce or DANE |
 
 AliasZero itself signs nothing on the wire. ML-DSA-87 signs backups, the recovery copy of the key and release checksums. TLS certificates with ML-DSA keys are not issued by public certificate authorities yet, so no hop above can use one.
 

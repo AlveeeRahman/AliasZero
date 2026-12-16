@@ -17,7 +17,10 @@ custom_domain = true
 # and publish a new id in the _mta-sts TXT record when you do.
 MODE = "testing"
 # Every MX host of your domain, comma-separated. "*.mx.example.net" matches
-# one label, such as route1.mx.example.net.
+# one label, such as route1.mx.example.net, and keeps working when the
+# provider adds a route host. `aliaszero mta-sts` uses it when every MX host
+# shares one provider parent (with Cloudflare Email Routing,
+# "*.mx.cloudflare.net").
 MX = "mx1.example.com,mx2.example.com"
 # Seconds senders keep the policy. 86400 (one day) for testing, a week or
 # more once you enforce.
