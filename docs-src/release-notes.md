@@ -34,6 +34,7 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - Set `ALIASZERO_MORE_DOMAINS` to answer for support addresses on several domains from one install. Customers only ever see the domain they wrote to. See the setup guide.
 - Add a domain or a support address while the service runs with `aliaszero domains add` and `aliaszero addresses add`. No restart is needed.
+- `aliaszero doctor` checks SPF and DKIM for each domain, and knows where Resend, SendGrid and Mailjet put their records.
 
 ### Mail that fits every SMTP server
 
