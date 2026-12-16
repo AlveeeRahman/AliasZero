@@ -2,7 +2,7 @@
   "body": "From: jane@customer.example\r\nSubject: hi\r\n\r\nhello\r\n",
   "from": "jane@customer.example",
   "secret": "aliaszero-test-vector-not-a-real-secret",
-  "signature": "6c392ec36f6f2261a74b8e43d281deca2d73bfe0706339b5e11ed0a81d47d59c",
-  "to": "support@buildforpeople.dev",
+  "signature": "62e88d3efd3df827264c39ab8c9dc3b038d53fd1e9924cc67c62b2add78973fa",
+  "to": "support@example.com",
   "ts": "1800000000"
 }

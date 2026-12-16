@@ -55,6 +55,7 @@ func (r *Relay) HandleDeliveryEvent(ctx context.Context, id string, ev DeliveryE
 	if ev.Kind == "" {
 		return nil
 	}
+	r.refresh(ctx)
 	from, err := mail.ParseAddress(ev.From)
 	if err != nil || !r.ownDomain(from.Address) {
 		// A provider account can send other mail too. Its events are
@@ -142,13 +143,13 @@ func (r *Relay) noteStopped(ctx context.Context, from *mail.Address, addr, reaso
 // aliasByAddress is the support address with this address, or the first
 // support address when none matches (a reply address, for example).
 func (r *Relay) aliasByAddress(addr string) *mail.Address {
-	for _, a := range r.cfg.Aliases {
+	for _, a := range r.aliases() {
 		if strings.EqualFold(a.Address, addr) {
 			return a
 		}
 	}
-	if len(r.cfg.Aliases) > 0 {
-		return r.cfg.Aliases[0]
+	if a := r.aliases(); len(a) > 0 {
+		return a[0]
 	}
 	return &mail.Address{Address: addr}
 }

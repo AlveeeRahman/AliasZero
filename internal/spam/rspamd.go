@@ -64,20 +64,29 @@ type answer struct {
 	} `json:"symbols"`
 }
 
-// Check sends the mail with its envelope sender and recipient.
-func (c *Rspamd) Check(ctx context.Context, from, rcpt string, raw []byte) (relay.SpamVerdict, error) {
+// Check sends the mail with its envelope sender and recipient, and the
+// sending server's IP and HELO name when the relay knows them.
+func (c *Rspamd) Check(ctx context.Context, env relay.SpamEnvelope, raw []byte) (relay.SpamVerdict, error) {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+"/checkv2", bytes.NewReader(raw))
 	if err != nil {
 		return relay.SpamVerdict{}, err
 	}
-	if from != "" {
-		req.Header.Set("From", from)
+	if env.From != "" {
+		req.Header.Set("From", env.From)
 	}
-	req.Header.Set("Rcpt", rcpt)
-	// The relay doesn't know the sending server's IP, HELO or host name.
-	// Without them rspamd's hfilter rules score every mail as coming from
+	req.Header.Set("Rcpt", env.Rcpt)
+	if env.IP.IsValid() {
+		// rspamd's protocol: IP is "the IP from which this message is
+		// received", Helo the SMTP HELO. With them SPF and IP list rules run.
+		req.Header.Set("IP", env.IP.String())
+		if env.Helo != "" {
+			req.Header.Set("Helo", env.Helo)
+		}
+	}
+	// The relay never knows the sending server's resolved host name.
+	// Without it rspamd's hfilter rules score every mail as coming from
 	// an unknown host (2.5 points with rspamd 3.8's defaults), so they are
 	// skipped. This replaces any settings rule rspamd would pick itself.
 	req.Header.Set("Settings", noHostRules)

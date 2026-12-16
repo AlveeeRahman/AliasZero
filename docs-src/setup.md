@@ -300,8 +300,9 @@ What happens to customer mail:
 - `ALIASZERO_SPAM_ACTION=reject` refuses mail rspamd would reject, so the sender gets a bounce and you never see it. Milder spam is still labelled. The default, `label`, never refuses mail, so a wrong score costs you nothing but a folder.
 - If rspamd is down, slow (over 10 seconds) or answers badly, the mail is forwarded unlabelled and the failure is logged and counted. Support mail is never held up by the scanner.
 - Your replies to customers are not scored.
-- The relay doesn't pass the sending server's IP address to rspamd, because it doesn't know it. Rules that check the connecting IP, such as SPF and IP blocklists, don't fire. Content rules, URL blocklists and rspamd's learning still do.
-- For the same reason the relay asks rspamd to skip its `hfilter` rules, which would otherwise add points to every mail for an unknown host. It does this with rspamd's `Settings` request header, so a settings rule of your own in rspamd is not applied to this mail.
+- By default the relay doesn't pass the sending server's IP address to rspamd, because Cloudflare's Worker doesn't hand it over. Rules that check the connecting IP, such as SPF and IP blocklists, don't fire. Content rules, URL blocklists and rspamd's learning still do.
+- `ALIASZERO_SPAM_SENDER_IP=on` reads the address from the top `Received` line, and only when Cloudflare's own mail server (`mx.cloudflare.net`) wrote it. Lower lines are ignored, because the sender can write those. The address and the name the sender gave in HELO go to rspamd, so SPF and IP blocklist rules run. Mail without such a line is scored as before. Cloudflare doesn't document the format of this line, so look at the top `Received` line of one real mail before you turn it on. Some IP blocklists rspamd asks are free only for non-commercial use, Spamhaus among them, so read their terms first.
+- The relay asks rspamd to skip its `hfilter` rules, because it never knows the sending host's name from reverse DNS, and those rules would otherwise add points to every mail. It does this with rspamd's `Settings` request header, so a settings rule of your own in rspamd is not applied to this mail.
 
 ## Optional: hold mail that fails DMARC
 
@@ -325,7 +326,7 @@ A released mail is forwarded within a minute, still marked `Unverified:`. Held m
 
 ## Optional: pause or turn off one support address, or block a sender
 
-Each support address listed in `ALIASZERO_ALIASES` can be paused or turned off without changing the settings or restarting:
+Each support address, from `ALIASZERO_ALIASES` or added with `aliaszero addresses add`, can be paused or turned off without changing the settings or restarting:
 
 ```
 sudo aliaszero addresses
@@ -379,10 +380,29 @@ ALIASZERO_ALIASES=Example Support <support@example.com>; Second Help <help@secon
 - A conversation stays on the domain of its support address. Its reply addresses and Message-IDs use that domain, so a customer of `second.example` never sees `example.com`.
 - A start address works on each domain, and the start goes out as a support address on the domain you sent it to.
 - Each extra domain needs the same mail setup as the main one: Email Routing in Cloudflare with its support addresses and a `reply@` rule sent to the same `aliaszero-inbound` Worker, Subaddressing turned on, a DMARC record, and the sending records your mail provider asks for. For MTA-STS, run `aliaszero mta-sts --domain second.example`.
-- `sudo aliaszero doctor` checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It does not check SPF or DKIM, since those depend on your mail provider.
+- `sudo aliaszero doctor` checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It also checks SPF and DKIM for each domain. For Resend, SendGrid and Mailjet, which it knows from `ALIASZERO_SMTP_HOST`, it looks for the DKIM key and SPF record where that provider's setup page puts them. For any other provider it only checks that the domain has at most one SPF record and that it does not end in `+all`, and asks you to check DKIM in the provider's dashboard.
 - The Web Key Directory answers for each domain at the host it is asked on.
 
-Restart the service after you change the list.
+Restart the service after you change `ALIASZERO_MORE_DOMAINS` or `ALIASZERO_ALIASES`.
+
+### Adding a domain or an address without a restart
+
+You can also add domains and support addresses while the service runs. They are kept sealed in the database, and the service picks up a change with the next message, so no restart is needed:
+
+```
+sudo aliaszero domains add second.example
+sudo aliaszero addresses add "Second Help <help@second.example>"
+sudo aliaszero addresses add "Billing <billing@second.example>" --owners books@mail.example
+sudo aliaszero domains
+sudo aliaszero addresses
+```
+
+- An address added without `--owners` forwards to the shared mailbox in `ALIASZERO_OWNERS`. With `--owners` it gets mailboxes of its own, like an entry in `ALIASZERO_ALIAS_INBOXES`. Run `addresses add` again for the same address to change its name or mailboxes.
+- The same checks as for the settings file apply. A new domain may not hold an owner's mailbox, an address must be on one of your domains and must not start with the reply prefix, and a mailbox can answer for one group of addresses only.
+- `sudo aliaszero addresses remove help@second.example` stops new mail to an address at once. Conversations already started keep their history in `sudo aliaszero threads`. `sudo aliaszero domains remove second.example` works once no address is left on it.
+- What is in the settings file always wins. These commands can't change or remove a domain or an address from the settings file, and an address listed in both uses the settings file's name and mailboxes.
+- `pause`, `disable`, `enable`, `relay-key` and `doctor` include the added domains and addresses, and so does the Web Key Directory.
+- A new domain still needs its own mail setup in Cloudflare and DNS, as listed above, before mail reaches it.
 
 ## Optional: counts and failed sends
 

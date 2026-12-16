@@ -233,11 +233,20 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.At.Local().Format("2006-01-02 15:04"), f.Kind, redact.Email(f.Rcpt), f.Reason)
 		}
 		return tw.Flush()
+	case "domains":
+		return domainsCmd(ctx, cfg, st, rest, out)
 	case "addresses":
+		if len(rest) > 0 {
+			return addressesCmd(ctx, cfg, st, rest, out)
+		}
+		d, err := readDirectory(ctx, cfg, st)
+		if err != nil {
+			return err
+		}
 		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "SUPPORT ADDRESS\tSTATE\tSINCE")
-		for _, a := range cfg.Aliases {
-			state, err := st.AliasState(ctx, a.Address)
+		fmt.Fprintln(tw, "SUPPORT ADDRESS\tSTATE\tSINCE\tFORWARDS TO")
+		for _, addr := range d.supportAddressList(cfg) {
+			state, err := st.AliasState(ctx, addr)
 			if err != nil {
 				return err
 			}
@@ -246,26 +255,25 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 				state = "on"
 			} else if l, err := st.ListAliasStates(ctx); err == nil {
 				for _, e := range l {
-					if strings.EqualFold(e.Alias, a.Address) {
+					if strings.EqualFold(e.Alias, addr) {
 						since = e.Since.Local().Format("2006-01-02 15:04")
 					}
 				}
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\n", a.Address, state, since)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", addr, state, since, forwardsTo(cfg, d, addr))
 		}
 		return tw.Flush()
 	case "pause", "disable", "enable":
 		if len(rest) != 1 {
 			return fmt.Errorf("usage: aliaszero %s <support address>", cmd)
 		}
-		alias := ""
-		for _, a := range cfg.Aliases {
-			if strings.EqualFold(a.Address, strings.TrimSpace(rest[0])) {
-				alias = strings.ToLower(a.Address)
-			}
+		d, err := readDirectory(ctx, cfg, st)
+		if err != nil {
+			return err
 		}
-		if alias == "" {
-			return fmt.Errorf("%s is not one of the support addresses in ALIASZERO_ALIASES, see aliaszero addresses", rest[0])
+		alias := strings.ToLower(strings.TrimSpace(rest[0]))
+		if !slices.Contains(d.supportAddressList(cfg), alias) {
+			return fmt.Errorf("%s is not one of the support addresses, see aliaszero addresses", rest[0])
 		}
 		state, done := store.AliasOn, "%s forwards mail again. Mail held while it was paused stays in aliaszero held.\n"
 		switch cmd {
@@ -396,6 +404,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 	if fi, err := os.Stat(env); err == nil && fi.Mode().Perm()&0o007 != 0 {
 		say("FAIL", "%s can be read by every user (mode %v), run: chmod 640 %s", env, fi.Mode().Perm(), env)
 	}
+	domains := cfg.Domains()
 	st, found, err := openStoreRing(cfg, log)
 	if errors.Is(err, errNoDatabase) && filepath.IsAbs(cfg.DBPath) {
 		say("ok", "no database at %s yet, the service makes it and its key on first start", cfg.DBPath)
@@ -409,8 +418,17 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		} else {
 			say("ok", "database opens with its key (%s)", plural(len(list) > 0, "has conversations", "empty so far"))
 		}
+		addrs := []string{}
+		if d, err := readDirectory(context.Background(), cfg, st); err != nil {
+			say("FAIL", "domains and support addresses in the database: %v", err)
+		} else {
+			domains, addrs = d.domains, d.supportAddressList(cfg)
+			if n := len(d.domains) - len(cfg.Domains()); n > 0 || len(d.addrs) > 0 {
+				say("ok", "the database adds %d domain(s) and %d support address(es), see aliaszero domains and aliaszero addresses", n, len(d.addrs))
+			}
+		}
 		if cfg.PGP && cfg.PGPRelayKey {
-			relayKeyCheck(cfg, st, say)
+			relayKeyCheck(cfg, st, addrs, say)
 		}
 		st.Close()
 	}
@@ -460,7 +478,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 	}
 
 	// Each domain needs its own MX, DMARC and MTA-STS records.
-	for _, dom := range cfg.Domains() {
+	for _, dom := range domains {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		mx, mxErr := lookup.MX(ctx, dom)
 		switch err := mxErr; {
@@ -479,6 +497,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 			say("ok", "DMARC for %s is p=reject", dom)
 		}
 		mtaSTSCheck(ctx, dom, lookup, mx, mxErr, say)
+		senderAuthCheck(ctx, dom, cfg.SMTPHost, lookup, say)
 		cancel()
 	}
 	pctx, pcancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -496,6 +515,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 	default:
 		say("ok", "SMTP relay %s: %s (post-quantum)", cfg.SMTPHost, info)
 	}
+	resendTLSDoctor(cfg, say)
 	lineDoctor(cfg, say)
 	pipeDoctor(cfg, say, lookup)
 	if failed {
@@ -611,6 +631,133 @@ func mtaSTSCheck(ctx context.Context, domain string, lookup dnsLookup, mx []stri
 	} else {
 		say("ok", "TLS reports go to %s", strings.Join(rua, ", "))
 	}
+}
+
+// sendingProvider says where an SMTP relay keeps a domain's DKIM key and
+// SPF record. Each comes from the provider's own setup page. A provider
+// that picks a random record name, or one this list does not know, gets
+// only the generic SPF checks.
+type sendingProvider struct {
+	name string
+	dkim []string // DKIM names under the domain, any one is enough
+	spf  string   // where the provider's SPF record lives ("" = the domain itself)
+	inc  string   // the include: it must carry, "" if the name is random
+}
+
+func providerFor(smtpHost string) (sendingProvider, bool) {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(smtpHost), "."))
+	switch {
+	case h == "resend.com" || strings.HasSuffix(h, ".resend.com"):
+		// resend.com/docs/knowledge-base/cloudflare: TXT resend._domainkey,
+		// MX and TXT "v=spf1 include:amazonses.com ~all" on send.
+		return sendingProvider{"Resend", []string{"resend._domainkey"}, "send", "include:amazonses.com"}, true
+	case h == "sendgrid.net" || strings.HasSuffix(h, ".sendgrid.net"):
+		// SendGrid domain authentication: CNAME s1._domainkey (automated
+		// security) or TXT m1._domainkey. The SPF host em#### is random.
+		return sendingProvider{"SendGrid", []string{"s1._domainkey", "m1._domainkey"}, "", ""}, true
+	case h == "mailjet.com" || strings.HasSuffix(h, ".mailjet.com"):
+		// dev.mailjet.com: TXT mailjet._domainkey, SPF include:spf.mailjet.com.
+		return sendingProvider{"Mailjet", []string{"mailjet._domainkey"}, "", "include:spf.mailjet.com"}, true
+	}
+	return sendingProvider{}, false
+}
+
+// senderAuthCheck checks that replies sent through the SMTP relay can pass
+// SPF and DKIM for the domain. It only warns: DNS can be slow to update, and
+// DMARC needs just one of the two to pass and line up.
+func senderAuthCheck(ctx context.Context, dom, smtpHost string, lookup dnsLookup, say func(level, msg string, a ...any)) {
+	prov, known := providerFor(smtpHost)
+	if known && prov.spf != "" {
+		spfRecordCheck(ctx, prov.spf+"."+dom, prov, true, lookup, say)
+	}
+	// The domain's own SPF record matters for every provider: two records
+	// there break SPF for everything sent as the domain.
+	spfRecordCheck(ctx, dom, prov, known && prov.spf == "" && prov.inc != "", lookup, say)
+
+	if !known {
+		say("WARN", "cannot tell where %s keeps the DKIM key for %s, check that your provider shows the domain as verified", smtpHost, dom)
+		return
+	}
+	var tried []string
+	for _, sel := range prov.dkim {
+		name := sel + "." + dom
+		tried = append(tried, name)
+		key, err := dkimKey(ctx, lookup, name)
+		if err != nil || key == nil {
+			continue
+		}
+		if *key == "" {
+			say("WARN", "the DKIM key at %s is revoked (empty p=), so %s cannot sign for %s", name, prov.name, dom)
+		} else {
+			say("ok", "DKIM key for %s found at %s", prov.name, name)
+		}
+		return
+	}
+	say("WARN", "no DKIM key for %s at %s, replies from %s will fail DKIM. Add the record your %s dashboard shows", prov.name, strings.Join(tried, " or "), dom, prov.name)
+}
+
+// spfRecordCheck looks at the SPF record at name. must says whether a
+// missing record is a problem (true when the provider needs it there).
+func spfRecordCheck(ctx context.Context, name string, prov sendingProvider, must bool, lookup dnsLookup, say func(level, msg string, a ...any)) {
+	recs, err := lookup.TXT(ctx, name)
+	var spf []string
+	for _, r := range recs {
+		if f := strings.Fields(strings.ToLower(r)); len(f) > 0 && f[0] == "v=spf1" {
+			spf = append(spf, f[0]+" "+strings.Join(f[1:], " "))
+		}
+	}
+	switch {
+	case len(spf) > 1:
+		// RFC 7208 section 4.5: more than one record is a permerror.
+		say("WARN", "%s has %d SPF records. SPF then fails for every message, merge them into one", name, len(spf))
+		return
+	case len(spf) == 0:
+		if must {
+			if err != nil {
+				say("WARN", "could not read the SPF record at %s: %v", name, err)
+			} else {
+				say("WARN", "no SPF record at %s, %s needs one with %s", name, prov.name, prov.inc)
+			}
+		}
+		return
+	}
+	terms := strings.Fields(spf[0])
+	for _, t := range terms[1:] {
+		if t == "all" || t == "+all" {
+			say("WARN", "the SPF record at %s ends in %s, which lets any server send as this domain. Use ~all or -all", name, t)
+			return
+		}
+	}
+	if prov.inc == "" || !must {
+		return
+	}
+	for _, t := range terms[1:] {
+		if strings.TrimLeft(t, "+") == prov.inc {
+			say("ok", "SPF at %s includes %s", name, strings.TrimPrefix(prov.inc, "include:"))
+			return
+		}
+	}
+	say("WARN", "the SPF record at %s does not include %s, so %s replies fail SPF", name, strings.TrimPrefix(prov.inc, "include:"), prov.name)
+}
+
+// dkimKey returns the p= value of a DKIM key record at name, nil when there
+// is none. An empty value means the key was revoked (RFC 6376 section 3.6.1).
+// TXT lookups follow a CNAME, which is how some providers publish the key.
+func dkimKey(ctx context.Context, lookup dnsLookup, name string) (*string, error) {
+	recs, err := lookup.TXT(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range recs {
+		for _, tag := range strings.Split(r, ";") {
+			k, v, ok := strings.Cut(tag, "=")
+			if ok && strings.TrimSpace(k) == "p" {
+				v = strings.Join(strings.Fields(v), "")
+				return &v, nil
+			}
+		}
+	}
+	return nil, nil
 }
 
 type dnsLookup interface {
@@ -778,7 +925,7 @@ func wkdLookup(addr string, out io.Writer, w *pgp.WKD) bool {
 }
 
 // relayKeyCheck reports the relay key's state without changing it.
-func relayKeyCheck(cfg config.Config, st *store.Store, say func(level, msg string, a ...any)) {
+func relayKeyCheck(cfg config.Config, st *store.Store, addrs []string, say func(level, msg string, a ...any)) {
 	rk, found, err := pgp.ReadRelayKey(context.Background(), st, cfg.PGPRotate, nil)
 	switch {
 	case err != nil:
@@ -801,10 +948,6 @@ func relayKeyCheck(cfg config.Config, st *store.Store, say func(level, msg strin
 	if live == 0 {
 		say("WARN", "relay key %s has no working encryption subkey, start the service to make one", rk.Fingerprint())
 		return
-	}
-	addrs := make([]string, len(cfg.Aliases))
-	for i, a := range cfg.Aliases {
-		addrs[i] = a.Address
 	}
 	say("ok", "relay key %s, %d working subkey(s), newest runs to %s, published for %s. Check the Web Key Directory with: gpg --auto-key-locate clear,wkd --locate-external-keys ADDRESS",
 		rk.Fingerprint(), live, newest.Format("2006-01-02"), strings.Join(addrs, ", "))
@@ -830,19 +973,20 @@ func relayKey(args []string, out io.Writer, log *slog.Logger) error {
 	} else if len(rest) > 1 {
 		return errors.New("usage: aliaszero relay-key [ADDRESS]")
 	}
-	local, _, _ := strings.Cut(addr, "@")
-	ok := cfg.OnOurDomain(addr) && relay.IsReplyLocal(cfg.ReplyPrefix, local)
-	for _, a := range cfg.Aliases {
-		ok = ok || strings.EqualFold(a.Address, addr)
-	}
-	if !ok {
-		return fmt.Errorf("%s is not a support address or a reply address on %s", addr, strings.Join(cfg.Domains(), " or "))
-	}
 	st, err := openStore(cfg, log)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
+	d, err := readDirectory(context.Background(), cfg, st)
+	if err != nil {
+		return err
+	}
+	local, _, _ := strings.Cut(addr, "@")
+	ok := d.onOurDomain(addr) && relay.IsReplyLocal(cfg.ReplyPrefix, local) || slices.Contains(d.supportAddressList(cfg), addr)
+	if !ok {
+		return fmt.Errorf("%s is not a support address or a reply address on %s", addr, strings.Join(d.domains, " or "))
+	}
 	rk, found, err := pgp.ReadRelayKey(context.Background(), st, cfg.PGPRotate, nil)
 	if err != nil {
 		return err

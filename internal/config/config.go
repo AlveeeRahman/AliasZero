@@ -58,6 +58,9 @@ type Config struct {
 	// spam scoring off. SpamAction is label or reject.
 	SpamURL    string
 	SpamAction string
+	// SpamSenderIP, from ALIASZERO_SPAM_SENDER_IP (off by default), gives
+	// rspamd the sending server's IP and HELO from Cloudflare's Received line.
+	SpamSenderIP bool
 	// DMARCAction is what happens to customer mail whose From domain failed
 	// DMARC, from ALIASZERO_DMARC_ACTION: label, hold or reject.
 	DMARCAction string
@@ -142,6 +145,10 @@ type Config struct {
 	// LineRequirePQ is ALIASZERO_LINE_PQ, require by default: Line accepts
 	// only a hybrid post-quantum key exchange.
 	LineRequirePQ bool
+	// LineFallbackAny is ALIASZERO_LINE_FALLBACK=any. By default
+	// (protected) a prefer-mode fallback to SMTP happens only when the peer's
+	// domain makes senders use TLS, with MTA-STS in enforce mode or DANE.
+	LineFallbackAny bool
 	// LineListen is ALIASZERO_LINE_LISTEN, the UDP address to receive Line
 	// mail on. Empty means this instance only sends.
 	LineListen string
@@ -367,6 +374,12 @@ func Load(getenv func(string) string) (Config, error) {
 	default:
 		errs = append(errs, errors.New("ALIASZERO_LINE_PQ must be prefer or require"))
 	}
+	switch fb := strings.ToLower(get("ALIASZERO_LINE_FALLBACK", "protected")); fb {
+	case "protected", "any":
+		c.LineFallbackAny = fb == "any"
+	default:
+		errs = append(errs, errors.New("ALIASZERO_LINE_FALLBACK must be protected or any"))
+	}
 	c.LineListen = get("ALIASZERO_LINE_LISTEN", "")
 	if c.LineListen != "" {
 		if _, _, err := net.SplitHostPort(c.LineListen); err != nil {
@@ -466,6 +479,13 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_SPAM_URL: %w", err))
 		}
 		c.SpamURL = u
+	}
+	switch v := strings.ToLower(get("ALIASZERO_SPAM_SENDER_IP", "off")); v {
+	case "on", "true", "1", "yes":
+		c.SpamSenderIP = true
+	case "off", "false", "0", "no":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SPAM_SENDER_IP must be on or off"))
 	}
 	c.SpamAction = strings.ToLower(get("ALIASZERO_SPAM_ACTION", "label"))
 	if c.SpamAction != "label" && c.SpamAction != "reject" {
@@ -638,6 +658,10 @@ func (c Config) OnOurDomain(addr string) bool {
 	}
 	return contains(c.Domains(), strings.ToLower(addr[i+1:]))
 }
+
+// DomainName reports whether d looks like a domain name such as
+// example.org, in lower case.
+func DomainName(d string) bool { return domainName(d) }
 
 // domainName reports whether d looks like a domain name: letters, digits,
 // hyphens and dots, with at least one dot.

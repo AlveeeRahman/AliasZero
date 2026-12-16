@@ -96,3 +96,29 @@ func TestNoWKDRoutesWhenTheRelayKeyIsOff(t *testing.T) {
 		t.Fatalf("code %d", w.Code)
 	}
 }
+
+// Current is read on every lookup, so a domain added while the service runs
+// is served at once.
+func TestWKDFollowsDomainsAddedWhileRunning(t *testing.T) {
+	k := &fakeKeys{}
+	s := wkdServer(k)
+	added := false
+	s.WKD.Current = func() ([]string, map[string]string) {
+		if !added {
+			return []string{"example.com"}, map[string]string{pgp.Hash("support"): "support"}
+		}
+		return []string{"example.com", "second.example"}, map[string]string{pgp.Hash("support"): "support", pgp.Hash("help"): "help"}
+	}
+	path := "/.well-known/openpgpkey/second.example/hu/" + pgp.Hash("help")
+	w := httptest.NewRecorder()
+	s.Routes().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+	if w.Code != 404 {
+		t.Fatalf("before the domain was added: code %d", w.Code)
+	}
+	added = true
+	w = httptest.NewRecorder()
+	s.Routes().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+	if w.Code != 200 || k.asked != "help@second.example" {
+		t.Fatalf("after: code %d, asked %q", w.Code, k.asked)
+	}
+}

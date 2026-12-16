@@ -20,6 +20,7 @@ Replies can now be encrypted through the alias, and the relay still removes your
 ### Spam scoring
 
 - `ALIASZERO_SPAM_URL` sends customer mail to your own rspamd before it reaches you. Spam arrives marked with `X-Spam: Yes` and `[Spam]` in the Subject, or is refused with `ALIASZERO_SPAM_ACTION=reject`. If rspamd is down, mail still comes through. Off by default. See the setup guide.
+- `ALIASZERO_SPAM_SENDER_IP=on` tells rspamd which server sent the mail, so it can check SPF and IP blocklists too. Off by default. Look at one real mail first, as the setup guide says.
 
 ### Pause, turn off or block
 
@@ -33,6 +34,8 @@ Replies can now be encrypted through the alias, and the relay still removes your
 ### More domains on one install
 
 - Set `ALIASZERO_MORE_DOMAINS` to answer for support addresses on several domains from one install. Customers only ever see the domain they wrote to. See the setup guide.
+- Add a domain or a support address while the service runs with `aliaszero domains add` and `aliaszero addresses add`. No restart is needed.
+- `aliaszero doctor` checks SPF and DKIM for each domain, and knows where Resend, SendGrid and Mailjet put their records.
 
 ### Mail that fits every SMTP server
 

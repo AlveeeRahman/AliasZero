@@ -13,6 +13,7 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/line"
+	"github.com/AlveeeRahman/AliasZero/internal/mxsec"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 )
 
@@ -49,6 +50,9 @@ func lineSender(cfg config.Config, smtp relay.Sender, discover func(context.Cont
 		Client: run.client, Peers: cfg.LinePeers, Discovery: &line.Discovery{},
 		Fallback: smtp, Require: cfg.Line == "require", Stats: run.stats, Log: log,
 		Discover: discover,
+	}
+	if !cfg.LineFallbackAny {
+		s.Guard = (&mxsec.Checker{}).Protected
 	}
 	log.Info("line: sending to peers over QUIC", "mode", cfg.Line, "peers", len(cfg.LinePeers), "pin", id.Pin)
 	return s, run, nil
@@ -199,6 +203,13 @@ func lineDoctor(cfg config.Config, say func(level, msg string, a ...any)) {
 	if !cfg.LineRequirePQ {
 		say("WARN", "ALIASZERO_LINE_PQ=prefer: Line accepts a classical key exchange from a peer without post-quantum support")
 		pq = "post-quantum key exchange preferred"
+	}
+	if cfg.Line == "prefer" {
+		if cfg.LineFallbackAny {
+			say("WARN", "ALIASZERO_LINE_FALLBACK=any: when Line can't be used, mail to a peer goes by SMTP even when that peer's domain has no MTA-STS enforce or DANE, so someone who blocks UDP can push it onto opportunistic TLS")
+		} else {
+			say("ok", "Line falls back to SMTP only for peers whose domain has MTA-STS in enforce mode or DANE (ALIASZERO_LINE_FALLBACK=protected)")
+		}
 	}
 	say("ok", "Line %s, %d peer(s), %s, this instance's pin %s", cfg.Line, len(cfg.LinePeers), pq, id.Pin)
 	if cfg.LineListen != "" {

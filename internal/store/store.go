@@ -162,6 +162,22 @@ CREATE TABLE IF NOT EXISTS thread_cc (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS thread_cc_thread ON thread_cc(thread_id, created_at);
+CREATE TABLE IF NOT EXISTS domains (
+	domain_key TEXT PRIMARY KEY,   -- blind index of the domain
+	name TEXT NOT NULL,            -- sealed: a domain added with aliaszero domains add
+	created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS support_addresses (
+	addr_key TEXT PRIMARY KEY,     -- blind index of the address
+	addr TEXT NOT NULL,            -- sealed: a support address added with aliaszero addresses add
+	name TEXT NOT NULL,            -- sealed: the name customers see, may be empty
+	owners TEXT NOT NULL,          -- sealed: its own mailboxes, comma separated, empty for the shared ones
+	created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS directory_rev (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	rev INTEGER NOT NULL           -- goes up on every change to domains or support_addresses
+);
 CREATE TABLE IF NOT EXISTS key_check (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	value TEXT NOT NULL            -- sealed: a fixed text, so a wrong key is caught at once

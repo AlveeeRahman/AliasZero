@@ -21,6 +21,7 @@ Line moves the message from one AliasZero server to another. It does not open or
 | Setting | Values | What it does |
 |---|---|---|
 | `ALIASZERO_LINE` | `off` (default), `prefer`, `require` | `prefer` sends to Line peers over Line and falls back to SMTP for the reasons below. `require` never falls back: the message waits and is tried again. |
+| `ALIASZERO_LINE_FALLBACK` | `protected` (default), `any` | Which peers `prefer` may fall back to SMTP for. `protected` falls back only when the peer's domain has an MTA-STS policy in `enforce` mode that covers its MX, or DANE (TLSA records, DNSSEC-validated, for every MX host). For any other peer the message waits and is tried again, as with `require`. `any` falls back for every peer, and `doctor` warns about it. |
 | `ALIASZERO_LINE_PQ` | `require` (default), `prefer` | `require` accepts only the X25519MLKEM768 hybrid. `prefer` also accepts plain X25519 from a peer that has no hybrid, and `doctor` warns about it. |
 | `ALIASZERO_LINE_KEY` | absolute path | This server's Line key. Make it with `aliaszero line keygen FILE`. The file must not be readable by group or others. |
 | `ALIASZERO_LINE_LISTEN` | `host:port`, often `0.0.0.0:7443` | The UDP address that takes Line mail from peers. Leave it empty to send only. |
@@ -57,6 +58,9 @@ These are not fallbacks and are counted apart:
 
 Rules that keep fallback safe:
 
+- With `ALIASZERO_LINE=prefer` and the default `ALIASZERO_LINE_FALLBACK=protected`, a fallback goes ahead only when the peer's domain asks senders to use checked TLS: MTA-STS in `enforce` mode covering at least one of its MX hosts, or DANE for every MX host. Otherwise someone who can block UDP could push the message onto SMTP that a sender may deliver without checked TLS, so the message gets a temporary error and is tried again later. The log says why, and the attempt counts as failed in `aliaszero line status`. The answer is kept for 10 minutes. This shows what the receiving domain asks for. Whether your SMTP relay honours it is up to the relay: Resend's docs, for one, do not say that it checks MTA-STS or DANE.
+- The DANE check trusts the AD (authenticated data) bit from the resolver in `/etc/resolv.conf`. Use a validating resolver on the same machine, such as systemd-resolved with `DNSSEC=yes` or Unbound, so the bit cannot be set by someone on the network. With a remote resolver, only MTA-STS is checked over HTTPS with a certificate.
+- A peer that publishes no Line record is not a fallback (see above) and goes by SMTP as before. Pin the address with `@host:port` in `ALIASZERO_LINE_PEERS` when that matters to you.
 - Fallback never lowers the protection asked for. With `ALIASZERO_LINE=require` the message is not sent by SMTP. It gets a temporary error and is tried again later.
 - Once a message has been handed to the peer, a later error is a temporary error and never a fallback, because the peer may already have it and SMTP would deliver it twice.
 - Line and SMTP are never raced against each other. Sending mail is not idempotent, so a race could deliver a message twice. The 3 s handshake limit plays the role that a race plays in Happy Eyeballs ([RFC 8305](https://www.rfc-editor.org/rfc/rfc8305)).

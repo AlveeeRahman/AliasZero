@@ -12,12 +12,13 @@ type fakeSpam struct {
 	v        SpamVerdict
 	err      error
 	from, to string
+	env      SpamEnvelope
 	calls    int
 }
 
-func (s *fakeSpam) Check(_ context.Context, from, rcpt string, _ []byte) (SpamVerdict, error) {
+func (s *fakeSpam) Check(_ context.Context, env SpamEnvelope, _ []byte) (SpamVerdict, error) {
 	s.calls++
-	s.from, s.to = from, rcpt
+	s.from, s.to, s.env = env.From, env.Rcpt, env
 	return s.v, s.err
 }
 

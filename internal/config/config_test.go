@@ -57,6 +57,7 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"bad events secret":   {"ALIASZERO_EVENTS_SECRET", "not-a-whsec"},
 		"plain http spam url": {"ALIASZERO_SPAM_URL", "http://rspamd.example:11333"},
 		"bad spam action":     {"ALIASZERO_SPAM_ACTION", "drop"},
+		"bad spam sender ip":  {"ALIASZERO_SPAM_SENDER_IP", "maybe"},
 		"bad dmarc action":    {"ALIASZERO_DMARC_ACTION", "quarantine"},
 		"short metrics token": {"ALIASZERO_METRICS_TOKEN", "short"},
 		"bad idempotency":     {"ALIASZERO_SMTP_IDEMPOTENCY", "yes"},
@@ -233,13 +234,14 @@ func TestEventsAreOffUnlessASecretIsSet(t *testing.T) {
 
 func TestSpamScoringIsOffUnlessAURLIsSet(t *testing.T) {
 	c, err := Load(env(base()))
-	if err != nil || c.SpamURL != "" || c.SpamAction != "label" {
-		t.Fatalf("default: %q %q %v", c.SpamURL, c.SpamAction, err)
+	if err != nil || c.SpamURL != "" || c.SpamAction != "label" || c.SpamSenderIP {
+		t.Fatalf("default: %q %q %v %v", c.SpamURL, c.SpamAction, c.SpamSenderIP, err)
 	}
 	m := base()
 	m["ALIASZERO_SPAM_URL"] = "http://127.0.0.1:11333/"
 	m["ALIASZERO_SPAM_ACTION"] = "Reject"
-	if c, err := Load(env(m)); err != nil || c.SpamURL != "http://127.0.0.1:11333" || c.SpamAction != "reject" {
+	m["ALIASZERO_SPAM_SENDER_IP"] = "On"
+	if c, err := Load(env(m)); err != nil || c.SpamURL != "http://127.0.0.1:11333" || c.SpamAction != "reject" || !c.SpamSenderIP {
 		t.Fatalf("set: %q %q %v", c.SpamURL, c.SpamAction, err)
 	}
 }

@@ -21,6 +21,9 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - The connection to the SMTP relay now always offers hybrid post-quantum key exchange (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024), even when `GODEBUG` turns Go's defaults off. New `ALIASZERO_SMTP_PQ=require` sends only over TLS 1.3 with one of them, and checks this before logging in. The default, `prefer`, falls back to a classical key exchange and logs a warning once. `aliaszero doctor` connects to the relay without sending and shows the TLS version and key exchange it agrees.
 - New command `aliaszero mta-sts` writes the MTA-STS and TLS reporting setup for your own domain: the `_mta-sts` and `_smtp._tls` TXT records, the policy file, and the variables for a new Worker template in `workers/mta-sts/` that serves the policy. It starts in `testing` mode, and `--mode enforce` switches. `aliaszero doctor` now fetches the policy the way a sender does (HTTPS, no redirect, `text/plain`), checks that it names every MX host (a missing host is a `FAIL` in enforce mode), and shows where TLS reports go.
 - A reply sent with Outlook's Encrypt or Do Not Forward (`message.rpmsg`) is refused with the reason, because the customer could not open it and it can name your Microsoft account. Mail customers send with S/MIME, Outlook's Encrypt or Proton's password protection still reaches you unchanged (inside your PGP encryption when an owner key is set), now covered by tests.
+- `aliaszero mta-sts` writes one `*.` pattern, such as `*.mx.cloudflare.net`, when every MX host sits one level under the same provider name, so the policy keeps holding when the provider adds a route host. `--exact-mx` lists each host by name.
+- New command `aliaszero resend-tls` shows and sets Resend's TLS to receiving servers. `--set enforced` makes Resend send nothing to a server without TLS (its default, opportunistic, sends in plain text then). `aliaszero doctor` reads the setting when the relay is Resend: `ok` when enforced, `WARN` when opportunistic, an info line when the API key can only send.
+- With `ALIASZERO_LINE=prefer`, Line now falls back to SMTP only for a peer whose domain has an MTA-STS policy in `enforce` mode or DANE for every MX host. For other peers the message waits and is tried again. `ALIASZERO_LINE_FALLBACK=any` brings back the old behaviour, and `doctor` warns about it.
 - [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has a table of every hop: whether it is encrypted, safe from someone in the middle, and post-quantum, and who sets it.
 - Built with Go 1.27.4. Still only the Go standard library.
 - [docs/RECOVERY.md](docs/RECOVERY.md) has the steps for keys, backups and recovery.
@@ -44,6 +47,7 @@ Replies can now be encrypted through the alias, and the relay still removes your
 ### Spam scoring
 
 - New `ALIASZERO_SPAM_URL` points the relay at a self-hosted rspamd. Customer mail is scored before it is forwarded, and spam arrives with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and top rules, and `[Spam]` before the Subject. `ALIASZERO_SPAM_ACTION=reject` refuses what rspamd would reject. A failed or slow check (10 second limit) forwards the mail unlabelled. Owner replies are not scored. Off by default. `aliaszero check` shows whether it is on.
+- New `ALIASZERO_SPAM_SENDER_IP=on` passes the sending server's IP address and HELO name to rspamd, taken only from the `Received` line Cloudflare's mail server adds, so SPF and IP blocklist rules run. Off by default.
 
 ### Pause, disable and block
 
@@ -57,6 +61,8 @@ Replies can now be encrypted through the alias, and the relay still removes your
 ### More domains on one install
 
 - New `ALIASZERO_MORE_DOMAINS` lets one install answer for support addresses on several domains. Each conversation keeps the domain of its support address in its reply addresses and Message-IDs. A start address goes out from the domain it was sent to. The Web Key Directory answers per domain, and `aliaszero doctor` checks MX, DMARC, MTA-STS and TLS reporting for each one. One-domain installs are unchanged.
+- New `aliaszero domains add|remove` and `aliaszero addresses add|remove` add domains and support addresses while the service runs. They are kept sealed in the database and used from the next message, with no restart. Entries in the settings file always win. `aliaszero addresses` now also shows where each address forwards to.
+- `aliaszero doctor` now checks SPF and DKIM for each domain. It knows where Resend, SendGrid and Mailjet keep the DKIM key and SPF record, and for any provider warns about two SPF records on one domain, an SPF record ending in `+all`, or a revoked DKIM key.
 
 ### Mail that fits every SMTP server
 

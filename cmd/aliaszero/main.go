@@ -71,6 +71,8 @@ const usage = `usage: aliaszero COMMAND
                                          print the records, test a domain
   mta-sts [--mode testing|enforce]       print the MTA-STS and TLS reporting
                                          records and policy for your domain
+  resend-tls [--set enforced]            show or set Resend's TLS to receiving
+                                         servers (enforced never sends in plain text)
   check                                  show what the settings will do
   threads                                list conversations
   revoke ID                              close a conversation
@@ -133,13 +135,18 @@ func main() {
 		if doctor(os.Args[2:], os.Stdout, log, netLookup{net.DefaultResolver}) {
 			os.Exit(1)
 		}
+	case "resend-tls":
+		if err := resendTLSCmd(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 	case "mta-sts":
 		if err := mtaSTS(os.Args[2:], os.Stdout, netLookup{net.DefaultResolver}, time.Now()); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
 	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress", "held", "release", "drop", "failures",
-		"addresses", "pause", "disable", "enable", "block", "unblock", "blocks":
+		"addresses", "domains", "pause", "disable", "enable", "block", "unblock", "blocks":
 		if err := manage(os.Args[1], os.Args[2:], os.Stdout, log); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -163,6 +170,7 @@ func main() {
 			}
 			fmt.Printf("alias %s: customer mail is forwarded to %s, replies come back to %s<token>@%s, answered by %v\n", a, to, cfg.ReplyPrefix, addrDomain(a.Address), owners)
 		}
+		fmt.Println("domains and support addresses added with aliaszero domains add and aliaszero addresses add are in the database: list them with aliaszero domains and aliaszero addresses")
 		fmt.Printf("DKIM check of owner replies: %v\n", cfg.RequireDKIM)
 		fmt.Printf("outgoing SMTP: %s:%s, conversations kept %v after the last message\n", cfg.SMTPHost, cfg.SMTPPort, cfg.Keep)
 		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d forwards and %d replies per day (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit, cfg.DailySendLimit)
@@ -330,22 +338,35 @@ func pgpPolicy(ctx context.Context, cfg config.Config, st *store.Store) (relay.E
 	return p, p.Relay, nil
 }
 
-// wkdFor serves the relay key for the aliases and the reply addresses.
-func wkdFor(cfg config.Config, rk *pgp.RelayKey) *server.WKD {
+// wkdFor serves the relay key for the support addresses and the reply
+// addresses, including the ones added in the database while it runs.
+func wkdFor(cfg config.Config, rk *pgp.RelayKey, rl *relay.Relay) *server.WKD {
 	if rk == nil {
 		return nil
 	}
-	aliases := map[string]bool{}
-	fixed := map[string]string{}
-	for _, a := range cfg.Aliases {
-		addr := strings.ToLower(a.Address)
-		aliases[addr] = true
-		l := strings.SplitN(addr, "@", 2)[0]
-		fixed[pgp.Hash(l)] = l
+	current := func() ([]string, map[string]string, map[string]bool) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		aliases := map[string]bool{}
+		fixed := map[string]string{}
+		for _, a := range rl.SupportAddresses(ctx) {
+			addr := strings.ToLower(a.Address)
+			aliases[addr] = true
+			l := strings.SplitN(addr, "@", 2)[0]
+			fixed[pgp.Hash(l)] = l
+		}
+		return rl.Domains(ctx), fixed, aliases
 	}
-	return &server.WKD{Keys: rk, Domains: cfg.Domains(), Fixed: fixed, Serve: func(l, d string) bool {
-		return aliases[l+"@"+d] || relay.IsReplyLocal(cfg.ReplyPrefix, l)
-	}}
+	domains, fixed, _ := current()
+	return &server.WKD{Keys: rk, Domains: domains, Fixed: fixed,
+		Current: func() ([]string, map[string]string) {
+			d, f, _ := current()
+			return d, f
+		},
+		Serve: func(l, d string) bool {
+			_, _, aliases := current()
+			return aliases[l+"@"+d] || relay.IsReplyLocal(cfg.ReplyPrefix, l)
+		}}
 }
 
 func pgpSummary(cfg config.Config) string {
@@ -441,7 +462,7 @@ func serve(log *slog.Logger) error {
 		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
-		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
+		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
 		IdempotencyKeys: cfg.IdempotencyKeys, ReplyCc: cfg.ReplyCc,
 	}, st, sender, log)
 	var inbound pipe.Handler = rl
@@ -453,7 +474,7 @@ func serve(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: inbound, PipePolicies: pr.policies(cfg), Log: log, WKD: wkdFor(cfg, rk), EventsKey: cfg.EventsSecret, Events: rl, MetricsToken: cfg.MetricsToken, Metrics: rl}).Routes(),
+		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: inbound, PipePolicies: pr.policies(cfg), Log: log, WKD: wkdFor(cfg, rk, rl), EventsKey: cfg.EventsSecret, Events: rl, MetricsToken: cfg.MetricsToken, Metrics: rl}).Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,

@@ -36,7 +36,7 @@ func (g group) has(addr string) bool {
 // groupFor is the group of one support address.
 func (r *Relay) groupFor(alias string) group {
 	alias = strings.ToLower(alias)
-	for _, in := range r.cfg.Inboxes {
+	for _, in := range r.inboxes() {
 		if in.Alias == alias && len(in.Owners) > 0 {
 			return group{key: "inbox " + strings.Join(in.Owners, ","), forwardTo: in.Owners[0], owners: in.Owners}
 		}
@@ -48,7 +48,7 @@ func (r *Relay) groupFor(alias string) group {
 // conversation at domain: the first one on that domain in Aliases whose group
 // lists the mailbox. Nil means the mailbox answers for none there.
 func (r *Relay) aliasFor(owner, domain string) *mail.Address {
-	for _, a := range r.cfg.Aliases {
+	for _, a := range r.aliases() {
 		if r.domainOf(a.Address) == strings.ToLower(domain) && r.groupFor(a.Address).has(owner) {
 			return a
 		}
@@ -60,7 +60,7 @@ func (r *Relay) aliasFor(owner, domain string) *mail.Address {
 // names a start address there can choose from.
 func (r *Relay) aliasLocals(domain string) map[string]bool {
 	out := map[string]bool{}
-	for _, a := range r.cfg.Aliases {
+	for _, a := range r.aliases() {
 		if local, dom, ok := strings.Cut(strings.ToLower(a.Address), "@"); ok && dom == strings.ToLower(domain) {
 			out[local] = true
 		}
@@ -71,7 +71,7 @@ func (r *Relay) aliasLocals(domain string) map[string]bool {
 // aliasByLocal is the support address on domain with this local part, or
 // nil.
 func (r *Relay) aliasByLocal(local, domain string) *mail.Address {
-	for _, a := range r.cfg.Aliases {
+	for _, a := range r.aliases() {
 		if strings.EqualFold(a.Address, local+"@"+domain) {
 			return a
 		}
@@ -81,7 +81,7 @@ func (r *Relay) aliasByLocal(local, domain string) *mail.Address {
 
 // allOwners is every mailbox allowed to answer as some support address.
 func (r *Relay) allOwners() []string {
-	return unique(r.cfg.Owners, inboxOwners(r.cfg.Inboxes))
+	return unique(r.cfg.Owners, inboxOwners(r.inboxes()))
 }
 
 // privateAddresses is every mailbox of the owner's that the relay knows:

@@ -1,6 +1,6 @@
 # AliasZero version 2 feature register
 
-This file lists every feature asked for in version 2, where each one stands, and the proof for that status. It is the record that the user guide ([V2-GUIDE.md](V2-GUIDE.md)) will be rewritten from once the live tests pass. Until then, treat the guide as a draft and this file as the source of truth.
+This file lists every feature asked for in version 2, where each one stands, and the proof for that status. The user guide ([V2-GUIDE.md](V2-GUIDE.md)) says how each feature works. This file says what proves it, and it wins where the two differ.
 
 Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the row says so.
 
@@ -9,7 +9,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | Status | What it means |
 |---|---|
 | Tested live | Real mail or a real connection went through a running server and the result was checked. |
-| In progress | Code exists on its own branch and is not in `zero_v2` yet. |
+| In progress | Code exists on its own branch and is not in `zero_v2` yet. No row is in this state today. |
 | Tested in CI only | The code is in and its automated tests pass. No real mail has been through it yet. |
 | Untested | The code is in, but no test covers the claim in this row. |
 | Planned | Designed or asked for, and not built. |
@@ -22,15 +22,15 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 1 | Subject start | Tested in CI only | `zero_v2` 3933268 |
 | 2 | Several support-style addresses per user | Tested in CI only | `zero_v2` b814672 |
 | 3 | Each address lands in its own mailbox, and replies go out as that address | Tested live (return path, Dec 13, 2026) | `main` (PR 29), merged into `zero_v2` |
-| 4 | Pass-through of mail the sender encrypted | Inbound on by default, outbound off unless the owner opts in. Tested in CI only. The live encrypted test is next. | `zero_v2` 60c72fd |
+| 4 | Pass-through of mail the sender encrypted | Inbound on by default, tested live with an Outlook Encrypt mail on Dec 13, 2026. Outbound off unless the owner opts in, tested in CI only. | `zero_v2` 60c72fd |
 | 5 | Post-quantum TLS that a man in the middle can't read | Relay to SMTP service: tested live. MTA-STS and TLS-RPT: tested live in testing mode. Other hops: out of AliasZero's hands or planned. | `zero_v2` 60c72fd, a3b51cd |
 | 6 | PGP forwarding | Dropped | `zero_v2` (off by default) |
 | 7 | Relay key and its rotation | Dropped with PGP. Code tested in CI only and off by default. | `zero_v2` 994374c and later |
 | 8 | Post-quantum protection for stored data and backups | Tested in CI only | `zero_v2` 48ae515 to 0870176 |
-| 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
+| 9 | Works with any site backend | Go, Python and Django, TypeScript and Node, PHP and Laravel, WordPress and Ruby: tested in CI only. Shopify and other hosted shops by mail route, live test owed. | `zero_v2`, merged from `feat/v2-backend-compat` at fc508f7 |
 | 10 | AliasZero Line over QUIC | Built, off by default. Tested in CI and with two servers in a cloud lab. Not tested live. | `zero_v2`, merged from `feat/v2-line` |
-| 11 | Tribute README | Written | `docs/v2-docs` |
-| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. Gap 6 (replies to everyone on the conversation): tested in CI only. Gap 4 (many domains on one install): tested in CI only. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+| 11 | Tribute README | Written | `zero_v2`, merged from `docs/v2-docs` |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. Gap 6 (replies to everyone on the conversation): tested in CI only. Gap 4 (many domains on one install, also added without a restart): tested in CI only. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 
 ## 1. Subject start
 
@@ -66,7 +66,9 @@ Decision: inbound pass-through is on by default. Outbound pass-through stays off
 - Outbound, off by default: an owner's encrypted reply that the relay can't open is refused, because AliasZero can't remove the owner's own address from inside it and the encryption can name the owner's key. The bounce tells the owner to send it without encryption. An owner who accepts that risk can opt in with `ALIASZERO_ENCRYPTED_REPLIES=pass`, and the reply then goes out unchanged. Test: `TestEncryptedRepliesPassThroughUnchanged`.
 - A reply locked with Outlook's Encrypt or Do Not Forward is refused, and the bounce gives the reason. Test: `TestAnOwnerReplyLockedByOutlookEncryptIsRefusedWithAReason`.
 
-Not yet done: the live test with a mail encrypted in Outlook or Proton. The iCloud mail sent on Dec 13 was not encrypted by its sender (the lock Proton shows means Proton encrypted it after it arrived), so it doesn't count for this row.
+Tested live, inbound, Dec 13, 2026: a mail locked with Outlook's Encrypt (`message_v4.rpmsg`) was sent to a support address on a version 2 server. It reached the owner's inbox with a reply address, the encrypted part intact and no bounce, and the owner opened it. AliasZero did not decrypt it. It passed the encrypted part on untouched.
+
+Not yet done: a live test with PGP/MIME or S/MIME mail, and a live owner reply with `ALIASZERO_ENCRYPTED_REPLIES=pass`. The iCloud mail sent on Dec 13 was not encrypted by its sender (the lock Proton shows means Proton encrypted it after it arrived), so it doesn't count.
 
 ## 5. Post-quantum TLS on every hop
 
@@ -123,14 +125,14 @@ Not yet done: a backup and restore on a real server.
 | Python and Django | `clients/python`, with a Django app, form and view | Tested in CI only (`examples/django_site`) |
 | TypeScript, Node and Express | `clients/js` | Tested in CI only (`examples/node`) |
 | React | Front end that posts to one of the backends above | Example only (`examples/react-astryx`) |
-| PHP and Laravel | PHP client, plain PHP endpoint and Laravel controller | In progress on `feat/v2-backend-compat` |
-| WordPress | Plugin with its own form, and a Contact Form 7 switch | In progress on `feat/v2-backend-compat` |
-| Ruby and Rails | Ruby client with a Rack app | In progress on `feat/v2-backend-compat` |
+| PHP and Laravel | PHP client, plain PHP endpoint and Laravel controller | Tested in CI only (`clients/php`) |
+| WordPress | Plugin with its own form, and a Contact Form 7 switch | Tested in CI only (`integrations/wordpress`) |
+| Ruby and Rails | Ruby client with a Rack app | Tested in CI only (`clients/ruby`) |
 | Shopify and other hosted shops | Mail route: the shop's contact mail goes to the support address. No code. | Live test with a real store still owed |
 
-A site's own form mailer often writes From the support domain with the visitor in Reply-To. 1.x dropped that mail as a loop. The fix that forwards it is on `feat/v2-backend-compat` (36e7a48), in progress. A replay of 11 recorded site form mails through the relay passed 11 of 11 (reported Dec 13, 2026). The replay files are not in this repo yet.
+A site's own form mailer often writes From the support domain with the visitor in Reply-To. 1.x dropped that mail as a loop. The fix that forwards it is in `zero_v2` (36e7a48, then fe5c59e, which forwards such mail only when it is authenticated for the site's domain). The 11 recorded site form and spoof mails in `testdata/platforms` are replayed through a dev server by `scripts/platform_replay.py` on every CI run. Tested in CI only.
 
-`docs/V2-BACKEND-COMPAT.md` on that branch puts websites in eight groups by how AliasZero plugs in.
+[V2-BACKEND-COMPAT.md](V2-BACKEND-COMPAT.md) puts websites in eight groups by how AliasZero plugs in.
 
 ## 10. AliasZero Line over QUIC
 
@@ -140,7 +142,7 @@ Status: built and off by default (`ALIASZERO_LINE=off`). Tested in CI and with t
 
 - Each message gets its own QUIC stream. TLS 1.3 with the X25519MLKEM768 hybrid is required unless `ALIASZERO_LINE_PQ=prefer`.
 - Peers are listed with the pin of their key. A peer publishes an SRV record `_aliaszero-line._udp.<domain>`.
-- Fallback to SMTP happens only for a named reason (UDP timeout or unreachable, handshake failure, no post-quantum key exchange, DNS error), is counted per peer and shows in `aliaszero line status` and `aliaszero doctor`. With `ALIASZERO_LINE=require` it never falls back.
+- Fallback to SMTP happens only for a named reason (UDP timeout or unreachable, handshake failure, no post-quantum key exchange, DNS error), is counted per peer and shows in `aliaszero line status` and `aliaszero doctor`. With `ALIASZERO_LINE=require` it never falls back. With `prefer` it falls back only to peers whose domain has MTA-STS in enforce mode or DANE (`ALIASZERO_LINE_FALLBACK=protected`, the default).
 - Two servers in the lab: plain, S/MIME and PGP bodies arrived byte for byte, and every fallback case behaved as designed.
 - The paper's second test (four 1 MiB messages ahead of a small one, 20 Mbit/s): the small one took 37 ms on Line and about 1.76 s on one TCP connection. The third test (a slow message ahead): 23 ms against about 3.0 s.
 - Random loss with a steady flow of messages: Line had the lowest p99 at every loss level from 2% to 10%, for example 94 ms against 208 ms (TCP CUBIC) and 200 ms (TCP BBR) at 2%.
@@ -178,16 +180,17 @@ Off by default. `ALIASZERO_SPAM_URL` turns it on. Free and self-hosted, no outsi
 - `add header`, `rewrite subject`, `soft reject` and `reject` count as spam. The forward gets `X-Spam: Yes`, `X-AliasZero-Spam` with the score, the required score, the action and up to 5 rules that added most, and `[Spam]` before the Subject once. Rule names are kept to letters, digits and `_`, so the scanner can't add text to a header.
 - `ALIASZERO_SPAM_ACTION=reject` refuses mail rspamd says to reject, and the sender gets a bounce. Everything milder is labelled. The default, `label`, refuses nothing.
 - An answer with `is_skipped` and an action, such as GTUBE or another pre-filter, keeps that action.
-- The relay can't tell rspamd the sending host, so it sends `Settings: {"groups_disabled":["hfilter"]}`. Without it every mail got 2.5 points for an unknown host.
+- The relay never knows the sending host's name from reverse DNS, so it sends `Settings: {"groups_disabled":["hfilter"]}`. Without it every mail got 2.5 points for an unknown host.
+- `ALIASZERO_SPAM_SENDER_IP=on` (off by default) sends rspamd the sending server's IP address and HELO name as the `IP` and `Helo` headers. They come from the first `Received` field only, and only when its `by` host is `mx.cloudflare.net` or a name under it, its address is in brackets, and the address is public. Cloudflare's Worker API has no sender IP, and Cloudflare doesn't document this line, so it is opt-in.
 - A failed, slow or bad answer forwards the mail unlabelled and counts `spam-check-failed`. Labelled and refused mail is counted too.
 - Owner replies are not scored.
 - `ALIASZERO_SPAM_URL` takes plain `http` only to `localhost`, `127.0.0.1` or `::1`, and no user name, query or fragment.
 
-Tests: `internal/spam/rspamd_test.go` (a fake rspamd over HTTP: verdict, top rules, skipped mail with and without an action, bad and missing answers, an unreachable scanner, address checks), `internal/relay/spam_test.go`, `internal/config` (`ALIASZERO_SPAM_URL`, `ALIASZERO_SPAM_ACTION`), `cmd/aliaszero/spam_test.go`.
+Tests: `internal/spam/rspamd_test.go` (a fake rspamd over HTTP: verdict, top rules, skipped mail with and without an action, bad and missing answers, an unreachable scanner, address checks), `internal/relay/spam_test.go`, `internal/relay/senderip_test.go` (a look-alike host, a forged lower line, private and loopback addresses), `internal/spam/senderip_test.go`, `internal/config` (`ALIASZERO_SPAM_URL`, `ALIASZERO_SPAM_ACTION`), `cmd/aliaszero/spam_test.go`.
 
 Local check, Dec 13, 2026: rspamd 3.8.1 from Ubuntu's packages on the build machine. The GTUBE test mail came back `reject` with score 15. A plain question came back `no action` with score -0.1. Before the two fixes in 47ccf42, GTUBE read as clean and the plain question scored 3.9.
 
-Not yet done: a run with real customer mail. The sending server's IP is not passed to rspamd, so IP rules such as SPF and IP blocklists don't fire. There is no hold folder on the server.
+Not yet done: a run with real customer mail, and a check of the `Received` line on a real mail through Cloudflare, so `ALIASZERO_SPAM_SENDER_IP` stays off by default. There is no hold folder on the server.
 
 ### Mail that fails DMARC (gap 3)
 
@@ -268,11 +271,15 @@ Not yet done: a live test with a real mail provider and real mail apps. Bcc can'
 - `ALIASZERO_MORE_DOMAINS` (empty by default) adds domains to `ALIASZERO_DOMAIN`. Support addresses may be on any of them. Owners, `ALIASZERO_FORWARD_TO` and inbox owners may be on none, and a repeat of the main domain is refused.
 - A conversation's reply address and the Message-IDs of its forwards and replies use the domain of its support address. A reply token is only taken at that domain. A start picks a support address on the domain it was sent to. Mail to a domain not on the list is refused.
 - The Web Key Directory serves each domain, at the host asked for the direct method and at the named domain for the advanced one.
-- `aliaszero doctor` checks MX, DMARC, MTA-STS and TLS reporting per domain, and its MTA-STS hints name `--domain`. It does not check SPF or DKIM.
+- `aliaszero doctor` checks MX, DMARC, MTA-STS and TLS reporting per domain, and its MTA-STS hints name `--domain`. It also checks SPF and DKIM per domain: the DKIM key and SPF record where Resend (`resend._domainkey`, `send`), SendGrid (`s1._domainkey` or `m1._domainkey`) and Mailjet (`mailjet._domainkey`, `include:spf.mailjet.com` on the domain) put them, chosen from `ALIASZERO_SMTP_HOST`. For every provider it warns about more than one SPF record on the domain (a permerror under RFC 7208 section 4.5), an SPF record that passes any server (`all` or `+all`), and a revoked DKIM key (empty `p=`). These are warnings only. Tests: `cmd/aliaszero/senderauth_test.go`.
 
 Tests: `internal/relay/domains_test.go` (a forward and reply stay on the second domain, only listed domains take mail, a start goes out from the domain it was sent to), `internal/config/config_test.go` (the list, case and spaces, an alias off every domain, an owner or forward address on a second domain, a bad entry, a repeat), `internal/server/wkd_test.go` (both WKD methods per domain), and `cmd/aliaszero/cli_test.go` (doctor checks every domain).
 
-Not yet done: domains managed in the database without a restart, and a live test with a second real domain.
+- `aliaszero domains add|remove` and `aliaszero addresses add|remove [--owners]` keep extra domains and support addresses sealed in the database (new tables `domains`, `support_addresses` and `directory_rev`, all values sealed, covered by `key rotate`). Each change raises a revision number. The relay reads that number before each message, delivery event and released mail, and loads the directory again only when it changed, so a change is used from the next message without a restart. The settings file always wins. The command line applies the same checks as the settings file, and `pause`, `disable`, `enable`, `relay-key`, `doctor` and the Web Key Directory include the added entries.
+
+Tests for the database directory: `internal/store/directory_test.go` (revision counting, repeats, changed mailboxes, a domain still in use, every value sealed), `internal/store/keys_test.go` (key rotate re-seals the new tables), `internal/relay/domains_test.go` (a domain and address added to a running relay take mail and replies, a changed mailbox takes the next mail, a removed address is refused at once, the settings file wins), `cmd/aliaszero/directory_test.go` (every command and check, and doctor checks an added domain) and `internal/server/wkd_test.go` (a domain added while running is served).
+
+Not yet done: a live test with a second real domain.
 
 ## Already on main (1.7), carried into version 2
 

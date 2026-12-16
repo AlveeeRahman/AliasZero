@@ -168,7 +168,7 @@ func (r *Relay) addressedTo(msg *Message, addr string) bool {
 // aliasCount is how many support addresses an owner mailbox answers for.
 func (r *Relay) aliasCount(owner string) int {
 	n := 0
-	for _, a := range r.cfg.Aliases {
+	for _, a := range r.aliases() {
 		if r.groupFor(a.Address).has(owner) {
 			n++
 		}
@@ -180,7 +180,7 @@ func (r *Relay) aliasCount(owner string) int {
 // goes out as: rcpt itself, or the one reply+new.<local>@ names. Nil when
 // rcpt is a coded start address or anything else.
 func (r *Relay) subjectStartAlias(rcpt string) *mail.Address {
-	for _, a := range r.cfg.Aliases {
+	for _, a := range r.aliases() {
 		if strings.EqualFold(a.Address, rcpt) {
 			return a
 		}

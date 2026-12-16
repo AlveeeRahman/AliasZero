@@ -652,3 +652,43 @@ func TestQuantileAndStatusFile(t *testing.T) {
 		t.Fatalf("%+v", ps)
 	}
 }
+
+func TestProtectedFallbackHoldsMailForAnUnprotectedPeer(t *testing.T) {
+	p := newPair(t, nil)
+	p.client.HandshakeTimeout = 300 * time.Millisecond
+	p.sender.Peers[recvDomain] = Peer{Domain: recvDomain, Pin: p.srvPin, Addr: blackhole(t)}
+	asked := ""
+	p.sender.Guard = func(_ context.Context, d string) (string, error) {
+		asked = d
+		return "", errors.New("no MTA-STS enforce, no DANE")
+	}
+	err := p.sender.Send(context.Background(), "relay@"+sendDomain, "owner@"+recvDomain, smimeMail)
+	if !errors.Is(err, ErrUnprotectedFallback) || p.smtp.n() != 0 || asked != recvDomain {
+		t.Fatalf("err %v smtp %d asked %q", err, p.smtp.n(), asked)
+	}
+	var rej relay.Rejected
+	if errors.As(err, &rej) {
+		t.Fatal("a held fallback became a rejection, the mail would be lost")
+	}
+}
+
+func TestProtectedFallbackGoesToAProtectedPeer(t *testing.T) {
+	p := newPair(t, nil)
+	p.client.HandshakeTimeout = 300 * time.Millisecond
+	p.sender.Peers[recvDomain] = Peer{Domain: recvDomain, Pin: p.srvPin, Addr: blackhole(t)}
+	p.sender.Guard = func(context.Context, string) (string, error) { return "MTA-STS enforce", nil }
+	if err := p.sender.Send(context.Background(), "relay@"+sendDomain, "owner@"+recvDomain, smimeMail); err != nil || p.smtp.n() != 1 {
+		t.Fatalf("err %v smtp %d", err, p.smtp.n())
+	}
+}
+
+func TestGuardIsNotAskedForMailToNonPeers(t *testing.T) {
+	p := newPair(t, nil)
+	p.sender.Guard = func(context.Context, string) (string, error) {
+		t.Fatal("guard asked for a domain that is not a Line peer")
+		return "", nil
+	}
+	if err := p.sender.Send(context.Background(), "relay@"+sendDomain, "jane@gmail.example", smimeMail); err != nil || p.smtp.n() != 1 {
+		t.Fatalf("err %v smtp %d", err, p.smtp.n())
+	}
+}
