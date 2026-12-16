@@ -3,11 +3,13 @@
 # cmd/aliaszero-devserver, as scripts/ci.sh does.
 require "minitest/autorun"
 require "json"
+require "securerandom"
 require "stringio"
 require "aliaszero"
 
 REPO = File.expand_path("../../..", __dir__)
-SECRET = "0123456789abcdef0123456789abcdef"
+# A fresh random secret for each run, so no fixed value sits in the repo.
+SECRET = SecureRandom.hex(16)
 DEV_SECRET = "aliaszero-dev-secret-do-not-use-in-production"
 DEV_URL = ENV["ALIASZERO_DEV_URL"].to_s
 
