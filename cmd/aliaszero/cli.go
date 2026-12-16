@@ -233,11 +233,20 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.At.Local().Format("2006-01-02 15:04"), f.Kind, redact.Email(f.Rcpt), f.Reason)
 		}
 		return tw.Flush()
+	case "domains":
+		return domainsCmd(ctx, cfg, st, rest, out)
 	case "addresses":
+		if len(rest) > 0 {
+			return addressesCmd(ctx, cfg, st, rest, out)
+		}
+		d, err := readDirectory(ctx, cfg, st)
+		if err != nil {
+			return err
+		}
 		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "SUPPORT ADDRESS\tSTATE\tSINCE")
-		for _, a := range cfg.Aliases {
-			state, err := st.AliasState(ctx, a.Address)
+		fmt.Fprintln(tw, "SUPPORT ADDRESS\tSTATE\tSINCE\tFORWARDS TO")
+		for _, addr := range d.supportAddressList(cfg) {
+			state, err := st.AliasState(ctx, addr)
 			if err != nil {
 				return err
 			}
@@ -246,26 +255,25 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 				state = "on"
 			} else if l, err := st.ListAliasStates(ctx); err == nil {
 				for _, e := range l {
-					if strings.EqualFold(e.Alias, a.Address) {
+					if strings.EqualFold(e.Alias, addr) {
 						since = e.Since.Local().Format("2006-01-02 15:04")
 					}
 				}
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\n", a.Address, state, since)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", addr, state, since, forwardsTo(cfg, d, addr))
 		}
 		return tw.Flush()
 	case "pause", "disable", "enable":
 		if len(rest) != 1 {
 			return fmt.Errorf("usage: aliaszero %s <support address>", cmd)
 		}
-		alias := ""
-		for _, a := range cfg.Aliases {
-			if strings.EqualFold(a.Address, strings.TrimSpace(rest[0])) {
-				alias = strings.ToLower(a.Address)
-			}
+		d, err := readDirectory(ctx, cfg, st)
+		if err != nil {
+			return err
 		}
-		if alias == "" {
-			return fmt.Errorf("%s is not one of the support addresses in ALIASZERO_ALIASES, see aliaszero addresses", rest[0])
+		alias := strings.ToLower(strings.TrimSpace(rest[0]))
+		if !slices.Contains(d.supportAddressList(cfg), alias) {
+			return fmt.Errorf("%s is not one of the support addresses, see aliaszero addresses", rest[0])
 		}
 		state, done := store.AliasOn, "%s forwards mail again. Mail held while it was paused stays in aliaszero held.\n"
 		switch cmd {
@@ -396,6 +404,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 	if fi, err := os.Stat(env); err == nil && fi.Mode().Perm()&0o007 != 0 {
 		say("FAIL", "%s can be read by every user (mode %v), run: chmod 640 %s", env, fi.Mode().Perm(), env)
 	}
+	domains := cfg.Domains()
 	st, found, err := openStoreRing(cfg, log)
 	if errors.Is(err, errNoDatabase) && filepath.IsAbs(cfg.DBPath) {
 		say("ok", "no database at %s yet, the service makes it and its key on first start", cfg.DBPath)
@@ -409,8 +418,17 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		} else {
 			say("ok", "database opens with its key (%s)", plural(len(list) > 0, "has conversations", "empty so far"))
 		}
+		addrs := []string{}
+		if d, err := readDirectory(context.Background(), cfg, st); err != nil {
+			say("FAIL", "domains and support addresses in the database: %v", err)
+		} else {
+			domains, addrs = d.domains, d.supportAddressList(cfg)
+			if n := len(d.domains) - len(cfg.Domains()); n > 0 || len(d.addrs) > 0 {
+				say("ok", "the database adds %d domain(s) and %d support address(es), see aliaszero domains and aliaszero addresses", n, len(d.addrs))
+			}
+		}
 		if cfg.PGP && cfg.PGPRelayKey {
-			relayKeyCheck(cfg, st, say)
+			relayKeyCheck(cfg, st, addrs, say)
 		}
 		st.Close()
 	}
@@ -460,7 +478,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 	}
 
 	// Each domain needs its own MX, DMARC and MTA-STS records.
-	for _, dom := range cfg.Domains() {
+	for _, dom := range domains {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		mx, mxErr := lookup.MX(ctx, dom)
 		switch err := mxErr; {
@@ -778,7 +796,7 @@ func wkdLookup(addr string, out io.Writer, w *pgp.WKD) bool {
 }
 
 // relayKeyCheck reports the relay key's state without changing it.
-func relayKeyCheck(cfg config.Config, st *store.Store, say func(level, msg string, a ...any)) {
+func relayKeyCheck(cfg config.Config, st *store.Store, addrs []string, say func(level, msg string, a ...any)) {
 	rk, found, err := pgp.ReadRelayKey(context.Background(), st, cfg.PGPRotate, nil)
 	switch {
 	case err != nil:
@@ -801,10 +819,6 @@ func relayKeyCheck(cfg config.Config, st *store.Store, say func(level, msg strin
 	if live == 0 {
 		say("WARN", "relay key %s has no working encryption subkey, start the service to make one", rk.Fingerprint())
 		return
-	}
-	addrs := make([]string, len(cfg.Aliases))
-	for i, a := range cfg.Aliases {
-		addrs[i] = a.Address
 	}
 	say("ok", "relay key %s, %d working subkey(s), newest runs to %s, published for %s. Check the Web Key Directory with: gpg --auto-key-locate clear,wkd --locate-external-keys ADDRESS",
 		rk.Fingerprint(), live, newest.Format("2006-01-02"), strings.Join(addrs, ", "))
@@ -830,19 +844,20 @@ func relayKey(args []string, out io.Writer, log *slog.Logger) error {
 	} else if len(rest) > 1 {
 		return errors.New("usage: aliaszero relay-key [ADDRESS]")
 	}
-	local, _, _ := strings.Cut(addr, "@")
-	ok := cfg.OnOurDomain(addr) && relay.IsReplyLocal(cfg.ReplyPrefix, local)
-	for _, a := range cfg.Aliases {
-		ok = ok || strings.EqualFold(a.Address, addr)
-	}
-	if !ok {
-		return fmt.Errorf("%s is not a support address or a reply address on %s", addr, strings.Join(cfg.Domains(), " or "))
-	}
 	st, err := openStore(cfg, log)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
+	d, err := readDirectory(context.Background(), cfg, st)
+	if err != nil {
+		return err
+	}
+	local, _, _ := strings.Cut(addr, "@")
+	ok := d.onOurDomain(addr) && relay.IsReplyLocal(cfg.ReplyPrefix, local) || slices.Contains(d.supportAddressList(cfg), addr)
+	if !ok {
+		return fmt.Errorf("%s is not a support address or a reply address on %s", addr, strings.Join(d.domains, " or "))
+	}
 	rk, found, err := pgp.ReadRelayKey(context.Background(), st, cfg.PGPRotate, nil)
 	if err != nil {
 		return err

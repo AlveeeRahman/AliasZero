@@ -31,15 +31,22 @@ type WKD struct {
 	// part, so an alias can be found without the l= parameter. A reply
 	// address needs l=, because its hash can't be turned back into it.
 	Fixed map[string]string
+	// Current, when set, gives Domains and Fixed as they are now, so
+	// domains and addresses added while the service runs are served too.
+	Current func() (domains []string, fixed map[string]string)
 }
 
 func (s *Server) wkd(w http.ResponseWriter, r *http.Request) {
 	k := s.WKD
+	domains, fixed := k.Domains, k.Fixed
+	if k.Current != nil {
+		domains, fixed = k.Current()
+	}
 	rest := strings.TrimPrefix(r.URL.Path, "/.well-known/openpgpkey/")
-	domain := k.domainFor(r.Host)
+	domain := domainFor(r.Host, domains)
 	if d, after, ok := strings.Cut(rest, "/"); ok && d != "hu" {
 		domain = ""
-		for _, o := range k.Domains {
+		for _, o := range domains {
 			if strings.EqualFold(d, o) {
 				domain = strings.ToLower(o)
 			}
@@ -60,7 +67,7 @@ func (s *Server) wkd(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	local, found := k.Fixed[hash]
+	local, found := fixed[hash]
 	if !found {
 		local = r.URL.Query().Get("l")
 		if local == "" || pgp.Hash(local) != hash {
@@ -85,17 +92,17 @@ func (s *Server) wkd(w http.ResponseWriter, r *http.Request) {
 }
 
 // domainFor is the domain a direct-method lookup sent to host is for.
-func (k *WKD) domainFor(host string) string {
+func domainFor(host string, domains []string) string {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	for _, d := range k.Domains {
+	for _, d := range domains {
 		if strings.EqualFold(host, d) {
 			return strings.ToLower(d)
 		}
 	}
-	if len(k.Domains) == 0 {
+	if len(domains) == 0 {
 		return ""
 	}
-	return strings.ToLower(k.Domains[0])
+	return strings.ToLower(domains[0])
 }

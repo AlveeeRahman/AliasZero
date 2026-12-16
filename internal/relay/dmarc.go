@@ -142,6 +142,7 @@ func (r *Relay) heldNote(alias *mail.Address, owner, sender, id string) []byte {
 // refused for good, leaves the quarantine. A busy relay or an outage keeps
 // it for the next pass. It returns how many left the quarantine.
 func (r *Relay) ForwardReleased(ctx context.Context) (int, error) {
+	r.refresh(ctx)
 	ids, err := r.store.ReleasedQuarantine(ctx)
 	if err != nil {
 		return 0, err

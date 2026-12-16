@@ -1,6 +1,7 @@
 package webhook
 
 import (
+	"crypto/rand"
 	"encoding/base64"
 	"net/http"
 	"strconv"
@@ -10,7 +11,15 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 )
 
-var testKey = Secret([]byte("0123456789abcdef0123456789abcdef"))
+// testKey is a fresh random key for each test run, so no fixed key sits in
+// the repo.
+var testKey = func() Secret {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return Secret(b)
+}()
 
 func headers(id string, at time.Time, sigs string) http.Header {
 	h := http.Header{}

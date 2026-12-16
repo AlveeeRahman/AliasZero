@@ -30,7 +30,7 @@ func (f *fakeEvents) HandleDeliveryEvent(_ context.Context, id string, ev relay.
 
 func TestEventsRoute(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	key := webhook.Secret("0123456789abcdef0123456789abcdef")
+	key := webhook.Secret(newTestSecret())
 	fe := &fakeEvents{}
 	s := &Server{Secret: []byte(strings.Repeat("s", 32)), Relay: &fakeRelay{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Now: func() time.Time { return now }, EventsKey: key, Events: fe}

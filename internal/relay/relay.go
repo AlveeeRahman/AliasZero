@@ -190,6 +190,9 @@ type Relay struct {
 
 	mu   sync.Mutex
 	busy map[string]bool // messages being handled now, by recipient and dedupe key
+
+	dirMu sync.Mutex
+	dir   directory // domains and support addresses added in the database
 }
 
 // New makes a relay.
@@ -327,6 +330,7 @@ func rawKey(raw []byte) string {
 // signature.
 func (r *Relay) Handle(ctx context.Context, from, rcpt string, raw []byte) (Result, error) {
 	rcpt = strings.ToLower(strings.TrimSpace(rcpt))
+	r.refresh(ctx)
 	local, domain, ok := strings.Cut(rcpt, "@")
 	if !ok || !r.ourDomain(domain) {
 		return "", Rejected{"unknown recipient"}
@@ -354,7 +358,7 @@ func (r *Relay) Handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 		}
 		return r.ownerReply(ctx, token, domain, msg, raw)
 	}
-	for _, a := range r.cfg.Aliases {
+	for _, a := range r.aliases() {
 		if strings.EqualFold(a.Address, rcpt) {
 			if r.subjectStartFor(msg) {
 				return r.subjectStart(ctx, a, rcpt, msg, raw)
