@@ -14,7 +14,9 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -83,6 +85,11 @@ type Server struct {
 	Now    func() time.Time
 	// WKD, when set, serves the relay key under /.well-known/openpgpkey/.
 	WKD *WKD
+	// PipePolicies, when set, maps each mail domain to its owner pipe
+	// policy file, served at GET /.well-known/aliaszero.txt to requests for
+	// aliaszero.<domain>. A file is read again on each request so a key
+	// rotation needs no restart (docs/V2-OWNER-PIPE.md).
+	PipePolicies map[string]string
 	// EventsKey and Events, when both are set, serve POST /events: the mail
 	// provider's signed delivery events (bounces, spam complaints).
 	EventsKey webhook.Secret
@@ -193,6 +200,9 @@ func (s *Server) Routes() http.Handler {
 	if s.WKD != nil {
 		mux.HandleFunc("GET /.well-known/openpgpkey/", s.wkd)
 	}
+	if len(s.PipePolicies) > 0 {
+		mux.HandleFunc("GET /.well-known/aliaszero.txt", s.pipePolicy)
+	}
 	if len(s.EventsKey) > 0 && s.Events != nil {
 		mux.HandleFunc("POST /events", s.events)
 	}
@@ -200,6 +210,40 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("GET /metrics", s.metrics)
 	}
 	return mux
+}
+
+// pipePolicy serves the owner pipe's policy file. It is public: it holds
+// only public keys, and other owners' servers fetch it.
+//
+// The file is picked by the request's host, aliaszero.<domain>. A request
+// to any other host gets the file only when there is just one, so a check
+// with curl against the server's own name works.
+func (s *Server) pipePolicy(w http.ResponseWriter, r *http.Request) {
+	host := strings.ToLower(r.Host)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	path, ok := s.PipePolicies[strings.TrimPrefix(strings.TrimSuffix(host, "."), "aliaszero.")]
+	if !ok && len(s.PipePolicies) == 1 {
+		for _, p := range s.PipePolicies {
+			path = p
+		}
+		ok = true
+	}
+	if !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		s.Log.Error("pipe policy", "err", redact.Err(err))
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "max-age=300")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(b)
 }
 
 // metrics serves the counts. Counts say how busy the relay is, so they

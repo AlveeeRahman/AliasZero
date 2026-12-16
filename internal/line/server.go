@@ -53,7 +53,12 @@ type Server struct {
 	Peers map[string][]string
 	// Clients maps a client's pin to its name. A client is trusted like the
 	// inbound Worker.
-	Clients   map[string]string
+	Clients map[string]string
+	// Discover, when set, lets a key that is not in Peers or Clients
+	// connect. Each message it sends is then taken only when Discover
+	// says the key is the one published for the domain of the envelope
+	// sender (the owner pipe, internal/pipe).
+	Discover  func(ctx context.Context, domain, pin string) bool
 	Handler   Handler
 	RequirePQ bool
 	Stats     *Stats
@@ -70,6 +75,7 @@ type Server struct {
 type who struct {
 	name    string
 	domains []string // empty for a client
+	pin     string   // set for a key found through Discover
 }
 
 func (s *Server) lookup(pin string) (who, bool) {
@@ -98,7 +104,7 @@ func (s *Server) tlsConfig() *tls.Config {
 			if err != nil {
 				return err
 			}
-			if _, ok := s.lookup(pin); !ok {
+			if _, ok := s.lookup(pin); !ok && s.Discover == nil {
 				return fmt.Errorf("line: key %s is not a configured peer or client", pin)
 			}
 			return nil
@@ -160,6 +166,9 @@ func (s *Server) serveConn(ctx context.Context, qc *quic.Conn) {
 		return
 	}
 	w, ok := s.lookup(pin)
+	if !ok && s.Discover != nil {
+		w, ok = who{name: "key " + pin, pin: pin}, true
+	}
 	if !ok {
 		qc.CloseWithError(codeUnknownKey, "unknown key")
 		return
@@ -241,6 +250,16 @@ func (s *Server) serveStream(ctx context.Context, w who, str *quic.Stream) {
 			break
 		}
 	}
+	published := false
+	if w.pin != "" {
+		fd := domainOf(from)
+		if fd == "" || !s.Discover(ctx, fd, w.pin) {
+			s.Log.Warn("line: key is not the one published for the sender's domain", "key", w.pin, "from_domain", fd)
+			answer(550, "this Line key is not published for the sender's domain")
+			return
+		}
+		peerDomain, published = fd, true
+	}
 	if len(w.domains) > 0 && peerDomain == "" {
 		s.Log.Warn("line: peer sent mail from another domain", "peer", w.name, "from_domain", domainOf(from))
 		answer(550, "envelope sender is not in this peer's domain")
@@ -266,7 +285,10 @@ func (s *Server) serveStream(ctx context.Context, w who, str *quic.Stream) {
 		str.CancelWrite(3)
 		return
 	}
-	if peerDomain != "" {
+	switch {
+	case published:
+		raw = append(publishedAuthResults(s.Domain, peerDomain), raw...)
+	case peerDomain != "":
 		raw = append(authResults(s.Domain, peerDomain), raw...)
 	}
 	s.Stats.Received(w.name)
@@ -297,4 +319,10 @@ func (s *Server) serveStream(ctx context.Context, w who, str *quic.Stream) {
 // the connection came from the pinned key of the named peer.
 func authResults(ours, peer string) []byte {
 	return fmt.Appendf(nil, "Authentication-Results: %s; none (AliasZero Line, pinned key of peer %s)\r\n", ours, peer)
+}
+
+// publishedAuthResults is authResults for a key found through Discover: the
+// connection came from the key the named domain publishes.
+func publishedAuthResults(ours, peer string) []byte {
+	return fmt.Appendf(nil, "Authentication-Results: %s; none (AliasZero Line, published key of %s)\r\n", ours, peer)
 }

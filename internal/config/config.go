@@ -159,6 +159,18 @@ type Config struct {
 	LinePeers map[string]line.Peer
 	// LineClients is ALIASZERO_LINE_CLIENTS, parsed: pin to client name.
 	LineClients map[string]string
+
+	// Pipe is ALIASZERO_PIPE=on: the owner pipe (docs/V2-OWNER-PIPE.md).
+	// This instance publishes its Line key and sealing keys, seals mail to
+	// other owners who publish theirs, and opens sealed mail sent to it.
+	Pipe bool
+	// PipeDir is ALIASZERO_PIPE_DIR, where the sealing keys and the policy
+	// file live. By default the pipe folder next to the database.
+	PipeDir string
+	// PipeResolver is ALIASZERO_PIPE_RESOLVER, a DNSSEC validating
+	// resolver (host:port) for DANE. Empty uses a resolver on this host
+	// from /etc/resolv.conf if there is one, and otherwise DANE is off.
+	PipeResolver string
 }
 
 // Inbox is one ALIASZERO_ALIAS_INBOXES entry: customer mail to Alias goes to
@@ -394,11 +406,35 @@ func Load(getenv func(string) string) (Config, error) {
 	if lineUsed && c.LineKey != "" && !filepath.IsAbs(c.LineKey) {
 		errs = append(errs, errors.New("ALIASZERO_LINE_KEY must be a full path, for example /etc/aliaszero/line.key"))
 	}
-	if c.Line != "off" && len(c.LinePeers) == 0 {
-		errs = append(errs, errors.New("ALIASZERO_LINE is on but ALIASZERO_LINE_PEERS lists no peers"))
+	switch v := strings.ToLower(get("ALIASZERO_PIPE", "off")); v {
+	case "off", "on":
+		c.Pipe = v == "on"
+	default:
+		errs = append(errs, errors.New("ALIASZERO_PIPE must be off or on"))
 	}
-	if c.LineListen != "" && len(c.LinePeers) == 0 && len(c.LineClients) == 0 {
-		errs = append(errs, errors.New("ALIASZERO_LINE_LISTEN is set but no peers or clients are allowed to connect"))
+	c.PipeDir = get("ALIASZERO_PIPE_DIR", filepath.Join(filepath.Dir(c.DBPath), "pipe"))
+	c.PipeResolver = get("ALIASZERO_PIPE_RESOLVER", "")
+	if c.PipeResolver != "" {
+		if _, _, err := net.SplitHostPort(c.PipeResolver); err != nil {
+			errs = append(errs, errors.New("ALIASZERO_PIPE_RESOLVER must be host:port, such as 127.0.0.1:53"))
+		}
+	}
+	if c.Pipe && !lineUsed && c.LineKey == "" {
+		errs = append(errs, errors.New("ALIASZERO_PIPE=on needs ALIASZERO_LINE_KEY (aliaszero pipe setup makes one)"))
+	}
+	if c.Pipe && !lineUsed && c.LineKey != "" && !filepath.IsAbs(c.LineKey) {
+		errs = append(errs, errors.New("ALIASZERO_LINE_KEY must be a full path, for example /etc/aliaszero/line.key"))
+	}
+	if c.Pipe && !filepath.IsAbs(c.PipeDir) {
+		errs = append(errs, errors.New("ALIASZERO_PIPE_DIR must be a full path, for example /var/lib/aliaszero/pipe (set ALIASZERO_DB_PATH to a full path or set this)"))
+	}
+	// With the owner pipe on, peers are found from what they publish, so
+	// Line needs none listed.
+	if c.Line != "off" && len(c.LinePeers) == 0 && !c.Pipe {
+		errs = append(errs, errors.New("ALIASZERO_LINE is on but ALIASZERO_LINE_PEERS lists no peers (or set ALIASZERO_PIPE=on)"))
+	}
+	if c.LineListen != "" && len(c.LinePeers) == 0 && len(c.LineClients) == 0 && !c.Pipe {
+		errs = append(errs, errors.New("ALIASZERO_LINE_LISTEN is set but no peers or clients are allowed to connect (or set ALIASZERO_PIPE=on)"))
 	}
 	c.EncryptedReplies = strings.ToLower(get("ALIASZERO_ENCRYPTED_REPLIES", "refuse"))
 	if c.EncryptedReplies != "refuse" && c.EncryptedReplies != "pass" {

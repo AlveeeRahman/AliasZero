@@ -21,9 +21,11 @@ const Cooldown = 5 * time.Minute
 // peer that advertises a listener, and otherwise hands it to Fallback, the
 // normal SMTP path. It implements relay.Sender.
 //
-// Line is used only for configured peers. Mail to anyone else (Gmail,
-// Outlook, any other domain) goes to SMTP without a DNS query, and that is
-// counted as "not a Line peer", not as a fallback.
+// Line is used only for configured peers, and, when Discover is set, for
+// domains whose Line key Discover finds published (the owner pipe,
+// internal/pipe). Mail to anyone else (Gmail, Outlook, any other domain)
+// goes to SMTP, and that is counted as "not a Line peer", not as a
+// fallback. Without Discover no DNS query is made for it.
 //
 // For a configured peer, the SMTP path is taken only when nothing was sent
 // over Line: UDP blocked or timing out, a failed QUIC or TLS handshake, no
@@ -34,8 +36,12 @@ const Cooldown = 5 * time.Minute
 // A fallback never sends with weaker protection than mail that never tried
 // Line: it uses the same SMTP path, with its own TLS and post-quantum rules.
 type Sender struct {
-	Client    *Client
-	Peers     map[string]Peer
+	Client *Client
+	Peers  map[string]Peer
+	// Discover, when set, is asked about a domain that is not in Peers.
+	// It returns the domain's published Line pin as a Peer with no Addr,
+	// and false when the domain publishes none.
+	Discover  func(ctx context.Context, domain string) (Peer, bool)
 	Discovery *Discovery
 	Fallback  relay.Sender
 	Require   bool
@@ -71,6 +77,9 @@ var ErrUnprotectedFallback = errors.New("Line could not be used and SMTP to this
 func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 	domain := domainOf(rcpt)
 	peer, ok := s.Peers[domain]
+	if !ok && s.Discover != nil {
+		peer, ok = s.Discover(ctx, domain)
+	}
 	if !ok {
 		s.Stats.NotLinePeer()
 		return s.Fallback.Send(ctx, from, rcpt, raw)

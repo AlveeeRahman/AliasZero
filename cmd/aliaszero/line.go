@@ -32,7 +32,8 @@ type lineRun struct {
 
 // lineSender wraps the SMTP sender in a Line sender when ALIASZERO_LINE is
 // on. With Line off and no listener it returns smtp unchanged and a nil run.
-func lineSender(cfg config.Config, smtp relay.Sender, log *slog.Logger) (relay.Sender, *lineRun, error) {
+// discover, when set, finds Line peers that publish their key.
+func lineSender(cfg config.Config, smtp relay.Sender, discover func(context.Context, string) (line.Peer, bool), log *slog.Logger) (relay.Sender, *lineRun, error) {
 	if cfg.Line == "off" && cfg.LineListen == "" {
 		return smtp, nil, nil
 	}
@@ -48,6 +49,7 @@ func lineSender(cfg config.Config, smtp relay.Sender, log *slog.Logger) (relay.S
 	s := &line.Sender{
 		Client: run.client, Peers: cfg.LinePeers, Discovery: &line.Discovery{},
 		Fallback: smtp, Require: cfg.Line == "require", Stats: run.stats, Log: log,
+		Discover: discover,
 	}
 	if !cfg.LineFallbackAny {
 		s.Guard = (&mxsec.Checker{}).Protected
@@ -58,7 +60,8 @@ func lineSender(cfg config.Config, smtp relay.Sender, log *slog.Logger) (relay.S
 
 // start runs the Line listener, if one is set, and writes the status file
 // every minute and when ctx ends.
-func (r *lineRun) start(ctx context.Context, cfg config.Config, h line.Handler, log *slog.Logger) <-chan error {
+// accept, when set, takes Line keys that a sender domain publishes.
+func (r *lineRun) start(ctx context.Context, cfg config.Config, h line.Handler, accept func(context.Context, string, string) bool, log *slog.Logger) <-chan error {
 	errc := make(chan error, 1)
 	if r == nil {
 		return errc
@@ -74,6 +77,7 @@ func (r *lineRun) start(ctx context.Context, cfg config.Config, h line.Handler, 
 		srv := &line.Server{
 			Identity: r.id, Domain: cfg.Domain, Peers: peers, Clients: cfg.LineClients,
 			Handler: h, RequirePQ: cfg.LineRequirePQ, Stats: r.stats, Log: log,
+			Discover: accept,
 		}
 		go func() {
 			if err := srv.ListenAndServe(ctx, cfg.LineListen); err != nil {

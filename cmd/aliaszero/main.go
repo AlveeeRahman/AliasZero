@@ -51,6 +51,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/keystore"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
+	"github.com/AlveeeRahman/AliasZero/internal/pipe"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
@@ -66,6 +67,9 @@ const usage = `usage: aliaszero COMMAND
   init --domain D --alias A --owners O   print a starting settings file
   doctor                                 check settings, key, database and DNS
   line keygen FILE | pin FILE | status   Line keys and fallback counts
+  pipe setup | rotate | check DOMAIN     internal encryption between AliasZero
+                                         servers: make keys, print the records,
+                                         test a domain
   mta-sts [--mode testing|enforce]       print the MTA-STS and TLS reporting
                                          records and policy for your domain
   resend-tls [--set enforced]            show or set Resend's TLS to receiving
@@ -265,6 +269,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+	case "pipe":
+		if err := pipeCmd(os.Args[2:], os.Stdout, time.Now()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "line":
 		if err := lineCmd(os.Args[2:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -435,7 +444,15 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	sender, lr, err := lineSender(cfg, smtpRelay(cfg, log), log)
+	pr, err := pipeStart(cfg, log)
+	if err != nil {
+		return err
+	}
+	var smtp relay.Sender = smtpRelay(cfg, log)
+	if pr != nil {
+		smtp = &pipe.Sealer{Next: smtp, Resolver: pr.res, Signer: pr.id.Key, Log: log, Stats: pr.stats}
+	}
+	sender, lr, err := lineSender(cfg, smtp, pr.lineDiscover(), log)
 	if err != nil {
 		return err
 	}
@@ -449,11 +466,16 @@ func serve(log *slog.Logger) error {
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
 		IdempotencyKeys: cfg.IdempotencyKeys, ReplyCc: cfg.ReplyCc,
 	}, st, sender, log)
-	lineErr := lr.start(ctx, cfg, rl, log)
+	var inbound pipe.Handler = rl
+	if pr != nil {
+		inbound = &pipe.Opener{Next: rl, Keys: pr.keys, Resolver: pr.res, Domain: cfg.Domain, Log: log, Stats: pr.stats}
+		pr.maintain(ctx, cfg, log)
+	}
+	lineErr := lr.start(ctx, cfg, inbound, pr.lineAccept(), log)
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: rl, Log: log, WKD: wkdFor(cfg, rk, rl), EventsKey: cfg.EventsSecret, Events: rl, MetricsToken: cfg.MetricsToken, Metrics: rl}).Routes(),
+		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: inbound, PipePolicies: pr.policies(cfg), Log: log, WKD: wkdFor(cfg, rk, rl), EventsKey: cfg.EventsSecret, Events: rl, MetricsToken: cfg.MetricsToken, Metrics: rl}).Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
