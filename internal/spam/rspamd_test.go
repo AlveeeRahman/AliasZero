@@ -34,7 +34,7 @@ func fake(t *testing.T, status int, answer string) *Rspamd {
 }
 
 func check(c *Rspamd) (relay.SpamVerdict, error) {
-	return c.Check(context.Background(), "jane@customer.example", "support@example.com", []byte(mail))
+	return c.Check(context.Background(), relay.SpamEnvelope{From: "jane@customer.example", Rcpt: "support@example.com"}, []byte(mail))
 }
 
 func TestCheckReadsTheVerdict(t *testing.T) {

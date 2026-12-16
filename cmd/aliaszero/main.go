@@ -446,7 +446,7 @@ func serve(log *slog.Logger) error {
 		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
-		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
+		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
 		IdempotencyKeys: cfg.IdempotencyKeys, ReplyCc: cfg.ReplyCc,
 	}, st, sender, log)
 	lineErr := lr.start(ctx, cfg, rl, log)

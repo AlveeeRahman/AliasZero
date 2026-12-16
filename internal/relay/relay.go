@@ -113,6 +113,9 @@ type Config struct {
 	// mail as if it were clean.
 	Spam       SpamChecker
 	SpamPolicy SpamPolicy
+	// SpamSenderIP passes the sending server's address from Cloudflare's
+	// Received line to the scanner, so its IP and SPF rules can run.
+	SpamSenderIP bool
 	// DMARCPolicy says what happens to customer mail whose From domain
 	// failed DMARC. Empty means DMARCLabel.
 	DMARCPolicy DMARCPolicy
@@ -526,7 +529,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	if err := r.underDailyLimit(ctx, eventSent); err != nil {
 		return "", err
 	}
-	verdict, err := r.checkSpam(ctx, envFrom, alias.Address, raw)
+	verdict, err := r.checkSpam(ctx, msg, envFrom, alias.Address, raw)
 	if err != nil {
 		return "", err
 	}
