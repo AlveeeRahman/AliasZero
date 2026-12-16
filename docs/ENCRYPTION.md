@@ -20,7 +20,7 @@ Without MTA-STS, a sending server may fall back to plain SMTP if someone in the 
 aliaszero mta-sts --domain example.com
 ```
 
-It reads your MX records (or takes `--mx mx1.example.com,mx2.example.com`) and prints what follows. When every MX host sits one level under the same provider name, such as `route1.mx.example.net` and `route2.mx.example.net`, the policy lists `*.mx.example.net` instead. A `*.` pattern matches exactly one label (RFC 8461, section 4.1), so it covers no other host, and the policy keeps working when the provider adds a route host. `--exact-mx` lists each host by name instead. With Cloudflare Email Routing this gives `*.mx.cloudflare.net`.
+It reads your MX records (or takes `--mx mx1.example.com,mx2.example.com`) and prints what follows. When every MX host sits one level under the same provider name, such as `route1.mx.example.net` and `route2.mx.example.net`, the policy lists `*.mx.example.net` instead. A `*.` pattern matches exactly one label (RFC 8461, section 4.1), so it covers no other host, and the policy keeps working when the provider adds a route host. `--exact-mx` lists each host by name instead. With Cloudflare Email Routing this gives `*.mx.cloudflare.net`, the same pattern Cloudflare's own policy uses.
 
 1. Two TXT records, `_mta-sts.example.com` with a new policy id and `_smtp._tls.example.com` with the report address (`mailto:tls-reports@example.com` unless you give `--report`).
 2. The policy file to serve at `https://mta-sts.example.com/.well-known/mta-sts.txt`, and the same policy as variables for the Worker below.
@@ -80,7 +80,7 @@ aliaszero resend-tls
 aliaszero resend-tls --set enforced
 ```
 
-Reading and changing the setting needs a Resend API key with full access. A key that can only send mail is refused, and `doctor` then says so as an info line. Either run the command once with `--key-env NAME`, where `NAME` is an environment variable that holds a full-access key, or set it in the Resend dashboard under Domains, your domain, Configuration, TLS. Every big mailbox provider (Gmail, Outlook, Yahoo, Apple) accepts TLS, so enforced TLS should only stop mail to small servers that have none.
+Reading and changing the setting needs a Resend API key with full access. A key that can only send mail is refused, and `doctor` then says so as an info line. Either run the command once with `--key-env NAME`, where `NAME` is an environment variable that holds a full-access key, or set it in the Resend dashboard under Domains, your domain, Configuration, TLS. Gmail and Outlook publish MTA-STS policies in enforce mode, so they take mail over TLS. A server with no TLS at all, usually a small self-run one, is what enforced TLS stops.
 
 Resend's docs do not say whether it checks MTA-STS, DANE or the receiver's certificate. Enforced TLS means the mail is encrypted, not that the server on the other end was checked. With another provider, look for a setting called enforced or required TLS.
 
