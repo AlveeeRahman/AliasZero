@@ -14,6 +14,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/line"
 	"github.com/AlveeeRahman/AliasZero/internal/mxsec"
+	"github.com/AlveeeRahman/AliasZero/internal/pipe"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 )
 
@@ -32,8 +33,9 @@ type lineRun struct {
 
 // lineSender wraps the SMTP sender in a Line sender when ALIASZERO_LINE is
 // on. With Line off and no listener it returns smtp unchanged and a nil run.
-// discover, when set, finds Line peers that publish their key.
-func lineSender(cfg config.Config, smtp relay.Sender, discover func(context.Context, string) (line.Peer, bool), log *slog.Logger) (relay.Sender, *lineRun, error) {
+// pr, when the pipe is on, finds Line peers that publish their key and
+// lets a fallback to a sealed domain through.
+func lineSender(cfg config.Config, smtp relay.Sender, pr *pipeRun, log *slog.Logger) (relay.Sender, *lineRun, error) {
 	if cfg.Line == "off" && cfg.LineListen == "" {
 		return smtp, nil, nil
 	}
@@ -49,10 +51,15 @@ func lineSender(cfg config.Config, smtp relay.Sender, discover func(context.Cont
 	s := &line.Sender{
 		Client: run.client, Peers: cfg.LinePeers, Discovery: &line.Discovery{},
 		Fallback: smtp, Require: cfg.Line == "require", Stats: run.stats, Log: log,
-		Discover: discover,
+		Discover: pr.lineDiscover(),
 	}
 	if !cfg.LineFallbackAny {
 		s.Guard = (&mxsec.Checker{}).Protected
+		if pr != nil {
+			// A fallback to a domain with a trusted sealing key goes out
+			// sealed (internal encryption), so it is protected too.
+			s.Guard = pipe.Guard(pr.res, s.Guard)
+		}
 	}
 	log.Info("line: sending to peers over QUIC", "mode", cfg.Line, "peers", len(cfg.LinePeers), "pin", id.Pin)
 	return s, run, nil
