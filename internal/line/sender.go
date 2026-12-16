@@ -46,8 +46,8 @@ type Sender struct {
 	// weaker path. Nil allows every fallback (ALIASZERO_LINE_FALLBACK=any).
 	Guard func(ctx context.Context, domain string) (string, error)
 	Stats *Stats
-	Log       *slog.Logger
-	Now       func() time.Time
+	Log   *slog.Logger
+	Now   func() time.Time
 
 	mu       sync.Mutex
 	cooldown map[string]time.Time
