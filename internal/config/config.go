@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/mail"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -131,11 +132,11 @@ type Config struct {
 	// the relay can't open.
 	EncryptedReplies string
 
-	// Send is how mail leaves, from ALIASZERO_SEND: relay hands it to the
-	// SMTP server in ALIASZERO_SMTP_HOST (for example Cloudflare Email
-	// Sending), direct delivers it to each recipient's own mail servers with
-	// no outside service (internal/directsend). The default is relay when
-	// ALIASZERO_SMTP_HOST is set and direct otherwise.
+	// Send is how mail leaves. It is always direct: AliasZero delivers each
+	// mail to the recipient's own mail servers on port 25, signed with its
+	// own DKIM key, with no outside service (internal/directsend). Version 2
+	// has no SMTP relay, so ALIASZERO_SEND=relay and the ALIASZERO_SMTP_*
+	// settings are refused rather than ignored.
 	Send string
 	// DKIMKey is the private key file that signs direct deliveries, from
 	// ALIASZERO_DKIM_KEY, published at DKIMSelector._domainkey.DOMAIN.
@@ -143,11 +144,17 @@ type Config struct {
 	// DirectTLS is verify or encrypt, from ALIASZERO_DIRECT_TLS. See
 	// internal/directsend.
 	DirectTLS string
-
-	SMTPHost, SMTPPort, SMTPUsername, SMTPPassword string
-	// SMTPRequirePQ is ALIASZERO_SMTP_PQ=require: send only over TLS 1.3
-	// with a hybrid post-quantum key exchange to the SMTP relay.
-	SMTPRequirePQ bool
+	// EHLOName is the name AliasZero gives in EHLO, from ALIASZERO_EHLO_NAME,
+	// ALIASZERO_DOMAIN by default. It should be the PTR name of the IP the
+	// mail leaves from.
+	EHLOName string
+	// SOCKS5 is ALIASZERO_SOCKS5: a SOCKS5 proxy (host:port, or
+	// socks5://user:password@host:port) that outgoing port 25 connections
+	// go through. Empty dials directly.
+	SOCKS5 string
+	// DANEResolver is ALIASZERO_DANE_RESOLVER: a local DNSSEC-validating
+	// resolver (host:port) used to check DANE TLSA records. Empty is off.
+	DANEResolver string
 
 	// Line is ALIASZERO_LINE: off, prefer or require. With prefer, mail to
 	// a configured peer goes over QUIC and falls back to SMTP for the
@@ -204,21 +211,25 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	var errs []error
 	c := Config{
-		Listen:       get("ALIASZERO_LISTEN", "127.0.0.1:8090"),
-		DBPath:       get("ALIASZERO_DB_PATH", "aliaszero.db"),
-		Secret:       get("ALIASZERO_SECRET", ""),
-		Domain:       strings.ToLower(get("ALIASZERO_DOMAIN", "")),
-		ReplyPrefix:  strings.ToLower(get("ALIASZERO_REPLY_PREFIX", "reply+")),
-		SMTPHost:     get("ALIASZERO_SMTP_HOST", ""),
-		SMTPPort:     get("ALIASZERO_SMTP_PORT", "587"),
-		SMTPUsername: get("ALIASZERO_SMTP_USERNAME", ""),
-		SMTPPassword: get("ALIASZERO_SMTP_PASSWORD", ""),
+		Listen:      get("ALIASZERO_LISTEN", "127.0.0.1:8090"),
+		DBPath:      get("ALIASZERO_DB_PATH", "aliaszero.db"),
+		Secret:      get("ALIASZERO_SECRET", ""),
+		Domain:      strings.ToLower(get("ALIASZERO_DOMAIN", "")),
+		ReplyPrefix: strings.ToLower(get("ALIASZERO_REPLY_PREFIX", "reply+")),
 	}
-	// Resend-only settings from 1.x. They are ignored, not refused, so an
-	// upgrade does not stop the service.
-	for _, k := range []string{"ALIASZERO_EVENTS_SECRET", "ALIASZERO_SMTP_IDEMPOTENCY"} {
+	// Relay-only settings from 1.x that change nothing on their own. They
+	// are ignored, not refused.
+	for _, k := range []string{"ALIASZERO_EVENTS_SECRET", "ALIASZERO_SMTP_IDEMPOTENCY", "ALIASZERO_SMTP_PQ"} {
 		if get(k, "") != "" {
 			c.Retired = append(c.Retired, k)
+		}
+	}
+	// A 1.x relay account is refused: ignoring it would switch the install
+	// to port 25 without a word, and mail would stop where port 25 is
+	// blocked.
+	for _, k := range []string{"ALIASZERO_SMTP_HOST", "ALIASZERO_SMTP_PORT", "ALIASZERO_SMTP_USERNAME", "ALIASZERO_SMTP_PASSWORD"} {
+		if get(k, "") != "" {
+			errs = append(errs, fmt.Errorf("%s is set, but AliasZero 2 has no SMTP relay and delivers mail itself on port 25. Remove the ALIASZERO_SMTP_ lines and follow the docs page Sending mail", k))
 		}
 	}
 	if len(c.Secret) < 32 {
@@ -240,22 +251,27 @@ func Load(getenv func(string) string) (Config, error) {
 			c.MoreDomains = append(c.MoreDomains, v)
 		}
 	}
-	def := "direct"
-	if c.SMTPHost != "" {
-		def = "relay"
-	}
-	c.Send = strings.ToLower(get("ALIASZERO_SEND", def))
+	c.Send = strings.ToLower(get("ALIASZERO_SEND", "direct"))
 	c.DKIMKey = get("ALIASZERO_DKIM_KEY", "")
 	c.DKIMSelector = strings.ToLower(get("ALIASZERO_DKIM_SELECTOR", "aliaszero"))
 	c.DirectTLS = strings.ToLower(get("ALIASZERO_DIRECT_TLS", "verify"))
+	c.EHLOName = strings.ToLower(strings.TrimSuffix(get("ALIASZERO_EHLO_NAME", c.Domain), "."))
+	if c.EHLOName != "" && !domainName(c.EHLOName) {
+		errs = append(errs, errors.New("ALIASZERO_EHLO_NAME must be a host name such as out.example.com"))
+	}
+	c.SOCKS5 = get("ALIASZERO_SOCKS5", "")
+	if c.SOCKS5 != "" {
+		if _, _, err := SOCKS5Parts(c.SOCKS5); err != nil {
+			errs = append(errs, fmt.Errorf("ALIASZERO_SOCKS5: %w", err))
+		}
+	}
+	c.DANEResolver = get("ALIASZERO_DANE_RESOLVER", "")
+	if c.DANEResolver != "" {
+		if _, _, err := net.SplitHostPort(c.DANEResolver); err != nil {
+			errs = append(errs, errors.New("ALIASZERO_DANE_RESOLVER must be host:port, such as 127.0.0.1:53"))
+		}
+	}
 	switch c.Send {
-	case "relay":
-		if c.SMTPHost == "" {
-			errs = append(errs, errors.New("ALIASZERO_SEND=relay needs ALIASZERO_SMTP_HOST, for example smtp.mx.cloudflare.net"))
-		}
-		if p, err := strconv.Atoi(c.SMTPPort); err != nil || p <= 0 || p > 65535 {
-			errs = append(errs, errors.New("ALIASZERO_SMTP_PORT must be a port number such as 587 or 465"))
-		}
 	case "direct":
 		if c.DKIMKey == "" {
 			errs = append(errs, errors.New("ALIASZERO_SEND=direct needs ALIASZERO_DKIM_KEY, a key file made with aliaszero dkim-key, since receiving servers drop unsigned mail"))
@@ -267,7 +283,7 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, errors.New("ALIASZERO_DIRECT_TLS must be verify or encrypt"))
 		}
 	default:
-		errs = append(errs, errors.New("ALIASZERO_SEND must be relay or direct"))
+		errs = append(errs, errors.New("ALIASZERO_SEND must be direct. AliasZero 2 has no SMTP relay"))
 	}
 	if c.ReplyPrefix == "" || strings.ContainsAny(c.ReplyPrefix, "@ ") {
 		errs = append(errs, errors.New("ALIASZERO_REPLY_PREFIX must be a local-part prefix such as reply+"))
@@ -391,12 +407,6 @@ func Load(getenv func(string) string) (Config, error) {
 	c.PGPReplyFallback = strings.ToLower(get("ALIASZERO_PGP_REPLY_FALLBACK", "plain"))
 	if c.PGPReplyFallback != "plain" && c.PGPReplyFallback != "refuse" {
 		errs = append(errs, errors.New("ALIASZERO_PGP_REPLY_FALLBACK must be plain or refuse"))
-	}
-	switch pq := strings.ToLower(get("ALIASZERO_SMTP_PQ", "prefer")); pq {
-	case "prefer", "require":
-		c.SMTPRequirePQ = pq == "require"
-	default:
-		errs = append(errs, errors.New("ALIASZERO_SMTP_PQ must be prefer or require"))
 	}
 	c.Line = strings.ToLower(get("ALIASZERO_LINE", "off"))
 	if c.Line != "off" && c.Line != "prefer" && c.Line != "require" {
@@ -721,4 +731,28 @@ func dkimSelector(s string) bool {
 		}
 	}
 	return true
+}
+
+// SOCKS5Parts splits ALIASZERO_SOCKS5 into the proxy address and its login,
+// which is empty when the proxy needs none.
+func SOCKS5Parts(v string) (addr string, user *url.Userinfo, err error) {
+	if !strings.Contains(v, "://") {
+		v = "socks5://" + v
+	}
+	u, err := url.Parse(v)
+	if err != nil {
+		return "", nil, errors.New("must be host:port or socks5://user:password@host:port")
+	}
+	if u.Scheme != "socks5" && u.Scheme != "socks5h" {
+		return "", nil, errors.New("only socks5:// proxies are supported")
+	}
+	if host, port, err := net.SplitHostPort(u.Host); err != nil || host == "" || !validPort(port) {
+		return "", nil, errors.New("must name a port, such as 127.0.0.1:1080")
+	}
+	return u.Host, u.User, nil
+}
+
+func validPort(p string) bool {
+	n, err := strconv.Atoi(p)
+	return err == nil && n > 0 && n < 65536
 }

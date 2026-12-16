@@ -137,6 +137,18 @@ CREATE TABLE IF NOT EXISTS failures (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS failures_time ON failures(created_at);
+CREATE TABLE IF NOT EXISTS outqueue (
+	id TEXT PRIMARY KEY,           -- random id
+	env_from TEXT NOT NULL,        -- sealed: the envelope sender
+	rcpt TEXT NOT NULL,            -- sealed: the recipient
+	raw TEXT NOT NULL,             -- sealed: the whole mail, not yet signed
+	created_at TEXT NOT NULL,
+	next_at TEXT NOT NULL,         -- when to try again
+	tries INTEGER NOT NULL DEFAULT 0,
+	last_error TEXT NOT NULL DEFAULT '', -- sealed: the last failure, addresses masked
+	notified INTEGER NOT NULL DEFAULT 0  -- 1 once the owners were told it is late
+);
+CREATE INDEX IF NOT EXISTS outqueue_next ON outqueue(next_at);
 CREATE TABLE IF NOT EXISTS sending (
 	id TEXT PRIMARY KEY,           -- blind index of the mailbox and the mail's dedupe key
 	token TEXT NOT NULL,           -- sealed: the reply token the forward used

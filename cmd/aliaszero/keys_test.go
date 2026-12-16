@@ -3,9 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,7 +18,6 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/mtasts"
 	"github.com/AlveeeRahman/AliasZero/internal/pqc"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
-	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -62,10 +61,9 @@ func TestMain(m *testing.M) {
 	places.DefaultFile = filepath.Join(etc, "data.key")
 	places.DropIn = filepath.Join(etc, "aliaszero.service.d", "10.conf")
 	places.Detect = func() (keystore.Creds, string) { return nil, "tests" }
-	// doctor checks TLS to the SMTP relay. Tests have no network, so the
-	// relay answers with TLS 1.3 and X25519MLKEM768.
-	probeSMTP = func(context.Context, smtpout.Relay) (smtpout.TLSInfo, error) {
-		return smtpout.TLSInfo{Version: tls.VersionTLS13, Group: tls.X25519MLKEM768}, nil
+	// doctor checks that port 25 answers. Tests have no network, so it does.
+	probePort25 = func(context.Context, func(context.Context, string, string) (net.Conn, error), string) error {
+		return nil
 	}
 	// doctor fetches the MTA-STS policy over HTTPS. Tests answer with a
 	// testing-mode policy for Cloudflare's MX hosts.

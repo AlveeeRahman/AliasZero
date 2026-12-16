@@ -9,18 +9,19 @@
 // certificate is checked only when the recipient domain publishes an
 // enforced MTA-STS policy (RFC 8461), which every big mail provider does.
 //
-// DANE (RFC 7672) is not checked. It needs DNSSEC-validated TLSA records,
-// and Go's resolver does not validate DNSSEC.
+// DANE (RFC 7672) is checked when DANE is set, through a local validating
+// resolver. See dane.go.
 //
-// There is no queue on disk. A temporary failure (a 4xx answer, a host
-// that can't be reached, a DNS timeout) is returned as an error that is not
-// a Rejected, so the relay answers the inbound Worker with a temporary
-// failure and the sending server tries again later. A permanent refusal (a
-// 5xx answer, a domain with no mail servers) comes back as a 5xx
-// textproto.Error, which the relay turns into a bounce.
+// Send tries once. A temporary failure (a 4xx answer, a host that can't be
+// reached, a server without STARTTLS, a DNS timeout) comes back as an error
+// that is not a 5xx textproto.Error. Queue keeps such mail on disk and
+// tries again. A permanent refusal (a 5xx answer, a domain with no mail
+// servers) comes back as a 5xx textproto.Error.
 //
-// Many hosting providers block outbound port 25. aliaszero doctor checks it;
-// where it is blocked, use an SMTP relay instead (ALIASZERO_SMTP_HOST).
+// Many hosting providers block outbound port 25. aliaszero doctor checks it.
+// Where it is blocked, send port 25 through a machine that allows it, over a
+// WireGuard tunnel (the system routes it, nothing to set here) or a SOCKS5
+// proxy (Dial).
 package directsend
 
 import (
@@ -73,6 +74,11 @@ type Sender struct {
 	HTTP     *http.Client // MTA-STS policy fetches, nil uses a 30s client
 	Port     string       // tests only, empty means 25
 	RootCAs  *x509.CertPool
+	// DANE, when set, checks TLSA records through a validating resolver.
+	DANE *DANE
+	// Dial, when set, opens connections to mail servers, for example
+	// through a SOCKS5 proxy. Nil dials directly.
+	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 
 	mu       sync.Mutex
 	policies map[string]cached
@@ -108,9 +114,31 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	if err != nil {
 		return err
 	}
-	policy, err := s.policy(ctx, domain)
-	if err != nil {
-		return err
+	// DANE comes first: a domain whose MX hosts have validated, usable
+	// TLSA records uses them in place of MTA-STS (RFC 8461 section 2).
+	dane := map[string][]TLSA{}
+	if s.DANE != nil {
+		secure, err := s.DANE.SecureMX(ctx, domain)
+		if err != nil {
+			return err
+		}
+		if secure {
+			for _, h := range hosts {
+				recs, ok, err := s.DANE.Lookup(ctx, h)
+				if err != nil {
+					return err
+				}
+				if u := usable(recs); ok && len(u) > 0 {
+					dane[h] = u
+				}
+			}
+		}
+	}
+	policy := mtasts.Policy{Mode: mtasts.ModeNone}
+	if len(dane) == 0 {
+		if policy, err = s.policy(ctx, domain); err != nil {
+			return err
+		}
 	}
 	enforce := policy.Mode == mtasts.ModeEnforce
 	if enforce {
@@ -130,7 +158,11 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	for _, h := range hosts {
 		c := smtpout.Relay{
 			Host: h, Port: s.port(), HelloName: s.HelloName, Prepared: true,
-			SkipVerify: skipVerify, RootCAs: s.RootCAs,
+			SkipVerify: skipVerify, RootCAs: s.RootCAs, Dial: s.Dial,
+		}
+		if recs, ok := dane[h]; ok {
+			c.SkipVerify = true // the TLSA records replace the CA check
+			c.VerifyConnection = daneVerify(recs, h)
 		}
 		if s.OnTLS != nil {
 			host := h
@@ -283,9 +315,11 @@ func (s *Sender) policy(ctx context.Context, domain string) (mtasts.Policy, erro
 // ProbePort25 opens a TCP connection to port 25 of host and reads its
 // greeting, without sending anything. aliaszero doctor uses it to find out
 // whether the machine may send mail directly.
-func ProbePort25(ctx context.Context, host string) error {
-	d := net.Dialer{Timeout: 10 * time.Second}
-	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, "25"))
+func ProbePort25(ctx context.Context, dial func(ctx context.Context, network, addr string) (net.Conn, error), host string) error {
+	if dial == nil {
+		dial = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
+	}
+	conn, err := dial(ctx, "tcp", net.JoinHostPort(host, "25"))
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -53,7 +54,10 @@ func stubPort25(t *testing.T, err error) *string {
 	t.Helper()
 	var asked string
 	old := probePort25
-	probePort25 = func(_ context.Context, host string) error { asked = host; return err }
+	probePort25 = func(_ context.Context, _ func(context.Context, string, string) (net.Conn, error), host string) error {
+		asked = host
+		return err
+	}
 	t.Cleanup(func() { probePort25 = old })
 	return &asked
 }

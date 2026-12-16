@@ -7,36 +7,15 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/directsend"
-	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 )
 
 // probePort25 checks that port 25 of a host answers. Tests replace it.
 var probePort25 = directsend.ProbePort25
-
-// relayDoctor checks TLS to the SMTP relay without sending anything.
-func relayDoctor(cfg config.Config, log *slog.Logger, say func(level, msg string, a ...any)) {
-	pctx, pcancel := context.WithTimeout(context.Background(), 20*time.Second)
-	info, err := probeSMTP(pctx, smtpRelay(cfg, log))
-	pcancel()
-	switch {
-	case errors.Is(err, smtpout.ErrNotPostQuantum):
-		say("FAIL", "SMTP relay %s: %s, but ALIASZERO_SMTP_PQ=require, so mail would not go out", cfg.SMTPHost, info)
-	case err != nil && cfg.SMTPRequirePQ:
-		say("FAIL", "SMTP relay %s: TLS with a post-quantum key exchange failed: %v", cfg.SMTPHost, err)
-	case err != nil:
-		say("WARN", "could not check TLS to the SMTP relay %s: %v", cfg.SMTPHost, err)
-	case !info.PostQuantum():
-		say("WARN", "SMTP relay %s: %s, no post-quantum key exchange on this hop", cfg.SMTPHost, info)
-	default:
-		say("ok", "SMTP relay %s: %s (post-quantum)", cfg.SMTPHost, info)
-	}
-}
 
 // directDoctor checks what direct delivery needs: the DKIM key, its DNS
 // record on every domain, and an open port 25.
@@ -67,7 +46,10 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 		spfRecordCheck(ctx, dom, sendingProvider{}, false, lookup, say)
 		cancel()
 	}
-	say("ok", "direct delivery: the SPF record of each domain must list this server's public IP, and its reverse DNS should name %s", cfg.Domain)
+	say("ok", "direct delivery says %s in EHLO. The IP mail leaves from (this server, or the WireGuard or SOCKS5 exit) must be in each domain's SPF record, and its reverse DNS must name %s", cfg.EHLOName, cfg.EHLOName)
+	if cfg.DANEResolver != "" {
+		say("ok", "DANE TLSA records are checked through %s, which must be a DNSSEC-validating resolver on this machine", cfg.DANEResolver)
+	}
 	if cfg.ForwardTo == "" {
 		return
 	}
@@ -80,11 +62,20 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 		return
 	}
 	host := strings.TrimSuffix(mx[0], ".")
-	if err := probePort25(ctx, host); err != nil {
-		say("FAIL", "port 25 to %s did not answer (%v). Many clouds block it. Use a relay instead: ALIASZERO_SEND=relay with ALIASZERO_SMTP_HOST", host, err)
+	dial, err := outDialer(cfg)
+	if err != nil {
+		say("FAIL", "ALIASZERO_SOCKS5: %v", err)
 		return
 	}
-	say("ok", "port 25 to %s answers, so direct delivery can leave this machine", host)
+	via := ""
+	if cfg.SOCKS5 != "" {
+		via = " through the SOCKS5 proxy"
+	}
+	if err := probePort25(ctx, dial, host); err != nil {
+		say("FAIL", "port 25 to %s did not answer%s (%v). Many clouds block it. Mail waits in the queue until it can leave. Send port 25 through a machine that allows it, over WireGuard or ALIASZERO_SOCKS5, see the docs page Sending mail", host, via, err)
+		return
+	}
+	say("ok", "port 25 to %s answers%s, so direct delivery can leave this machine", host, via)
 }
 
 // dkimKeyCmd makes the DKIM key for direct delivery, or reads it when the
