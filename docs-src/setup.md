@@ -2,7 +2,7 @@
 
 This guide walks through every step by hand, with the checks to run before real mail goes through. [Get started](get-started.md) is the short version.
 
-It uses one example setup: a domain on Cloudflare (the Free plan is enough), Cloudflare Email Routing for mail coming in, Resend for mail going out, and a Linux server behind Caddy. Any SMTP provider that verifies your domain and listens on port 465 or 587 works in place of Resend.
+It uses one example setup: a domain on Cloudflare (the Free plan is enough), Cloudflare Email Routing for mail coming in, Cloudflare Email Sending for mail going out, and a Linux server behind Caddy. Any SMTP relay that verifies your domain and listens on port 465 or 587 works in its place, and where port 25 is open `ALIASZERO_SEND=direct` needs no relay at all (see Optional: direct delivery).
 
 ```{image} ../docs/images/workflow/install-deploy.png
 :alt: Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply@ rule and point support@ at the Worker. To update later, pull the new code and run install.sh again.
@@ -25,16 +25,17 @@ The server can run on any host. What matters is that your DNS and your mail edge
 
 Your SMTP provider must be allowed to sign mail for your domain, or replies land in spam.
 
-- In Resend, open Domains and check that your domain shows Verified for DKIM and SPF.
-- Make an API key with sending access only, limited to that domain. It is your SMTP password.
+- In the Cloudflare dashboard, open Email Service, Email Sending, and onboard your domain. Cloudflare adds an MX and an SPF record on `cf-bounce.example.com` and a DKIM key at `cf-bounce._domainkey.example.com`.
+- Make an API token with the Email Sending: Edit permission. It is your SMTP password, and the user name is `api_token`.
+- Cloudflare's free Workers plan sends only to addresses you have verified in Email Routing. Replies to customers go to addresses you have not verified, so they need the Workers Paid plan (3,000 mails a month included).
 
 To check from a shell (this needs `dig`):
 
 ```bash
-dig +short TXT resend._domainkey.example.com   # DKIM public key
-dig +short MX send.example.com                  # bounce domain
-dig +short TXT send.example.com                 # SPF for the bounce domain
-dig +short TXT _dmarc.example.com               # DMARC policy
+dig +short TXT cf-bounce._domainkey.example.com   # DKIM public key
+dig +short MX cf-bounce.example.com                # bounce domain
+dig +short TXT cf-bounce.example.com               # SPF for the bounce domain
+dig +short TXT _dmarc.example.com                  # DMARC policy
 ```
 
 Leave DMARC at `p=none` until step 7.
@@ -68,9 +69,9 @@ sudo --preserve-env=ALIASZERO_SMTP_PASSWORD ./deploy/install.sh --domain example
 | `--owners "a, b"` | The mailboxes you reply from. Needed on the first run. |
 | `--inbox "a@D=m"` | Gives one support address a mailbox of its own (`a@D=m1,m2` for several). Give it once per address. Addresses without one use `--owners`. |
 | `--forward-to ADDR` | Where customer mail goes. The first owner by default. |
-| `--smtp-host H` | `smtp.resend.com` by default. |
+| `--smtp-host H` | `smtp.mx.cloudflare.net` by default. |
 | `--smtp-port P` | `465` or `587`. `465` by default. |
-| `--smtp-user U` | `resend` by default. |
+| `--smtp-user U` | `api_token` by default. |
 | `--pgp-key FILE` | Your PGP public key. Forwards are encrypted to it. |
 | `--wkd` | Encrypt replies to customers who publish a PGP key. |
 
@@ -253,37 +254,29 @@ sudo systemctl restart aliaszero
 
 The installer can set this up on the first run: give `--alias` once per address and `--inbox "founder@example.com=you@example.org"` once per address with its own mailbox.
 
-## Optional: bounce and spam-complaint events
+## Bounces and spam complaints
 
-Your mail provider learns after a send that an address does not exist or that someone marked your mail as spam. Paid mail hosts stop mailing such an address at once, because mail that keeps bouncing or annoying people lowers your domain's reputation with Gmail and Outlook. AliasZero does the same when your provider tells it.
+Cloudflare Email Sending handles them. A spam complaint puts the address on Cloudflare's suppression list for good, a hard bounce for 7 days (for good when the mailbox or domain does not exist), and a soft bounce for 24 hours. A later send to it is refused. Leave the Email Sending setting Drop suppressed recipients off: with it on, a send to only suppressed addresses is answered as accepted and nothing is delivered, so AliasZero can't tell you. AliasZero sees that refusal at send time: the customer's address is not reached, and your mail app gets the reason back. With direct delivery the receiving server's refusal comes back the same way. A bounce that arrives later, after the receiving server first took the mail, comes back to the support address as a normal bounce mail.
 
-1. Add this block to your site, next to the inbound one. It forwards only `/aliaszero/events`. Your provider's servers post from addresses it does not publish, so this block has no address check. Each event is signed, and the server refuses any event without a good signature.
+`sudo aliaszero suppressed` lists addresses AliasZero itself stopped, and `sudo aliaszero unsuppress ADDRESS` allows mail to one again.
 
-   ```
-   @aliaszero_events path /aliaszero/events
-   handle @aliaszero_events {
-   	rewrite * /events
-   	reverse_proxy 127.0.0.1:8090
-   }
-   ```
+## Optional: direct delivery, no relay account
 
-2. In Resend, open Webhooks, add the endpoint `https://yourdomain/aliaszero/events` and pick `email.bounced`, `email.complained` and `email.suppressed`. Other events are counted and otherwise ignored, so you can add them too.
-3. Copy the endpoint's signing secret, which starts with `whsec_`, into `ALIASZERO_EVENTS_SECRET` in `/etc/aliaszero/env`, then `sudo systemctl restart aliaszero`.
-4. Make sure no WAF rule or Bot Fight Mode challenges `POST /aliaszero/events`, the same as for the inbound path.
+Where port 25 is open, AliasZero can deliver straight to each recipient's mail servers. No outside account is involved.
 
-From outside, `curl -X POST https://yourdomain/aliaszero/events` should answer 401. That shows the route reaches aliaszero and checks signatures.
+```bash
+sudo aliaszero dkim-key /etc/aliaszero/dkim.pem   # prints the DNS record
+sudo chown root:aliaszero /etc/aliaszero/dkim.pem && sudo chmod 0640 /etc/aliaszero/dkim.pem
+```
 
-What happens on an event:
+Publish the printed TXT record at `aliaszero._domainkey.example.com`, add this server's public IP to the domain's SPF record, and set its reverse DNS to your domain. Then in `/etc/aliaszero/env`:
 
-- A permanent bounce, a spam complaint or a provider suppression for a customer's address stops your replies and starts to that address. Your mail app gets the reason back. The mailbox the conversation goes to gets one short note, at most 20 a day.
-- Mail from that customer still reaches you.
-- A bounce from your own mailbox is only logged, so you are never cut off from your own mail.
-- Temporary delays, deliveries and events for mail the relay did not send are counted or ignored.
-- The provider may send an event more than once. The relay acts on each event id once.
+```
+ALIASZERO_SEND=direct
+ALIASZERO_DKIM_KEY=/etc/aliaszero/dkim.pem
+```
 
-`sudo aliaszero suppressed` lists stopped addresses. `sudo aliaszero unsuppress ADDRESS` allows mail to one again, for example after the person asks for your reply.
-
-Any provider that signs its webhooks the Standard Webhooks way (`svix-` or `webhook-` headers) can post here, but only Resend's event body is read today.
+Every delivery uses STARTTLS and checks the server's certificate. A domain's MTA-STS policy is followed. There is no queue on disk: a temporary failure is answered as temporary, so the sending server tries again. `sudo aliaszero doctor` checks the DKIM record and whether port 25 answers. Most clouds block port 25, so check that first.
 
 ## Optional: spam scoring with rspamd
 
@@ -384,7 +377,7 @@ ALIASZERO_ALIASES=Example Support <support@example.com>; Second Help <help@secon
 - A conversation stays on the domain of its support address. Its reply addresses and Message-IDs use that domain, so a customer of `second.example` never sees `example.com`.
 - A start address works on each domain, and the start goes out as a support address on the domain you sent it to.
 - Each extra domain needs the same mail setup as the main one: Email Routing in Cloudflare with its support addresses and a `reply@` rule sent to the same `aliaszero-inbound` Worker, Subaddressing turned on, a DMARC record, and the sending records your mail provider asks for. For MTA-STS, run `aliaszero mta-sts --domain second.example`.
-- `sudo aliaszero doctor` checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It also checks SPF and DKIM for each domain. For Resend, SendGrid and Mailjet, which it knows from `ALIASZERO_SMTP_HOST`, it looks for the DKIM key and SPF record where that provider's setup page puts them. For any other provider it only checks that the domain has at most one SPF record and that it does not end in `+all`, and asks you to check DKIM in the provider's dashboard.
+- `sudo aliaszero doctor` checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It also checks SPF and DKIM for each domain. For Cloudflare Email Sending, SendGrid and Mailjet, which it knows from `ALIASZERO_SMTP_HOST`, it looks for the DKIM key and SPF record where that provider's setup page puts them. For any other provider it only checks that the domain has at most one SPF record and that it does not end in `+all`, and asks you to check DKIM in the provider's dashboard.
 - The Web Key Directory answers for each domain at the host it is asked on.
 
 Restart the service after you change `ALIASZERO_MORE_DOMAINS` or `ALIASZERO_ALIASES`.
@@ -420,18 +413,6 @@ curl -H "Authorization: Bearer $ALIASZERO_METRICS_TOKEN" http://127.0.0.1:8090/m
 ```
 
 It shows counts only: what the relay did in the last 24 hours by kind, held mail and stopped addresses. No address or subject. Without the token `/metrics` doesn't exist.
-
-## Optional: a guard against sending a forward twice
-
-A forward is recorded as sent only after the mail provider takes it. If the service stops between those two steps, the sender's retry would send the owner a second copy.
-
-When the SMTP host is `smtp.resend.com`, AliasZero closes that gap by itself. Before each forward it saves the reply address, Message-ID and Date it is about to use, and it adds a `Resend-Idempotency-Key` header. A retry of the same mail is sent exactly as before, with the same key, so Resend returns its earlier answer and does not deliver it again. Resend keeps a key for 24 hours.
-
-```
-ALIASZERO_SMTP_IDEMPOTENCY=auto   # auto (on for smtp.resend.com), on or off
-```
-
-Other providers ignore the header, so `auto` leaves it off for them. With PGP on, a retried forward is encrypted again and no longer matches, so Resend may refuse it with `invalid_idempotent_request`. AliasZero treats that answer as "already sent" and records the forward.
 
 ## Update
 

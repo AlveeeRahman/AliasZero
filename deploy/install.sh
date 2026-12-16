@@ -31,9 +31,9 @@
 #                         mailboxes: "a@D=m1,m2"). Give it once per address.
 #                         Addresses without one use --owners and --forward-to
 #   --forward-to ADDR     where customer mail goes (default: the first owner)
-#   --smtp-host H         default smtp.resend.com
+#   --smtp-host H         default smtp.mx.cloudflare.net
 #   --smtp-port P         465 or 587, default 465
-#   --smtp-user U         default resend
+#   --smtp-user U         default api_token
 #   --pgp-key FILE        your PGP public key: forwards are encrypted to it
 #   --wkd                 encrypt replies to customers who publish a key
 #   --relay-key           give the relay its own key, published for your
@@ -49,7 +49,7 @@ set -euo pipefail
 die() { echo "install: $*" >&2; exit 1; }
 
 DOMAIN="" ALIASES=() INBOXES=() OWNERS="" FORWARD="" PGP_KEY="" WKD=off RELAY_KEY=off RECOVERY_KEY=""
-SMTP_HOST=smtp.resend.com SMTP_PORT=465 SMTP_USER=resend
+SMTP_HOST=smtp.mx.cloudflare.net SMTP_PORT=465 SMTP_USER=api_token
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN=${2:?}; shift 2 ;;
@@ -123,7 +123,7 @@ else
   PASS=${ALIASZERO_SMTP_PASSWORD:-}
   if [ -z "$PASS" ]; then
     [ -t 0 ] || die "set ALIASZERO_SMTP_PASSWORD, or run in a terminal to type it"
-    read -rsp "SMTP password (for Resend, an API key with sending access): " PASS; echo
+    read -rsp "SMTP password (for Cloudflare Email Sending, an API token with Email Sending: Edit): " PASS; echo
     [ -n "$PASS" ] || die "the SMTP password is empty"
   fi
   umask 0027

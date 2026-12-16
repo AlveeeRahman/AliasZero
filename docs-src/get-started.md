@@ -8,10 +8,10 @@ This page gets your support addresses working end to end, as many as you need. T
 - A Linux server with systemd, git and Go 1.27 or newer. Any host works. A small VM you already run is enough.
 - Node 22.12 or newer on the same server, to deploy the Email Worker with wrangler.
 - A web server in front of AliasZero. The examples use Caddy.
-- An SMTP provider that has verified your domain and listens on port 465 or 587. Resend's free plan works, and the examples use it. Port 25 is never used, so cloud hosts that block it are fine.
+- A way to send. The examples use Cloudflare Email Sending over SMTP on port 465, so cloud hosts that block port 25 are fine. Any SMTP relay that verified your domain works too. Where port 25 is open, `ALIASZERO_SEND=direct` delivers with no outside account.
 - The mailboxes you reply from. Outlook.com, Microsoft 365, Proton and iCloud all work.
 
-Cloudflare Email Routing and Email Workers are part of Cloudflare's Free plan, and Resend has a free plan. So the server is your only cost.
+Cloudflare Email Routing and Email Workers are part of Cloudflare's Free plan. Cloudflare's free Workers plan sends only to addresses you have verified in Email Routing. Replies to customers go to addresses you have not verified, so they need the Workers Paid plan (3,000 mails a month included). Or skip the relay with `ALIASZERO_SEND=direct`, which needs port 25.
 
 ## Install the server
 
@@ -33,7 +33,7 @@ The installer then does this:
 
 1. Builds AliasZero into `/usr/local/bin/aliaszero` and stamps it with the release it was built from.
 2. Makes an `aliaszero` system user, `/etc/aliaszero` and `/var/lib/aliaszero`.
-3. Asks for the SMTP password without showing it. For Resend that is an API key with sending access.
+3. Asks for the SMTP password without showing it. For Cloudflare Email Sending that is an API token with Email Sending: Edit.
 4. Writes `/etc/aliaszero/env` with a new shared secret. The file is readable only by root and the `aliaszero` group.
 5. Checks the settings, installs the systemd service, starts it and runs the doctor. A `FAIL` line from the doctor stops the service again.
 6. Prints what is left for you: the Caddy block, the Worker steps and the Email Routing rules.

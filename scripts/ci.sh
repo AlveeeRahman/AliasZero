@@ -12,7 +12,7 @@
 # with mbstring, Ruby 3.0 or newer, zip. The Laravel check also needs PHP 8.2
 # and Composer, and is skipped (and listed as SKIP) without them.
 # repro/Dockerfile builds a clean machine with exactly the tested versions.
-# Nothing here talks to Resend, Cloudflare or the VM. The end to end tests
+# Nothing here talks to Cloudflare, an SMTP relay or the VM. The end to end tests
 # use cmd/aliaszero-devserver on 127.0.0.1 with a fake mail sender.
 
 set -uo pipefail

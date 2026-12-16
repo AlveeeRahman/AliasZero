@@ -12,10 +12,12 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - `ALIASZERO_PGP_REPLY_FALLBACK`, the `aliaszero relay-key` command, new doctor checks and the installer's `--relay-key` flag.
 - One new database table. The schema version stays 2. The Email Worker and `POST /inbound` are unchanged.
 
-### Bounces and spam complaints
+### Sending
 
-- `ALIASZERO_EVENTS_SECRET` turns on `/events` for your mail provider's signed bounce and spam-complaint events. An address that bounced for good or complained gets no more replies or starts, and you get one short note. Your own mailbox is never stopped. Off by default. See the setup guide.
-- `aliaszero suppressed` lists stopped addresses, and `aliaszero unsuppress ADDRESS` allows one again.
+- Outgoing mail goes through Cloudflare Email Sending over SMTP (`smtp.mx.cloudflare.net`, port 465, user `api_token`), or any other SMTP relay. Cloudflare's free Workers plan sends only to verified addresses, so replies to customers need Workers Paid.
+- New `ALIASZERO_SEND=direct` delivers straight to each recipient's mail servers on port 25 with no outside account: STARTTLS always, certificate checks, MTA-STS followed, DKIM signed with `ALIASZERO_DKIM_KEY`. `aliaszero dkim-key FILE` makes the key and prints the DNS record, and the doctor checks the record and port 25.
+- Removed: the Resend parts. `/events`, `ALIASZERO_EVENTS_SECRET`, `ALIASZERO_SMTP_IDEMPOTENCY` and `aliaszero resend-tls` are gone. The two settings are ignored if still set, and `aliaszero check` names them. Bounces and spam complaints are kept on Cloudflare's suppression list and come back as a refused send.
+- Every forward carries a Message-ID. A customer's id too long to write is replaced with a fresh one.
 
 ### Spam scoring
 
@@ -36,7 +38,7 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - Set `ALIASZERO_MORE_DOMAINS` to answer for support addresses on several domains from one install. Customers only ever see the domain they wrote to. See the setup guide.
 - Add a domain or a support address while the service runs with `aliaszero domains add` and `aliaszero addresses add`. No restart is needed.
-- `aliaszero doctor` checks SPF and DKIM for each domain, and knows where Resend, SendGrid and Mailjet put their records.
+- `aliaszero doctor` checks SPF and DKIM for each domain, and knows where Cloudflare Email Sending, SendGrid and Mailjet put their records.
 
 ### Mail that fits every SMTP server
 
@@ -48,7 +50,6 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 ### A forward goes out once
 
-- With Resend, a forward that is retried after a crash or a lost answer is sent with the same idempotency key, so the owner gets one copy. `ALIASZERO_SMTP_IDEMPOTENCY` turns it on or off. See the setup guide.
 
 ### Counts and failed sends
 
@@ -174,7 +175,7 @@ AliasZero is out of beta. The full loop was tested with real mail. A customer wr
 - The installer stamps the binary with the release it was built from, so `aliaszero version` shows it.
 - The README and CONTRIBUTING say which client paths are tested with real mail, and how a client change is carried to the others.
 - Fixes found during setup testing. The installer's closing notes now name the Worker setting `ALIASZERO_URL`. They said `ALIASZERO_ENDPOINT`. They now say that reply addresses reach the Worker through Subaddressing and a `reply@` rule. They said `reply+*`, while the setup guide uses Subaddressing with a `reply@` rule. The README and setup guide quote the real refusal a stranger's reply gets: "this address only accepts replies from the mailbox owner".
-- New troubleshooting notes. A Cloudflare rate-limit rule on every POST also counts the Worker's posts. Some SMTP providers, Resend among them, replace the Message-ID, and threading still works through `In-Reply-To` and `References`. The doctor's DMARC, MTA-STS and TLS-RPT warnings on a new install are expected. Provider footers, Proton's among them, stay in the body until you turn them off at the provider.
+- New troubleshooting notes. A Cloudflare rate-limit rule on every POST also counts the Worker's posts. Some SMTP relays replace the Message-ID, and threading still works through `In-Reply-To` and `References`. The doctor's DMARC, MTA-STS and TLS-RPT warnings on a new install are expected. Provider footers, Proton's among them, stay in the body until you turn them off at the provider.
 - The 1.5.0 downloads carry `SHA256SUMS` and signed build provenance.
 
 ## 1.0.1

@@ -9,6 +9,11 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - **Breaking:** an encrypted reply the relay can't open, such as S/MIME or PGP encrypted to the customer's own key, is now refused and bounced back to you with the reason, because the relay can't check it for your private address. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends such replies on unchanged, as 1.7.0 did. This applies with PGP on or off.
 - New `ALIASZERO_PGP_RELAY_KEY=on` gives the relay its own OpenPGP key. The server publishes it in a Web Key Directory for each support address and reply address, and adds it as an Autocrypt header to forwards and replies. Mail encrypted to it is opened, cleaned like any other mail, and passed on: to the customer encrypted to their key and signed by the relay when their key is known, to you encrypted to your key when `ALIASZERO_PGP_OWNER_KEY` is set. The relay can read this mail, so it is not end-to-end encryption. [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has a table of who can read what.
 - The relay key's encryption subkeys change every `ALIASZERO_PGP_ROTATE_DAYS` days (10 by default). Each secret part is deleted the same number of days after its subkey runs out, so a later copy of the database can't open older mail. Database backups made before a deletion still can.
+- Outgoing mail goes through Cloudflare Email Sending over SMTP (`smtp.mx.cloudflare.net`, port 465, user `api_token`), or any other SMTP relay. Cloudflare's free Workers plan sends only to verified addresses, so replies to customers need Workers Paid.
+- New `ALIASZERO_SEND=direct` delivers straight to each recipient's mail servers on port 25 with no outside account: STARTTLS always, certificate checks, MTA-STS followed, DKIM signed with `ALIASZERO_DKIM_KEY`. `aliaszero dkim-key FILE` makes the key and prints the DNS record, and the doctor checks the record and port 25.
+- **Breaking:** removed the Resend parts. `/events`, `ALIASZERO_EVENTS_SECRET`, `ALIASZERO_SMTP_IDEMPOTENCY` and `aliaszero resend-tls` are gone. The two settings are ignored if still set, and `aliaszero check` names them. Bounces and spam complaints are kept on Cloudflare's suppression list and come back as a refused send.
+- Every forward carries a Message-ID. A customer's id too long to write is replaced with a fresh one.
+
 - A customer's Autocrypt key is kept only when Cloudflare reports that their mail passed DMARC and the header names their own From address.
 - `ALIASZERO_PGP_REPLY_FALLBACK=refuse` bounces a reply that reached the relay encrypted when the customer has no known key. The default, `plain`, sends it unencrypted.
 - New command `aliaszero relay-key [ADDRESS]` prints the relay's public key for a support or reply address. `aliaszero doctor` shows the relay key's state and warns when mail encrypted to the relay would reach you as plain text. The installer has a `--relay-key` flag, and `deploy/Caddyfile.snippet` has the block that sends `/.well-known/openpgpkey/` to the server.
@@ -22,7 +27,6 @@ Replies can now be encrypted through the alias, and the relay still removes your
 - New command `aliaszero mta-sts` writes the MTA-STS and TLS reporting setup for your own domain: the `_mta-sts` and `_smtp._tls` TXT records, the policy file, and the variables for a new Worker template in `workers/mta-sts/` that serves the policy. It starts in `testing` mode, and `--mode enforce` switches. `aliaszero doctor` now fetches the policy the way a sender does (HTTPS, no redirect, `text/plain`), checks that it names every MX host (a missing host is a `FAIL` in enforce mode), and shows where TLS reports go.
 - A reply sent with Outlook's Encrypt or Do Not Forward (`message.rpmsg`) is refused with the reason, because the customer could not open it and it can name your Microsoft account. Mail customers send with S/MIME, Outlook's Encrypt or Proton's password protection still reaches you unchanged (inside your PGP encryption when an owner key is set), now covered by tests.
 - `aliaszero mta-sts` writes one `*.` pattern, such as `*.mx.cloudflare.net`, when every MX host sits one level under the same provider name, so the policy keeps holding when the provider adds a route host. `--exact-mx` lists each host by name.
-- New command `aliaszero resend-tls` shows and sets Resend's TLS to receiving servers. `--set enforced` makes Resend send nothing to a server without TLS (its default, opportunistic, sends in plain text then). `aliaszero doctor` reads the setting when the relay is Resend: `ok` when enforced, `WARN` when opportunistic, an info line when the API key can only send.
 - With `ALIASZERO_LINE=prefer`, Line now falls back to SMTP only for a peer whose domain has an MTA-STS policy in `enforce` mode or DANE for every MX host. For other peers the message waits and is tried again. `ALIASZERO_LINE_FALLBACK=any` brings back the old behaviour, and `doctor` warns about it.
 - [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has a table of every hop: whether it is encrypted, safe from someone in the middle, and post-quantum, and who sets it.
 - Built with Go 1.27.4. Still only the Go standard library.
@@ -44,7 +48,6 @@ Internal encryption is AliasZero's own encryption between servers, in two parts:
 
 ### Bounces and spam complaints
 
-- New `ALIASZERO_EVENTS_SECRET` turns on `/events`, which takes the mail provider's signed delivery events (Standard Webhooks signatures, Resend's event body). A permanent bounce, a spam complaint or a provider suppression for a customer's address stops replies and starts to it, and the owner gets one short note, at most 20 a day. A bounce from an owner's own mailbox is only logged. Each event id is acted on once. Off by default.
 - New commands `aliaszero suppressed` and `aliaszero unsuppress ADDRESS`. Stopped addresses are sealed in the database like every other address, and `key rotate` re-seals them. The table is new and the schema version stays 2.
 
 ### Spam scoring
@@ -66,7 +69,7 @@ Internal encryption is AliasZero's own encryption between servers, in two parts:
 
 - New `ALIASZERO_MORE_DOMAINS` lets one install answer for support addresses on several domains. Each conversation keeps the domain of its support address in its reply addresses and Message-IDs. A start address goes out from the domain it was sent to. The Web Key Directory answers per domain, and `aliaszero doctor` checks MX, DMARC, MTA-STS and TLS reporting for each one. One-domain installs are unchanged.
 - New `aliaszero domains add|remove` and `aliaszero addresses add|remove` add domains and support addresses while the service runs. They are kept sealed in the database and used from the next message, with no restart. Entries in the settings file always win. `aliaszero addresses` now also shows where each address forwards to.
-- `aliaszero doctor` now checks SPF and DKIM for each domain. It knows where Resend, SendGrid and Mailjet keep the DKIM key and SPF record, and for any provider warns about two SPF records on one domain, an SPF record ending in `+all`, or a revoked DKIM key.
+- `aliaszero doctor` now checks SPF and DKIM for each domain. It knows where Cloudflare Email Sending, SendGrid and Mailjet keep the DKIM key and SPF record, and for any provider warns about two SPF records on one domain, an SPF record ending in `+all`, or a revoked DKIM key.
 
 ### Mail that fits every SMTP server
 
@@ -79,7 +82,6 @@ Internal encryption is AliasZero's own encryption between servers, in two parts:
 
 ### A forward goes out once
 
-- New `ALIASZERO_SMTP_IDEMPOTENCY` (`auto` by default, which is on for `smtp.resend.com`). Each forward carries a `Resend-Idempotency-Key`, and the reply address, Message-ID and Date it uses are saved before the send. A retry after a crash, or after a lost answer from the provider, sends the same message with the same key, so the owner gets one copy. Resend's `invalid_idempotent_request` answer is read as "already sent", and `concurrent_idempotent_requests` as "try again later". `aliaszero check` shows the setting.
 
 ### Counts and failed sends
 

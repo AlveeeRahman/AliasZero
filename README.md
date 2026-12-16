@@ -35,7 +35,7 @@ Email-forwarding services forward mail for `support@yourdomain` to your inbox fo
 
 AliasZero gives you both halves for free, as open source you run yourself. Mail to `support@yourdomain` reaches your Gmail, Proton, Outlook or iCloud inbox. You press Reply as usual, and the customer gets the answer from `support@yourdomain` in the same thread, signed for your domain so it passes DMARC. Your personal address never reaches them.
 
-It is a small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and sends through any SMTP provider on port 465 or 587, so it works where port 25 is blocked, as it is on most cloud providers. With Cloudflare Email Routing and the Resend free plan it costs nothing.
+It is a small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and sends either through an SMTP relay on port 465 or 587, such as Cloudflare Email Sending, so it works where port 25 is blocked, or straight to the receiving servers with its own DKIM signature and no outside account.
 
 Licence: MIT. It needs no account with us, no dashboard and no hosted service: you run it, and your mail stays between you, Cloudflare and your SMTP provider.
 
@@ -150,7 +150,7 @@ No, and no relay that rewrites mail can be. AliasZero has to read each mail to t
 <details>
 <summary><b>"What does it cost?"</b></summary>
 
-Nothing from us. Cloudflare Email Routing and Email Workers have free plans, and so does Resend for sending. You pay only for the server you already run it on.
+Nothing from us. Cloudflare Email Routing and Email Workers have free plans. Direct delivery costs nothing. Cloudflare's free Workers plan sends only to addresses you have verified in Email Routing. Replies to customers go to addresses you have not verified, so they need the Workers Paid plan (3,000 mails a month included). You pay for the server you already run it on.
 
 </details>
 
@@ -545,7 +545,7 @@ The Go client is the reference and the one tested with real mail. The TypeScript
 
 ## Install
 
-You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and an SMTP provider that has verified your domain. Resend's free plan works.
+You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and a way to send: Cloudflare Email Sending with your domain onboarded, any other SMTP relay that verified your domain, or direct delivery where port 25 is open.
 
 <p align="center"><img src="docs/images/workflow/install-deploy.png" width="900" alt="Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply@ rule and point support@ at the Worker. To update later, pull the new code and run install.sh again."></p>
 
@@ -717,7 +717,7 @@ No message bodies or subjects are stored, except a start mail held for your conf
 - **Customer mail arrives with an `X-AliasZero-Fallback` header.** The Worker couldn't reach the server. Check `journalctl -u aliaszero` and the health check. Don't reply to that copy, because the reply would come from your private address.
 - **Mail lands in spam.** Check that your SMTP provider shows the domain as verified, and that the received headers show `dkim=pass` and `dmarc=pass` for your domain.
 - **Customer mail arrives marked `X-AliasZero-Fallback` only when many arrive at once.** A Cloudflare rate-limit rule that matches every POST also counts the Worker's posts to `/aliaszero/inbound`. Leave the inbound path out of that rule, as step 3 of [docs/SETUP.md](docs/SETUP.md#3-expose-the-endpoint) shows.
-- **The Message-ID on the customer's copy is not the one AliasZero set.** Some SMTP providers, Resend among them, put in their own. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
+- **The Message-ID on the customer's copy is not the one AliasZero set.** Some SMTP relays put in their own. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
 - **`aliaszero doctor` warns about DMARC, MTA-STS or TLS-RPT on a new install.** These are DNS warnings and never stop mail. Tighten them after the first week, as [docs/SETUP.md](docs/SETUP.md#7-tighten-dmarc-and-transport) says.
 
 ## Status and limits

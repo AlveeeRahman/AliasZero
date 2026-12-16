@@ -332,12 +332,6 @@ You need what 1.7 needs: a domain on Cloudflare with Email Routing, a Linux serv
 
    Start in testing mode. Once a week of TLS reports shows no failures, run it again with `--mode enforce` and update the records.
 
-   If you send through Resend, also make it refuse to send in plain text to a server without TLS. This needs a Resend API key with full access, once (or set Domains, your domain, Configuration, TLS to Enforced in the dashboard):
-
-   ```sh
-   FULL_KEY=re_... sudo -E aliaszero resend-tls --set enforced --key-env FULL_KEY
-   ```
-
 6. Check, then save the signing key next to your recovery key:
 
    ```sh

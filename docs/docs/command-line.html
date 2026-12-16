@@ -569,6 +569,12 @@
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">revoke-customer</span> <span class="pre">ADDRESS</span></code></p></td>
 <td><p>Closes every open conversation with one customer.</p></td>
 </tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">suppressed</span></code></p></td>
+<td><p>Lists customer addresses that bounced or complained, which get no more replies.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">unsuppress</span> <span class="pre">ADDRESS</span></code></p></td>
+<td><p>Allows replies and starts to one of them again.</p></td>
+</tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">wkd</span> <span class="pre">ADDRESS</span></code></p></td>
 <td><p>Shows the PGP key an address publishes through WKD, if any.</p></td>
 </tr>
@@ -684,6 +690,10 @@
 <p><code class="docutils literal notranslate"><span class="pre">revoke</span></code> closes the conversation. Its reply address stops working, and new mail from that customer starts a fresh conversation. A reply to a closed conversation bounces with “this conversation was closed in AliasZero, reopen it with aliaszero reopen to answer”.</p>
 <p><code class="docutils literal notranslate"><span class="pre">revoke-customer</span> <span class="pre">jane&#64;customer.example</span></code> closes every open conversation with that customer and prints how many it closed.</p>
 </section>
+<section id="suppressed-and-unsuppress">
+<h2>suppressed and unsuppress<a class="headerlink" href="#suppressed-and-unsuppress" title="Link to this heading">#</a></h2>
+<p>An address AliasZero stopped is refused for replies and starts. Bounces and spam complaints for Cloudflare Email Sending are kept on Cloudflare’s own suppression list. <code class="docutils literal notranslate"><span class="pre">suppressed</span></code> lists stopped addresses with the reason and date, masked like <code class="docutils literal notranslate"><span class="pre">threads</span></code>. <code class="docutils literal notranslate"><span class="pre">unsuppress</span> <span class="pre">jane&#64;customer.example</span></code> allows mail to that address again.</p>
+</section>
 <section id="init">
 <h2>init<a class="headerlink" href="#init" title="Link to this heading">#</a></h2>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aliaszero<span class="w"> </span>init<span class="w"> </span>--domain<span class="w"> </span>example.com<span class="w"> </span><span class="se">\</span>
@@ -694,7 +704,7 @@
 </pre></div>
 </div>
 <p>Give <code class="docutils literal notranslate"><span class="pre">--alias</span></code> once for each support address, as many as you need, and <code class="docutils literal notranslate"><span class="pre">--inbox</span></code> once for each address that gets a mailbox of its own. init checks the result the way the service reads it, so a typo, an unknown address in <code class="docutils literal notranslate"><span class="pre">--inbox</span></code> or a mailbox listed twice stops it.</p>
-<p>Prints a settings file to standard output with a fresh secret, your domain, support addresses, owners and inboxes, the Resend SMTP defaults on port 465, and the database path. The installer uses it on the first run. Save the output to <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> and fill in the SMTP password.</p>
+<p>Prints a settings file to standard output with a fresh secret, your domain, support addresses, owners and inboxes, the Cloudflare Email Sending SMTP defaults on port 465, and the database path. The installer uses it on the first run. Save the output to <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> and fill in the SMTP password.</p>
 </section>
 <section id="wkd">
 <h2>wkd<a class="headerlink" href="#wkd" title="Link to this heading">#</a></h2>
@@ -790,6 +800,7 @@
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#doctor">doctor</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#check">check</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#threads-revoke-and-reopen">threads, revoke and reopen</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#suppressed-and-unsuppress">suppressed and unsuppress</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#init">init</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#wkd">wkd</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#logs">Logs</a></li>

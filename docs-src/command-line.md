@@ -87,7 +87,7 @@ The ID is the first 10 characters of the conversation's id, and the customer add
 
 ## suppressed and unsuppress
 
-With `ALIASZERO_EVENTS_SECRET` set, an address your provider reports as a permanent bounce, a spam complaint or a suppression is stopped: replies and starts to it are refused. `suppressed` lists stopped addresses with the reason and date, masked like `threads`. `unsuppress jane@customer.example` allows mail to that address again.
+An address AliasZero stopped is refused for replies and starts. Bounces and spam complaints for Cloudflare Email Sending are kept on Cloudflare's own suppression list. `suppressed` lists stopped addresses with the reason and date, masked like `threads`. `unsuppress jane@customer.example` allows mail to that address again.
 
 ## init
 
@@ -101,7 +101,7 @@ aliaszero init --domain example.com \
 
 Give `--alias` once for each support address, as many as you need, and `--inbox` once for each address that gets a mailbox of its own. init checks the result the way the service reads it, so a typo, an unknown address in `--inbox` or a mailbox listed twice stops it.
 
-Prints a settings file to standard output with a fresh secret, your domain, support addresses, owners and inboxes, the Resend SMTP defaults on port 465, and the database path. The installer uses it on the first run. Save the output to `/etc/aliaszero/env` and fill in the SMTP password.
+Prints a settings file to standard output with a fresh secret, your domain, support addresses, owners and inboxes, the Cloudflare Email Sending SMTP defaults on port 465, and the database path. The installer uses it on the first run. Save the output to `/etc/aliaszero/env` and fill in the SMTP password.
 
 ## wkd
 

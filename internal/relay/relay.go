@@ -509,7 +509,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	if res, err := r.dmarcPolicy(ctx, alias, envFrom, from, msg, raw, dedupe); res != "" || err != nil {
 		return res, err
 	}
-	if msgID == "" {
+	if msgID == "" || shortID(msgID) == "" {
+		// Gmail asks for a valid Message-ID on every message, and Build
+		// leaves out one too long to write, so a fresh one stands in.
 		msgID = NewMessageID(r.domainOf(alias.Address))
 	}
 	// The hourly limit is temporary, and only forwarded messages count, so
