@@ -41,6 +41,10 @@ var sealedColumns = []sealedColumn{
 	{"failures", "id", "reason", func(id string) string { return "failures:" + id + ":reason" }},
 	{"blocked", "sender_key", "sender", func(id string) string { return "blocked:" + id }},
 	{"thread_cc", "id", "addr", func(id string) string { return "cc:" + id }},
+	{"domains", "domain_key", "name", func(id string) string { return "domain:" + id }},
+	{"support_addresses", "addr_key", "addr", func(id string) string { return "address:" + id + ":addr" }},
+	{"support_addresses", "addr_key", "name", func(id string) string { return "address:" + id + ":name" }},
+	{"support_addresses", "addr_key", "owners", func(id string) string { return "address:" + id + ":owners" }},
 	{"relay_key", "id", "secret", func(string) string { return "relay-key" }},
 	{"key_check", "id", "value", func(string) string { return "key-check" }},
 }
