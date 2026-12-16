@@ -170,6 +170,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -182,13 +189,6 @@
   </a>
 </li>
 
-
-<li class="nav-item current active">
-  <a class="nav-link nav-internal" href="#" aria-current="page">
-    Command line
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -197,6 +197,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" current active">
+  <a class="nav-link dropdown-item nav-internal" href="#" aria-current="page">
+    Command line
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="clients.html">
     Client libraries
@@ -358,6 +365,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -471,6 +485,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Command line</a></li>
@@ -675,7 +690,7 @@
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>check
 </pre></div>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">check</span></code> loads the settings and prints what they will do, without opening the database. It shows each support address and where its mail goes, the owner mailboxes and whether DKIM is required, the SMTP provider, how long conversations are kept, the leak policy and limits, where the database key comes from, and the PGP state. It also says whether Outlook replies are accepted and how Outlook start mail is handled. If <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_UNSIGNED_TO</span></code> is on or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_REQUIRE_DKIM</span></code> is off, it prints a <code class="docutils literal notranslate"><span class="pre">WARNING</span></code> line.</p>
+<p><code class="docutils literal notranslate"><span class="pre">check</span></code> loads the settings and prints what they will do, without opening the database. It shows each support address and where its mail goes, the owner mailboxes and whether DKIM is required, how outgoing mail is sent (EHLO name and any SOCKS5 proxy), how long conversations are kept, the leak policy and limits, where the database key comes from, and the PGP state. It also says whether Outlook replies are accepted and how Outlook start mail is handled. If <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_UNSIGNED_TO</span></code> is on or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_REQUIRE_DKIM</span></code> is off, it prints a <code class="docutils literal notranslate"><span class="pre">WARNING</span></code> line.</p>
 </section>
 <section id="threads-revoke-and-reopen">
 <h2>threads, revoke and reopen<a class="headerlink" href="#threads-revoke-and-reopen" title="Link to this heading">#</a></h2>
@@ -692,7 +707,15 @@
 </section>
 <section id="suppressed-and-unsuppress">
 <h2>suppressed and unsuppress<a class="headerlink" href="#suppressed-and-unsuppress" title="Link to this heading">#</a></h2>
-<p>An address AliasZero stopped is refused for replies and starts. Bounces and spam complaints for Cloudflare Email Sending are kept on Cloudflare’s own suppression list. <code class="docutils literal notranslate"><span class="pre">suppressed</span></code> lists stopped addresses with the reason and date, masked like <code class="docutils literal notranslate"><span class="pre">threads</span></code>. <code class="docutils literal notranslate"><span class="pre">unsuppress</span> <span class="pre">jane&#64;customer.example</span></code> allows mail to that address again.</p>
+<p>An address AliasZero stopped is refused for replies and starts. <code class="docutils literal notranslate"><span class="pre">suppressed</span></code> lists stopped addresses with the reason and date, masked like <code class="docutils literal notranslate"><span class="pre">threads</span></code>. <code class="docutils literal notranslate"><span class="pre">unsuppress</span> <span class="pre">jane&#64;customer.example</span></code> allows mail to that address again.</p>
+</section>
+<section id="queue">
+<h2>queue<a class="headerlink" href="#queue" title="Link to this heading">#</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>queue
+sudo<span class="w"> </span>aliaszero<span class="w"> </span>queue<span class="w"> </span>drop<span class="w"> </span><span class="m">42</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">queue</span></code> lists the mail waiting to go out: its id, how many tries, the next try and the last error, with addresses masked. A reply waits there when the receiving server is down, says “try later”, offers no TLS or shows a certificate that fails the checks. It is tried again after 5 minutes, then at gaps that double up to 4 hours. After 4 days a reply to a customer is given up and you get a notice. Mail to your own owner mailboxes is never given up. <code class="docutils literal notranslate"><span class="pre">queue</span> <span class="pre">drop</span> <span class="pre">ID</span></code> removes one mail for good. See <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>.</p>
 </section>
 <section id="init">
 <h2>init<a class="headerlink" href="#init" title="Link to this heading">#</a></h2>
@@ -704,7 +727,7 @@
 </pre></div>
 </div>
 <p>Give <code class="docutils literal notranslate"><span class="pre">--alias</span></code> once for each support address, as many as you need, and <code class="docutils literal notranslate"><span class="pre">--inbox</span></code> once for each address that gets a mailbox of its own. init checks the result the way the service reads it, so a typo, an unknown address in <code class="docutils literal notranslate"><span class="pre">--inbox</span></code> or a mailbox listed twice stops it.</p>
-<p>Prints a settings file to standard output with a fresh secret, your domain, support addresses, owners and inboxes, the Cloudflare Email Sending SMTP defaults on port 465, and the database path. The installer uses it on the first run. Save the output to <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> and fill in the SMTP password.</p>
+<p>Prints a settings file to standard output with a fresh secret, your domain, support addresses, owners and inboxes, direct delivery with the DKIM key at <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/dkim.pem</span></code>, commented lines for an exit server, and the database path. The installer uses it on the first run. Save the output to <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> and make the key with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">dkim-key</span></code>.</p>
 </section>
 <section id="wkd">
 <h2>wkd<a class="headerlink" href="#wkd" title="Link to this heading">#</a></h2>
@@ -801,6 +824,7 @@
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#check">check</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#threads-revoke-and-reopen">threads, revoke and reopen</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#suppressed-and-unsuppress">suppressed and unsuppress</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#queue">queue</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#init">init</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#wkd">wkd</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#logs">Logs</a></li>

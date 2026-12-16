@@ -170,6 +170,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -182,13 +189,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="command-line.html">
-    Command line
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -197,6 +197,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
 <li class=" current active">
   <a class="nav-link dropdown-item nav-internal" href="#" aria-current="page">
     Client libraries
@@ -358,6 +365,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -471,6 +485,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
 <li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
@@ -546,7 +561,7 @@
 <p>The browser posts the form to your own backend. Your backend holds <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SECRET</span></code>, checks the fields, and sends the message to AliasZero. AliasZero forwards it to you with a reply address, like any other support mail. Your reply reaches the visitor from the support address.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
-<p>Never put <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SECRET</span></code> or your SMTP key in browser code. The server clients refuse to run in a browser. Only the separate browser entry of the JavaScript package runs there, and it holds no secret.</p>
+<p>Never put <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SECRET</span></code> or your DKIM key in browser code. The server clients refuse to run in a browser. Only the separate browser entry of the JavaScript package runs there, and it holds no secret.</p>
 </div>
 <p>There are three packages, and they behave the same way. They compute the same signature, run the same field checks and answer a form with the same JSON. One browser form can post to any of them.</p>
 <div class="pst-scrollable-table-container"><table class="table">

@@ -14,9 +14,13 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 ### Sending
 
-- Outgoing mail goes through Cloudflare Email Sending over SMTP (`smtp.mx.cloudflare.net`, port 465, user `api_token`), or any other SMTP relay. Cloudflare's free Workers plan sends only to verified addresses, so replies to customers need Workers Paid.
-- New `ALIASZERO_SEND=direct` delivers straight to each recipient's mail servers on port 25 with no outside account: STARTTLS always, certificate checks, MTA-STS followed, DKIM signed with `ALIASZERO_DKIM_KEY`. `aliaszero dkim-key FILE` makes the key and prints the DNS record, and the doctor checks the record and port 25.
-- Removed: the Resend parts. `/events`, `ALIASZERO_EVENTS_SECRET`, `ALIASZERO_SMTP_IDEMPOTENCY` and `aliaszero resend-tls` are gone. The two settings are ignored if still set, and `aliaszero check` names them. Bounces and spam complaints are kept on Cloudflare's suppression list and come back as a refused send.
+- Breaking: AliasZero now sends mail itself, with no outside sending service. It delivers to each recipient's mail servers on port 25, signed with `ALIASZERO_DKIM_KEY`. `aliaszero dkim-key FILE` makes the key and prints the DNS record. `ALIASZERO_SMTP_HOST`, `ALIASZERO_SMTP_PORT`, `ALIASZERO_SMTP_USERNAME` and `ALIASZERO_SMTP_PASSWORD` now stop the service with a message, so remove them when you move to 2.0.0. See [Sending mail](sending.md).
+- Two ways to run it: on a host where port 25 is open, or with port 25 sent through a small exit server over WireGuard or `ALIASZERO_SOCKS5`. The exit server only passes on TLS it can't read.
+- STARTTLS is always required, with TLS 1.2 or later and a checked certificate. MTA-STS is followed, and DANE TLSA records are checked when `ALIASZERO_DANE_RESOLVER` points to a validating resolver.
+- Mail that can't go out yet waits in a sealed queue on disk and is tried again for 4 days, then given up with a notice. Mail to your own owner mailboxes is never given up. A 5xx refusal is not retried. New commands `aliaszero queue` and `aliaszero queue drop ID`.
+- New `ALIASZERO_EHLO_NAME` sets the name given in EHLO, to match reverse DNS.
+- `aliaszero doctor` now warns, and no longer fails, when port 25 is blocked, because incoming mail still works and replies wait in the queue.
+- Removed: the Resend and SMTP relay parts. `/events`, `ALIASZERO_EVENTS_SECRET`, `ALIASZERO_SMTP_IDEMPOTENCY`, `ALIASZERO_SMTP_PQ` and `aliaszero resend-tls` are gone. Those settings are ignored if still set, and `aliaszero check` names them. The installer's `--smtp-host`, `--smtp-port` and `--smtp-user` are replaced by `--ehlo-name` and `--socks5`.
 - Every forward carries a Message-ID. A customer's id too long to write is replaced with a fresh one.
 
 ### Spam scoring
@@ -38,7 +42,7 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 - Set `ALIASZERO_MORE_DOMAINS` to answer for support addresses on several domains from one install. Customers only ever see the domain they wrote to. See the setup guide.
 - Add a domain or a support address while the service runs with `aliaszero domains add` and `aliaszero addresses add`. No restart is needed.
-- `aliaszero doctor` checks SPF and DKIM for each domain, and knows where Cloudflare Email Sending, SendGrid and Mailjet put their records.
+- `aliaszero doctor` checks SPF and DKIM for each domain.
 
 ### Mail that fits every SMTP server
 

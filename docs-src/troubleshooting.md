@@ -122,11 +122,11 @@ Their mail app sent no threading headers. The mail still reaches you.
 
 ### The Message-ID on the customer's copy is not the one AliasZero set
 
-Some SMTP relays put in their own Message-ID. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
+Some receiving servers put in their own Message-ID. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
 
 ### Mail lands in spam
 
-Check that your SMTP provider shows your domain as verified. Then open a delivered mail and check that the headers show `dkim=pass` and `dmarc=pass` for your domain.
+Run `sudo aliaszero doctor` and fix any DKIM, SPF or reverse DNS line it flags ([Sending mail](sending.md)). Then open a delivered mail and check that the headers show `dkim=pass` and `dmarc=pass` for your domain.
 
 ## Mail doesn't reach the server
 

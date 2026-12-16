@@ -31,7 +31,7 @@ A check that depends on an outside service (DNS, WKD, DMARC results) only warns.
 
 - **It only removes your addresses from the body.** Your typed name, phone number, "Sent from my iPhone" and your provider's footer go to the customer as written. Inside a part encrypted to a key other than the relay's it can't remove anything, so from version 2 such a reply is refused by default (`ALIASZERO_ENCRYPTED_REPLIES`).
 - **It doesn't hide that the customer wrote to you.** Your mailbox provider and Cloudflare see every message, as they do today.
-- **AliasZero's own encryption is not end to end.** Without PGP, the SMTP provider sees outgoing mail in clear. With the relay key, the server running AliasZero opens the mail to clean it, so whoever runs that server can read it. Mail is end to end only when you encrypt to the customer's own key in your mail app and set `ALIASZERO_ENCRYPTED_REPLIES=pass`, and then AliasZero can't clean it.
+- **AliasZero's own encryption is not end to end.** Without PGP, the receiving mail provider sees the mail in clear once it arrives, as with any mail. With the relay key, the server running AliasZero opens the mail to clean it, so whoever runs that server can read it. Mail is end to end only when you encrypt to the customer's own key in your mail app and set `ALIASZERO_ENCRYPTED_REPLIES=pass`, and then AliasZero can't clean it.
 - **It doesn't filter spam.** Cloudflare Email Routing's own checks run first, and everything that passes them is forwarded.
 - **It trusts your mailbox provider's DKIM.** Someone who signs in to your mailbox can reply as support.
 - **It doesn't send Cc or Bcc.** A reply goes only to the customer of that conversation.

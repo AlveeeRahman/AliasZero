@@ -2,7 +2,7 @@
 
 This guide walks through every step by hand, with the checks to run before real mail goes through. [Get started](get-started.md) is the short version.
 
-It uses one example setup: a domain on Cloudflare (the Free plan is enough), Cloudflare Email Routing for mail coming in, Cloudflare Email Sending for mail going out, and a Linux server behind Caddy. Any SMTP relay that verifies your domain and listens on port 465 or 587 works in its place, and where port 25 is open `ALIASZERO_SEND=direct` needs no relay at all (see Optional: direct delivery).
+It uses one example setup: a domain on Cloudflare (the Free plan is enough), Cloudflare Email Routing for mail coming in, AliasZero's own delivery for mail going out, and a Linux server behind Caddy. AliasZero sends mail itself on port 25, with no outside sending service. Where your host blocks port 25, it sends through a small exit server over WireGuard ([Sending mail](sending.md)).
 
 ```{image} ../docs/images/workflow/install-deploy.png
 :alt: Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply@ rule and point support@ at the Worker. To update later, pull the new code and run install.sh again.
@@ -21,24 +21,15 @@ The server can run on any host. What matters is that your DNS and your mail edge
 - Forwarded IP headers don't matter. AliasZero never reads `X-Forwarded-For` or `CF-Connecting-IP`. It trusts only the signature on each post, so a fake IP header changes nothing.
 - Mail on the same domain. Email Routing needs Cloudflare's MX records. If another provider already receives mail for the domain, only one set of MX records can win. Use Email Routing for the domain, or put AliasZero on a subdomain with its own MX records.
 
-## 1. Check the sending domain
+## 1. Plan outgoing mail
 
-Your SMTP provider must be allowed to sign mail for your domain, or replies land in spam.
-
-- In the Cloudflare dashboard, open Email Service, Email Sending, and onboard your domain. Cloudflare adds an MX and an SPF record on `cf-bounce.example.com` and a DKIM key at `cf-bounce._domainkey.example.com`.
-- Make an API token with the Email Sending: Edit permission. It is your SMTP password, and the user name is `api_token`.
-- Cloudflare's free Workers plan sends only to addresses you have verified in Email Routing. Replies to customers go to addresses you have not verified, so they need the Workers Paid plan (3,000 mails a month included).
-
-To check from a shell (this needs `dig`):
+AliasZero delivers replies itself on port 25. Check now whether this host can, because most large clouds block it:
 
 ```bash
-dig +short TXT cf-bounce._domainkey.example.com   # DKIM public key
-dig +short MX cf-bounce.example.com                # bounce domain
-dig +short TXT cf-bounce.example.com               # SPF for the bounce domain
-dig +short TXT _dmarc.example.com                  # DMARC policy
+timeout 10 bash -c 'exec 3<>/dev/tcp/gmail-smtp-in.l.google.com/25 && head -c 3 <&3' && echo " port 25 is open" || echo "port 25 is blocked"
 ```
 
-Leave DMARC at `p=none` until step 7.
+If it is open, nothing more is needed. If it is blocked, rent a small VPS that allows port 25 and follow "Exit server" in [Sending mail](sending.md). Either way you will add a DKIM record, an SPF record and reverse DNS for the sending IP after the install. Leave DMARC at `p=none` until step 7.
 
 ## 2. Install the server
 
@@ -54,11 +45,7 @@ sudo ./deploy/install.sh --domain example.com \
   --inbox "founder@example.com=you@example.org"
 ```
 
-The installer asks for the SMTP password without showing it. To run it without a terminal, export `ALIASZERO_SMTP_PASSWORD` first and keep it through `sudo`:
-
-```bash
-sudo --preserve-env=ALIASZERO_SMTP_PASSWORD ./deploy/install.sh --domain example.com ...
-```
+The installer makes the DKIM key that signs outgoing mail, at `/etc/aliaszero/dkim.pem`, and prints its DNS record. If this host blocks port 25, set up the exit server from [Sending mail](sending.md) first, or after: until port 25 is open, replies wait in the queue for up to 4 days and incoming mail is not affected.
 
 ### Installer options
 
@@ -69,9 +56,8 @@ sudo --preserve-env=ALIASZERO_SMTP_PASSWORD ./deploy/install.sh --domain example
 | `--owners "a, b"` | The mailboxes you reply from. Needed on the first run. |
 | `--inbox "a@D=m"` | Gives one support address a mailbox of its own (`a@D=m1,m2` for several). Give it once per address. Addresses without one use `--owners`. |
 | `--forward-to ADDR` | Where customer mail goes. The first owner by default. |
-| `--smtp-host H` | `smtp.mx.cloudflare.net` by default. |
-| `--smtp-port P` | `465` or `587`. `465` by default. |
-| `--smtp-user U` | `api_token` by default. |
+| `--ehlo-name NAME` | The name given in EHLO, the reverse DNS name of the IP mail leaves from. The domain by default. |
+| `--socks5 HOST:PORT` | Send port 25 through a SOCKS5 proxy on an exit server. Not needed with a WireGuard tunnel. |
 | `--pgp-key FILE` | Your PGP public key. Forwards are encrypted to it. |
 | `--wkd` | Encrypt replies to customers who publish a PGP key. |
 
@@ -82,11 +68,11 @@ To build one exact commit, run the installer with `ALIASZERO_COMMIT=<full 40-cha
 1. It checks that it runs as root, with systemd, Go and git, from a checkout with no local changes. It also looks for Go in `/usr/local/go/bin`, because `sudo` drops that folder from the path.
 2. It prints the commit it builds and a version taken from the nearest `v` tag before that commit. A build after that tag gets a longer name. For example, 12 commits after `v1.6.0` the version reads like `1.6.0-12-gabc1234`, where the last part is the start of the commit id.
 3. It builds `/usr/local/bin/aliaszero` and creates the `aliaszero` user.
-4. On the first run, it writes `/etc/aliaszero/env` with a new secret. The file is owned by `root:aliaszero` with mode `0640`. On later runs it says "keeping /etc/aliaszero/env" and changes nothing in it.
+4. On the first run, it writes `/etc/aliaszero/env` with a new secret and makes the DKIM key. The file is owned by `root:aliaszero` with mode `0640`. On later runs it says "keeping /etc/aliaszero/env" and changes nothing in it.
 5. It runs `aliaszero check`. A settings problem stops the install here.
 6. It installs the systemd service, starts it and waits for the health check.
 7. It runs the doctor. If the doctor prints a `FAIL` line, the installer stops the service.
-8. It prints the steps left for you: backing up the key, the Caddy block, the Worker commands and the Email Routing rules.
+8. It prints the steps left for you: the DKIM, SPF and reverse DNS records, backing up the key, the Caddy block, the Worker commands and the Email Routing rules.
 
 The installer never changes Cloudflare, your DNS or your web server.
 
@@ -256,27 +242,9 @@ The installer can set this up on the first run: give `--alias` once per address 
 
 ## Bounces and spam complaints
 
-Cloudflare Email Sending handles them. A spam complaint puts the address on Cloudflare's suppression list for good, a hard bounce for 7 days (for good when the mailbox or domain does not exist), and a soft bounce for 24 hours. A later send to it is refused. Leave the Email Sending setting Drop suppressed recipients off: with it on, a send to only suppressed addresses is answered as accepted and nothing is delivered, so AliasZero can't tell you. AliasZero sees that refusal at send time: the customer's address is not reached, and your mail app gets the reason back. With direct delivery the receiving server's refusal comes back the same way. A bounce that arrives later, after the receiving server first took the mail, comes back to the support address as a normal bounce mail.
+A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers "try later" leaves the reply in the queue, tried again for 4 days. A bounce that arrives later, after the receiving server first took the mail, comes back to the support address as a normal bounce mail.
 
-`sudo aliaszero suppressed` lists addresses AliasZero itself stopped, and `sudo aliaszero unsuppress ADDRESS` allows mail to one again.
-
-## Optional: direct delivery, no relay account
-
-Where port 25 is open, AliasZero can deliver straight to each recipient's mail servers. No outside account is involved.
-
-```bash
-sudo aliaszero dkim-key /etc/aliaszero/dkim.pem   # prints the DNS record
-sudo chown root:aliaszero /etc/aliaszero/dkim.pem && sudo chmod 0640 /etc/aliaszero/dkim.pem
-```
-
-Publish the printed TXT record at `aliaszero._domainkey.example.com`, add this server's public IP to the domain's SPF record, and set its reverse DNS to your domain. Then in `/etc/aliaszero/env`:
-
-```
-ALIASZERO_SEND=direct
-ALIASZERO_DKIM_KEY=/etc/aliaszero/dkim.pem
-```
-
-Every delivery uses STARTTLS and checks the server's certificate. A domain's MTA-STS policy is followed. There is no queue on disk: a temporary failure is answered as temporary, so the sending server tries again. `sudo aliaszero doctor` checks the DKIM record and whether port 25 answers. Most clouds block port 25, so check that first.
+`sudo aliaszero suppressed` lists addresses AliasZero itself stopped, and `sudo aliaszero unsuppress ADDRESS` allows mail to one again. `sudo aliaszero queue` lists the mail waiting to go out.
 
 ## Optional: spam scoring with rspamd
 
@@ -376,8 +344,8 @@ ALIASZERO_ALIASES=Example Support <support@example.com>; Second Help <help@secon
 - Each support address in `ALIASZERO_ALIASES` may be on `ALIASZERO_DOMAIN` or on any of these domains. The owners in `ALIASZERO_OWNERS` and `ALIASZERO_FORWARD_TO` may be on none of them, because that would loop.
 - A conversation stays on the domain of its support address. Its reply addresses and Message-IDs use that domain, so a customer of `second.example` never sees `example.com`.
 - A start address works on each domain, and the start goes out as a support address on the domain you sent it to.
-- Each extra domain needs the same mail setup as the main one: Email Routing in Cloudflare with its support addresses and a `reply@` rule sent to the same `aliaszero-inbound` Worker, Subaddressing turned on, a DMARC record, and the sending records your mail provider asks for. For MTA-STS, run `aliaszero mta-sts --domain second.example`.
-- `sudo aliaszero doctor` checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It also checks SPF and DKIM for each domain. For Cloudflare Email Sending, SendGrid and Mailjet, which it knows from `ALIASZERO_SMTP_HOST`, it looks for the DKIM key and SPF record where that provider's setup page puts them. For any other provider it only checks that the domain has at most one SPF record and that it does not end in `+all`, and asks you to check DKIM in the provider's dashboard.
+- Each extra domain needs the same mail setup as the main one: Email Routing in Cloudflare with its support addresses and a `reply@` rule sent to the same `aliaszero-inbound` Worker, Subaddressing turned on, a DMARC record, the DKIM record and the SPF record from [Sending mail](sending.md). For MTA-STS, run `aliaszero mta-sts --domain second.example`.
+- `sudo aliaszero doctor` checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It also checks that each domain publishes the DKIM key in `ALIASZERO_DKIM_KEY`, has at most one SPF record and that it does not end in `+all`.
 - The Web Key Directory answers for each domain at the host it is asked on.
 
 Restart the service after you change `ALIASZERO_MORE_DOMAINS` or `ALIASZERO_ALIASES`.

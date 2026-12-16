@@ -3,8 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"errors"
+	"github.com/AlveeeRahman/AliasZero/internal/directsend"
 	"io"
 	"log/slog"
 	"os"
@@ -15,7 +15,6 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/keystore"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
-	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -29,9 +28,14 @@ func writeEnv(t *testing.T, dir string, extra ...string) string {
 		"ALIASZERO_DOMAIN=example.com",
 		`ALIASZERO_ALIASES="Example Support <support@example.com>"`,
 		"ALIASZERO_OWNERS=owner@mail.example",
-		"ALIASZERO_SMTP_HOST=smtp.example.net",
+		"ALIASZERO_DKIM_KEY=" + filepath.Join(dir, "dkim.pem"),
 		"ALIASZERO_DB_PATH=" + filepath.Join(dir, "aliaszero.db"),
 	}, extra...)
+	if _, err := os.Stat(filepath.Join(dir, "dkim.pem")); err != nil {
+		if err := dkimKeyCmd([]string{"--domain", "example.com", filepath.Join(dir, "dkim.pem")}, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
 	p := filepath.Join(dir, "env")
 	if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o640); err != nil {
 		t.Fatal(err)
@@ -215,7 +219,7 @@ func TestDoctorPassesAFinishedSetup(t *testing.T) {
 	if err := keyCmd([]string{"recovery-new", "--out", recKey}, io.Discard, quiet); err != nil {
 		t.Fatal(err)
 	}
-	env := writeEnv(t, dir, "ALIASZERO_RECOVERY_PUBLIC_KEY="+recKey+".pub", "ALIASZERO_SMTP_HOST=smtp.mx.cloudflare.net", "ALIASZERO_SMTP_PASSWORD=cf_test")
+	env := writeEnv(t, dir, "ALIASZERO_RECOVERY_PUBLIC_KEY="+recKey+".pub")
 	for _, args := range [][]string{{"migrate"}, {"rotate"}, {"migrate", "--remove-old"}} {
 		if err := keyCmd(append(args, "--env", env), io.Discard, quiet); err != nil {
 			t.Fatal(args, err)
@@ -240,6 +244,12 @@ func TestDoctorPassesAFinishedSetup(t *testing.T) {
 			"example.com":                      {"v=spf1 -all"},
 		},
 	}
+	key, err := directsend.LoadKey(filepath.Join(dir, "dkim.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := directsend.Record(key)
+	dns.txt["aliaszero._domainkey.example.com"] = []string{rec}
 	var out bytes.Buffer
 	if doctor([]string{"--env", env}, &out, quiet, dns) || strings.Contains(out.String(), "\nWARN ") {
 		t.Fatalf("a finished setup should be all ok:\n%s", out.String())
@@ -417,32 +427,6 @@ func TestInitTakesManyAddressesAndTheirInboxes(t *testing.T) {
 		args := append([]string{"--domain", "example.com", "--alias", "S <support@example.com>", "--alias", "F <founder@example.com>", "--owners", "me@mail.example"}, bad...)
 		if err := initEnv(args, io.Discard); err == nil {
 			t.Errorf("init accepted %q", bad)
-		}
-	}
-}
-
-func TestDoctorShowsTheKeyExchangeToTheSMTPRelay(t *testing.T) {
-	old := probeSMTP
-	t.Cleanup(func() { probeSMTP = old })
-	for _, tc := range []struct {
-		name  string
-		extra []string
-		info  smtpout.TLSInfo
-		err   error
-		fail  bool
-		want  string
-	}{
-		{name: "hybrid", info: smtpout.TLSInfo{Version: tls.VersionTLS13, Group: tls.X25519MLKEM768}, want: "ok   SMTP relay smtp.example.net: TLS 1.3, key exchange X25519MLKEM768 (post-quantum)"},
-		{name: "classical", info: smtpout.TLSInfo{Version: tls.VersionTLS13, Group: tls.X25519}, want: "no post-quantum key exchange on this hop"},
-		{name: "required", extra: []string{"ALIASZERO_SMTP_PQ=require"}, info: smtpout.TLSInfo{Version: tls.VersionTLS12, Group: tls.CurveP256}, err: smtpout.ErrNotPostQuantum, fail: true, want: "mail would not go out"},
-	} {
-		probeSMTP = func(context.Context, smtpout.Relay) (smtpout.TLSInfo, error) { return tc.info, tc.err }
-		var out bytes.Buffer
-		if got := doctor([]string{"--env", writeEnv(t, t.TempDir(), tc.extra...)}, &out, quiet, fakeDNS{err: errors.New("offline")}); got != tc.fail {
-			t.Fatalf("%s: failed=%v, want %v:\n%s", tc.name, got, tc.fail, out.String())
-		}
-		if !strings.Contains(out.String(), tc.want) {
-			t.Fatalf("%s: want %q in:\n%s", tc.name, tc.want, out.String())
 		}
 	}
 }

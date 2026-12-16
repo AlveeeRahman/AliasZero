@@ -11,11 +11,11 @@ func env(m map[string]string) func(string) string { return func(k string) string
 
 func base() map[string]string {
 	return map[string]string{
-		"ALIASZERO_SECRET":    strings.Repeat("a", 64),
-		"ALIASZERO_DOMAIN":    "example.com",
-		"ALIASZERO_SMTP_HOST": "smtp.mx.cloudflare.net",
-		"ALIASZERO_ALIASES":   "Example Support <support@example.com>",
-		"ALIASZERO_OWNERS":    "Owner@Gmail.example, owner@proton.example",
+		"ALIASZERO_SECRET":   strings.Repeat("a", 64),
+		"ALIASZERO_DOMAIN":   "example.com",
+		"ALIASZERO_DKIM_KEY": "/etc/aliaszero/dkim.pem",
+		"ALIASZERO_ALIASES":  "Example Support <support@example.com>",
+		"ALIASZERO_OWNERS":   "Owner@Gmail.example, owner@proton.example",
 	}
 }
 
@@ -24,7 +24,7 @@ func TestAGoodConfigLoadsWithDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ForwardTo != "owner@gmail.example" || len(c.Owners) != 2 || !c.RequireDKIM || c.ReplyCc || c.ReplyPrefix != "reply+" || c.SMTPPort != "587" {
+	if c.ForwardTo != "owner@gmail.example" || len(c.Owners) != 2 || !c.RequireDKIM || c.ReplyCc || c.ReplyPrefix != "reply+" || c.Send != "direct" || c.EHLOName != "example.com" {
 		t.Fatalf("%+v", c)
 	}
 }
@@ -34,7 +34,9 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"short secret":        {"ALIASZERO_SECRET", "short"},
 		"alias off domain":    {"ALIASZERO_ALIASES", "support@other.example"},
 		"owner on own domain": {"ALIASZERO_OWNERS", "me@example.com"},
-		"bad port":            {"ALIASZERO_SMTP_PORT", "smtp"},
+		"bad ehlo name":       {"ALIASZERO_EHLO_NAME", "not a name"},
+		"bad socks5":          {"ALIASZERO_SOCKS5", "ftp://x:1"},
+		"bad dane resolver":   {"ALIASZERO_DANE_RESOLVER", "127.0.0.1"},
 		"bad dkim switch":     {"ALIASZERO_REQUIRE_DKIM", "maybe"},
 		"bad unsigned to":     {"ALIASZERO_ALLOW_UNSIGNED_TO", "maybe"},
 		"bad outlook switch":  {"ALIASZERO_ALLOW_OUTLOOK", "maybe"},
@@ -52,7 +54,6 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"rotate too long":     {"ALIASZERO_PGP_ROTATE_DAYS", "400"},
 		"bad reply fallback":  {"ALIASZERO_PGP_REPLY_FALLBACK", "drop"},
 		"bad encrypted":       {"ALIASZERO_ENCRYPTED_REPLIES", "keep"},
-		"bad smtp pq":         {"ALIASZERO_SMTP_PQ", "always"},
 		"plain http spam url": {"ALIASZERO_SPAM_URL", "http://rspamd.example:11333"},
 		"bad spam action":     {"ALIASZERO_SPAM_ACTION", "drop"},
 		"bad spam sender ip":  {"ALIASZERO_SPAM_SENDER_IP", "maybe"},
@@ -81,20 +82,6 @@ func TestSecurityDefaults(t *testing.T) {
 	}
 	if c.LeakPolicy != "rewrite" || c.RatePerHour != 20 || c.DailySendLimit != 500 || c.DataKeyFile != "" || c.BackupDir != "/var/lib/aliaszero/backups" || c.BackupEvery != 24*time.Hour || c.BackupKeep != 7 || c.RecoveryPublicKey != "" || !c.SenderNotice {
 		t.Fatalf("%+v", c)
-	}
-}
-
-// Post-quantum key exchange to the SMTP relay is preferred by default and
-// required only when asked for, so a relay without it does not stop mail.
-func TestSMTPPostQuantumIsPreferredUnlessRequired(t *testing.T) {
-	c, err := Load(env(base()))
-	if err != nil || c.SMTPRequirePQ {
-		t.Fatalf("default: %v %v", err, c.SMTPRequirePQ)
-	}
-	m := base()
-	m["ALIASZERO_SMTP_PQ"] = "Require"
-	if c, err = Load(env(m)); err != nil || !c.SMTPRequirePQ {
-		t.Fatalf("require: %v %v", err, c.SMTPRequirePQ)
 	}
 }
 
@@ -214,43 +201,65 @@ func TestBadLineValuesNameTheVariable(t *testing.T) {
 	}
 }
 
-func TestResendSettingsAreIgnoredAndListed(t *testing.T) {
+func TestOldRelaySettingsAreIgnoredOrRefused(t *testing.T) {
 	m := base()
 	m["ALIASZERO_EVENTS_SECRET"] = "whsec_" + base64.StdEncoding.EncodeToString(make([]byte, 32))
 	m["ALIASZERO_SMTP_IDEMPOTENCY"] = "on"
+	m["ALIASZERO_SMTP_PQ"] = "require"
 	c, err := Load(env(m))
-	if err != nil || len(c.Retired) != 2 {
+	if err != nil || len(c.Retired) != 3 {
 		t.Fatalf("%v %v", c.Retired, err)
+	}
+	// A 1.7 env file must stop the start, not quietly switch to port 25.
+	for _, k := range []string{"ALIASZERO_SMTP_HOST", "ALIASZERO_SMTP_PORT", "ALIASZERO_SMTP_USERNAME", "ALIASZERO_SMTP_PASSWORD"} {
+		bad := base()
+		bad[k] = "x"
+		if _, err := Load(env(bad)); err == nil || !strings.Contains(err.Error(), k) || !strings.Contains(err.Error(), "no SMTP relay") {
+			t.Fatalf("%s: %v", k, err)
+		}
 	}
 }
 
-func TestSendModes(t *testing.T) {
-	if c, err := Load(env(base())); err != nil || c.Send != "relay" {
-		t.Fatalf("relay by default with a host: %q %v", c.Send, err)
-	}
+func TestSendIsAlwaysDirect(t *testing.T) {
 	m := base()
-	delete(m, "ALIASZERO_SMTP_HOST")
+	delete(m, "ALIASZERO_DKIM_KEY")
 	if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "ALIASZERO_DKIM_KEY") {
 		t.Fatalf("direct without a DKIM key: %v", err)
 	}
-	m["ALIASZERO_DKIM_KEY"] = "/etc/aliaszero/dkim.pem"
-	c, err := Load(env(m))
-	if err != nil || c.Send != "direct" || c.DKIMSelector != "aliaszero" || c.DirectTLS != "verify" {
+	c, err := Load(env(base()))
+	if err != nil || c.Send != "direct" || c.DKIMSelector != "aliaszero" || c.DirectTLS != "verify" || c.SOCKS5 != "" || c.DANEResolver != "" {
 		t.Fatalf("direct: %+v %v", c, err)
 	}
-	for k, v := range map[string]string{"ALIASZERO_DKIM_SELECTOR": "a b", "ALIASZERO_DIRECT_TLS": "never", "ALIASZERO_SEND": "resend"} {
-		bad := map[string]string{}
-		for a, b := range m {
-			bad[a] = b
-		}
+	for k, v := range map[string]string{"ALIASZERO_DKIM_SELECTOR": "a b", "ALIASZERO_DIRECT_TLS": "never", "ALIASZERO_SEND": "relay"} {
+		bad := base()
 		bad[k] = v
 		if _, err := Load(env(bad)); err == nil || !strings.Contains(err.Error(), k) {
 			t.Fatalf("%s=%s: %v", k, v, err)
 		}
 	}
-	m["ALIASZERO_SEND"] = "relay"
-	if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "ALIASZERO_SMTP_HOST") {
-		t.Fatalf("relay without a host: %v", err)
+	m = base()
+	m["ALIASZERO_EHLO_NAME"] = "Mail.Example.com"
+	m["ALIASZERO_SOCKS5"] = "socks5://u:p@10.8.0.1:1080"
+	m["ALIASZERO_DANE_RESOLVER"] = "127.0.0.1:53"
+	if c, err = Load(env(m)); err != nil || c.EHLOName != "mail.example.com" || c.SOCKS5 == "" || c.DANEResolver != "127.0.0.1:53" {
+		t.Fatalf("set: %+v %v", c, err)
+	}
+}
+
+func TestSOCKS5Parts(t *testing.T) {
+	for in, want := range map[string]string{"10.8.0.1:1080": "10.8.0.1:1080", "socks5://10.8.0.1:1080": "10.8.0.1:1080", "socks5h://u:p@exit.example:1080": "exit.example:1080"} {
+		addr, _, err := SOCKS5Parts(in)
+		if err != nil || addr != want {
+			t.Errorf("%s: %q %v", in, addr, err)
+		}
+	}
+	if _, u, _ := SOCKS5Parts("socks5://u:p@h:1"); u == nil || u.Username() != "u" {
+		t.Errorf("user not kept: %v", u)
+	}
+	for _, bad := range []string{"", "h", "http://h:1", "socks5://h", "h:port"} {
+		if _, _, err := SOCKS5Parts(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
 	}
 }
 

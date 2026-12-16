@@ -27,7 +27,7 @@ All addresses here are placeholders. `example.com` is your domain, `support@exam
 | Many support addresses | `support@`, `founder@`, `sales@` or as many as you need. Each can share one inbox or go to a mailbox of its own, and only the mailboxes listed for an address can answer as it. | Live, Dec 13, 2026 |
 | Subject start | Write first from your own inbox. Send to the support address itself and put the person's address at the front of the Subject. | In CI |
 | Encrypted mail passes through | Mail a customer encrypts reaches you untouched, with nothing to set up. | Live with Outlook Encrypt, Dec 13, 2026 |
-| Post-quantum TLS to your SMTP provider | The relay offers the X25519MLKEM768 hybrid key exchange and shows what the provider agreed. | Live, Dec 13, 2026 |
+| Own delivery, no sending service | The relay delivers replies itself on port 25, STARTTLS always, certificates checked with MTA-STS and DANE, and a 4-day queue instead of sending in clear. Port 25 can go through a small exit server over WireGuard. | In CI |
 | MTA-STS and TLS reporting | One command prints the records and the policy that tell other mail servers to use TLS when they send to you. | Live in testing mode, Dec 13, 2026 |
 | Key kept away from the database | The database key moves into an encrypted systemd credential, tied to the machine's TPM2 chip when it has one. | In CI |
 | Post-quantum backups | Backups are sealed to an offline recovery key with ML-KEM-1024 + P-384 and signed with ML-DSA-87. | In CI |
@@ -62,8 +62,7 @@ flowchart LR
     KR -- "key at start" --> AZ
     AZ -- "timed backup" --> BK
     OFF -. "opens backups only" .-> BK
-    AZ -- "4. SMTP, TLS 1.3 with ML-KEM when offered" --> SP
-    SP -. "delivery events, signed" .-> AZ
+    AZ -- "4. port 25, STARTTLS required" --> SP
     SP -- "5. forward, body untouched if encrypted" --> IN
     SP -- "7. answer from support@" --> CI
     AZ -. "8. Line, QUIC with ML-KEM" .-> PEER
@@ -85,7 +84,7 @@ flowchart LR
         SC["rspamd<br/>on localhost"]
     end
     subgraph ACC["Boundary 4: your mail accounts"]
-        SP["SMTP provider<br/>signs for example.com"]
+        SP["Receiving mail servers<br/>yours, then the customer's"]
         IN["Your inbox<br/>Proton, Gmail, Outlook, iCloud"]
         YR["Your reply"]
     end
@@ -122,8 +121,7 @@ The table follows STRIDE, the threat list most threat models use: Spoofing, Tamp
 | Your inbox to the relay | Spoofing: a stranger writes to a `reply+` address | Refused unless From is an owner of that support address and its signature checks out. A stranger and a failed signature get the same bounce. |
 | Your inbox to the relay | Replay of a signed mail you sent before | The signature must cover Date, Message-ID and To (Microsoft-signed mail is the one exception). Mail dated more than 7 days back or 1 day ahead is refused, and each Message-ID is sent once. |
 | Relay to customer | Information disclosure of your address | The outgoing mail is rebuilt. Your headers are dropped, threading ids are mapped, and your addresses in the body become the support address. A reply the relay can't check, such as one you encrypted, is refused by default. |
-| Relay to SMTP provider | Information disclosure on the network | TLS is required and the certificate is checked before login. The hybrid ML-KEM groups are always offered. `ALIASZERO_SMTP_PQ=require` refuses to send without one. |
-| SMTP provider to the relay | Spoofed delivery events | `POST /events` checks a Standard Webhooks signature with a 5 minute window, and each event id is acted on once. |
+| Relay to the receiving mail server | Information disclosure and tampering on the network | STARTTLS is required, and the certificate is checked (MTA-STS and DANE where published). Without it the mail waits in the queue and is never sent in clear. An exit server sees only TLS. |
 | Server disk | Information disclosure of customer data | Addresses, names and tokens are sealed with AES-256-GCM. The key sits in an encrypted credential, not next to the database. |
 | Backups | Disclosure and tampering | Sealed to your offline recovery key with ML-KEM-1024 + P-384, and signed with ML-DSA-87. A restore checks the signature first. |
 | Public endpoint | Denial of service | 20 forwarded mails per sender per hour, 500 sends a day (both are settings), and size limits before the body is read. |
@@ -140,7 +138,7 @@ sequenceDiagram
     actor J as Jane (customer)
     participant CF as Cloudflare Email Routing and Worker
     participant AZ as AliasZero relay
-    participant SP as SMTP provider
+    participant SP as Your mail provider's servers
     participant IN as Your inbox
     J->>CF: Mail to support@example.com
     CF->>AZ: HTTPS POST, signed with HMAC-SHA256
@@ -159,7 +157,7 @@ sequenceDiagram
     else Plain mail
         AZ->>AZ: Re-encode only parts the next server can't take
     end
-    AZ->>SP: SMTP over TLS, hybrid ML-KEM offered
+    AZ->>SP: Port 25, STARTTLS required, signed with your DKIM key
     SP->>IN: "Jane via Support", From and Reply-To reply+token@example.com
 ```
 
@@ -174,7 +172,7 @@ sequenceDiagram
     participant P as Your mail provider
     participant CF as Cloudflare and Worker
     participant AZ as AliasZero relay
-    participant SP as SMTP provider
+    participant SP as Jane's mail servers
     actor J as Jane
     Y->>P: Press Reply. To is reply+token@example.com
     P->>CF: Reply, DKIM signed by your provider
@@ -193,7 +191,7 @@ sequenceDiagram
         opt ALIASZERO_REPLY_CC is on
             AZ->>AZ: Add the others Jane wrote to as Cc
         end
-        AZ->>SP: SMTP over TLS, hybrid ML-KEM offered
+        AZ->>SP: Port 25, STARTTLS required, signed with your DKIM key
         SP->>J: From support@example.com, same thread, signed for example.com
     end
 ```
@@ -269,8 +267,7 @@ TLS protects mail on the way. Think of it as a sealed envelope between two serve
 | --- | --- | --- | --- |
 | Customer's server to Cloudflare | TLS, when the sender uses it. Your MTA-STS policy tells senders to require it. The key exchange is the two services' choice | The customer's provider and Cloudflare | MTA-STS live in testing mode |
 | Worker to your server | HTTPS through the web server in front of the relay, plus an HMAC-SHA256 signature on each post | Cloudflare and your server | Signature in CI. Post-quantum TLS on this hop is planned |
-| Your server to the SMTP provider | TLS with the certificate checked. Hybrid ML-KEM groups always offered. TLS 1.3 with a hybrid group only, with `ALIASZERO_SMTP_PQ=require` | The SMTP provider | Live, TLS 1.3 with X25519MLKEM768 on ports 465 and 587 |
-| SMTP provider to your inbox or the customer | TLS between providers | Your provider, or the customer's | Out of AliasZero's hands |
+| Your server to your inbox or the customer, port 25 | STARTTLS always, certificate checked (MTA-STS, DANE), hybrid ML-KEM groups offered. Queued, never sent in clear | Your provider, or the customer's | In CI |
 | Your server to another AliasZero server, with Line on | QUIC with TLS 1.3, X25519MLKEM768 required, keys pinned | The other server | CI and a two-server lab |
 
 An encrypted body stays unreadable on every hop. Subject, From, To and Date are readable by the servers on each hop in every case.
@@ -292,7 +289,7 @@ Stored values the server reads every day stay on AES-256-GCM, which NIST expects
 
 ## Setup
 
-You need what 1.7 needs: a domain on Cloudflare with Email Routing, a Linux server with systemd and Go, a web server in front for HTTPS, and an SMTP provider that has verified your domain. [SETUP.md](SETUP.md) has every step by hand, including each optional feature.
+You need what 1.7 needs: a domain on Cloudflare with Email Routing, a Linux server with systemd and Go, a web server in front for HTTPS, and outgoing port 25, on the host or through a small exit server ([Sending mail](../docs-src/sending.md)). [SETUP.md](SETUP.md) has every step by hand, including each optional feature.
 
 1. Make a recovery key on your own computer, not on the server:
 
@@ -339,7 +336,7 @@ You need what 1.7 needs: a domain on Cloudflare with Email Routing, a Linux serv
    sudo aliaszero key show-signer --out signer.pub
    ```
 
-   `doctor` stops on `FAIL` lines. `WARN` lines, such as a missing DNS record, never stop mail. It also shows the TLS version and key exchange your SMTP provider agreed, without logging in or sending.
+   `doctor` stops on `FAIL` lines. `WARN` lines, such as a missing DNS record, never stop mail. It also checks the DKIM record and warns when port 25 does not answer.
 
 7. Test with mailboxes you own. Write to each support address from a mailbox that is not an owner, reply, then try one Subject start. The checklist at the end of [REPLY-ROUTING.md](REPLY-ROUTING.md) has the full test.
 
@@ -349,9 +346,9 @@ Each one is off until you set it. [SETUP.md](SETUP.md) has the steps.
 
 | Setting | Default | What it turns on |
 | --- | --- | --- |
-| `ALIASZERO_SMTP_PQ` | `prefer` | `require` sends only over TLS 1.3 with a hybrid ML-KEM group |
+| `ALIASZERO_SOCKS5` | empty | Port 25 through a SOCKS5 proxy on an exit server. A WireGuard exit needs no setting |
+| `ALIASZERO_DANE_RESOLVER` | empty | DANE TLSA checks through your own validating resolver |
 | `ALIASZERO_ENCRYPTED_REPLIES` | `refuse` | `pass` lets your encrypted replies go out unchanged |
-| `ALIASZERO_EVENTS_SECRET` | empty | Bounce and spam-complaint events from your provider at `POST /events` |
 | `ALIASZERO_SPAM_URL`, `ALIASZERO_SPAM_ACTION` | empty, `label` | Scoring by your own rspamd on localhost. `reject` refuses what rspamd says to reject |
 | `ALIASZERO_DMARC_ACTION` | `label` | `hold` keeps failing mail for you to release. `reject` refuses it |
 | `ALIASZERO_REPLY_CC` | `off` | Your reply reaches everyone the customer wrote to, up to 19 |
@@ -470,6 +467,6 @@ After `key rotate`, the database is sealed with a version 2 key that 1.7 can't r
 - Your own encrypted replies are refused unless you opt in, because the relay can't check them for your address.
 - Subject, From, To and Date stay readable on every hop, encrypted body or not.
 - The hop from the Worker to your server is only as post-quantum as the web server you put in front of it.
-- The hop from your SMTP provider to the customer is the provider's choice.
+- A receiving server with no STARTTLS never gets the reply. It waits in the queue for 4 days, then you get a notice.
 - Bcc can't be kept for replies, because a customer's Bcc never reaches the relay.
 - Most features above have passed their automated tests but not yet a live run. [V2-FEATURES.md](V2-FEATURES.md) lists which.

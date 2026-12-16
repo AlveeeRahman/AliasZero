@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="./" data-theme="auto">
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<title>Sending mail | AliasZero documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "auto";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "auto";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+<link href="_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/astryx.css?v=dc53137b" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
+<link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+
+    <script src="_static/documentation_options.js?v=dd7c8171"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'sending';</script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script defer="defer" src="_static/glow.js?v=36f4f1e7"></script>
+    <link rel="canonical" href="https://alveeerahman.github.io/AliasZero/docs/sending.html" />
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Deploy checklist" href="deploy-checklist.html" />
+    <link rel="prev" title="Full setup" href="setup.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+  
+    
+    <script src="_static/searchtools.js"></script>
+    <script src="_static/language_data.js"></script>
+    <script src="searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="auto">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="_static/aliaszero-mark-light.svg" class="logo__image only-light" alt="AliasZero documentation, home"/>
+    <img src="_static/aliaszero-mark-dark.svg" class="logo__image only-dark pst-js-only" alt="AliasZero documentation, home"/>
+  
+  
+    <p class="title logo__title">AliasZero</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+            <li class="nav-item dropdown">
+                <button class="btn dropdown-toggle nav-item" type="button"
+                data-bs-toggle="dropdown" aria-expanded="false"
+                aria-controls="pst-nav-more-links">
+                    More
+                </button>
+                <ul id="pst-nav-more-links" class="dropdown-menu">
+                    
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+                </ul>
+            </li>
+            
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item"><nav class="bd-docs-nav bd-links" aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">AliasZero</p>
+  <div class="bd-toc-item navbar-nav">
+    <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Sending mail</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
+<li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
+</ul>
+
+  </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Sending mail</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section class="tex2jax_ignore mathjax_ignore" id="sending-mail">
+<h1>Sending mail<a class="headerlink" href="#sending-mail" title="Link to this heading">#</a></h1>
+<p>AliasZero sends every forward and reply itself, straight to the recipient’s mail servers on port 25 (RFC 5321). It signs each mail with its own DKIM key. There is no outside sending service and no account to make, so no third party keeps a copy of your mail.</p>
+<ul class="simple">
+<li><p><strong>TLS is always required.</strong> AliasZero sends only after STARTTLS. A server that offers no STARTTLS, or a certificate that fails the check, leaves the mail in the queue to try again. Mail never goes out in plain text.</p></li>
+<li><p><strong>Certificates are checked.</strong> With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DIRECT_TLS=verify</span></code> (the default) the certificate must be valid for the server’s name. Where the recipient’s domain publishes an MTA-STS policy (RFC 8461), the MX must match it. Where it publishes DANE TLSA records (RFC 7672) and you set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DANE_RESOLVER</span></code>, the certificate must match those records.</p></li>
+<li><p><strong>Nothing is lost while a server is down.</strong> Mail that fails for now (a 4xx answer, no answer, no STARTTLS) waits in a queue in the database, sealed like the rest of it. It is tried again after 5 minutes, then with gaps that double up to 4 hours. After 4 days a customer’s mail is given up and the owners get a “Delivery failed” notice. Mail for the owners’ own mailboxes is never given up: the owners are told once, and it keeps being tried every 4 hours. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">queue</span></code> lists the queue and <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">queue</span> <span class="pre">drop</span> <span class="pre">ID</span></code> removes one mail.</p></li>
+<li><p><strong>A refusal comes back at once.</strong> A 5xx answer is not tried again. It is bounced to the person who sent it, as before.</p></li>
+</ul>
+<p>There are two ways to run it. Pick the one that fits the machine AliasZero runs on.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p></p></th>
+<th class="head"><p>Own server</p></th>
+<th class="head"><p>Exit server</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>When</p></td>
+<td><p>The machine can open port 25 to the internet (most small VPS hosts once asked, a home server where the ISP allows it).</p></td>
+<td><p>The machine’s host blocks port 25 (most large clouds).</p></td>
+</tr>
+<tr class="row-odd"><td><p>What you add</p></td>
+<td><p>Nothing.</p></td>
+<td><p>A small VPS that allows port 25, and a WireGuard tunnel to it.</p></td>
+</tr>
+<tr class="row-even"><td><p>Who sees what</p></td>
+<td><p>Only the recipient’s server.</p></td>
+<td><p>The exit VPS sees which server you connect to and the EHLO greeting. The addresses and the mail travel inside TLS, so it can’t read them.</p></td>
+</tr>
+<tr class="row-odd"><td><p>SPF and reverse DNS</p></td>
+<td><p>This machine’s IP.</p></td>
+<td><p>The exit VPS’s IP.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<section id="check-port-25">
+<span id="1-check-port-25"></span><h2>1. Check port 25<a class="headerlink" href="#check-port-25" title="Link to this heading">#</a></h2>
+<p>Run this on the machine AliasZero runs on. It asks Gmail’s mail server for its greeting and sends nothing.</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>timeout<span class="w"> </span><span class="m">10</span><span class="w"> </span>bash<span class="w"> </span>-c<span class="w"> </span><span class="s1">'exec 3&lt;&gt;/dev/tcp/gmail-smtp-in.l.google.com/25 &amp;&amp; head -c 3 &lt;&amp;3'</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">" port 25 is open"</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"port 25 is blocked"</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">220</span> <span class="pre">port</span> <span class="pre">25</span> <span class="pre">is</span> <span class="pre">open</span></code> means <strong>own server</strong> works. <code class="docutils literal notranslate"><span class="pre">port</span> <span class="pre">25</span> <span class="pre">is</span> <span class="pre">blocked</span></code> means you need an <strong>exit server</strong> (step 5). After setup, <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span></code> runs the same check against your own mailbox’s servers, through the tunnel or proxy if you set one.</p>
+</section>
+<section id="make-the-dkim-key">
+<span id="2-make-the-dkim-key"></span><h2>2. Make the DKIM key<a class="headerlink" href="#make-the-dkim-key" title="Link to this heading">#</a></h2>
+<p>The installer does this for you. By hand:</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>dkim-key<span class="w"> </span>/etc/aliaszero/dkim.pem
+sudo<span class="w"> </span>chown<span class="w"> </span>root:aliaszero<span class="w"> </span>/etc/aliaszero/dkim.pem<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>chmod<span class="w"> </span><span class="m">0640</span><span class="w"> </span>/etc/aliaszero/dkim.pem
+</pre></div>
+</div>
+<p>It prints a TXT record for <code class="docutils literal notranslate"><span class="pre">aliaszero._domainkey</span></code> on each of your domains. Add it at your DNS provider.</p>
+</section>
+<section id="publish-spf">
+<span id="3-publish-spf"></span><h2>3. Publish SPF<a class="headerlink" href="#publish-spf" title="Link to this heading">#</a></h2>
+<p>The SPF record of each domain must list the public IP that mail leaves from: this machine for an own server, the exit VPS for an exit server. With nothing else sending for the domain:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>example.com.  TXT  "v=spf1 ip4:203.0.113.10 -all"
+</pre></div>
+</div>
+<p>If other services send for the domain too, add <code class="docutils literal notranslate"><span class="pre">ip4:</span></code> to the record you have. A domain may have only one SPF record. Start DMARC at <code class="docutils literal notranslate"><span class="pre">p=none</span></code> and raise it once reports look clean.</p>
+</section>
+<section id="set-reverse-dns-and-the-ehlo-name">
+<span id="4-set-reverse-dns-and-the-ehlo-name"></span><h2>4. Set reverse DNS and the EHLO name<a class="headerlink" href="#set-reverse-dns-and-the-ehlo-name" title="Link to this heading">#</a></h2>
+<p>Large mailbox providers refuse or bury mail from an IP address without reverse DNS. Set the reverse DNS (PTR) of the sending IP to a host name such as <code class="docutils literal notranslate"><span class="pre">mail.example.com</span></code>, and add an A record that points that name back to the same IP. Most hosts set PTR in their control panel, some by a support ticket. Then tell AliasZero to use that name in EHLO:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>ALIASZERO_EHLO_NAME=mail.example.com
+</pre></div>
+</div>
+<p>Run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code>. It checks the DKIM record, the SPF record and port 25.</p>
+</section>
+<section id="exit-server">
+<span id="5-exit-server"></span><h2>5. Exit server<a class="headerlink" href="#exit-server" title="Link to this heading">#</a></h2>
+<p>AliasZero stays where it is. Only its outgoing port 25 goes through a WireGuard tunnel to a small VPS that allows port 25, and leaves from there. Incoming mail does not change.</p>
+<section id="pick-a-vps">
+<h3>Pick a VPS<a class="headerlink" href="#pick-a-vps" title="Link to this heading">#</a></h3>
+<p>Any small Linux VPS works if its host allows outgoing port 25 and lets you set reverse DNS. Many low-cost hosts open port 25 on request. DartNode is one example: its help page says port 25 is “disabled until requested” on all services, IPv4 and IPv6, and opened from <strong>SMTP Request</strong> in its dashboard, and it recommends a matching PTR record (<a class="reference external" href="https://help.dartnode.com/faq/can-i-send-smtp-traffic-using-my-vps">DartNode’s page</a>). Ask for port 25 before you start, then do step 4 for the VPS’s IP.</p>
+</section>
+<section id="the-tunnel">
+<h3>The tunnel<a class="headerlink" href="#the-tunnel" title="Link to this heading">#</a></h3>
+<p>Install WireGuard on both machines (<code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">apt</span> <span class="pre">install</span> <span class="pre">wireguard</span> <span class="pre">nftables</span></code>) and make a key pair on each with <code class="docutils literal notranslate"><span class="pre">wg</span> <span class="pre">genkey</span> <span class="pre">|</span> <span class="pre">tee</span> <span class="pre">private.key</span> <span class="pre">|</span> <span class="pre">wg</span> <span class="pre">pubkey</span> <span class="pre">&gt;</span> <span class="pre">public.key</span></code>. The examples use <code class="docutils literal notranslate"><span class="pre">10.8.0.1</span></code> for the exit and <code class="docutils literal notranslate"><span class="pre">10.8.0.2</span></code> for the AliasZero machine. Change <code class="docutils literal notranslate"><span class="pre">eth0</span></code> to each machine’s own network interface (<code class="docutils literal notranslate"><span class="pre">ip</span> <span class="pre">route</span> <span class="pre">get</span> <span class="pre">1.1.1.1</span></code> shows it).</p>
+<p>On the <strong>exit VPS</strong>, <code class="docutils literal notranslate"><span class="pre">/etc/wireguard/wg0.conf</span></code>. It forwards only port 25 from the tunnel and nothing else:</p>
+<div class="highlight-ini notranslate"><div class="highlight"><pre><span></span><span class="k">[Interface]</span>
+<span class="na">Address</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">10.8.0.1/24</span>
+<span class="na">ListenPort</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">51820</span>
+<span class="na">PrivateKey</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&lt;exit private key&gt;</span>
+<span class="na">PostUp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">sysctl -w net.ipv4.ip_forward=1</span>
+<span class="na">PostUp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">nft -f /etc/wireguard/exit25.nft</span>
+<span class="na">PostDown</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">nft delete table inet exit25</span>
+
+<span class="k">[Peer]</span>
+<span class="na">PublicKey</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&lt;AliasZero machine public key&gt;</span>
+<span class="na">AllowedIPs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">10.8.0.2/32</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">/etc/wireguard/exit25.nft</span></code>:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>table inet exit25 {
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+    ct state established,related accept
+    iifname "wg0" oifname "eth0" tcp dport 25 accept
+  }
+  chain postrouting {
+    type nat hook postrouting priority srcnat;
+    ip saddr 10.8.0.0/24 oifname "eth0" masquerade
+  }
+}
+</pre></div>
+</div>
+<p>Open UDP 51820 in the exit’s firewall, then <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">systemctl</span> <span class="pre">enable</span> <span class="pre">--now</span> <span class="pre">wg-quick&#64;wg0</span></code>.</p>
+<p>On the <strong>AliasZero machine</strong>, <code class="docutils literal notranslate"><span class="pre">/etc/wireguard/wg0.conf</span></code>. <code class="docutils literal notranslate"><span class="pre">Table</span> <span class="pre">=</span> <span class="pre">off</span></code> keeps all other traffic on its normal route. The rules mark outgoing port 25 and send only that through the tunnel:</p>
+<div class="highlight-ini notranslate"><div class="highlight"><pre><span></span><span class="k">[Interface]</span>
+<span class="na">Address</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">10.8.0.2/24</span>
+<span class="na">PrivateKey</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&lt;AliasZero machine private key&gt;</span>
+<span class="na">Table</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">off</span>
+<span class="na">PostUp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">sysctl -w net.ipv4.conf.all.rp_filter=2</span>
+<span class="na">PostUp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">nft -f /etc/wireguard/via25.nft</span>
+<span class="na">PostUp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">ip rule add fwmark 0x25 table 125 &amp;&amp; ip route add default dev wg0 table 125</span>
+<span class="na">PostDown</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">ip rule del fwmark 0x25 table 125</span><span class="c1">; nft delete table inet via25</span>
+
+<span class="k">[Peer]</span>
+<span class="na">PublicKey</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&lt;exit public key&gt;</span>
+<span class="na">Endpoint</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&lt;exit public IP&gt;:51820</span>
+<span class="na">AllowedIPs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">0.0.0.0/0</span>
+<span class="na">PersistentKeepalive</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">25</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">/etc/wireguard/via25.nft</span></code>. If the exit has no IPv6, the last rule makes IPv6 port 25 fail at once, so AliasZero uses IPv4:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>table inet via25 {
+  chain output {
+    type route hook output priority mangle; policy accept;
+    meta nfproto ipv4 tcp dport 25 meta mark set 0x25
+    meta nfproto ipv6 tcp dport 25 reject with tcp reset
+  }
+  chain postrouting {
+    type nat hook postrouting priority srcnat;
+    oifname "wg0" masquerade
+  }
+}
+</pre></div>
+</div>
+<p>Then <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">systemctl</span> <span class="pre">enable</span> <span class="pre">--now</span> <span class="pre">wg-quick&#64;wg0</span></code> and run the port 25 check from step 1 again. It should now say open. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> should too. AliasZero needs no setting for this: the tunnel carries port 25 for it.</p>
+</section>
+<section id="or-a-socks5-proxy">
+<h3>Or a SOCKS5 proxy<a class="headerlink" href="#or-a-socks5-proxy" title="Link to this heading">#</a></h3>
+<p>If you can’t change routing on the AliasZero machine, run a SOCKS5 proxy on the exit VPS, bound to the tunnel address only (for example Dante or microsocks listening on <code class="docutils literal notranslate"><span class="pre">10.8.0.1:1080</span></code>), and set:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>ALIASZERO_SOCKS5=10.8.0.1:1080
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">socks5://user:password&#64;host:port</span></code> works too. Only port 25 connections use the proxy. Bind it to the tunnel and never to the public IP, or anyone could send mail through it.</p>
+</section>
+<section id="hosts-that-block-port-25">
+<h3>Hosts that block port 25<a class="headerlink" href="#hosts-that-block-port-25" title="Link to this heading">#</a></h3>
+<p>What their own pages say:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Host</p></th>
+<th class="head"><p>Port 25 out</p></th>
+<th class="head"><p>How to open it</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Microsoft Azure</p></td>
+<td><p>Blocked on every subscription type except Enterprise Agreement and Microsoft Customer Agreement for enterprise. Enterprise Dev/Test is blocked by default.</p></td>
+<td><p>Dev/Test can ask through Diagnose and Solve in the portal. For other types, read the page. <a class="reference external" href="https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-network/troubleshoot-outbound-smtp-connectivity">Microsoft’s page</a></p></td>
+</tr>
+<tr class="row-odd"><td><p>Google Cloud</p></td>
+<td><p>Blocked to addresses outside your network, with some projects as exceptions.</p></td>
+<td><p>Read the page for the exceptions. <a class="reference external" href="https://docs.cloud.google.com/compute/docs/tutorials/sending-mail">Google’s page</a></p></td>
+</tr>
+<tr class="row-even"><td><p>AWS EC2</p></td>
+<td><p>Blocked by default for accounts not on an allow list.</p></td>
+<td><p>Fill in AWS’s request form, one per region. <a class="reference external" href="https://repost.aws/knowledge-center/ec2-port-25-throttle">AWS’s page</a></p></td>
+</tr>
+<tr class="row-odd"><td><p>DigitalOcean</p></td>
+<td><p>Ports 25, 465 and 587 blocked on all Droplets.</p></td>
+<td><p>Read the page for the current rule. <a class="reference external" href="https://docs.digitalocean.com/support/why-is-smtp-blocked/">DigitalOcean’s page</a></p></td>
+</tr>
+<tr class="row-even"><td><p>Hetzner Cloud</p></td>
+<td><p>Ports 25 and 465 blocked on all cloud servers.</p></td>
+<td><p>After a month and the first paid invoice, send a limit request. <a class="reference external" href="https://docs.hetzner.com/cloud/servers/faq/">Hetzner’s page</a></p></td>
+</tr>
+<tr class="row-odd"><td><p>Vultr</p></td>
+<td><p>Blocked on new instances.</p></td>
+<td><p>Support ticket, judged case by case. <a class="reference external" href="https://docs.vultr.com/support/products/compute/instances/why-is-smtp-blocked">Vultr’s page</a></p></td>
+</tr>
+<tr class="row-even"><td><p>DartNode</p></td>
+<td><p>Disabled until requested, on all services, IPv4 and IPv6.</p></td>
+<td><p>SMTP Request in the dashboard. <a class="reference external" href="https://help.dartnode.com/faq/can-i-send-smtp-traffic-using-my-vps">DartNode’s page</a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>These were read in December 2026. Hosts change their rules, so check your own host’s page.</p>
+</section>
+</section>
+<section id="dane-optional">
+<span id="6-dane-optional"></span><h2>6. DANE (optional)<a class="headerlink" href="#dane-optional" title="Link to this heading">#</a></h2>
+<p>Some receiving domains sign their DNS with DNSSEC and publish TLSA records for their mail servers. To check them, run a validating resolver on the AliasZero machine, such as Unbound (<code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">apt</span> <span class="pre">install</span> <span class="pre">unbound</span></code>, it validates by default), and set:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>ALIASZERO_DANE_RESOLVER=127.0.0.1:53
+</pre></div>
+</div>
+<p>AliasZero then asks it for the MX and TLSA records with the DNSSEC bit set. Where the answer is validated and has usable records (DANE-EE or DANE-TA), the server’s certificate must match them, and MTA-STS is not needed for that domain (RFC 8461 section 2). A failed DNSSEC check is a temporary failure, so that mail waits in the queue.</p>
+</section>
+<section id="moving-from-1-x">
+<span id="moving-from-1x"></span><h2>Moving from 1.x<a class="headerlink" href="#moving-from-1-x" title="Link to this heading">#</a></h2>
+<p>AliasZero 2 has no SMTP relay. A settings file with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_HOST</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PORT</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_USERNAME</span></code> or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PASSWORD</span></code> stops the service with an error that names the line, so mail never switches route without you knowing. Do steps 1 to 5 first, then remove those lines, add <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND=direct</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>, and restart. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PQ</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_IDEMPOTENCY</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SECRET</span></code> are ignored, and the doctor lists them so you can remove them.</p>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="setup.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Full setup</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="deploy-checklist.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Deploy checklist</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#check-port-25">1. Check port 25</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#make-the-dkim-key">2. Make the DKIM key</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#publish-spf">3. Publish SPF</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#set-reverse-dns-and-the-ehlo-name">4. Set reverse DNS and the EHLO name</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#exit-server">5. Exit server</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pick-a-vps">Pick a VPS</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-tunnel">The tunnel</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#or-a-socks5-proxy">Or a SOCKS5 proxy</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#hosts-that-block-port-25">Hosts that block port 25</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#dane-optional">6. DANE (optional)</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#moving-from-1-x">Moving from 1.x</a></li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/AlveeeRahman/AliasZero/edit/main/docs-src/sending.md">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
+<script defer src="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026 Mr Pirate, MIT licence.
+      <br/>
+    
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+  </body>
+</html>

@@ -170,6 +170,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -182,13 +189,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="command-line.html">
-    Command line
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -197,6 +197,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="clients.html">
     Client libraries
@@ -358,6 +365,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -471,6 +485,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
 <li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
@@ -655,11 +670,11 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 </section>
 <section id="the-message-id-on-the-customer-s-copy-is-not-the-one-aliaszero-set">
 <span id="the-message-id-on-the-customers-copy-is-not-the-one-aliaszero-set"></span><h3>The Message-ID on the customer’s copy is not the one AliasZero set<a class="headerlink" href="#the-message-id-on-the-customer-s-copy-is-not-the-one-aliaszero-set" title="Link to this heading">#</a></h3>
-<p>Some SMTP relays put in their own Message-ID. Threading still works, because it rests on <code class="docutils literal notranslate"><span class="pre">In-Reply-To</span></code> and <code class="docutils literal notranslate"><span class="pre">References</span></code>, which carry the customer’s own message ids.</p>
+<p>Some receiving servers put in their own Message-ID. Threading still works, because it rests on <code class="docutils literal notranslate"><span class="pre">In-Reply-To</span></code> and <code class="docutils literal notranslate"><span class="pre">References</span></code>, which carry the customer’s own message ids.</p>
 </section>
 <section id="mail-lands-in-spam">
 <h3>Mail lands in spam<a class="headerlink" href="#mail-lands-in-spam" title="Link to this heading">#</a></h3>
-<p>Check that your SMTP provider shows your domain as verified. Then open a delivered mail and check that the headers show <code class="docutils literal notranslate"><span class="pre">dkim=pass</span></code> and <code class="docutils literal notranslate"><span class="pre">dmarc=pass</span></code> for your domain.</p>
+<p>Run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> and fix any DKIM, SPF or reverse DNS line it flags (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>). Then open a delivered mail and check that the headers show <code class="docutils literal notranslate"><span class="pre">dkim=pass</span></code> and <code class="docutils literal notranslate"><span class="pre">dmarc=pass</span></code> for your domain.</p>
 </section>
 </section>
 <section id="mail-doesn-t-reach-the-server">

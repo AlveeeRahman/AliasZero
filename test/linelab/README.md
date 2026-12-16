@@ -1,5 +1,7 @@
 # Line lab
 
+Note: `two.sh` still sets the 1.x `ALIASZERO_SMTP_*` settings for its local sink. 2.0.0 refuses them, so the lab needs a local MX before it runs on 2.0. This lab is manual and not part of CI.
+
 Runs AliasZero Line between two Linux network namespaces on one machine. Results and method are in [docs/V2-LINE.md](../../docs/V2-LINE.md). Needs root, `ip` from iproute2, `openssl`, Python 3 and matplotlib for the chart. All domains are made up.
 
 Build the two programs, then run the scripts from this folder:

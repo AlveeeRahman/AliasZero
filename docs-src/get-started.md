@@ -8,10 +8,10 @@ This page gets your support addresses working end to end, as many as you need. T
 - A Linux server with systemd, git and Go 1.27 or newer. Any host works. A small VM you already run is enough.
 - Node 22.12 or newer on the same server, to deploy the Email Worker with wrangler.
 - A web server in front of AliasZero. The examples use Caddy.
-- A way to send. The examples use Cloudflare Email Sending over SMTP on port 465, so cloud hosts that block port 25 are fine. Any SMTP relay that verified your domain works too. Where port 25 is open, `ALIASZERO_SEND=direct` delivers with no outside account.
+- Outgoing port 25. AliasZero sends mail itself, with no outside sending service. Where your host blocks port 25 (most large clouds do), a small VPS that allows it carries port 25 over WireGuard. [Sending mail](sending.md) has both ways.
 - The mailboxes you reply from. Outlook.com, Microsoft 365, Proton and iCloud all work.
 
-Cloudflare Email Routing and Email Workers are part of Cloudflare's Free plan. Cloudflare's free Workers plan sends only to addresses you have verified in Email Routing. Replies to customers go to addresses you have not verified, so they need the Workers Paid plan (3,000 mails a month included). Or skip the relay with `ALIASZERO_SEND=direct`, which needs port 25.
+Cloudflare Email Routing and Email Workers are part of Cloudflare's Free plan. Cloudflare only brings mail in. Replies leave from your own server or exit server.
 
 ## Install the server
 
@@ -33,10 +33,10 @@ The installer then does this:
 
 1. Builds AliasZero into `/usr/local/bin/aliaszero` and stamps it with the release it was built from.
 2. Makes an `aliaszero` system user, `/etc/aliaszero` and `/var/lib/aliaszero`.
-3. Asks for the SMTP password without showing it. For Cloudflare Email Sending that is an API token with Email Sending: Edit.
+3. Makes the DKIM key that signs outgoing mail and prints its DNS record.
 4. Writes `/etc/aliaszero/env` with a new shared secret. The file is readable only by root and the `aliaszero` group.
 5. Checks the settings, installs the systemd service, starts it and runs the doctor. A `FAIL` line from the doctor stops the service again.
-6. Prints what is left for you: the Caddy block, the Worker steps and the Email Routing rules.
+6. Prints what is left for you: the DKIM, SPF and reverse DNS records, the Caddy block, the Worker steps and the Email Routing rules.
 
 It never changes Cloudflare, DNS or your web server. Run it again later to update. It keeps your settings and database. `./deploy/install.sh --help` lists every option.
 

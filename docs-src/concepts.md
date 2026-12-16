@@ -8,8 +8,8 @@ The addresses on this page are placeholders. `support@example.com` is the suppor
 
 - Cloudflare Email Routing receives mail for your domain and hands it to the Email Worker.
 - The Email Worker posts the raw message to your server over HTTPS, signed with a shared secret.
-- The AliasZero server checks the signature, decides what the mail is, and sends the result through your SMTP provider.
-- Your SMTP provider signs the outgoing mail for your domain, so it passes DMARC.
+- The AliasZero server checks the signature, decides what the mail is, and signs the result with your domain's DKIM key and delivers it.
+- Outgoing mail is signed with your domain's DKIM key, so it passes DMARC. AliasZero delivers it itself on port 25, from your server or through an exit server ([Sending mail](sending.md)).
 - One SQLite file on your server holds the conversations, with customer details sealed.
 
 ## A customer writes in, and you reply
@@ -24,7 +24,7 @@ The addresses on this page are placeholders. `support@example.com` is the suppor
 3. You press Reply. Your provider sends the answer to the reply address, so Cloudflare hands it back to the Worker.
 4. AliasZero checks that the answer came from one of your owner mailboxes, with a valid DKIM signature from that mailbox's own domain.
 5. It builds a new message from the support address to the customer, threaded onto the mails the customer already has. Your addresses are removed from the quoted text. The body and attachments otherwise go through as written.
-6. Your SMTP provider signs it for your domain and sends it. The customer's next mail joins the same conversation.
+6. AliasZero signs it for your domain and delivers it, over TLS. The customer's next mail joins the same conversation.
 
 The forward's From and Reply-To are both the `reply+` address. Some mail apps answer to From and others to Reply-To, so plain Reply goes back through AliasZero either way.
 

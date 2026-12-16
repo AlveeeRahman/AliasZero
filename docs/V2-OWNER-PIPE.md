@@ -84,7 +84,7 @@ With the pipe on, the Line listener also takes keys that are not in `ALIASZERO_L
 
 These points could not be checked against a primary source and are UNVERIFIED:
 
-- UNVERIFIED: whether Cloudflare Email Sending, when it is used as the optional relay, honours REQUIRETLS (RFC 8689).
+- From 2.0.0 there is no relay. AliasZero delivers itself and requires STARTTLS on every hop it controls. REQUIRETLS (RFC 8689) on later hops is not set.
 - UNVERIFIED: how the optional Cloudflare relay and the mail servers on the way treat a sealed attachment of type `application/aliaszero-sealed`. If one changes or strips it, the receiving server refuses the message.
 - UNVERIFIED: whether Proton runs its diverted-ECDH forwarding in production.
 

@@ -14,6 +14,7 @@
 //	aliaszero release ID        forward a held mail
 //	aliaszero drop ID           delete a held mail
 //	aliaszero failures          list the last sends the mail provider did not take
+//	aliaszero queue [drop ID]   list outgoing mail waiting for another try, or remove one
 //	aliaszero addresses         list the support addresses and whether they take mail
 //	aliaszero pause ADDRESS     hold new mail to a support address
 //	aliaszero disable ADDRESS   refuse new mail to a support address
@@ -43,22 +44,25 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/directsend"
 	"github.com/AlveeeRahman/AliasZero/internal/keystore"
+	"github.com/AlveeeRahman/AliasZero/internal/outqueue"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/pipe"
+	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/spam"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
+	"golang.org/x/net/proxy"
 )
 
 var version = "dev"
@@ -88,8 +92,12 @@ const usage = `usage: aliaszero COMMAND
   release ID                             forward a held mail (the service sends
                                          it within a minute)
   drop ID                                delete a held mail
-  failures                               list the last sends the mail provider
-                                         did not take
+  failures                               list the last sends the receiving
+                                         server did not take
+  queue                                  list outgoing mail waiting for another
+                                         try (4 days for customers, owners'
+                                         mail until it goes out)
+  queue drop ID                          remove a queued mail, it is not sent
   addresses                              list the support addresses and whether
                                          each one is on, paused or disabled
   pause ADDRESS                          hold new mail to a support address for
@@ -147,7 +155,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
-	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress", "held", "release", "drop", "failures",
+	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress", "held", "release", "drop", "failures", "queue",
 		"addresses", "domains", "pause", "disable", "enable", "block", "unblock", "blocks":
 		if err := manage(os.Args[1], os.Args[2:], os.Stdout, log); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -174,14 +182,14 @@ func main() {
 		}
 		fmt.Println("domains and support addresses added with aliaszero domains add and aliaszero addresses add are in the database: list them with aliaszero domains and aliaszero addresses")
 		fmt.Printf("DKIM check of owner replies: %v\n", cfg.RequireDKIM)
-		if cfg.Send == "direct" {
-			fmt.Printf("outgoing mail: delivered directly to each recipient's mail servers on port 25, DKIM selector %s, TLS %s (ALIASZERO_SEND=direct)\n", cfg.DKIMSelector, cfg.DirectTLS)
-		} else {
-			fmt.Printf("outgoing mail: through the SMTP relay %s:%s (ALIASZERO_SEND=relay)\n", cfg.SMTPHost, cfg.SMTPPort)
+		fmt.Printf("outgoing mail: delivered directly to each recipient's mail servers on port 25, DKIM selector %s, TLS %s, EHLO name %s\n", cfg.DKIMSelector, cfg.DirectTLS, cfg.EHLOName)
+		if cfg.SOCKS5 != "" {
+			host, _, _ := config.SOCKS5Parts(cfg.SOCKS5)
+			fmt.Printf("port 25 goes through the SOCKS5 proxy at %s\n", host)
 		}
 		fmt.Printf("conversations kept %v after the last message\n", cfg.Keep)
 		for _, k := range cfg.Retired {
-			fmt.Printf("%s is set but no longer used (it was for Resend), you can remove it\n", k)
+			fmt.Printf("%s is set but no longer used (it was for the 1.x SMTP relay), you can remove it\n", k)
 		}
 		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d forwards and %d replies per day (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit, cfg.DailySendLimit)
 		switch {
@@ -457,10 +465,16 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	smtp, err := outSender(cfg, log)
+	direct, err := outSender(cfg, log)
 	if err != nil {
 		return err
 	}
+	oq := &outqueue.Queue{
+		Next: direct, Store: st, Keep: ownerMailbox(cfg), Late: lateNotice(cfg, direct, log),
+		Log: func(msg string, args ...any) { log.Warn(msg, args...) },
+	}
+	go oq.Run(ctx)
+	var smtp relay.Sender = oq
 	if pr != nil {
 		smtp = &pipe.Sealer{Next: smtp, Resolver: pr.res, Signer: pr.id.Key, Log: log, Stats: pr.stats}
 	}
@@ -572,35 +586,25 @@ func relayInboxes(in []config.Inbox) []relay.Inbox {
 	return out
 }
 
-// smtpRelay is the outgoing SMTP account. Each connection's TLS version and
-// key exchange go to the debug log, and a classical key exchange to the
-// warning log once, so a relay that drops post-quantum support is noticed.
-func smtpRelay(cfg config.Config, log *slog.Logger) smtpout.Relay {
-	var warned atomic.Bool
-	return smtpout.Relay{
-		Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
-		HelloName: cfg.Domain, RequirePQ: cfg.SMTPRequirePQ,
-		OnTLS: func(i smtpout.TLSInfo) {
-			log.Debug("smtp relay tls", "tls", i.String(), "post_quantum", i.PostQuantum())
-			if !i.PostQuantum() && warned.CompareAndSwap(false, true) {
-				log.Warn("the SMTP relay connection has no post-quantum key exchange", "tls", i.String())
-			}
-		},
-	}
-}
-
-// outSender is how mail leaves: the SMTP relay, or direct delivery to each
-// recipient's own mail servers (ALIASZERO_SEND).
+// outSender is how mail leaves: direct delivery to each recipient's own
+// mail servers, with no relay in between.
 func outSender(cfg config.Config, log *slog.Logger) (relay.Sender, error) {
-	if cfg.Send != "direct" {
-		return smtpRelay(cfg, log), nil
-	}
 	key, err := directsend.LoadKey(cfg.DKIMKey)
 	if err != nil {
 		return nil, fmt.Errorf("ALIASZERO_DKIM_KEY: %w", err)
 	}
+	dial, err := outDialer(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("ALIASZERO_SOCKS5: %w", err)
+	}
+	var dane *directsend.DANE
+	if cfg.DANEResolver != "" {
+		dane = &directsend.DANE{Resolver: cfg.DANEResolver}
+	}
 	return &directsend.Sender{
-		HelloName: cfg.Domain,
+		HelloName: cfg.EHLOName,
+		Dial:      dial,
+		DANE:      dane,
 		DKIM:      &directsend.DKIM{Selector: cfg.DKIMSelector, Key: key},
 		TLS:       cfg.DirectTLS,
 		OnTLS: func(host string, i smtpout.TLSInfo) {
@@ -622,4 +626,80 @@ func spamChecker(cfg config.Config) relay.SpamChecker {
 // addrDomain is the lower-case domain of an address.
 func addrDomain(addr string) string {
 	return strings.ToLower(addr[strings.LastIndexByte(addr, '@')+1:])
+}
+
+// outDialer is how outgoing port 25 connections are opened: directly (nil),
+// or through the SOCKS5 proxy in ALIASZERO_SOCKS5.
+func outDialer(cfg config.Config) (func(ctx context.Context, network, addr string) (net.Conn, error), error) {
+	if cfg.SOCKS5 == "" {
+		return nil, nil
+	}
+	addr, user, err := config.SOCKS5Parts(cfg.SOCKS5)
+	if err != nil {
+		return nil, err
+	}
+	var auth *proxy.Auth
+	if user != nil {
+		pw, _ := user.Password()
+		auth = &proxy.Auth{User: user.Username(), Password: pw}
+	}
+	d, err := proxy.SOCKS5("tcp", addr, auth, &net.Dialer{Timeout: 10 * time.Second})
+	if err != nil {
+		return nil, err
+	}
+	cd, ok := d.(proxy.ContextDialer)
+	if !ok {
+		return nil, errors.New("the SOCKS5 dialer can't take a context")
+	}
+	return cd.DialContext, nil
+}
+
+// ownerMailbox reports the owners' own mailboxes from the settings. The
+// queue never gives up mail for them, so customer mail is not lost.
+func ownerMailbox(cfg config.Config) func(string) bool {
+	own := map[string]bool{}
+	add := func(a string) {
+		if a != "" {
+			own[strings.ToLower(a)] = true
+		}
+	}
+	add(cfg.ForwardTo)
+	for _, o := range cfg.Owners {
+		add(o)
+	}
+	for _, in := range cfg.Inboxes {
+		for _, o := range in.Owners {
+			add(o)
+		}
+	}
+	return func(rcpt string) bool { return own[strings.ToLower(rcpt)] }
+}
+
+// lateNotice tells the owners that a queued mail is late or given up. It
+// goes straight to the sender, once, and is only logged if that fails.
+func lateNotice(cfg config.Config, send relay.Sender, log *slog.Logger) func(context.Context, store.Queued, bool, error) {
+	return func(ctx context.Context, q store.Queued, final bool, err error) {
+		what := "AliasZero keeps trying every 4 hours. To stop, run: aliaszero queue drop " + q.ID
+		subject := "Delivery delayed"
+		if final {
+			what = "AliasZero has stopped trying and removed it."
+			subject = "Delivery failed"
+		}
+		to := cfg.ForwardTo
+		if to == "" && len(cfg.Owners) > 0 {
+			to = cfg.Owners[0]
+		}
+		if to == "" {
+			log.Error("queued mail late, no owner to tell", "id", q.ID, "final", final)
+			return
+		}
+		date := time.Now().UTC()
+		body := fmt.Sprintf("A message from %s to %s could not be delivered since %s, after %d tries.\r\n\r\nThe last answer was: %s\r\n\r\n%s\r\n",
+			q.From, q.Rcpt, q.Created.UTC().Format(time.RFC1123Z), q.Tries+1, redact.Err(err), what)
+		msg := "From: AliasZero <" + q.From + ">\r\nTo: <" + to + ">\r\nSubject: " + subject + "\r\nDate: " + date.Format(time.RFC1123Z) +
+			"\r\nMessage-ID: <queue." + q.ID + "." + strconv.FormatInt(date.UnixNano(), 36) + "@" + cfg.Domain + ">\r\nAuto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + body
+		if serr := send.Send(ctx, q.From, to, []byte(msg)); serr != nil {
+			log.Error("could not tell the owner about a late queued mail", "id", q.ID, "final", final, "err", redact.Err(serr))
+		}
+	}
 }

@@ -1,5 +1,4 @@
-// Package smtpout hands finished messages to an SMTP server: a relay such as
-// Cloudflare Email Sending (smtp.mx.cloudflare.net, port 465), or a
+// Package smtpout hands finished messages to an SMTP server, which is the
 // receiving mail server when internal/directsend delivers mail itself. It
 // only talks over TLS: STARTTLS on port 587 or 25, implicit TLS on port 465.
 package smtpout
@@ -46,6 +45,13 @@ type Relay struct {
 	SkipVerify bool
 	// RootCAs, when set, is trusted instead of the system's roots (tests).
 	RootCAs *x509.CertPool
+	// VerifyConnection, when set, runs after the TLS handshake and can
+	// refuse the connection. internal/directsend uses it for DANE, together
+	// with SkipVerify, since DANE replaces the usual certificate checks.
+	VerifyConnection func(tls.ConnectionState) error
+	// Dial, when set, opens the TCP connection instead of a plain dialer,
+	// for example through a SOCKS5 proxy.
+	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 
 	roots *x509.CertPool // tests only: trust this pool instead of the system's
 }
@@ -79,7 +85,7 @@ func (r Relay) tlsConfig() *tls.Config {
 	if roots == nil {
 		roots = r.RootCAs
 	}
-	cfg := &tls.Config{ServerName: r.Host, MinVersion: tls.VersionTLS12, RootCAs: roots, InsecureSkipVerify: r.SkipVerify}
+	cfg := &tls.Config{ServerName: r.Host, MinVersion: tls.VersionTLS12, RootCAs: roots, InsecureSkipVerify: r.SkipVerify, VerifyConnection: r.VerifyConnection}
 	if r.RequirePQ {
 		cfg.MinVersion = tls.VersionTLS13
 		cfg.CurvePreferences = slices.Clone(hybridGroups)
@@ -228,13 +234,20 @@ func (r Relay) Probe(ctx context.Context) (TLSInfo, error) {
 func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.Duration), error) {
 	addr := net.JoinHostPort(r.Host, r.Port)
 	tlsCfg := r.tlsConfig()
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	var conn net.Conn
-	var err error
-	if r.Port == "465" {
-		conn, err = (&tls.Dialer{NetDialer: dialer, Config: tlsCfg}).DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = dialer.DialContext(ctx, "tcp", addr)
+	dial := r.Dial
+	if dial == nil {
+		dial = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
+	}
+	conn, err := dial(ctx, "tcp", addr)
+	if err == nil && r.Port == "465" {
+		tc := tls.Client(conn, tlsCfg)
+		hctx, cancel := context.WithTimeout(ctx, commandTimeout)
+		err = tc.HandshakeContext(hctx)
+		cancel()
+		if err != nil {
+			conn.Close()
+		}
+		conn = tc
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("smtp dial: %w", err)

@@ -170,6 +170,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -182,13 +189,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="command-line.html">
-    Command line
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -197,6 +197,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="clients.html">
     Client libraries
@@ -358,6 +365,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -471,6 +485,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Settings</a></li>
 <li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
@@ -574,13 +589,9 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <td><p>The mailboxes you reply from, separated by <code class="docutils literal notranslate"><span class="pre">,</span></code>.</p></td>
 <td><p>At least one. None may be on <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN</span></code> or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MORE_DOMAINS</span></code>, because that would loop. Never list a customer’s address.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_HOST</span></code></p></td>
-<td><p>Your SMTP provider’s host, for example <code class="docutils literal notranslate"><span class="pre">smtp.mx.cloudflare.net</span></code>. Not needed with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND=direct</span></code>.</p></td>
-<td><p>Must be set.</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PASSWORD</span></code></p></td>
-<td><p>The SMTP password. For Cloudflare Email Sending, an API token with Email Sending: Edit.</p></td>
-<td><p>Kept secret. The installer never prints it.</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code></p></td>
+<td><p>The private key that signs outgoing mail. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">dkim-key</span> <span class="pre">FILE</span></code> makes it and prints the DNS record.</p></td>
+<td><p>The installer makes <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/dkim.pem</span></code>.</p></td>
 </tr>
 </tbody>
 </table>
@@ -596,14 +607,6 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PORT</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">587</span></code></p></td>
-<td><p>The SMTP port. Use <code class="docutils literal notranslate"><span class="pre">465</span></code> or <code class="docutils literal notranslate"><span class="pre">587</span></code>. The installer and <code class="docutils literal notranslate"><span class="pre">env.example</span></code> write <code class="docutils literal notranslate"><span class="pre">465</span></code>. TLS 1.2 or later is always required.</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_USERNAME</span></code></p></td>
-<td><p>empty</p></td>
-<td><p>The SMTP user name. For Cloudflare Email Sending it is <code class="docutils literal notranslate"><span class="pre">api_token</span></code>.</p></td>
-</tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code></p></td>
 <td><p>the first owner</p></td>
 <td><p>Where customer mail goes. One plain address, not on your own domain.</p></td>
@@ -805,12 +808,20 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">relay</span></code> with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_HOST</span></code> set, else <code class="docutils literal notranslate"><span class="pre">direct</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">relay</span></code> hands mail to the SMTP relay. <code class="docutils literal notranslate"><span class="pre">direct</span></code> delivers to each recipient’s mail servers on port 25, always over STARTTLS, honouring MTA-STS, signed with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">direct</span></code></p></td>
+<td><p>The only value. AliasZero delivers to each recipient’s mail servers on port 25, always over STARTTLS, honouring MTA-STS and DANE, signed with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>. Mail that can’t go out yet waits in the queue for 4 days. See <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_EHLO_NAME</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN</span></code></p></td>
+<td><p>The name given in EHLO. Set it to the reverse DNS name of the IP mail leaves from.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SOCKS5</span></code></p></td>
 <td><p>empty</p></td>
-<td><p>The private key file for direct delivery. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">dkim-key</span> <span class="pre">FILE</span></code> makes it and prints the DNS record.</p></td>
+<td><p>Send port 25 through a SOCKS5 proxy on an exit server: <code class="docutils literal notranslate"><span class="pre">host:port</span></code> or <code class="docutils literal notranslate"><span class="pre">socks5://user:password&#64;host:port</span></code>. Not needed with a WireGuard tunnel.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DANE_RESOLVER</span></code></p></td>
+<td><p>empty</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host:port</span></code> of a DNSSEC-validating resolver on this machine, such as Unbound at <code class="docutils literal notranslate"><span class="pre">127.0.0.1:53</span></code>. Turns on DANE TLSA checks.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_SELECTOR</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span></code></p></td>
