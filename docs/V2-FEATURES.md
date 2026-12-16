@@ -30,7 +30,7 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node in `zero_v2`. PHP, Laravel, WordPress and Ruby in progress. Shopify by mail route, live test owed. | `zero_v2`, `feat/v2-backend-compat` |
 | 10 | AliasZero Line over QUIC | Built, off by default. Tested in CI and with two servers in a cloud lab. Not tested live. | `zero_v2`, merged from `feat/v2-line` |
 | 11 | Tribute README | Written | `docs/v2-docs` |
-| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. Gap 6 (replies to everyone on the conversation): tested in CI only. Gap 4 (many domains on one install): tested in CI only. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
+| 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): tested in CI only. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): tested in CI only. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. Gap 6 (replies to everyone on the conversation): tested in CI only. Gap 4 (many domains on one install, also added without a restart): tested in CI only. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
 
 ## 1. Subject start
 
@@ -272,7 +272,11 @@ Not yet done: a live test with a real mail provider and real mail apps. Bcc can'
 
 Tests: `internal/relay/domains_test.go` (a forward and reply stay on the second domain, only listed domains take mail, a start goes out from the domain it was sent to), `internal/config/config_test.go` (the list, case and spaces, an alias off every domain, an owner or forward address on a second domain, a bad entry, a repeat), `internal/server/wkd_test.go` (both WKD methods per domain), and `cmd/aliaszero/cli_test.go` (doctor checks every domain).
 
-Not yet done: domains managed in the database without a restart, and a live test with a second real domain.
+- `aliaszero domains add|remove` and `aliaszero addresses add|remove [--owners]` keep extra domains and support addresses sealed in the database (new tables `domains`, `support_addresses` and `directory_rev`, all values sealed, covered by `key rotate`). Each change raises a revision number. The relay reads that number before each message, delivery event and released mail, and loads the directory again only when it changed, so a change is used from the next message without a restart. The settings file always wins. The command line applies the same checks as the settings file, and `pause`, `disable`, `enable`, `relay-key`, `doctor` and the Web Key Directory include the added entries.
+
+Tests for the database directory: `internal/store/directory_test.go` (revision counting, repeats, changed mailboxes, a domain still in use, every value sealed), `internal/store/keys_test.go` (key rotate re-seals the new tables), `internal/relay/domains_test.go` (a domain and address added to a running relay take mail and replies, a changed mailbox takes the next mail, a removed address is refused at once, the settings file wins), `cmd/aliaszero/directory_test.go` (every command and check, and doctor checks an added domain) and `internal/server/wkd_test.go` (a domain added while running is served).
+
+Not yet done: a live test with a second real domain.
 
 ## Already on main (1.7), carried into version 2
 

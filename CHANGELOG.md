@@ -49,6 +49,7 @@ Replies can now be encrypted through the alias, and the relay still removes your
 ### More domains on one install
 
 - New `ALIASZERO_MORE_DOMAINS` lets one install answer for support addresses on several domains. Each conversation keeps the domain of its support address in its reply addresses and Message-IDs. A start address goes out from the domain it was sent to. The Web Key Directory answers per domain, and `aliaszero doctor` checks MX, DMARC, MTA-STS and TLS reporting for each one. One-domain installs are unchanged.
+- New `aliaszero domains add|remove` and `aliaszero addresses add|remove` add domains and support addresses while the service runs. They are kept sealed in the database and used from the next message, with no restart. Entries in the settings file always win. `aliaszero addresses` now also shows where each address forwards to.
 
 ### Mail that fits every SMTP server
 

@@ -59,6 +59,12 @@ func fill(t *testing.T, st *Store) {
 	if _, err := st.AddThreadCc(ctx, "tok", []string{"bob@c.example"}, 19); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.AddDomain(ctx, "second.example"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.PutSupportAddress(ctx, SupportAddress{Addr: "help@second.example", Name: "Help", Owners: []string{"own@o.example"}}); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.Suppress(ctx, "gone@c.example", SuppressBounced); err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +125,12 @@ func readBack(t *testing.T, st *Store) {
 	}
 	if in, err := st.InThreadCc(ctx, "tok", "bob@c.example"); err != nil || !in {
 		t.Fatalf("thread cc lookup: %v", err)
+	}
+	if d, err := st.Domains(ctx); err != nil || len(d) != 1 || d[0] != "second.example" {
+		t.Fatalf("domains: %q %v", d, err)
+	}
+	if a, err := st.SupportAddresses(ctx); err != nil || len(a) != 1 || a[0].Name != "Help" || a[0].Owners[0] != "own@o.example" {
+		t.Fatalf("support addresses: %+v %v", a, err)
 	}
 	l, err := st.ListQuarantine(ctx)
 	if err != nil || len(l) != 1 {
