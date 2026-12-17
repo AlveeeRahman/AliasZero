@@ -4,3 +4,7 @@
 # is still caught.
 4c1f5aa78d612c2970d4d3efd8aab86505b5b8a9:clients/php/tests/run.php:generic-api-key:20
 4c1f5aa78d612c2970d4d3efd8aab86505b5b8a9:clients/ruby/test/test_aliaszero.rb:generic-api-key:10
+# A made-up test mail body ("wrong-key-body-...") in commit b7ed262 matched
+# the generic-api-key rule. Commit 2b58b55 renamed it. This ignores only that
+# line in that one old commit.
+b7ed2627711d656562d4a6d4e88e7f52f71d494f:cmd/aliaszero/peer_test.go:generic-api-key:318
