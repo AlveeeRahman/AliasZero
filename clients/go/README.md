@@ -6,7 +6,7 @@ Sign and send mail to an AliasZero relay from a Go program, most often the conta
 go get github.com/AlveeeRahman/AliasZero/clients/go@main
 ```
 
-Install it from `main`. A Go module tag from v2 on needs `/v2` at the end of the module path, which this client doesn't have, so 2.1.1 has no Go module tag.
+Install it from `main`. A Go module tag from v2 on needs `/v2` at the end of the module path, which this client doesn't have, so 2.2.0 has no Go module tag.
 
 It does the same job as the JavaScript and Python clients next to it: the same HMAC signature, the same contact form checks and the same JSON answers, so one browser form can post to any of them. Keep it on the server, because it holds `ALIASZERO_SECRET`.
 

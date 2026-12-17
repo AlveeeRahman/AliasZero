@@ -2,12 +2,18 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
-## Next release
+## 2.2.0 (2026-12-17)
 
-- When the daily sending limit holds back your replies or forwards, AliasZero now sends you one note about it, at most once a day for each, instead of leaving only a temporary error at your mail provider. The held mail still goes out on its own once the count drops.
-- The Email Worker now logs the relay's own reason with the status, for example `503: sending limit reached`, so a held message can be told apart from an outage. Only the relay's short JSON reason is read, never a proxy's page.
+Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings together the fixes for mail held by the daily sending limit.
+
+- New, optional and off by default: mail hosting. With `ALIASZERO_MAILHOST=stalwart`, AliasZero drives a [Stalwart](https://stalw.art) server you run. `aliaszero mailhost customer NAME` prints a private panel link for a customer. In the panel they add a domain, prove they own it with a TXT record, and make mailboxes once the domain's MX, SPF, DKIM and DMARC records are right. A domain is added to Stalwart only after its owner is proven. The check wants one SPF record that ends in `-all` or `~all`, every DKIM key Stalwart made, and one DMARC record with `p=reject` or `p=quarantine`. MTA-STS, TLS reporting and the records mail apps use to find the server are listed as optional. `aliaszero mailhost customers` and `aliaszero mailhost ping` list customers and test the link to Stalwart. The panel runs beside the relay, and a problem with it never stops the relay. Reading hosted mailboxes in Gmail or Outlook is open for testers. See [Mail hosting with Stalwart](docs-src/mail-hosting.md).
+- The daily sending limit is now one total for forwards to you and your own replies and starts, so the total never passes your sending service's daily allowance. Forwards stop a little before the total, so part of it is always kept for your replies. If you set `ALIASZERO_DAILY_SEND_LIMIT` with the old separate counts in mind, the same number now covers both.
+- When the daily sending limit holds back your replies or forwards, AliasZero sends you one note about it, at most once a day for each, instead of leaving only a temporary error at your mail provider. The held mail still goes out on its own once the count drops.
+- The Email Worker logs the relay's own reason with the status, for example `503: sending limit reached`, so a held message can be told apart from an outage. Only the relay's short JSON reason is read, never a proxy's page.
 - The default daily sending limit is lower, so a new setup stays inside the daily allowance of common free sending plans. If you set `ALIASZERO_DAILY_SEND_LIMIT` yourself, nothing changes.
 - Troubleshooting covers `421 4.3.0 Upstream error` from Cloudflare, and the configuration page says to keep `ALIASZERO_DAILY_SEND_LIMIT` within your sending service's daily allowance.
+- CI now runs a full reply round trip on every build: a customer's mail comes in, reaches the owner with a `reply+` address, and the owner's reply leaves from `support@` over TLS with nothing of the owner in its headers. The check fails loudly on any temporary error or a held send, and it checks that hitting the limit always sends the owner a note.
+- The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1 (2026-12-17)
 

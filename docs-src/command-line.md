@@ -38,6 +38,9 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 | `aliaszero release-key-new --out FILE` | Makes a release signing key (ML-DSA-87). |
 | `aliaszero release-sign --key FILE SHA256SUMS` | Signs a release's `SHA256SUMS` and writes `SHA256SUMS.sig`. |
 | `aliaszero verify-release --pub FILE SHA256SUMS` | Checks a release's `SHA256SUMS.sig`. |
+| `aliaszero mailhost customer NAME` | Optional mail hosting. Makes a customer and prints the link to their panel, or gives an existing customer a new link. See [Mail hosting with Stalwart](mail-hosting.md). |
+| `aliaszero mailhost customers` | Lists the mail hosting customers, their domains and what each may make. |
+| `aliaszero mailhost ping` | Checks that AliasZero can reach the Stalwart server. |
 | `aliaszero serve` | Runs the server. This is what systemd starts. |
 | `aliaszero version` | Prints the version. |
 | `aliaszero help` | Prints the list of commands. |

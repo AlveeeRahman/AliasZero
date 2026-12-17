@@ -65,6 +65,7 @@ A reply goes out only when its From address is one of your mailboxes and it carr
 </ol>
 </li>
 <li><a href="#sending-modes">Sending modes</a></li>
+<li><a href="#mail-hosting-optional">Mail hosting (optional)</a></li>
 <li><a href="#install">Install</a>
 <ol type="A">
 <li><a href="#first-run">First run</a></li>
@@ -102,7 +103,8 @@ Hosted helpdesks get around this by moving your support into their own inbox, on
 - **Keys and backups kept apart from the data (version 2).** The database key moves into an encrypted systemd credential, and backups are sealed to a recovery key that stays offline with you.
 - **A one-command installer** with a doctor that checks your settings, key, database and DNS records before mail flows.
 - **Contact forms from any backend.** Clients for Go, TypeScript and Python, with a ready Go handler, a Django app, and Node, Express and React examples.
-- **No web dashboard on purpose.** Conversations are listed, closed and reopened from the command line over SSH.
+- **Mailboxes for your customers, if you want them (2.2.0).** Turn on mail hosting and AliasZero drives a Stalwart mail server you run: each customer gets a private panel link, proves they own their domain, and gets mailboxes once their MX, SPF, DKIM and DMARC records check out. Off by default.
+- **No owner dashboard on purpose.** Conversations are listed, closed and reopened from the command line over SSH. The only web page is the customer panel, and only with mail hosting on.
 
 ## Things people ask
 
@@ -350,6 +352,12 @@ With both set up, the default `auto` checks port 25 at each start. It delivers d
 
 [Sending mail](docs-src/sending.md) has the steps.
 
+## Mail hosting (optional)
+
+Set `ALIASZERO_MAILHOST=stalwart` and AliasZero can host mailboxes such as `support@customer-domain.com` on a [Stalwart](https://stalw.art) server you run. `aliaszero mailhost customer NAME` prints a private link to that customer's panel. There they add a domain, publish one TXT record to prove they own it, then publish the MX, SPF, DKIM and DMARC records the panel lists. The domain is held back until every required record is right, including a DMARC policy of `reject` or `quarantine`, so forged mail from it is refused. They then make mailboxes and read them in any mail app. The relay's own sending doesn't change.
+
+Reading a hosted mailbox in Gmail or Outlook is open for testers. If you try it, please open an issue and tell us how it went. [Mail hosting with Stalwart](docs-src/mail-hosting.md) has the setup, the server checklist and every setting.
+
 ## Install
 
 You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and a way to send: an SMTP relay account such as Resend, or outgoing port 25 ([Sending modes](#sending-modes)).
@@ -544,12 +552,16 @@ Remove the Caddy block and delete the Worker in the Cloudflare dashboard.
   release-key-new --out FILE             make a release signing key (ML-DSA-87)
   release-sign --key FILE SHA256SUMS     sign a release
   verify-release --pub FILE SHA256SUMS   check a release signature
+  mailhost customer NAME | customers | ping
+                                         optional mail hosting with Stalwart:
+                                         make a customer's panel link, list
+                                         customers, check Stalwart answers
   serve                                  run the relay
   version                                print the version
   help                                   print this list
 ```
 
-Run them with `sudo`, for example `sudo aliaszero threads`. They read the database key as root and open the database as its owner, so files stay owned by the service user. There's no web dashboard on purpose, because it would be one more login on the internet, next to every customer's mail. Over the network it answers only the Worker's signed post, plus a health check on localhost.
+Run them with `sudo`, for example `sudo aliaszero threads`. They read the database key as root and open the database as its owner, so files stay owned by the service user. There's no web dashboard on purpose, because it would be one more login on the internet, next to every customer's mail. Over the network it answers only the Worker's signed post, plus a health check on localhost. With mail hosting on, it also serves the customer panel on the address you give it.
 
 ## What it keeps
 
@@ -580,7 +592,7 @@ No message bodies or subjects are stored, except a start mail held for your conf
 
 AliasZero is stable and live. Each release is tested with real mail on full round trips: a customer writes to `support@`, the mail reaches the owner's inbox with a `reply+` address, and the owner's reply goes back from `support@` in the same thread. Gmail, Outlook.com, Proton Mail and iCloud Mail have all been tested. Outlook.com may put the first forward from your domain in Junk, so mark it as not junk once. The relay, the Worker and every client also pass the checks in `scripts/ci.sh`. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) or `main`, and send one test mail before you move `support@`.
 
-Version 2.1.1 is the current release. It fixes the contact form helpers so a relay refusal never shows its reason to a visitor. Version 2.1.0 turned Line and internal encryption on by default between AliasZero servers, added ML-DSA-65 signatures to A, B and the Line handshake, made every backend in [docs/V2-BACKEND-COMPAT.md](docs/V2-BACKEND-COMPAT.md) work through one layer, turned the Spamhaus blocklists on, and put the JavaScript client on npm as `@aliaszero/client`. [CHANGELOG.md](CHANGELOG.md) lists every change. Version 2.0 laid the base: [docs/V2-GUIDE.md](docs/V2-GUIDE.md) covers setup, day-to-day use and every diagram. It adds Subject start, many support addresses, encrypted customer mail passed through untouched, a choice of sending through an SMTP relay or delivering mail yourself, post-quantum TLS, MTA-STS, the database key in an encrypted credential, post-quantum backups and the optional AliasZero Line. [docs/V2-FEATURES.md](docs/V2-FEATURES.md) describes each feature. With internal encryption, on by default since 2.1.0, mail between two AliasZero owners travels sealed so only the receiving server can open it, see [docs/V2-OWNER-PIPE.md](docs/V2-OWNER-PIPE.md).
+Version 2.2.0 is the current release. It adds optional mail hosting with a Stalwart backend, makes the daily sending limit one total for forwards and your replies, with part of it always kept for your replies, sends you a note when that limit holds mail back, and checks a full reply round trip in CI on every build. Reading hosted mailboxes in Gmail or Outlook is open for testers. Version 2.1.1 fixed the contact form helpers so a relay refusal never shows its reason to a visitor. Version 2.1.0 turned Line and internal encryption on by default between AliasZero servers, added ML-DSA-65 signatures to A, B and the Line handshake, made every backend in [docs/V2-BACKEND-COMPAT.md](docs/V2-BACKEND-COMPAT.md) work through one layer, turned the Spamhaus blocklists on, and put the JavaScript client on npm as `@aliaszero/client`. [CHANGELOG.md](CHANGELOG.md) lists every change. Version 2.0 laid the base: [docs/V2-GUIDE.md](docs/V2-GUIDE.md) covers setup, day-to-day use and every diagram. It adds Subject start, many support addresses, encrypted customer mail passed through untouched, a choice of sending through an SMTP relay or delivering mail yourself, post-quantum TLS, MTA-STS, the database key in an encrypted credential, post-quantum backups and the optional AliasZero Line. [docs/V2-FEATURES.md](docs/V2-FEATURES.md) describes each feature. With internal encryption, on by default since 2.1.0, mail between two AliasZero owners travels sealed so only the receiving server can open it, see [docs/V2-OWNER-PIPE.md](docs/V2-OWNER-PIPE.md).
 
 ## Repository layout
 

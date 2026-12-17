@@ -174,7 +174,7 @@ step go "go build aliaszero" go build -o "$WORK/aliaszero" ./cmd/aliaszero
 # support@, over STARTTLS to a local SMTP server, at the default daily cap.
 # It fails on any 4xx or 503 (the 421 senders saw) and checks the cap note.
 step release "end-to-end reply through the relay (inbound, reply+, out as support@, cap)" go test -count=1 -v -run 'TestEndToEnd' ./cmd/aliaszero/
-# Mail hosting against a real Stalwart server, when one is given (docs/MAILHOST.md).
+# Mail hosting against a real Stalwart server, when one is given (docs-src/mail-hosting.md).
 if [ -n "${ALIASZERO_TEST_STALWART_URL:-}" ]; then
   step mailhost "live Stalwart: domain, DKIM, zone, mailboxes, delivery" go test -count=1 -v -run 'TestStalwartLive' ./internal/mailhost/
 else

@@ -55,7 +55,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_RATE_PER_HOUR` | `20` | New messages one customer can send in an hour. Only forwarded messages count. Over the limit, the sender's server is asked to try again later. `0` turns it off. |
-| `ALIASZERO_DAILY_SEND_LIMIT` | `90` | Sends in 24 hours. Forwards to you and your own replies and starts are counted apart, each up to this number. Over the limit, mail waits at the sender's server and you get one note a day saying so. Keep it within your sending service's daily allowance. `0` turns it off. |
+| `ALIASZERO_DAILY_SEND_LIMIT` | `90` | Sends in 24 hours, forwards to you and your own replies and starts together. Forwards stop a little before the total, so part of it is always kept for your replies. Over the limit, mail waits at the sender's server and you get one note a day saying so. Keep it within your sending service's daily allowance. `0` turns it off. |
 | `ALIASZERO_CONFIRM_DAILY_LIMIT` | `20` | Confirmation notes for held Outlook start mail in 24 hours. `0` turns the cap off. |
 
 ## Delivery events
@@ -137,6 +137,10 @@ All three are off by default. [Encryption](encryption.md) covers them in full.
 | `ALIASZERO_PGP_ROTATE_DAYS` | `10` | Days each subkey of the relay key is used, from 2 to 365. Its secret part is deleted the same number of days after it runs out. |
 | `ALIASZERO_PGP_REPLY_FALLBACK` | `plain` | A reply that reached the relay encrypted, for a customer with no known key. `plain` sends it unencrypted. `refuse` bounces it back to you. |
 | `ALIASZERO_ENCRYPTED_REPLIES` | `refuse` | An encrypted reply the relay can't open, such as S/MIME. `refuse` bounces it back to you with the reason, because the relay can't check it for your private address. `pass` sends it on unchanged, as version 1 did. This applies with PGP on or off. |
+
+## Mail hosting
+
+Mail hosting is optional and off by default. Its settings, `ALIASZERO_MAILHOST`, `ALIASZERO_STALWART_*` and `ALIASZERO_MAILHOST_*`, are listed in [Mail hosting with Stalwart](mail-hosting.md#settings).
 
 ## Worker variables
 

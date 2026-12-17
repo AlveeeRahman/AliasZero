@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=ad916286"></script>
+    <script src="_static/documentation_options.js?v=fe14f6ec"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -235,6 +235,13 @@
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="encryption.html">
     Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
   </a>
 </li>
 
@@ -435,6 +442,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="version-2.html">
     Version 2: A, B and Line
   </a>
@@ -508,6 +522,7 @@
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
 <li class="toctree-l1"><a class="reference internal" href="version-2.html">Version 2: A, B and Line</a></li>
 <li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
 </ul>
@@ -680,13 +695,22 @@
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">verify-release</span> <span class="pre">--pub</span> <span class="pre">FILE</span> <span class="pre">SHA256SUMS</span></code></p></td>
 <td><p>Checks a release’s <code class="docutils literal notranslate"><span class="pre">SHA256SUMS.sig</span></code>.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">serve</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mailhost</span> <span class="pre">customer</span> <span class="pre">NAME</span></code></p></td>
+<td><p>Optional mail hosting. Makes a customer and prints the link to their panel, or gives an existing customer a new link. See <a class="reference internal" href="mail-hosting.html"><span class="std std-doc">Mail hosting with Stalwart</span></a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mailhost</span> <span class="pre">customers</span></code></p></td>
+<td><p>Lists the mail hosting customers, their domains and what each may make.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mailhost</span> <span class="pre">ping</span></code></p></td>
+<td><p>Checks that AliasZero can reach the Stalwart server.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">serve</span></code></p></td>
 <td><p>Runs the server. This is what systemd starts.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">version</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">version</span></code></p></td>
 <td><p>Prints the version.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">help</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">help</span></code></p></td>
 <td><p>Prints the list of commands.</p></td>
 </tr>
 </tbody>

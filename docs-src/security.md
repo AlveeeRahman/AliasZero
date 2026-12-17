@@ -241,19 +241,19 @@ $$
 
 It is counted by the blind index of $c$'s address, with $r = 20$ by default (`ALIASZERO_RATE_PER_HOUR`). Only forwarded messages count, so retries of one message during an outage don't use the limit up. A message over the limit gets HTTP 429, and the sender's server tries again later.
 
-The relay forwards customer mail only while
+Every send counts toward one total for the last 24 hours, $S$, which is forwards plus your replies and starts. With $D$ set by `ALIASZERO_DAILY_SEND_LIMIT`, the relay sends your replies and start mails only while
 
 $$
-\#\{\text{forwards in the last 24 h}\} < D
+S < D
 $$
 
-and sends your replies and start mails only while
+and forwards customer mail only while
 
 $$
-\#\{\text{replies and starts in the last 24 h}\} < D
+S < D - \lfloor D/5 \rfloor
 $$
 
-with $D = 90$ by default (`ALIASZERO_DAILY_SEND_LIMIT`). The two counts are kept apart, so strangers writing to the support address can't use up your ability to answer. Setting $r$ or $D$ to 0 turns that limit off. A conversation with no activity for 180 days (`ALIASZERO_KEEP_DAYS`) is deleted.
+so strangers writing to the support address can't use up your ability to answer, and the total never passes what your sending service allows in a day. Setting $r$ or $D$ to 0 turns that limit off. A conversation with no activity for 180 days (`ALIASZERO_KEEP_DAYS`) is deleted.
 
 ## Defences, mapped to ATT&CK and D3FEND
 

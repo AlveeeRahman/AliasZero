@@ -1,0 +1,96 @@
+# Mail hosting with Stalwart
+
+AliasZero can also give your customers their own mailboxes, such as `support@their-domain.com`, that they read in Gmail, Outlook, Apple Mail or any other mail app. This mode is optional and off by default. With it off, nothing on this page runs and AliasZero works exactly as before.
+
+AliasZero doesn't store the mail itself. It drives a [Stalwart](https://stalw.art) mail server that you run, which keeps the mailboxes and speaks SMTP, IMAP and JMAP. AliasZero adds the parts a hosting service needs around it: a link for each customer, a panel where they add their domain and mailboxes, ownership checks, and DNS checks that hold a domain back until its mail can be trusted.
+
+The relay keeps sending the way you set it up. Turning on mail hosting doesn't change `ALIASZERO_SEND` or your SMTP relay.
+
+Reading a hosted mailbox in Gmail or Outlook is open for testers. If you try it, please tell us what worked and what didn't in a GitHub issue.
+
+## How it works
+
+1. You make a customer with `aliaszero mailhost customer NAME`. It prints a private link to that customer's panel.
+2. The customer opens the link and adds a domain. The panel shows one TXT record that proves they own it.
+3. Once that record is in DNS, AliasZero adds the domain to Stalwart, which makes its DKIM keys. The panel then lists every record the domain needs.
+4. The customer adds the records and presses Check. When every required record is right, the domain is ready.
+5. The customer makes mailboxes, each with its own password, and signs in to them from any mail app.
+
+A domain is never added to Stalwart before its owner is proven, so nobody can claim a domain they don't control.
+
+## What the DNS check asks for
+
+These records are required. The domain isn't ready until each one is right.
+
+| Record | What the check wants |
+|---|---|
+| Ownership (`_aliaszero-verify` TXT) | The exact value the panel shows. |
+| MX | The domain's mail goes to your Stalwart server. |
+| SPF (TXT on the domain) | One SPF record that allows the mail server and ends in `-all` or `~all`. Extra senders, such as a newsletter service, are fine. Two SPF records are refused, because receivers treat that as an error ([RFC 7208](https://www.rfc-editor.org/rfc/rfc7208#section-4.5), section 4.5). |
+| DKIM (every key Stalwart made) | The same public key Stalwart signs with. Stalwart signs with an RSA key and an Ed25519 key, and both must be published, because some receivers still only check RSA. |
+| DMARC (`_dmarc` TXT) | One DMARC record with `p=reject` or `p=quarantine`. A `p=none` policy only reports, so mail forged with the customer's domain would still reach inboxes. |
+
+The panel also lists records that help but that mail works without: MTA-STS and TLS reporting, which ask other servers to use checked TLS ([RFC 8461](https://www.rfc-editor.org/rfc/rfc8461), [RFC 8460](https://www.rfc-editor.org/rfc/rfc8460)), and service and auto-setup records, which let mail apps find the server by themselves ([RFC 6186](https://www.rfc-editor.org/rfc/rfc6186), [RFC 8314](https://www.rfc-editor.org/rfc/rfc8314)).
+
+SPF and DMARC are what stop forged mail. Until a domain publishes them, a mail server can't tell a stranger's mail that claims to come from that domain from the real thing, and Stalwart accepts it like any other server would. That is why the panel holds a domain back until both are in place.
+
+## What your Stalwart server needs
+
+Receivers judge a mail server by more than its records. Before you give anyone a mailbox, check these on the server.
+
+- A host name, such as `mail.example.com`, with an A (and AAAA, if it has IPv6) record pointing to the server.
+- Reverse DNS (PTR) for each of the server's addresses that gives back that same host name. Your hosting provider sets this, not your DNS provider. Gmail's sender guidelines require it, and other large providers check it too.
+- Stalwart's own host name set to that same name, so it uses it in `EHLO`.
+- A TLS certificate for the host name. Stalwart can get one from Let's Encrypt by itself.
+- Port 25 open in both directions. Many cloud providers block outgoing port 25. If yours does, set Stalwart to send through a relay, and add the relay to the SPF record.
+- Ports 465 or 587 (sending) and 993 (IMAP) open for mail apps.
+- The server's address not on a blocklist. Check it before you start.
+
+## Settings
+
+Put these in AliasZero's environment file, next to the relay's settings.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `ALIASZERO_MAILHOST` | `off` | `stalwart` turns mail hosting on. |
+| `ALIASZERO_STALWART_URL` | | Stalwart's web address, such as `https://mail.example.com`. Plain `http` is only allowed to an address on the same machine, such as `http://127.0.0.1:8080`. |
+| `ALIASZERO_STALWART_USER` | | Leave empty to sign in with a Stalwart API key. Set it to sign in as that Stalwart administrator with a password. |
+| `ALIASZERO_STALWART_SECRET_FILE` | | Full path of a file that holds the API key or password. Make it readable only by the `aliaszero` user. |
+| `ALIASZERO_MAILHOST_LISTEN` | `127.0.0.1:8091` | Where the customer panel listens. Keep it on `127.0.0.1` and put a reverse proxy with TLS in front. |
+| `ALIASZERO_MAILHOST_PUBLIC_URL` | | The panel's `https` address as customers see it. It goes into the links that `aliaszero mailhost customer` prints. |
+| `ALIASZERO_MAILHOST_DB` | `mailhost.db` next to the relay's database | Where customers, domains and mailboxes are kept. |
+| `ALIASZERO_MAILHOST_MAX_DOMAINS` | `1` | Domains each new customer may add. |
+| `ALIASZERO_MAILHOST_MAX_MAILBOXES` | `5` | Mailboxes each new customer may make. |
+| `ALIASZERO_MAILHOST_QUOTA_MB` | `1024` | Storage for each mailbox, in megabytes. |
+
+`aliaszero check` shows whether mail hosting is on and where the panel listens. If Stalwart can't be reached when the server starts, AliasZero logs a warning and keeps relaying mail. The panel never stops the relay.
+
+## The customer panel behind a reverse proxy
+
+With Caddy, give the panel its own site block:
+
+```
+mail-panel.example.com {
+	reverse_proxy 127.0.0.1:8091
+}
+```
+
+The panel refuses forms sent from other sites, sends a strict Content Security Policy, and never caches its pages. Each customer's link holds a secret, and AliasZero stores only a hash of it. Treat the link like a password. Running `aliaszero mailhost customer NAME` again for the same name makes a new link, and the old one stops working.
+
+## Commands
+
+```
+aliaszero mailhost customer NAME   # make a customer, or give them a new link
+aliaszero mailhost customers       # list customers, their domains and limits
+aliaszero mailhost ping            # check that AliasZero can reach Stalwart
+```
+
+The limits a customer gets are the ones set when their link was made. Change the settings and run `aliaszero mailhost customer NAME` again to give them new ones.
+
+## Sending the relay's mail through Stalwart
+
+You can point the relay's SMTP settings at your own Stalwart server instead of a sending service. Make a mailbox for the address the relay sends from, then set `ALIASZERO_SMTP_HOST` to the Stalwart host name, `ALIASZERO_SMTP_PORT` to `465` or `587`, and `ALIASZERO_SMTP_USERNAME` and `ALIASZERO_SMTP_PASSWORD` to that mailbox. Keep `ALIASZERO_DAILY_SEND_LIMIT` within what your server's address can send without being slowed down by the big mail providers.
+
+## Backups
+
+Back up Stalwart's data directory, which holds the mail, and `mailhost.db`. The two belong together. Restore them from the same moment.

@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=ad916286"></script>
+    <script src="_static/documentation_options.js?v=fe14f6ec"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -235,6 +235,13 @@
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="encryption.html">
     Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
   </a>
 </li>
 
@@ -435,6 +442,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="version-2.html">
     Version 2: A, B and Line
   </a>
@@ -508,6 +522,7 @@
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
 <li class="toctree-l1"><a class="reference internal" href="version-2.html">Version 2: A, B and Line</a></li>
 <li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
 </ul>
@@ -723,8 +738,8 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <td><p>New messages one customer can send in an hour. Only forwarded messages count. Over the limit, the sender’s server is asked to try again later. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns it off.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">500</span></code></p></td>
-<td><p>Sends in 24 hours. Forwards to you and your own replies and starts are counted apart, each up to this number. Over the limit, mail waits at the sender’s server and you get one note a day saying so. Keep it within your sending service’s daily allowance. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns it off.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">90</span></code></p></td>
+<td><p>Sends in 24 hours, forwards to you and your own replies and starts together. Forwards stop a little before the total, so part of it is always kept for your replies. Over the limit, mail waits at the sender’s server and you get one note a day saying so. Keep it within your sending service’s daily allowance. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns it off.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_CONFIRM_DAILY_LIMIT</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">20</span></code></p></td>
@@ -976,6 +991,10 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </table>
 </div>
 </section>
+<section id="mail-hosting">
+<h2>Mail hosting<a class="headerlink" href="#mail-hosting" title="Link to this heading">#</a></h2>
+<p>Mail hosting is optional and off by default. Its settings, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MAILHOST</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_STALWART_*</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MAILHOST_*</span></code>, are listed in <a class="reference internal" href="mail-hosting.html#settings"><span class="std std-ref">Mail hosting with Stalwart</span></a>.</p>
+</section>
 <section id="worker-variables">
 <h2>Worker variables<a class="headerlink" href="#worker-variables" title="Link to this heading">#</a></h2>
 <p>You set the Email Worker’s own variables in the Cloudflare dashboard under Settings, then Variables and Secrets, or in <code class="docutils literal notranslate"><span class="pre">wrangler.toml</span></code>.</p>
@@ -1088,6 +1107,7 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reply-checks">Reply checks</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#version-2-a-b-and-line">Version 2: A, B and Line</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#pgp">PGP</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mail-hosting">Mail hosting</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#worker-variables">Worker variables</a></li>
 </ul>
   </nav></div>
