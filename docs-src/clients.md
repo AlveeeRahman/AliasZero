@@ -21,7 +21,7 @@ There are three packages, and they behave the same way. They compute the same si
 | `@aliaszero/client` | JavaScript and TypeScript | Node 20.3 or newer, Bun, Deno or an edge runtime | `npm install @aliaszero/client` |
 | `aliaszero` | Python, with optional Django support | Python 3.10 or newer, standard library only | By path with `pip` |
 
-All three packages are version 2.1.0. The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the development server, but nobody has reported a run with real mail yet.
+All three packages are version 2.1.1. The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the development server, but nobody has reported a run with real mail yet.
 
 ## Go
 
@@ -29,7 +29,7 @@ All three packages are version 2.1.0. The Go client is the one tested with real 
 go get github.com/AlveeeRahman/AliasZero/clients/go@main
 ```
 
-Install it from `main`. A Go module tag from v2 on needs `/v2` at the end of the module path, which this client doesn't have, so 2.1.0 has no Go module tag. The tags `clients/go/v1.6.0` and `clients/go/v1.5.0` hold older versions.
+Install it from `main`. A Go module tag from v2 on needs `/v2` at the end of the module path, which this client doesn't have, so 2.1.1 has no Go module tag. The tags `clients/go/v1.6.0` and `clients/go/v1.5.0` hold older versions.
 
 A contact form in a few lines:
 
@@ -164,7 +164,7 @@ if (result.ok) showThanks();
 else showErrors(result.errors ?? { form: result.error });
 ```
 
-`AliasZeroClient` takes `endpoint`, `secret`, `supportAddress`, `timeoutMs` (30 seconds by default), `healthUrl`, `fetch` and `now`. Its methods are `send(raw, { to, from, signal })`, `submitContact(...)` and `health()`. The handler takes `client`, `allowedOrigins`, `maxBodyBytes` (64 KiB by default), `onResult` and `defaultSubject`.
+`AliasZeroClient` takes `endpoint`, `secret`, `supportAddress`, `timeoutMs` (30 seconds by default), `healthUrl`, `fetch` and `now`. Its methods are `send(raw, { to, from, signal })`, `submitContact(...)` and `health()`. The handler takes `client`, `allowedOrigins`, `maxBodyBytes` (64 KiB by default), `onResult` and `defaultSubject`. `onResult(response, request, error)` gets the error as its third argument, so a relay refusal's reason reaches your log and never the visitor.
 
 It also has the same helpers as the Go client: `LIMITS`, `cleanLine`, `normalizeContact`, `validateContact`, `startAddress`, `buildContactMessage`, `sign`, `verifySignature` and `plainHttpWarning`.
 
@@ -222,7 +222,7 @@ The Go handler, the JavaScript handlers and the Django view give these main answ
 | --- | --- | --- |
 | 200 | `{"ok": true, "status": "forwarded"}` | Sent. `status` is `ignored` when the honeypot was filled. |
 | 400 | `{"ok": false, "errors": {"email": "..."}}` | A field is wrong. Nothing was sent. |
-| 422 | `{"ok": false, "error": "..."}` | AliasZero refused it for good, for example an unknown support address. |
+| 422 | `{"ok": false, "error": "Your message was refused and was not sent. Please contact us another way."}` | AliasZero refused it for good, for example an unknown support address. The visitor always gets this fixed sentence. The relay's reason can name a mail server, so it goes only to your log or result hook. |
 | 502 | `{"ok": false, "error": "..."}` | A problem on the server side. The details stay in your logs. |
 
 ## Field limits

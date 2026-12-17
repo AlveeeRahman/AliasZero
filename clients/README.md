@@ -143,7 +143,7 @@ The Go handler, the JavaScript handler, the Django view, the PHP endpoint and La
 | --- | --- | --- |
 | 200 | `{"ok": true, "status": "forwarded"}` | Sent. `status` may also be `ignored` when the honeypot field was filled |
 | 400 | `{"ok": false, "errors": {"email": "..."}}` | A field is wrong. Nothing was sent |
-| 422 | `{"ok": false, "error": "..."}` | AliasZero refused it for good, for example an unknown support address |
+| 422 | `{"ok": false, "error": "Your message was refused and was not sent. Please contact us another way."}` | AliasZero refused it for good, for example an unknown support address. The relay's reason goes only to your log or result hook |
 | 502 | `{"ok": false, "error": "..."}` | A server-side problem. Details stay in your logs, not in the answer |
 
 ## Errors from the clients

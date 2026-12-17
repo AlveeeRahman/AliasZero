@@ -263,9 +263,12 @@ test('endpoint hides server problems from the visitor', function (): void {
     eq(ContactEndpoint::UNAVAILABLE, $r['body']['error']);
     ok($logged[0] instanceof AliasZeroException, 'error reaches the log hook');
 
-    $ep = new ContactEndpoint(fakeClient(422, '{"reject":"message too large"}'));
+    $logged = [];
+    $ep = new ContactEndpoint(fakeClient(422, '{"reject":"private.example refused the message over Line: 550 5.1.1 owner@private.example unknown"}'), onResult: function ($b, $e) use (&$logged): void { $logged[] = $e; });
     $r = $ep->handle('POST', ['Content-Type' => 'application/json'], $good);
-    eq([422, 'message too large'], [$r['status'], $r['body']['error']]);
+    eq([422, ContactEndpoint::REFUSED], [$r['status'], $r['body']['error']]);
+    ok(!str_contains(json_encode($r['body']), 'private.example'), 'refusal reason stays out of the answer');
+    ok($logged[0] instanceof AliasZeroException && str_contains($logged[0]->reason, 'private.example'), 'refusal reason reaches the log hook');
 });
 
 // ---- end to end ---------------------------------------------------------

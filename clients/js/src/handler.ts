@@ -6,14 +6,16 @@
 import { AliasZeroClient, AliasZeroRejected, AliasZeroValidationError } from "./client.js";
 import type { ContactResponse } from "./contact.js";
 
+const REFUSED = "Your message was refused and was not sent. Please contact us another way.";
+
 export interface HandlerOptions {
   client: AliasZeroClient;
   /** Origins allowed to post from a browser on another site. Same-origin requests and requests without an Origin header always pass. */
   allowedOrigins?: string[];
   /** Largest request body, in bytes. Default 64 KiB. */
   maxBodyBytes?: number;
-  /** Called after each attempt, for your own logging. Never receives the secret. */
-  onResult?: (r: ContactResponse, req: Request) => void;
+  /** Called after each attempt, for your own logging. Never receives the secret. err is the thrown error, if any, so a relay refusal's reason (err.message) reaches your log and not the visitor. */
+  onResult?: (r: ContactResponse, req: Request, err?: unknown) => void;
   defaultSubject?: string;
 }
 
@@ -59,16 +61,20 @@ export function createContactHandler(opts: HandlerOptions): (req: Request) => Pr
 
     let out: ContactResponse;
     let code: number;
+    let failure: unknown;
     try {
       const r = await opts.client.submitContact(data, { defaultSubject: opts.defaultSubject });
       out = { ok: true, status: r.status };
       code = 200;
     } catch (err) {
+      failure = err;
       if (err instanceof AliasZeroValidationError) {
         out = { ok: false, errors: err.errors };
         code = 400;
       } else if (err instanceof AliasZeroRejected) {
-        out = { ok: false, error: err.message };
+        // The relay's reason can name a mail server or say why an address was
+        // stopped. It stays on the error that onResult gets.
+        out = { ok: false, error: REFUSED };
         code = 422;
       } else {
         // Auth and network problems are ours, not the visitor's. Keep details out of the response.
@@ -76,7 +82,7 @@ export function createContactHandler(opts: HandlerOptions): (req: Request) => Pr
         code = 502;
       }
     }
-    opts.onResult?.(out, req);
+    opts.onResult?.(out, req, failure);
     return json(out, code, cors);
   };
 }

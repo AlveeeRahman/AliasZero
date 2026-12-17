@@ -6,7 +6,7 @@ Sign and send mail to an AliasZero relay from a Go program, most often the conta
 go get github.com/AlveeeRahman/AliasZero/clients/go@main
 ```
 
-Install it from `main`. A Go module tag from v2 on needs `/v2` at the end of the module path, which this client doesn't have, so 2.1.0 has no Go module tag.
+Install it from `main`. A Go module tag from v2 on needs `/v2` at the end of the module path, which this client doesn't have, so 2.1.1 has no Go module tag.
 
 It does the same job as the JavaScript and Python clients next to it: the same HMAC signature, the same contact form checks and the same JSON answers, so one browser form can post to any of them. Keep it on the server, because it holds `ALIASZERO_SECRET`.
 
@@ -43,7 +43,7 @@ The handler takes JSON or a URL-encoded form with `name`, `email`, `subject`, `m
 | --- | --- | --- |
 | 200 | `{"ok":true,"status":"forwarded"}` | Sent, or `ignored` when the honeypot was filled |
 | 400 | `{"ok":false,"errors":{"email":"..."}}` | A field is wrong. Nothing was sent |
-| 422 | `{"ok":false,"error":"..."}` | AliasZero refused it for good, for example an unknown support address |
+| 422 | `{"ok":false,"error":"Your message was refused and was not sent. Please contact us another way."}` | AliasZero refused it for good, for example an unknown support address. The reason stays in the error that `OnResult` gets |
 | 502 | `{"ok":false,"error":"..."}` | A server-side problem. Details stay in your logs |
 
 A browser on another site can post only if its origin is in `AllowedOrigins`. Same-site posts pass, also behind a proxy that ends TLS.

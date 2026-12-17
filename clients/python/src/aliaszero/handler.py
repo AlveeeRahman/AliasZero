@@ -18,6 +18,9 @@ from .client import AliasZeroClient, AliasZeroError, AliasZeroRejected, AliasZer
 log = logging.getLogger("aliaszero")
 MAX_BODY = 64 * 1024
 UNAVAILABLE = "Your message could not be sent right now. Please try again later."
+# The relay's reason can name a mail server or say why an address was
+# stopped, so the visitor gets this and the reason goes to your log.
+REFUSED = "Your message was refused and was not sent. Please contact us another way."
 JSON = "application/json"
 URLENCODED = "application/x-www-form-urlencoded"
 MULTIPART = "multipart/form-data"
@@ -105,7 +108,8 @@ def submit(get_client: Callable[[], AliasZeroClient], data: dict[str, Any]) -> A
     except AliasZeroValidationError as e:
         return 400, {"ok": False, "errors": e.errors}
     except AliasZeroRejected as e:
-        return 422, {"ok": False, "error": str(e)}
+        log.warning("aliaszero contact refused: %r", str(e))
+        return 422, {"ok": False, "error": REFUSED}
     except AliasZeroError as e:
         # Settings, auth and network problems are ours, not the visitor's.
         log.warning("aliaszero contact failed: %s", type(e).__name__)

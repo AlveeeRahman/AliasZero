@@ -2,6 +2,14 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
+## 2.1.1 (2026-12-17)
+
+Version 2.1.1 fixes the contact form helpers. Nothing in the server changes.
+
+- When AliasZero refused a contact form mail with 413 or 422, all seven contact helpers (Go, JavaScript, PHP, Ruby, the Django view, the Django `ContactForm` and the shared Python handler behind FastAPI and Flask) passed the relay's reason to the visitor. The PHP fix also covers the Laravel controller and the WordPress plugin, which answer through `ContactEndpoint`. Some reasons name the receiving domain and quote its mail server's reply, which can repeat the address the mail was sent to. The visitor now gets one fixed sentence: "Your message was refused and was not sent. Please contact us another way." The reason stays on the error for your own code. Python logs it to the `aliaszero` logger, Go's `OnResult` and PHP's and Ruby's result hooks get it in the error, and the JavaScript `onResult` now gets the error as a third argument. The Django `ContactForm` shows the same sentence as its form error. Found by CodeQL (`py/stack-trace-exposure`).
+- Every helper has a test that a refusal reason naming a mail server never reaches the answer.
+- Tested live on 2.1.1: an EXTERNAL encrypted mail sent from Outlook to `support@` reached the owner, the owner's reply from Proton Mail went out from `support@` through its `reply+` address and reached an iCloud Mail inbox, and a Subject start from an owner's Outlook mailbox for a second support address (`founder@`) reached a Gmail inbox from that address.
+
 ## 2.1.0 (2026-12-17)
 
 Version 2.1.0 turns Line and internal encryption on by default between AliasZero servers, adds ML-DSA-65 signatures to internal encryption and the Line handshake, makes every backend in `docs/V2-BACKEND-COMPAT.md` send through one layer, turns the Spamhaus blocklists on, adds limits against scanners and floods, and puts the JavaScript client on npm as `@aliaszero/client`. Mail to anyone who doesn't run AliasZero goes out the normal way, as in 2.0. EXTERNAL encryption, where a customer encrypts mail themselves in Outlook or Proton Mail, still passes through unchanged.

@@ -27,11 +27,11 @@ All three take JSON or a form post and give the same answers, so one page can po
 | Body that isn't a JSON object, or a bad Content-Length | 400 | `{"ok": false, "error": "..."}` |
 | Not JSON, urlencoded or multipart | 415 | `{"ok": false, "error": "send JSON or a form"}` |
 | Body over 64 KiB | 413 | `{"ok": false, "error": "request too large"}` |
-| AliasZero refused the mail | 422 | `{"ok": false, "error": "..."}` |
+| AliasZero refused the mail | 422 | `{"ok": false, "error": "Your message was refused and was not sent. Please contact us another way."}`, and the relay's reason goes to the `aliaszero` logger |
 | Signature or network problem | 502 | a plain "could not be sent right now" message |
 | Missing settings or any other fault | 500 | the same plain message |
 
-No answer ever holds the secret, a stack trace or a server detail. Problems on your side go to the `aliaszero` logger by error type only.
+No answer ever holds the secret, a stack trace or a server detail. Problems on your side go to the `aliaszero` logger by error type only. A refusal also logs the relay's reason there, because it can name a mail server and must not reach the visitor.
 
 The FastAPI and Flask handlers read their settings from the environment on the first post: `ALIASZERO_ENDPOINT`, `ALIASZERO_SECRET` and `ALIASZERO_SUPPORT_ADDRESS`, plus `ALIASZERO_TIMEOUT` in seconds if you want one. You can pass your own `AliasZeroClient` instead.
 
