@@ -45,6 +45,13 @@ var errPGPSigned = errors.New("the reply is PGP signed, and the signature names 
 // in a form the relay can't rewrite: Outlook's winmail.dat, or a public key.
 var errUncheckable = errors.New("the reply has an attachment the relay can't check for your private address, such as winmail.dat from Outlook or a public key, send it again without it")
 
+// errRightsProtected means the reply was sent with Outlook's Encrypt or Do
+// Not Forward (Microsoft Purview Message Encryption). The locked message
+// (message.rpmsg) can be opened only by the addresses Microsoft bound it
+// to, here the reply address, so the customer could not read it, and the
+// rights data names the owner's Microsoft account.
+var errRightsProtected = errors.New("the reply is locked with Outlook's Encrypt or Do Not Forward, which only the reply address could open and which can name your Microsoft account, send it again without Encrypt")
+
 // errUnreadable means part of the reply could not be decoded, so it can't be
 // checked for the owner's address, and it is not sent unchecked.
 var errUnreadable = errors.New("part of the reply could not be read, so it can't be checked for your private address, send it again as plain mail or without that attachment")
@@ -405,6 +412,8 @@ func kind(h textproto.MIMEHeader) (map[string]string, string) {
 	switch {
 	case mt == "multipart/signed" && strings.EqualFold(params["protocol"], "application/pgp-signature"), mt == "application/pgp-signature":
 		return params, "pgp-signed"
+	case mt == "application/x-microsoft-rpmsg-message" || ext == ".rpmsg":
+		return params, "rights"
 	case mt == "application/ms-tnef" || mt == "application/vnd.ms-tnef" || mt == "application/pgp-keys" || strings.EqualFold(name, "winmail.dat"):
 		return params, "uncheckable"
 	case mt == "multipart/signed":
@@ -435,6 +444,8 @@ func (s *scrubber) part(h textproto.MIMEHeader, body []byte, depth int) ([]byte,
 		return nil, errPGPSigned
 	case "uncheckable":
 		return nil, errUncheckable
+	case "rights":
+		return nil, errRightsProtected
 	case "signed":
 		if params["boundary"] != "" && s.certLeak(body, params["boundary"]) {
 			return nil, errSignedCert

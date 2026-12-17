@@ -155,6 +155,9 @@ func TestEncryptedDetection(t *testing.T) {
 		{h(`application/pkcs7-mime; smime-type=signed-data`), "", false},
 		{h(`text/plain`), "-----BEGIN PGP MESSAGE-----\n", true},
 		{h(`text/plain`), "hello", false},
+		{h(`text/plain`), "Thanks\r\n\r\n-----BEGIN PGP MESSAGE-----\r\n\r\nhQEMA\r\n", true},
+		{h(`text/plain`), "Sure.\r\n> -----BEGIN PGP MESSAGE-----\r\n> hQEMA\r\n", false},
+		{h(`text/html`), "<div>-----BEGIN PGP MESSAGE-----<br>hQEMA</div>\r\n", false},
 	}
 	for _, c := range cases {
 		if got := Encrypted(c.h, []byte(c.body)); got != c.want {

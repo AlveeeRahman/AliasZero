@@ -1,0 +1,197 @@
+package relay
+
+import (
+	"context"
+	"errors"
+	"mime"
+	"net/mail"
+	"strings"
+
+	"github.com/AlveeeRahman/AliasZero/internal/redact"
+)
+
+// A Subject start lets the owner write first without building a start
+// address. The owner writes to the support address itself, or to
+// reply+new.<local>@ for it, and puts the person's address and a colon at the
+// front of the Subject:
+//
+//	To:      founder@example.com
+//	Subject: jane@customer.example: Your listing is live
+//
+// AliasZero sends it to jane@customer.example from founder@example.com with
+// the Subject "Your listing is live". Every provider's DKIM signature covers
+// Subject, Outlook's included, so a captured copy can't be aimed at another
+// person, and an Outlook Subject start needs no confirm mail.
+
+// maxSubjectAddress bounds the part of a Subject read as an address.
+const maxSubjectAddress = 320
+
+// parseSubjectStart reads the person a Subject start names: an address, or a
+// name and an address in angle brackets, then a colon. It returns the address
+// in lower case, the name, and the Subject that is left, without the space
+// after the colon. ok is false when the Subject does not start that way.
+func parseSubjectStart(subject string) (addr, name, rest string, ok bool) {
+	s := strings.TrimLeft(subject, " \t")
+	limit := len(s)
+	if limit > maxSubjectAddress {
+		limit = maxSubjectAddress
+	}
+	for i := 0; i < limit; i++ {
+		if s[i] != ':' {
+			continue
+		}
+		head := strings.TrimSpace(s[:i])
+		if !strings.Contains(head, "@") {
+			continue
+		}
+		a, err := mail.ParseAddress(head)
+		if err != nil {
+			continue
+		}
+		_, dom, _ := strings.Cut(a.Address, "@")
+		if !plainAddress(a.Address) || !strings.Contains(dom, ".") || strings.HasSuffix(dom, ".") {
+			return "", "", "", false
+		}
+		if a.Name != "" && strings.Contains(a.Name, "@") {
+			a.Name = ""
+		}
+		return strings.ToLower(a.Address), a.Name, strings.TrimLeft(s[i+1:], " \t"), true
+	}
+	return "", "", "", false
+}
+
+// decodedSubject is the Subject with RFC 2047 words decoded. A Subject that
+// does not decode is used as it is.
+func decodedSubject(msg *Message) string {
+	raw := msg.Header.Get("Subject")
+	dec := new(mime.WordDecoder)
+	if s, err := dec.DecodeHeader(raw); err == nil {
+		return s
+	}
+	return raw
+}
+
+// subjectStartFor reports whether mail to the support address alias is a
+// Subject start: it comes from an owner mailbox and its Subject begins with
+// an address and a colon. Mail from anyone else, or with any other Subject,
+// is ordinary support mail.
+func (r *Relay) subjectStartFor(msg *Message) bool {
+	froms := msg.Header.Values("From")
+	if len(froms) != 1 {
+		return false
+	}
+	from, err := mail.ParseAddress(froms[0])
+	if err != nil || !(group{owners: r.allOwners()}).has(from.Address) {
+		return false
+	}
+	_, _, _, ok := parseSubjectStart(decodedSubject(msg))
+	return ok
+}
+
+// subjectStart sends a Subject start written to rcpt to the person its Subject
+// names, from alias.
+func (r *Relay) subjectStart(ctx context.Context, alias *mail.Address, rcpt string, msg *Message, raw []byte) (Result, error) {
+	// The sender is checked first, so only the owner learns more than that
+	// the mail was refused.
+	g := r.groupFor(alias.Address)
+	chk, err := r.checkOwnerMail(msg, raw, rcpt, "subject start", r.allOwners())
+	if errors.Is(err, errAutomatic) {
+		return Dropped, nil
+	} else if err != nil {
+		return "", err
+	}
+	from, _ := mail.ParseAddress(msg.Header.Get("From")) // checked by checkOwnerMail
+	owner := strings.ToLower(from.Address)
+	if !g.has(owner) {
+		return "", Rejected{"your mailbox does not answer for " + alias.Address + ", so it can't write as it"}
+	}
+	// The signed Subject is what ties the mail to the person. Without it a
+	// captured copy could be sent to anyone.
+	if r.cfg.RequireDKIM && !chk.subjectSigned {
+		r.log.Warn("subject start without a signed Subject refused")
+		return "", Rejected{"your mail provider's DKIM signature does not cover the Subject, so a Subject start can't be tied to the person it names. Use a start address instead"}
+	}
+	customer, name, rest, ok := parseSubjectStart(decodedSubject(msg))
+	if !ok {
+		return "", Rejected{"put the person's address and a colon at the front of the Subject, for example: jane@example.org: Your listing is live"}
+	}
+	if r.isOurs(customer) || r.isOwner(customer) {
+		return "", Rejected{"a start can't name the support domain or your own mailbox"}
+	}
+	// The person gets the mail from the support address only. Named in To
+	// or Cc as well, they already have a copy from the owner's own address.
+	if r.addressedTo(msg, customer) {
+		return "", Rejected{"send a Subject start to the support address only. " + customer + " is also in To or Cc, so they got a copy from your own mailbox"}
+	}
+	ownerID := firstID(msg.Header.Get("Message-Id"))
+	dedupe := ownerID
+	if dedupe == "" {
+		dedupe = rawKey(raw)
+	}
+	if dup, err := r.startSent(ctx, dedupe, dedupe+" "+customer, customer); err != nil {
+		return "", err
+	} else if dup {
+		r.log.Info("duplicate start ignored")
+		return Replied, nil
+	}
+	// Outlook does not sign To. The signed Subject still names the person,
+	// but a mailbox that answers for more than one support address can't
+	// show which one it wrote to, so that mail waits for the 1.7 confirm.
+	if !chk.toSigned && r.aliasCount(owner) > 1 {
+		return r.holdStart(ctx, alias, rcpt, customer, owner, ownerID, msg, raw)
+	}
+	r.log.Info("subject start", "alias", alias.Address, "to", redact.Email(customer))
+	return r.sendStart(ctx, alias, customer, name, &rest, dedupe, msg)
+}
+
+// addressedTo reports whether addr is in the mail's To or Cc.
+func (r *Relay) addressedTo(msg *Message, addr string) bool {
+	for _, k := range []string{"To", "Cc"} {
+		for _, v := range msg.Header.Values(k) {
+			list, err := mail.ParseAddressList(v)
+			if err != nil {
+				if strings.Contains(strings.ToLower(v), addr) {
+					return true
+				}
+				continue
+			}
+			for _, a := range list {
+				if strings.EqualFold(a.Address, addr) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// aliasCount is how many support addresses an owner mailbox answers for.
+func (r *Relay) aliasCount(owner string) int {
+	n := 0
+	for _, a := range r.aliases() {
+		if r.groupFor(a.Address).has(owner) {
+			n++
+		}
+	}
+	return n
+}
+
+// subjectStartAlias is the support address a Subject start written to rcpt
+// goes out as: rcpt itself, or the one reply+new.<local>@ names. Nil when
+// rcpt is a coded start address or anything else.
+func (r *Relay) subjectStartAlias(rcpt string) *mail.Address {
+	for _, a := range r.aliases() {
+		if strings.EqualFold(a.Address, rcpt) {
+			return a
+		}
+	}
+	local, dom, ok := strings.Cut(strings.ToLower(rcpt), "@")
+	if !ok || !r.ourDomain(dom) {
+		return nil
+	}
+	spec, ok := strings.CutPrefix(local, strings.ToLower(r.cfg.ReplyPrefix)+StartMarker)
+	if !ok || strings.Contains(spec, "=") {
+		return nil
+	}
+	return r.aliasByLocal(spec, dom)
+}

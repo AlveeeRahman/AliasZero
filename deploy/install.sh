@@ -5,27 +5,58 @@
 #   git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
 #   sudo ./deploy/install.sh --domain example.com \
 #     --alias "Example Support <support@example.com>" \
-#     --owners "you@gmail.com, you@proton.me"
+#     --alias "Founder <founder@example.com>" \
+#     --owners "you@gmail.com, you@proton.me" \
+#     --inbox "founder@example.com=you@work.example"
 #
 # It builds the binary, creates the aliaszero user, writes /etc/aliaszero/env
-# with a new shared secret, installs and starts the systemd service, and runs
-# the doctor. It asks for the SMTP password without showing it, or reads it
-# from ALIASZERO_SMTP_PASSWORD. Secrets are never printed.
+# with a new shared secret, puts the database key in an encrypted system
+# credential (or a root-owned file where systemd-creds is missing), installs
+# and starts the systemd service, and runs the doctor. Secrets are never
+# printed.
+#
+# Outgoing mail goes one of three ways (docs-src/sending.md has all three):
+#   SMTP relay   the default. An SMTP account such as Resend sends for you,
+#                as in 1.x. The installer asks for the SMTP password without
+#                showing it, or reads it from ALIASZERO_SMTP_PASSWORD.
+#   own server   --send direct. AliasZero delivers each mail itself on port
+#                25 and signs it with its own DKIM key, which this makes.
+#   exit server  --send direct on a host that blocks port 25 (most big clouds
+#                do). Rent a small VPS that allows it and carry port 25 to it
+#                over WireGuard (no option needed here) or give --socks5.
 #
 # A second run keeps /etc/aliaszero/env and the database and only rebuilds.
+# On a 1.x install it also moves the database key away from the database. The
+# old key file stays until you remove it (docs/RECOVERY.md), so the 1.x binary
+# can still start if you go back.
 # It never touches Cloudflare, DNS or your web server: it prints the Caddy
 # block and the Cloudflare steps that are left for you.
 #
 # Options:
-#   --domain D            the domain of the support address
-#   --alias "N <a@D>"     the support address as customers see it
+#   --domain D            the domain of the support addresses
+#   --alias "N <a@D>"     a support address as customers see it. Give it once
+#                         for each address, as many as you need
 #   --owners "a, b"       the mailboxes you reply from
+#   --inbox "a@D=m"       give one support address its own mailbox (several
+#                         mailboxes: "a@D=m1,m2"). Give it once per address.
+#                         Addresses without one use --owners and --forward-to
 #   --forward-to ADDR     where customer mail goes (default: the first owner)
-#   --smtp-host H         default smtp.resend.com
-#   --smtp-port P         465 or 587, default 465
-#   --smtp-user U         default resend
+#   --send MODE           relay (default) or direct. To keep the relay as a
+#                         fallback, add ALIASZERO_DKIM_KEY to a relay install
+#   --smtp-host H         relay: default smtp.resend.com
+#   --smtp-port P         relay: 465 or 587, default 465
+#   --smtp-user U         relay: default resend
+#   --ehlo-name NAME      direct: the name given in EHLO, the reverse DNS name
+#                         of the IP mail leaves from (default: --domain)
+#   --socks5 HOST:PORT    direct: send port 25 through a SOCKS5 proxy on an
+#                         exit server
 #   --pgp-key FILE        your PGP public key: forwards are encrypted to it
 #   --wkd                 encrypt replies to customers who publish a key
+#   --relay-key           give the relay its own key, published for your
+#                         support and reply addresses (see the Caddyfile snippet)
+#   --recovery-key FILE   the public half of a recovery key you made on your own
+#                         computer (aliaszero key recovery-new). Turns on signed,
+#                         sealed backups and the recovery copy of the key
 #
 # ALIASZERO_COMMIT=<full commit id> refuses to build unless the checkout is
 # at that commit. The commit that was built is always printed.
@@ -33,20 +64,28 @@ set -euo pipefail
 
 die() { echo "install: $*" >&2; exit 1; }
 
-DOMAIN="" ALIAS="" OWNERS="" FORWARD="" PGP_KEY="" WKD=off
-SMTP_HOST=smtp.resend.com SMTP_PORT=465 SMTP_USER=resend
+DOMAIN="" ALIASES=() INBOXES=() OWNERS="" FORWARD="" PGP_KEY="" WKD=off RELAY_KEY=off RECOVERY_KEY=""
+SEND=relay SMTP_HOST=smtp.resend.com SMTP_PORT=465 SMTP_USER=resend
+EHLO_NAME="" SOCKS5=""
+DKIM=/etc/aliaszero/dkim.pem
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN=${2:?}; shift 2 ;;
-    --alias) ALIAS=${2:?}; shift 2 ;;
+    --alias) ALIASES+=("${2:?}"); shift 2 ;;
+    --inbox) INBOXES+=("${2:?}"); shift 2 ;;
     --owners) OWNERS=${2:?}; shift 2 ;;
     --forward-to) FORWARD=${2:?}; shift 2 ;;
+    --send) SEND=${2:?}; shift 2 ;;
     --smtp-host) SMTP_HOST=${2:?}; shift 2 ;;
     --smtp-port) SMTP_PORT=${2:?}; shift 2 ;;
     --smtp-user) SMTP_USER=${2:?}; shift 2 ;;
+    --ehlo-name) EHLO_NAME=${2:?}; shift 2 ;;
+    --socks5) SOCKS5=${2:?}; shift 2 ;;
     --pgp-key) PGP_KEY=${2:?}; shift 2 ;;
     --wkd) WKD=on; shift ;;
-    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --relay-key) RELAY_KEY=on; shift ;;
+    --recovery-key) RECOVERY_KEY=${2:?}; shift 2 ;;
+    -h|--help) sed -n '2,62p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -100,23 +139,40 @@ put() {
 if [ -f "$ENV" ]; then
   echo "keeping $ENV"
 else
-  [ -n "$DOMAIN" ] && [ -n "$ALIAS" ] && [ -n "$OWNERS" ] || die "the first run needs --domain, --alias and --owners"
-  [[ "$SMTP_PORT" =~ ^(465|587)$ ]] || die "--smtp-port must be 465 or 587"
-  PASS=${ALIASZERO_SMTP_PASSWORD:-}
-  if [ -z "$PASS" ]; then
-    [ -t 0 ] || die "set ALIASZERO_SMTP_PASSWORD, or run in a terminal to type it"
-    read -rsp "SMTP password (for Resend, an API key with sending access): " PASS; echo
-    [ -n "$PASS" ] || die "the SMTP password is empty"
-  fi
+  [ -n "$DOMAIN" ] && [ "${#ALIASES[@]}" -gt 0 ] && [ -n "$OWNERS" ] || die "the first run needs --domain, at least one --alias, and --owners"
+  case "$SEND" in
+    relay)
+      [ -z "$SOCKS5" ] || die "--socks5 only applies to --send direct"
+      [[ "$SMTP_PORT" =~ ^(465|587)$ ]] || die "--smtp-port must be 465 or 587"
+      PASS=${ALIASZERO_SMTP_PASSWORD:-}
+      if [ -z "$PASS" ]; then
+        [ -t 0 ] || die "set ALIASZERO_SMTP_PASSWORD, or run in a terminal to type it"
+        read -rsp "SMTP password (for Resend, an API key with sending access): " PASS; echo
+        [ -n "$PASS" ] || die "the SMTP password is empty"
+      fi ;;
+    direct) ;;
+    *) die "--send must be relay or direct" ;;
+  esac
   umask 0027
   {
-    # init writes a fresh secret and the domain, alias and owners lines.
-    /usr/local/bin/aliaszero init --domain "$DOMAIN" --alias "$ALIAS" --owners "$OWNERS" | grep -v '^ALIASZERO_SMTP_'
+    # init writes a fresh secret and the domain, address, owner and inbox
+    # lines, and checks them the way the service will read them.
+    INIT=(--domain "$DOMAIN" --owners "$OWNERS")
+    for a in "${ALIASES[@]}"; do INIT+=(--alias "$a"); done
+    for i in "${INBOXES[@]}"; do INIT+=(--inbox "$i"); done
+    /usr/local/bin/aliaszero init "${INIT[@]}" | grep -v '^ALIASZERO_SMTP_'
     [ -z "$FORWARD" ] || put ALIASZERO_FORWARD_TO "$FORWARD"
-    put ALIASZERO_SMTP_HOST "$SMTP_HOST"
-    put ALIASZERO_SMTP_PORT "$SMTP_PORT"
-    put ALIASZERO_SMTP_USERNAME "$SMTP_USER"
-    put ALIASZERO_SMTP_PASSWORD "$PASS"
+    if [ "$SEND" = relay ]; then
+      put ALIASZERO_SMTP_HOST "$SMTP_HOST"
+      put ALIASZERO_SMTP_PORT "$SMTP_PORT"
+      put ALIASZERO_SMTP_USERNAME "$SMTP_USER"
+      put ALIASZERO_SMTP_PASSWORD "$PASS"
+    else
+      put ALIASZERO_SEND direct
+      put ALIASZERO_DKIM_KEY "$DKIM"
+      [ -z "$EHLO_NAME" ] || put ALIASZERO_EHLO_NAME "$EHLO_NAME"
+      [ -z "$SOCKS5" ] || put ALIASZERO_SOCKS5 "$SOCKS5"
+    fi
   } >"$TMPD/env"
   unset PASS
   if [ -n "$PGP_KEY" ]; then
@@ -127,8 +183,41 @@ else
     grep -q '^ALIASZERO_PGP=on' "$TMPD/env" || put ALIASZERO_PGP on >>"$TMPD/env"
     put ALIASZERO_PGP_WKD on >>"$TMPD/env"
   fi
+  if [ "$RELAY_KEY" = on ]; then
+    grep -q '^ALIASZERO_PGP=on' "$TMPD/env" || put ALIASZERO_PGP on >>"$TMPD/env"
+    put ALIASZERO_PGP_RELAY_KEY on >>"$TMPD/env"
+  fi
   install -m 0640 -o root -g aliaszero "$TMPD/env" "$ENV"
   echo "wrote $ENV (secret and SMTP password not shown)"
+fi
+
+# Own server and exit server sign with their own DKIM key. A second run keeps
+# it. The SMTP relay signs for you, so it needs none.
+if grep -qi '^ALIASZERO_SEND=direct' "$ENV"; then
+  DKIM_PATH=$(sed -n 's/^ALIASZERO_DKIM_KEY=//p' "$ENV" | tail -1)
+  DKIM_PATH=${DKIM_PATH:-$DKIM}
+  grep -q '^ALIASZERO_DKIM_KEY=' "$ENV" || put ALIASZERO_DKIM_KEY "$DKIM_PATH" >>"$ENV"
+  umask 0027
+  /usr/local/bin/aliaszero dkim-key --env "$ENV" "$DKIM_PATH" >"$TMPD/dkim.txt"
+  chown root:aliaszero "$DKIM_PATH" && chmod 0640 "$DKIM_PATH"
+  OUTGOING="Outgoing mail (own server or exit server). Publish the DKIM record:
+$(sed 's/^/   /' "$TMPD/dkim.txt")
+   Then, for the IP that mail leaves from (this server, or your exit server):
+   add it to each domain's SPF record, set its reverse DNS to the EHLO name,
+   and check that port 25 is open: sudo aliaszero doctor
+   If port 25 is blocked here, see docs-src/sending.md, \"Exit server\". Until
+   it is open, replies wait in the queue (sudo aliaszero queue) for 4 days."
+else
+  OUTGOING="Outgoing mail (SMTP relay). Add the sending domain in your SMTP
+   provider and publish the DKIM and SPF records it shows. The doctor checks
+   them: sudo aliaszero doctor"
+fi
+
+# The recovery key is a public key, so the service may read it.
+if [ -n "$RECOVERY_KEY" ]; then
+  head -1 "$RECOVERY_KEY" | grep -q '^aliaszero recovery-public ' || die "$RECOVERY_KEY is not a recovery public key (make one with: aliaszero key recovery-new)"
+  install -m 0644 -o root -g root "$RECOVERY_KEY" /etc/aliaszero/recovery.pub
+  grep -q '^ALIASZERO_RECOVERY_PUBLIC_KEY=' "$ENV" || put ALIASZERO_RECOVERY_PUBLIC_KEY /etc/aliaszero/recovery.pub >>"$ENV"
 fi
 
 # Settings errors stop here, before the service starts.
@@ -136,14 +225,46 @@ runuser -u aliaszero -- /usr/local/bin/aliaszero check --env "$ENV" >/dev/null |
 install -m 0644 deploy/aliaszero.service /etc/systemd/system/aliaszero.service
 systemctl daemon-reload
 systemctl enable -q aliaszero
-systemctl restart aliaszero
-for _ in $(seq 1 20); do
-  curl -fsS http://127.0.0.1:8090/healthz >/dev/null 2>&1 && break
-  sleep 0.5
-done
-systemctl is-active -q aliaszero || { journalctl -u aliaszero -n 20 --no-pager; die "the service did not start"; }
 
-if ! runuser -u aliaszero -- /usr/local/bin/aliaszero doctor --env "$ENV"; then
+# The database key. A new install gets a new key. A 1.x install has its key
+# copied away from the database, and a second run finds it already moved.
+DB=$(sed -n 's/^ALIASZERO_DB_PATH=//p' "$ENV" | tail -1)
+DB=${DB:-/var/lib/aliaszero/aliaszero.db}
+LEGACY=$(dirname "$DB")/aliaszero.key
+DROPIN=/etc/systemd/system/aliaszero.service.d/10-aliaszero-data-key.conf
+HAD_DROPIN=no
+[ -e "$DROPIN" ] && HAD_DROPIN=yes
+if [ -e "$DB" ] || [ -e "$LEGACY" ] || [ -e /etc/aliaszero/data-key.cred ] || [ -e /etc/aliaszero/data.key ]; then
+  /usr/local/bin/aliaszero key migrate --env "$ENV" || die "the database key could not be moved, nothing was changed"
+else
+  /usr/local/bin/aliaszero key init --env "$ENV" || die "the database key could not be made"
+fi
+
+started() {
+  systemctl restart aliaszero
+  for _ in $(seq 1 20); do
+    curl -fsS http://127.0.0.1:8090/healthz >/dev/null 2>&1 && break
+    sleep 0.5
+  done
+  systemctl is-active -q aliaszero
+}
+if ! started; then
+  journalctl -u aliaszero -n 20 --no-pager
+  # The 1.x key file is still there, so the service can go back to it while
+  # you look at what went wrong. Mail keeps flowing.
+  if [ "$HAD_DROPIN" = no ] && [ -e "$DROPIN" ] && [ -e "$LEGACY" ]; then
+    rm -f "$DROPIN"
+    # The service reads the credential file only through systemd, so it is
+    # set aside too. Running this script again tries the move once more.
+    mv -f /etc/aliaszero/data-key.cred /etc/aliaszero/data-key.cred.unused
+    systemctl daemon-reload
+    started && die "the service did not start with the encrypted credential, so it is running on the old key file again. See the lines above and docs/RECOVERY.md"
+  fi
+  die "the service did not start"
+fi
+
+# The doctor runs as root, because only root can open the encrypted credential.
+if ! /usr/local/bin/aliaszero doctor --env "$ENV"; then
   systemctl stop aliaszero
   die "the doctor found a FAIL line, so the service was stopped. Fix it and run this again."
 fi
@@ -158,10 +279,23 @@ cat <<EOF
 
 installed aliaszero $(/usr/local/bin/aliaszero version), commit $HEAD_ID
 
-Back up the database key now. Without it the database can't be read:
-  sudo cp /var/lib/aliaszero/aliaszero.key <somewhere safe>
+$(if grep -q '^ALIASZERO_RECOVERY_PUBLIC_KEY=' "$ENV"; then
+  echo "Backups and the recovery copy of the database key are sealed to your"
+  echo "recovery key. Keep its private half off this server. Keep the backup signer"
+  echo "with it, so a restore can check where a backup came from:"
+  echo "  sudo aliaszero key show-signer --out signer.pub"
+else
+  echo "There is no recovery key yet, so there are no backups and no recovery copy"
+  echo "of the database key. Without the key the database can't be read. On your"
+  echo "own computer run: aliaszero key recovery-new --out recovery.key"
+  echo "then copy recovery.key.pub here and run this again with:"
+  echo "  --recovery-key recovery.key.pub"
+  echo "docs/RECOVERY.md has every step."
+fi)
 
 What is left is yours to do. Nothing below has been changed.
+
+0. $OUTGOING
 
 1. In your site's block in the Caddyfile, above any catch-all handle:
 
@@ -176,8 +310,8 @@ $(sed -n '/^@aliaszero/,$p' deploy/Caddyfile.snippet | sed "s|CLOUDFLARE_RANGES|
      npx wrangler@4.171.0 deploy
      sudo sed -n 's/^ALIASZERO_SECRET=//p' $ENV | npx wrangler@4.171.0 secret put ALIASZERO_SECRET
 
-3. In Cloudflare Email Routing, send the support address to the Worker, turn
-   on Subaddressing and add a reply@ rule to the Worker, so reply+<token>@
+3. In Cloudflare Email Routing, send every support address to the Worker
+   (one rule each: support@, founder@, sales@ and so on), turn on Subaddressing and add a reply@ rule to the Worker, so reply+<token>@
    matches it. docs/SETUP.md has every step, and docs/DEPLOY_CHECKLIST.md the
    settings to check before real mail goes through.
 EOF

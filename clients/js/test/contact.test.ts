@@ -76,4 +76,22 @@ describe("startAddress", () => {
     expect(startAddress("reply+", "example.com", "not an address")).toBe("");
     expect(startAddress("reply+", "example.com", "")).toBe("");
   });
+
+  it("can name the support address to write as", () => {
+    expect(startAddress("reply+", "example.com", "Jane <Jane.Doe@Example.org>", "Founder")).toBe("reply+new.jane.doe=example.org=founder@example.com");
+    expect(startAddress("reply+", "example.com", "jane@example.org", "")).toBe("reply+new.jane=example.org@example.com");
+    expect(startAddress("reply+", "example.com", "jane@example.org", "a@b")).toBe("");
+    expect(startAddress("reply+", "example.com", "jane@example.org", "x=y")).toBe("");
+  });
+});
+
+import { subjectStart } from "../src/contact.js";
+
+describe("subjectStart", () => {
+  it("matches the Go client", () => {
+    expect(subjectStart("Jane <Jane.Doe@Example.org>", "Your listing is live")).toBe("jane.doe@example.org: Your listing is live");
+    expect(subjectStart("d.sample@acme-nord.de.example", " Hi\r\n")).toBe("d.sample@acme-nord.de.example: Hi");
+    expect(subjectStart("not an address", "Hi")).toBe("");
+    expect(subjectStart("", "Hi")).toBe("");
+  });
 });

@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -15,6 +17,16 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 )
+
+// newTestSecret returns a fresh random 32-character secret for each test run,
+// so no fixed secret sits in the repo.
+func newTestSecret() []byte {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return []byte(hex.EncodeToString(b))
+}
 
 type fakeRelay struct {
 	err   error
@@ -44,7 +56,7 @@ func post(t *testing.T, s *Server, ts time.Time, sig func(ts, body string) strin
 }
 
 func TestInboundChecksTheSignatureAndTheClock(t *testing.T) {
-	secret := []byte("0123456789abcdef0123456789abcdef")
+	secret := newTestSecret()
 	good := func(ts, body string) string {
 		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
 	}
@@ -91,7 +103,7 @@ func TestSignatureVectorSharedWithTheWorker(t *testing.T) {
 }
 
 func TestAReplayedSignedRequestIsHandledOnce(t *testing.T) {
-	secret := []byte("0123456789abcdef0123456789abcdef")
+	secret := newTestSecret()
 	good := func(ts, body string) string {
 		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
 	}
@@ -110,7 +122,7 @@ func TestAReplayedSignedRequestIsHandledOnce(t *testing.T) {
 }
 
 func TestTheDailyLimitAsksTheWorkerToTryLater(t *testing.T) {
-	secret := []byte("0123456789abcdef0123456789abcdef")
+	secret := newTestSecret()
 	good := func(ts, body string) string {
 		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
 	}
@@ -125,7 +137,7 @@ func TestTheDailyLimitAsksTheWorkerToTryLater(t *testing.T) {
 // One sender's hourly limit is temporary: 429 makes the Worker ask the
 // sending server to try again later instead of bouncing the mail.
 func TestTheHourlyLimitAsksTheWorkerToTryLater(t *testing.T) {
-	secret := []byte("0123456789abcdef0123456789abcdef")
+	secret := newTestSecret()
 	good := func(ts, body string) string {
 		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
 	}
@@ -140,7 +152,7 @@ func TestTheHourlyLimitAsksTheWorkerToTryLater(t *testing.T) {
 // A retry that arrives while the first copy is still being sent gets a
 // temporary answer, so the Worker asks the sending server to try again.
 func TestAMessageStillBeingHandledAsksForARetry(t *testing.T) {
-	secret := []byte("0123456789abcdef0123456789abcdef")
+	secret := newTestSecret()
 	good := func(ts, body string) string {
 		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
 	}
@@ -154,7 +166,7 @@ func TestAMessageStillBeingHandledAsksForARetry(t *testing.T) {
 
 // The relay needs the envelope sender to tell bounces from customer mail.
 func TestTheEnvelopeSenderReachesTheRelay(t *testing.T) {
-	secret := []byte("0123456789abcdef0123456789abcdef")
+	secret := newTestSecret()
 	good := func(ts, body string) string {
 		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
 	}
@@ -169,7 +181,7 @@ func TestTheEnvelopeSenderReachesTheRelay(t *testing.T) {
 // The relay gets more time than one SMTP step, so a slow provider answer
 // after the end of DATA is not cut off by the request's timeout.
 func TestTheRelayHasTimeForASlowSend(t *testing.T) {
-	secret := []byte("0123456789abcdef0123456789abcdef")
+	secret := newTestSecret()
 	good := func(ts, body string) string {
 		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
 	}
@@ -185,7 +197,7 @@ func TestTheRelayHasTimeForASlowSend(t *testing.T) {
 func TestOversizeAndMalformedRequestsAreRefusedBeforeTheBodyIsRead(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	fr := &fakeRelay{}
-	s := &Server{Secret: []byte("0123456789abcdef0123456789abcdef"), Relay: fr, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	s := &Server{Secret: newTestSecret(), Relay: fr, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
 	tsv := strconv.FormatInt(now.Unix(), 10)
 
 	req := httptest.NewRequest("POST", "/inbound", strings.NewReader("x"))

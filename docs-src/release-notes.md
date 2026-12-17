@@ -2,9 +2,73 @@
 
 These are the changes that matter to someone running AliasZero, newest first. Every release is built from `main`. The tagged ones are on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
-## Planned for 2.0
+## 2.0.0 (unreleased)
 
-Encrypted replies through the alias are in progress. Until then, an encrypted reply passes through unchanged and can't be cleaned. An opaque S/MIME reply that names your private address is refused. See [Encryption](encryption.md).
+Replies can now be encrypted through the alias, and the relay still removes your private address from them.
+
+- Breaking: an encrypted reply the relay can't open, such as S/MIME or PGP encrypted to the customer's own key, is now refused and bounced back to you with the reason. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends it on unchanged, as 1.7.0 did. This applies with PGP on or off.
+- `ALIASZERO_PGP_RELAY_KEY=on` gives the relay its own OpenPGP key, published in a Web Key Directory for each support and reply address and sent as an Autocrypt header. Mail encrypted to it is opened, cleaned and passed on, encrypted again where a key is known. The relay can read this mail, so it is not end-to-end encryption. See [Encryption](encryption.md).
+- The relay key's subkeys change every `ALIASZERO_PGP_ROTATE_DAYS` days (10 by default), and each secret part is deleted the same number of days after its subkey runs out.
+- `ALIASZERO_PGP_REPLY_FALLBACK`, the `aliaszero relay-key` command, new doctor checks and the installer's `--relay-key` flag.
+- One new database table. The schema version stays 2. The Email Worker and `POST /inbound` are unchanged.
+
+### Sending
+
+- New `ALIASZERO_SEND` picks how mail goes out. `auto`, the default, uses whichever way is set up: with both, it delivers itself when port 25 answers at start and falls back to the SMTP relay when it does not. `relay` sends through an SMTP relay such as Resend, exactly as 1.x did, so a 1.x settings file works unchanged. `direct` has AliasZero deliver each mail itself to the recipient's mail servers on port 25, signed with `ALIASZERO_DKIM_KEY`, with no outside sending service. `aliaszero dkim-key FILE` makes the key and prints the DNS record. [Sending mail](sending.md) has all three ways.
+- Two ways to run `direct`: on a host where port 25 is open (own server), or with port 25 sent through a small exit server over WireGuard or `ALIASZERO_SOCKS5`. The exit server only passes on TLS it can't read.
+- With `direct`, STARTTLS is always required, with TLS 1.2 or later and a checked certificate. MTA-STS is followed, and DANE TLSA records are checked when `ALIASZERO_DANE_RESOLVER` points to a validating resolver.
+- With `direct`, mail that can't go out yet waits in a sealed queue on disk and is tried again for 4 days, then given up with a notice. Mail to your own owner mailboxes is never given up. A 5xx refusal is not retried. New commands `aliaszero queue` and `aliaszero queue drop ID`.
+- New `ALIASZERO_EHLO_NAME` sets the name given in EHLO, to match reverse DNS.
+- With `direct`, `aliaszero doctor` warns, and does not fail, when port 25 is blocked, because incoming mail still works and replies wait in the queue.
+- Removed: the Resend event path. `/events`, `ALIASZERO_EVENTS_SECRET`, `ALIASZERO_SMTP_IDEMPOTENCY` and `aliaszero resend-tls` are gone. Those settings are ignored if still set, and `aliaszero check` names them. The SMTP relay itself, `ALIASZERO_SMTP_PQ` and the doctor's relay checks stay. The installer keeps `--smtp-host`, `--smtp-port` and `--smtp-user`, and adds `--send direct`, `--ehlo-name` and `--socks5`.
+- Every forward carries a Message-ID. A customer's id too long to write is replaced with a fresh one.
+
+### Spam scoring
+
+- `ALIASZERO_SPAM_URL` sends customer mail to your own rspamd before it reaches you. Spam arrives marked with `X-Spam: Yes` and `[Spam]` in the Subject, or is refused with `ALIASZERO_SPAM_ACTION=reject`. If rspamd is down, mail still comes through. Off by default. See the setup guide.
+- `ALIASZERO_SPAM_SENDER_IP=on` tells rspamd which server sent the mail, so it can check SPF and IP blocklists too. Off by default. Look at one real mail first, as the setup guide says.
+- `ALIASZERO_SPAM_SPAMHAUS=on` adds Spamhaus's blocklists to the spam check. Off by default, because Spamhaus's free lists are for non-commercial, low-volume use. The setup guide says what Spamhaus asks for.
+
+### Pause, turn off or block
+
+- `aliaszero pause ADDRESS` holds new mail to one support address until you release it, and `aliaszero disable ADDRESS` refuses it. `aliaszero enable ADDRESS` turns it back on.
+- `aliaszero block` drops mail from one sender, or from a whole domain written as `@domain`, without telling them. See the setup guide.
+
+### Replies to everyone on the conversation
+
+- With `ALIASZERO_REPLY_CC=on`, your reply also reaches the colleagues the customer wrote to, and they can answer on the same conversation. Off by default. See the setup guide.
+
+### More domains on one install
+
+- Set `ALIASZERO_MORE_DOMAINS` to answer for support addresses on several domains from one install. Customers only ever see the domain they wrote to. See the setup guide.
+- Add a domain or a support address while the service runs with `aliaszero domains add` and `aliaszero addresses add`. No restart is needed.
+- `aliaszero doctor` checks SPF and DKIM for each domain.
+
+### Mail that fits every SMTP server
+
+- Very long lines and 8-bit text are re-encoded when the mail provider needs it, so they arrive intact. Mail to an address with non-ASCII letters gets a clear refusal when the provider can't send it.
+
+### Newsletters keep their unsubscribe button
+
+- A newsletter sent to a support address keeps its list name and its unsubscribe link, when the sender's DKIM signature covers them. Email unsubscribe links are dropped so your own address stays private.
+
+### A forward goes out once
+
+
+### Counts and failed sends
+
+- `aliaszero failures` shows the last sends your mail provider did not take, and why. `ALIASZERO_METRICS_TOKEN` turns on `/metrics` for a dashboard, with counts only. See the setup guide.
+
+### Mail that fails DMARC
+
+- `ALIASZERO_DMARC_ACTION=hold` keeps mail that fails DMARC on the server and sends you a note. Release it with `aliaszero release ID` or delete it with `aliaszero drop ID`. `reject` refuses it. The default, `label`, forwards it marked `Unverified:` as before. See the setup guide.
+
+### As many support addresses as you need
+
+- Add as many support addresses as you need in `ALIASZERO_ALIASES`. The installer and `aliaszero init` take `--alias` once per address. Before, they took one.
+- `ALIASZERO_ALIAS_INBOXES` gives any address a mailbox of its own, and only that mailbox can answer as it. The installer and init take it as `--inbox`. See [Many support addresses](setup.md#many-support-addresses-each-with-its-own-inbox).
+- `ALIASZERO_PGP_INBOX_KEYS` gives each inbox its own PGP key. A forward is only ever encrypted to the key of the mailbox it goes to.
+- A start address can choose which support address it writes as: `reply+new.jane=customer.example=sales@example.com`. The clients have a helper for it.
 
 ## 1.7.0
 
@@ -115,7 +179,7 @@ AliasZero is out of beta. The full loop was tested with real mail. A customer wr
 - The installer stamps the binary with the release it was built from, so `aliaszero version` shows it.
 - The README and CONTRIBUTING say which client paths are tested with real mail, and how a client change is carried to the others.
 - Fixes found during setup testing. The installer's closing notes now name the Worker setting `ALIASZERO_URL`. They said `ALIASZERO_ENDPOINT`. They now say that reply addresses reach the Worker through Subaddressing and a `reply@` rule. They said `reply+*`, while the setup guide uses Subaddressing with a `reply@` rule. The README and setup guide quote the real refusal a stranger's reply gets: "this address only accepts replies from the mailbox owner".
-- New troubleshooting notes. A Cloudflare rate-limit rule on every POST also counts the Worker's posts. Some SMTP providers, Resend among them, replace the Message-ID, and threading still works through `In-Reply-To` and `References`. The doctor's DMARC, MTA-STS and TLS-RPT warnings on a new install are expected. Provider footers, Proton's among them, stay in the body until you turn them off at the provider.
+- New troubleshooting notes. A Cloudflare rate-limit rule on every POST also counts the Worker's posts. Some SMTP relays replace the Message-ID, and threading still works through `In-Reply-To` and `References`. The doctor's DMARC, MTA-STS and TLS-RPT warnings on a new install are expected. Provider footers, Proton's among them, stay in the body until you turn them off at the provider.
 - The 1.5.0 downloads carry `SHA256SUMS` and signed build provenance.
 
 ## 1.0.1

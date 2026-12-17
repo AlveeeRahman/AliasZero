@@ -123,7 +123,27 @@ func Encrypted(h textproto.MIMEHeader, body []byte) bool {
 	case mt == "application/pkcs7-mime" || mt == "application/x-pkcs7-mime":
 		return params["smime-type"] != "signed-data"
 	}
-	return bytes.Contains(body, []byte("-----BEGIN PGP MESSAGE-----"))
+	return inlineArmor(body)
+}
+
+// inlineArmor reports whether body holds an inline PGP message: the armor
+// line alone on its line, as mail apps write it. A block quoted in a reply
+// ("> -----BEGIN PGP MESSAGE-----") or inside an HTML line is not one, so a
+// plain reply that quotes an earlier encrypted mail still goes out.
+func inlineArmor(body []byte) bool {
+	const armor = "-----BEGIN PGP MESSAGE-----"
+	for rest := body; len(rest) > 0; {
+		line := rest
+		if i := bytes.IndexByte(rest, '\n'); i >= 0 {
+			line, rest = rest[:i], rest[i+1:]
+		} else {
+			rest = nil
+		}
+		if string(bytes.TrimRight(line, " \t\r")) == armor {
+			return true
+		}
+	}
+	return false
 }
 
 // innerHeaders are the content headers that go inside the encrypted part.
@@ -134,6 +154,11 @@ var innerHeaders = []string{"Content-Type", "Content-Transfer-Encoding", "Conten
 // content headers and body. Subject, From and To stay outside, readable by
 // every server on the way, as in all PGP/MIME mail.
 func Encrypt(key *Key, h textproto.MIMEHeader, body []byte, now time.Time) (textproto.MIMEHeader, []byte, error) {
+	return encrypt(key, nil, h, body, now)
+}
+
+// encrypt is Encrypt, signed by signer when it is not nil.
+func encrypt(key *Key, signer *crypto.Key, h textproto.MIMEHeader, body []byte, now time.Time) (textproto.MIMEHeader, []byte, error) {
 	if err := key.Usable(now); err != nil {
 		return nil, nil, err
 	}
@@ -151,7 +176,11 @@ func Encrypt(key *Key, h textproto.MIMEHeader, body []byte, now time.Time) (text
 	inner.WriteString("\r\n")
 	inner.Write(body)
 
-	enc, err := crypto.PGP().Encryption().Recipient(key.k).EncryptionTime(now.Unix()).New()
+	b := crypto.PGP().Encryption().Recipient(key.k).EncryptionTime(now.Unix())
+	if signer != nil {
+		b = b.SigningKey(signer).SignTime(now.Unix())
+	}
+	enc, err := b.New()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -165,9 +194,9 @@ func Encrypt(key *Key, h textproto.MIMEHeader, body []byte, now time.Time) (text
 	}
 	armored = bytes.ReplaceAll(bytes.ReplaceAll(armored, []byte("\r\n"), []byte("\n")), []byte("\n"), []byte("\r\n"))
 
-	b := make([]byte, 12)
-	_, _ = rand.Read(b)
-	boundary := "aliaszero-pgp-" + hex.EncodeToString(b)
+	rnd := make([]byte, 12)
+	_, _ = rand.Read(rnd)
+	boundary := "aliaszero-pgp-" + hex.EncodeToString(rnd)
 	var out bytes.Buffer
 	out.WriteString("This is an OpenPGP/MIME encrypted message (RFC 3156).\r\n")
 	out.WriteString("--" + boundary + "\r\n")

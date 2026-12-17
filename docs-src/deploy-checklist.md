@@ -16,8 +16,12 @@ git -C aliaszero-src checkout --detach <full commit id>
 cd aliaszero-src && sudo ALIASZERO_COMMIT=<full commit id> ./deploy/install.sh \
   --domain example.com \
   --alias "Example Support <support@example.com>" \
-  --owners "you@example.net"
+  --alias "Founder <founder@example.com>" \
+  --owners "you@example.net" \
+  --inbox "founder@example.com=you@example.org"
 ```
+
+Give `--alias` once for each support address and `--inbox` once for each address with a mailbox of its own.
 
 Check: the installer prints `building commit <id>`. It stops if the checkout is at another commit or has local changes. It ends by running the doctor, and stops the service on a `FAIL` line. `WARN` lines about DNS don't stop mail.
 
@@ -116,7 +120,7 @@ Undo: change the variable back and deploy the Worker.
 Run the doctor once more:
 
 ```bash
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 ```
 
 It checks the settings file, the database and its key, and warns about MX, DMARC, MTA-STS and TLS-RPT.

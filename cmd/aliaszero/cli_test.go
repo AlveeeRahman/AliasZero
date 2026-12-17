@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/AlveeeRahman/AliasZero/internal/directsend"
 	"io"
 	"log/slog"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
+	"github.com/AlveeeRahman/AliasZero/internal/keystore"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
@@ -26,9 +28,28 @@ func writeEnv(t *testing.T, dir string, extra ...string) string {
 		"ALIASZERO_DOMAIN=example.com",
 		`ALIASZERO_ALIASES="Example Support <support@example.com>"`,
 		"ALIASZERO_OWNERS=owner@mail.example",
-		"ALIASZERO_SMTP_HOST=smtp.example.net",
+		"ALIASZERO_DKIM_KEY=" + filepath.Join(dir, "dkim.pem"),
 		"ALIASZERO_DB_PATH=" + filepath.Join(dir, "aliaszero.db"),
 	}, extra...)
+	// Direct delivery unless the test sets up the SMTP relay, which then is
+	// the only way out unless the test sets ALIASZERO_SEND itself.
+	relaySet, sendSet := false, false
+	for _, e := range extra {
+		relaySet = relaySet || strings.HasPrefix(e, "ALIASZERO_SMTP_HOST=")
+		sendSet = sendSet || strings.HasPrefix(e, "ALIASZERO_SEND=")
+	}
+	switch {
+	case sendSet:
+	case relaySet:
+		lines = append(lines, "ALIASZERO_SEND=relay")
+	default:
+		lines = append(lines, "ALIASZERO_SEND=direct")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dkim.pem")); err != nil {
+		if err := dkimKeyCmd([]string{"--domain", "example.com", filepath.Join(dir, "dkim.pem")}, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
 	p := filepath.Join(dir, "env")
 	if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o640); err != nil {
 		t.Fatal(err)
@@ -205,19 +226,67 @@ func TestDoctorOnlyWarnsWhenDNSCannotBeReached(t *testing.T) {
 }
 
 func TestDoctorPassesAFinishedSetup(t *testing.T) {
+	withCreds(t)
 	dir := t.TempDir()
-	makeDB(t, dir)
+	makeDB(t, dir, jane)
+	recKey := filepath.Join(t.TempDir(), "recovery.key")
+	if err := keyCmd([]string{"recovery-new", "--out", recKey}, io.Discard, quiet); err != nil {
+		t.Fatal(err)
+	}
+	env := writeEnv(t, dir, "ALIASZERO_RECOVERY_PUBLIC_KEY="+recKey+".pub")
+	for _, args := range [][]string{{"migrate"}, {"rotate"}, {"migrate", "--remove-old"}} {
+		if err := keyCmd(append(args, "--env", env), io.Discard, quiet); err != nil {
+			t.Fatal(args, err)
+		}
+	}
+	if err := backupNow([]string{"--env", env}, io.Discard, quiet); err != nil {
+		t.Fatal(err)
+	}
+	cfg := mustCfg(t, env)
+	f, _ := keystore.Locate(keyOptions(cfg))
+	if err := keepSafe(context.Background(), withNoBackups(cfg), nil, f, quiet); err != nil {
+		t.Fatal(err)
+	}
 	dns := fakeDNS{
 		mx: []string{"route1.mx.cloudflare.net."},
 		txt: map[string][]string{
-			"_dmarc.example.com":     {"v=DMARC1; p=reject; rua=mailto:d@example.com"},
-			"_mta-sts.example.com":   {"v=STSv1; id=1"},
-			"_smtp._tls.example.com": {"v=TLSRPTv1; rua=mailto:t@example.com"},
+			"_dmarc.example.com":               {"v=DMARC1; p=reject; rua=mailto:d@example.com"},
+			"_mta-sts.example.com":             {"v=STSv1; id=1"},
+			"_smtp._tls.example.com":           {"v=TLSRPTv1; rua=mailto:t@example.com"},
+			"cf-bounce._domainkey.example.com": {"v=DKIM1; p=MIGfMA0G"},
+			"cf-bounce.example.com":            {"v=spf1 include:_spf.mx.cloudflare.net ~all"},
+			"example.com":                      {"v=spf1 -all"},
 		},
 	}
+	key, err := directsend.LoadKey(filepath.Join(dir, "dkim.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := directsend.Record(key)
+	dns.txt["aliaszero._domainkey.example.com"] = []string{rec}
 	var out bytes.Buffer
-	if doctor([]string{"--env", writeEnv(t, dir)}, &out, quiet, dns) || strings.Contains(out.String(), "\nWARN ") {
+	if doctor([]string{"--env", env}, &out, quiet, dns) || strings.Contains(out.String(), "\nWARN ") {
 		t.Fatalf("a finished setup should be all ok:\n%s", out.String())
+	}
+	for _, want := range []string{"encrypted system credential", "signed with ML-DSA-87", "sealed to ML-KEM-1024+P-384", "newest backup is"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("doctor does not say %q:\n%s", want, out.String())
+		}
+	}
+}
+
+// A 1.x install keeps working, and the doctor says what to do next.
+func TestDoctorWarnsAboutA1xKey(t *testing.T) {
+	dir := t.TempDir()
+	makeDB(t, dir)
+	var out bytes.Buffer
+	if doctor([]string{"--env", writeEnv(t, dir)}, &out, quiet, fakeDNS{err: errors.New("offline")}) {
+		t.Fatalf("a 1.x key should not fail the doctor:\n%s", out.String())
+	}
+	for _, want := range []string{"WARN the database key is still in the 1.x place", "sudo aliaszero key migrate", "ALIASZERO_RECOVERY_PUBLIC_KEY is not set"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("doctor does not say %q:\n%s", want, out.String())
+		}
 	}
 }
 
@@ -254,7 +323,7 @@ func TestPGPIsOffByDefaultAndNeedsSomethingToDo(t *testing.T) {
 	if err != nil || cfg.PGP {
 		t.Fatalf("PGP should be off by default: %v %v", cfg.PGP, err)
 	}
-	if enc, err := pgpPolicy(cfg); enc != nil || err != nil {
+	if enc, _, err := pgpPolicy(context.Background(), cfg, nil); enc != nil || err != nil {
 		t.Fatalf("no policy when off, got %v %v", enc, err)
 	}
 	file, _ = config.ReadEnvFile(writeEnv(t, dir, "ALIASZERO_PGP=on"))
@@ -267,7 +336,7 @@ func TestPGPIsOffByDefaultAndNeedsSomethingToDo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if enc, _ := pgpPolicy(cfg); enc != nil {
+	if enc, _, _ := pgpPolicy(context.Background(), cfg, nil); enc != nil {
 		t.Fatal("ALIASZERO_PGP=off must turn everything off")
 	}
 }
@@ -283,11 +352,124 @@ func TestABadOwnerKeyStopsTheStartAndFailsTheDoctor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pgpPolicy(cfg); err == nil {
+	if _, _, err := pgpPolicy(context.Background(), cfg, nil); err == nil {
 		t.Fatal("an unusable owner key should stop the start")
 	}
 	var out bytes.Buffer
 	if !doctor([]string{"--env", env}, &out, quiet, fakeDNS{err: errors.New("no network")}) || !strings.Contains(out.String(), "FAIL owner PGP key") {
 		t.Fatalf("the doctor should fail on the key:\n%s", out.String())
+	}
+}
+
+func TestRelayKeyCommandAndDoctor(t *testing.T) {
+	dir := t.TempDir()
+	makeDB(t, dir)
+	env := writeEnv(t, dir, "ALIASZERO_PGP=on", "ALIASZERO_PGP_RELAY_KEY=on")
+	var out bytes.Buffer
+	if err := relayKey([]string{"--env", env}, &out, quiet); err == nil || !strings.Contains(err.Error(), "no relay key yet") {
+		t.Fatalf("before the first start: %v", err)
+	}
+	file, _ := config.ReadEnvFile(env)
+	cfg, err := config.Load(func(k string) string { return file[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := openStore(cfg, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, rk, err := pgpPolicy(context.Background(), cfg, st); err != nil || rk == nil {
+		t.Fatalf("relay key not made: %v", err)
+	}
+	st.Close()
+
+	for _, addr := range []string{"", "support@example.com", "reply+abcdefghijklmnopqrst@example.com"} {
+		out.Reset()
+		args := []string{"--env", env}
+		if addr != "" {
+			args = append(args, addr)
+		}
+		if err := relayKey(args, &out, quiet); err != nil || !strings.Contains(out.String(), "BEGIN PGP PUBLIC KEY BLOCK") {
+			t.Fatalf("%q: %v\n%s", addr, err, out.String())
+		}
+	}
+	for _, addr := range []string{"owner@mail.example", "reply+short@example.com", "reply+abcdefghijklmnopqrst@other.example"} {
+		if err := relayKey([]string{"--env", env, addr}, &out, quiet); err == nil {
+			t.Fatalf("%s should be refused", addr)
+		}
+	}
+	out.Reset()
+	doctor([]string{"--env", env}, &out, quiet, fakeDNS{err: errors.New("no network")})
+	if !strings.Contains(out.String(), "ok   relay key ") || !strings.Contains(out.String(), "reaches you decrypted") {
+		t.Fatalf("doctor:\n%s", out.String())
+	}
+}
+
+// init takes as many support addresses as the owner needs, and gives some of
+// them a mailbox of their own.
+func TestInitTakesManyAddressesAndTheirInboxes(t *testing.T) {
+	var out bytes.Buffer
+	err := initEnv([]string{"--domain", "example.com",
+		"--alias", "Example Support <support@example.com>",
+		"--alias", "Founder <founder@example.com>",
+		"--alias", "Sales <sales@example.com>",
+		"--owners", "me@mail.example",
+		"--inbox", "founder@example.com=boss@work.example",
+		"--inbox", "sales@example.com=sales1@team.example,sales2@team.example"}, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "env")
+	os.WriteFile(p, out.Bytes(), 0o640)
+	file, err := config.ReadEnvFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(func(k string) string { return file[k] })
+	if err != nil {
+		t.Fatalf("the printed file does not load: %v", err)
+	}
+	if len(cfg.Aliases) != 3 || cfg.Aliases[2].Address != "sales@example.com" || len(cfg.Inboxes) != 2 ||
+		cfg.Inboxes[1].Owners[1] != "sales2@team.example" || cfg.ForwardTo != "me@mail.example" {
+		t.Fatalf("aliases %v, inboxes %+v, forward %s", cfg.Aliases, cfg.Inboxes, cfg.ForwardTo)
+	}
+	for _, bad := range [][]string{
+		{"--inbox", "nobody@example.com=x@y.example"},       // not a support address
+		{"--inbox", "founder@example.com=me@mail.example"},  // already in --owners
+		{"--alias", "Ops <ops@example.com>; ALIASZERO_X=1"}, // ';' would add a setting
+	} {
+		args := append([]string{"--domain", "example.com", "--alias", "S <support@example.com>", "--alias", "F <founder@example.com>", "--owners", "me@mail.example"}, bad...)
+		if err := initEnv(args, io.Discard); err == nil {
+			t.Errorf("init accepted %q", bad)
+		}
+	}
+}
+
+func TestDoctorChecksEveryDomain(t *testing.T) {
+	dir := t.TempDir()
+	makeDB(t, dir)
+	env := writeEnv(t, dir, "ALIASZERO_MORE_DOMAINS=second.example")
+	dns := fakeDNS{
+		mx: []string{"route1.mx.cloudflare.net."},
+		txt: map[string][]string{
+			"_dmarc.example.com":     {"v=DMARC1; p=reject"},
+			"_smtp._tls.example.com": {"v=TLSRPTv1; rua=mailto:t@example.com"},
+		},
+	}
+	var out bytes.Buffer
+	doctor([]string{"--env", env}, &out, quiet, dns)
+	got := out.String()
+	for _, want := range []string{
+		"MX for second.example points to Cloudflare",
+		"no DMARC record at _dmarc.second.example",
+		"aliaszero mta-sts --domain second.example",
+		"no TLS-RPT record at _smtp._tls.second.example",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("doctor does not say %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "_dmarc.example.com") || strings.Contains(got, "_smtp._tls.example.com") {
+		t.Errorf("the main domain's records were reported missing:\n%s", got)
 	}
 }

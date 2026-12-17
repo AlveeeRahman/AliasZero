@@ -169,6 +169,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -181,13 +188,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="command-line.html">
-    Command line
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -196,6 +196,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="clients.html">
     Client libraries
@@ -357,6 +364,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -470,6 +484,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
 <li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
@@ -540,9 +555,94 @@
   <section class="tex2jax_ignore mathjax_ignore" id="release-notes">
 <h1>Release notes<a class="headerlink" href="#release-notes" title="Link to this heading">#</a></h1>
 <p>These are the changes that matter to someone running AliasZero, newest first. Every release is built from <code class="docutils literal notranslate"><span class="pre">main</span></code>. The tagged ones are on the <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/releases">releases page</a>.</p>
-<section id="planned-for-2-0">
-<span id="planned-for-20"></span><h2>Planned for 2.0<a class="headerlink" href="#planned-for-2-0" title="Link to this heading">#</a></h2>
-<p>Encrypted replies through the alias are in progress. Until then, an encrypted reply passes through unchanged and can’t be cleaned. An opaque S/MIME reply that names your private address is refused. See <a class="reference internal" href="encryption.html"><span class="std std-doc">Encryption</span></a>.</p>
+<section id="unreleased">
+<span id="200-unreleased"></span><h2>2.0.0 (unreleased)<a class="headerlink" href="#unreleased" title="Link to this heading">#</a></h2>
+<p>Replies can now be encrypted through the alias, and the relay still removes your private address from them.</p>
+<ul class="simple">
+<li><p>Breaking: an encrypted reply the relay can’t open, such as S/MIME or PGP encrypted to the customer’s own key, is now refused and bounced back to you with the reason. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENCRYPTED_REPLIES=pass</span></code> sends it on unchanged, as 1.7.0 did. This applies with PGP on or off.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_RELAY_KEY=on</span></code> gives the relay its own OpenPGP key, published in a Web Key Directory for each support and reply address and sent as an Autocrypt header. Mail encrypted to it is opened, cleaned and passed on, encrypted again where a key is known. The relay can read this mail, so it is not end-to-end encryption. See <a class="reference internal" href="encryption.html"><span class="std std-doc">Encryption</span></a>.</p></li>
+<li><p>The relay key’s subkeys change every <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_ROTATE_DAYS</span></code> days (10 by default), and each secret part is deleted the same number of days after its subkey runs out.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_REPLY_FALLBACK</span></code>, the <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">relay-key</span></code> command, new doctor checks and the installer’s <code class="docutils literal notranslate"><span class="pre">--relay-key</span></code> flag.</p></li>
+<li><p>One new database table. The schema version stays 2. The Email Worker and <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/inbound</span></code> are unchanged.</p></li>
+</ul>
+<section id="sending">
+<h3>Sending<a class="headerlink" href="#sending" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>New <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND</span></code> picks how mail goes out. <code class="docutils literal notranslate"><span class="pre">auto</span></code>, the default, uses whichever way is set up: with both, it delivers itself when port 25 answers at start and falls back to the SMTP relay when it does not. <code class="docutils literal notranslate"><span class="pre">relay</span></code> sends through an SMTP relay such as Resend, exactly as 1.x did, so a 1.x settings file works unchanged. <code class="docutils literal notranslate"><span class="pre">direct</span></code> has AliasZero deliver each mail itself to the recipient’s mail servers on port 25, signed with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>, with no outside sending service. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">dkim-key</span> <span class="pre">FILE</span></code> makes the key and prints the DNS record. <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a> has all three ways.</p></li>
+<li><p>Two ways to run <code class="docutils literal notranslate"><span class="pre">direct</span></code>: on a host where port 25 is open (own server), or with port 25 sent through a small exit server over WireGuard or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SOCKS5</span></code>. The exit server only passes on TLS it can’t read.</p></li>
+<li><p>With <code class="docutils literal notranslate"><span class="pre">direct</span></code>, STARTTLS is always required, with TLS 1.2 or later and a checked certificate. MTA-STS is followed, and DANE TLSA records are checked when <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DANE_RESOLVER</span></code> points to a validating resolver.</p></li>
+<li><p>With <code class="docutils literal notranslate"><span class="pre">direct</span></code>, mail that can’t go out yet waits in a sealed queue on disk and is tried again for 4 days, then given up with a notice. Mail to your own owner mailboxes is never given up. A 5xx refusal is not retried. New commands <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">queue</span></code> and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">queue</span> <span class="pre">drop</span> <span class="pre">ID</span></code>.</p></li>
+<li><p>New <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EHLO_NAME</span></code> sets the name given in EHLO, to match reverse DNS.</p></li>
+<li><p>With <code class="docutils literal notranslate"><span class="pre">direct</span></code>, <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span></code> warns, and does not fail, when port 25 is blocked, because incoming mail still works and replies wait in the queue.</p></li>
+<li><p>Removed: the Resend event path. <code class="docutils literal notranslate"><span class="pre">/events</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SECRET</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_IDEMPOTENCY</span></code> and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">resend-tls</span></code> are gone. Those settings are ignored if still set, and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">check</span></code> names them. The SMTP relay itself, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PQ</span></code> and the doctor’s relay checks stay. The installer keeps <code class="docutils literal notranslate"><span class="pre">--smtp-host</span></code>, <code class="docutils literal notranslate"><span class="pre">--smtp-port</span></code> and <code class="docutils literal notranslate"><span class="pre">--smtp-user</span></code>, and adds <code class="docutils literal notranslate"><span class="pre">--send</span> <span class="pre">direct</span></code>, <code class="docutils literal notranslate"><span class="pre">--ehlo-name</span></code> and <code class="docutils literal notranslate"><span class="pre">--socks5</span></code>.</p></li>
+<li><p>Every forward carries a Message-ID. A customer’s id too long to write is replaced with a fresh one.</p></li>
+</ul>
+</section>
+<section id="spam-scoring">
+<h3>Spam scoring<a class="headerlink" href="#spam-scoring" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_URL</span></code> sends customer mail to your own rspamd before it reaches you. Spam arrives marked with <code class="docutils literal notranslate"><span class="pre">X-Spam:</span> <span class="pre">Yes</span></code> and <code class="docutils literal notranslate"><span class="pre">[Spam]</span></code> in the Subject, or is refused with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_ACTION=reject</span></code>. If rspamd is down, mail still comes through. Off by default. See the setup guide.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_SENDER_IP=on</span></code> tells rspamd which server sent the mail, so it can check SPF and IP blocklists too. Off by default. Look at one real mail first, as the setup guide says.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_SPAMHAUS=on</span></code> adds Spamhaus’s blocklists to the spam check. Off by default, because Spamhaus’s free lists are for non-commercial, low-volume use. The setup guide says what Spamhaus asks for.</p></li>
+</ul>
+</section>
+<section id="pause-turn-off-or-block">
+<h3>Pause, turn off or block<a class="headerlink" href="#pause-turn-off-or-block" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">pause</span> <span class="pre">ADDRESS</span></code> holds new mail to one support address until you release it, and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">disable</span> <span class="pre">ADDRESS</span></code> refuses it. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">enable</span> <span class="pre">ADDRESS</span></code> turns it back on.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">block</span></code> drops mail from one sender, or from a whole domain written as <code class="docutils literal notranslate"><span class="pre">&#64;domain</span></code>, without telling them. See the setup guide.</p></li>
+</ul>
+</section>
+<section id="replies-to-everyone-on-the-conversation">
+<h3>Replies to everyone on the conversation<a class="headerlink" href="#replies-to-everyone-on-the-conversation" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_REPLY_CC=on</span></code>, your reply also reaches the colleagues the customer wrote to, and they can answer on the same conversation. Off by default. See the setup guide.</p></li>
+</ul>
+</section>
+<section id="more-domains-on-one-install">
+<h3>More domains on one install<a class="headerlink" href="#more-domains-on-one-install" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>Set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MORE_DOMAINS</span></code> to answer for support addresses on several domains from one install. Customers only ever see the domain they wrote to. See the setup guide.</p></li>
+<li><p>Add a domain or a support address while the service runs with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">domains</span> <span class="pre">add</span></code> and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">addresses</span> <span class="pre">add</span></code>. No restart is needed.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span></code> checks SPF and DKIM for each domain.</p></li>
+</ul>
+</section>
+<section id="mail-that-fits-every-smtp-server">
+<h3>Mail that fits every SMTP server<a class="headerlink" href="#mail-that-fits-every-smtp-server" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>Very long lines and 8-bit text are re-encoded when the mail provider needs it, so they arrive intact. Mail to an address with non-ASCII letters gets a clear refusal when the provider can’t send it.</p></li>
+</ul>
+</section>
+<section id="newsletters-keep-their-unsubscribe-button">
+<h3>Newsletters keep their unsubscribe button<a class="headerlink" href="#newsletters-keep-their-unsubscribe-button" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>A newsletter sent to a support address keeps its list name and its unsubscribe link, when the sender’s DKIM signature covers them. Email unsubscribe links are dropped so your own address stays private.</p></li>
+</ul>
+</section>
+<section id="a-forward-goes-out-once">
+<h3>A forward goes out once<a class="headerlink" href="#a-forward-goes-out-once" title="Link to this heading">#</a></h3>
+</section>
+<section id="counts-and-failed-sends">
+<h3>Counts and failed sends<a class="headerlink" href="#counts-and-failed-sends" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">failures</span></code> shows the last sends your mail provider did not take, and why. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_METRICS_TOKEN</span></code> turns on <code class="docutils literal notranslate"><span class="pre">/metrics</span></code> for a dashboard, with counts only. See the setup guide.</p></li>
+</ul>
+</section>
+<section id="mail-that-fails-dmarc">
+<h3>Mail that fails DMARC<a class="headerlink" href="#mail-that-fails-dmarc" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DMARC_ACTION=hold</span></code> keeps mail that fails DMARC on the server and sends you a note. Release it with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">release</span> <span class="pre">ID</span></code> or delete it with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">drop</span> <span class="pre">ID</span></code>. <code class="docutils literal notranslate"><span class="pre">reject</span></code> refuses it. The default, <code class="docutils literal notranslate"><span class="pre">label</span></code>, forwards it marked <code class="docutils literal notranslate"><span class="pre">Unverified:</span></code> as before. See the setup guide.</p></li>
+</ul>
+</section>
+<section id="as-many-support-addresses-as-you-need">
+<h3>As many support addresses as you need<a class="headerlink" href="#as-many-support-addresses-as-you-need" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>Add as many support addresses as you need in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code>. The installer and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">init</span></code> take <code class="docutils literal notranslate"><span class="pre">--alias</span></code> once per address. Before, they took one.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIAS_INBOXES</span></code> gives any address a mailbox of its own, and only that mailbox can answer as it. The installer and init take it as <code class="docutils literal notranslate"><span class="pre">--inbox</span></code>. See <a class="reference internal" href="setup.html#many-support-addresses-each-with-its-own-inbox"><span class="std std-ref">Many support addresses</span></a>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_INBOX_KEYS</span></code> gives each inbox its own PGP key. A forward is only ever encrypted to the key of the mailbox it goes to.</p></li>
+<li><p>A start address can choose which support address it writes as: <code class="docutils literal notranslate"><span class="pre">reply+new.jane=customer.example=sales&#64;example.com</span></code>. The clients have a helper for it.</p></li>
+</ul>
+</section>
 </section>
 <section id="id1">
 <span id="170"></span><h2>1.7.0<a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
@@ -670,7 +770,7 @@
 <li><p>The installer stamps the binary with the release it was built from, so <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">version</span></code> shows it.</p></li>
 <li><p>The README and CONTRIBUTING say which client paths are tested with real mail, and how a client change is carried to the others.</p></li>
 <li><p>Fixes found during setup testing. The installer’s closing notes now name the Worker setting <code class="docutils literal notranslate"><span class="pre">ALIASZERO_URL</span></code>. They said <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENDPOINT</span></code>. They now say that reply addresses reach the Worker through Subaddressing and a <code class="docutils literal notranslate"><span class="pre">reply&#64;</span></code> rule. They said <code class="docutils literal notranslate"><span class="pre">reply+*</span></code>, while the setup guide uses Subaddressing with a <code class="docutils literal notranslate"><span class="pre">reply&#64;</span></code> rule. The README and setup guide quote the real refusal a stranger’s reply gets: “this address only accepts replies from the mailbox owner”.</p></li>
-<li><p>New troubleshooting notes. A Cloudflare rate-limit rule on every POST also counts the Worker’s posts. Some SMTP providers, Resend among them, replace the Message-ID, and threading still works through <code class="docutils literal notranslate"><span class="pre">In-Reply-To</span></code> and <code class="docutils literal notranslate"><span class="pre">References</span></code>. The doctor’s DMARC, MTA-STS and TLS-RPT warnings on a new install are expected. Provider footers, Proton’s among them, stay in the body until you turn them off at the provider.</p></li>
+<li><p>New troubleshooting notes. A Cloudflare rate-limit rule on every POST also counts the Worker’s posts. Some SMTP relays replace the Message-ID, and threading still works through <code class="docutils literal notranslate"><span class="pre">In-Reply-To</span></code> and <code class="docutils literal notranslate"><span class="pre">References</span></code>. The doctor’s DMARC, MTA-STS and TLS-RPT warnings on a new install are expected. Provider footers, Proton’s among them, stay in the body until you turn them off at the provider.</p></li>
 <li><p>The 1.5.0 downloads carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> and signed build provenance.</p></li>
 </ul>
 </section>
@@ -739,7 +839,20 @@
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="pst-show_toc_level nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#planned-for-2-0">Planned for 2.0</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#unreleased">2.0.0 (unreleased)</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#sending">Sending</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#spam-scoring">Spam scoring</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pause-turn-off-or-block">Pause, turn off or block</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#replies-to-everyone-on-the-conversation">Replies to everyone on the conversation</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#more-domains-on-one-install">More domains on one install</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#mail-that-fits-every-smtp-server">Mail that fits every SMTP server</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#newsletters-keep-their-unsubscribe-button">Newsletters keep their unsubscribe button</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-forward-goes-out-once">A forward goes out once</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#counts-and-failed-sends">Counts and failed sends</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#mail-that-fails-dmarc">Mail that fails DMARC</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#as-many-support-addresses-as-you-need">As many support addresses as you need</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">1.7.0</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#outlook-start-mail-waits-for-you">Outlook start mail waits for you</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-mail-goes-out-once">A mail goes out once</a></li>

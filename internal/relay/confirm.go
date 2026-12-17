@@ -101,6 +101,7 @@ func (r *Relay) holdStart(ctx context.Context, alias *mail.Address, rcpt, custom
 	if err := r.send.Send(ctx, alias.Address, owner, r.confirmNote(alias, token, owner, customer, rcpt, msg)); err != nil {
 		_ = r.store.DropHeld(ctx, token)
 		release()
+		r.failed(ctx, FailedNote, owner, err)
 		return "", sendFailed("send confirmation note", err, true)
 	}
 	r.sent(ctx, eventConfirmNote)
@@ -269,12 +270,20 @@ func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Messa
 		dedupe = rawKey(h.Raw)
 	}
 	// The held start goes out as the address its writer answers for now.
-	alias := r.aliasFor(h.Owner)
+	alias := r.aliasFor(h.Owner, r.domainOf(h.Rcpt))
 	if alias == nil {
 		_ = r.store.DropHeld(ctx, token)
 		return "", Rejected{"no support address is set up for your mailbox"}
 	}
-	res, err := r.sendStart(ctx, alias, h.Rcpt, h.Customer, dedupe, held)
+	name, subject := startName(held, h.Rcpt), (*string)(nil)
+	// A held Subject start goes out as the address it was written to, with
+	// the person's address taken off the Subject.
+	if a := r.subjectStartAlias(h.Rcpt); a != nil && r.groupFor(a.Address).has(h.Owner) {
+		if addr, n, rest, ok := parseSubjectStart(decodedSubject(held)); ok && strings.EqualFold(addr, h.Customer) {
+			alias, name, subject = a, n, &rest
+		}
+	}
+	res, err := r.sendStart(ctx, alias, h.Customer, name, subject, dedupe, held)
 	if err != nil {
 		var rej Rejected
 		if errors.As(err, &rej) {

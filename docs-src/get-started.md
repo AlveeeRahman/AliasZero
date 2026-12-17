@@ -1,17 +1,17 @@
 # Get started
 
-This page gets one support address working end to end. The [setup guide](setup.md) has every step by hand, with the checks to run before real customers write in.
+This page gets your support addresses working end to end, as many as you need. The [setup guide](setup.md) has every step by hand, with the checks to run before real customers write in.
 
 ## What you need
 
 - A domain whose DNS is on Cloudflare, with Email Routing turned on.
-- A Linux server with systemd, git and Go 1.26 or newer. Any host works. A small VM you already run is enough.
+- A Linux server with systemd, git and Go 1.27 or newer. Any host works. A small VM you already run is enough.
 - Node 22.12 or newer on the same server, to deploy the Email Worker with wrangler.
 - A web server in front of AliasZero. The examples use Caddy.
-- An SMTP provider that has verified your domain and listens on port 465 or 587. Resend's free plan works, and the examples use it. Port 25 is never used, so cloud hosts that block it are fine.
+- A way to send mail. The default is an SMTP relay such as Resend, as in 1.x. Or AliasZero sends mail itself on port 25, with no outside sending service, and where your host blocks port 25 (most large clouds do) a small VPS that allows it carries port 25 over WireGuard. [Sending mail](sending.md) has all three ways.
 - The mailboxes you reply from. Outlook.com, Microsoft 365, Proton and iCloud all work.
 
-Cloudflare Email Routing and Email Workers are part of Cloudflare's Free plan, and Resend has a free plan. So the server is your only cost.
+Cloudflare Email Routing and Email Workers are part of Cloudflare's Free plan. Cloudflare only brings mail in. Replies leave from your own server or exit server.
 
 ## Install the server
 
@@ -21,25 +21,28 @@ Run this on the server, from a clean checkout:
 git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
 sudo ./deploy/install.sh --domain example.com \
   --alias "Example Support <support@example.com>" \
-  --owners "you@example.net, you@example.org"
+  --alias "Founder <founder@example.com>" \
+  --alias "Sales <sales@example.com>" \
+  --owners "you@example.net" \
+  --inbox "founder@example.com=you@example.org"
 ```
 
-`--alias` is the support address as customers see it. `--owners` lists every mailbox you will reply from, separated by commas. Customer mail goes to the first one unless you add `--forward-to`.
+`--alias` is a support address as customers see it. Give it once for each address, as many as you need. `--owners` lists the mailboxes you will reply from, separated by commas. Customer mail goes to the first one unless you add `--forward-to`. `--inbox` gives one address a mailbox of its own, here `founder@` to `you@example.org`, and only that mailbox can answer as it.
 
 The installer then does this:
 
 1. Builds AliasZero into `/usr/local/bin/aliaszero` and stamps it with the release it was built from.
 2. Makes an `aliaszero` system user, `/etc/aliaszero` and `/var/lib/aliaszero`.
-3. Asks for the SMTP password without showing it. For Resend that is an API key with sending access.
+3. Makes the DKIM key that signs outgoing mail and prints its DNS record.
 4. Writes `/etc/aliaszero/env` with a new shared secret. The file is readable only by root and the `aliaszero` group.
 5. Checks the settings, installs the systemd service, starts it and runs the doctor. A `FAIL` line from the doctor stops the service again.
-6. Prints what is left for you: the Caddy block, the Worker steps and the Email Routing rules.
+6. Prints what is left for you: the DKIM, SPF and reverse DNS records, the Caddy block, the Worker steps and the Email Routing rules.
 
 It never changes Cloudflare, DNS or your web server. Run it again later to update. It keeps your settings and database. `./deploy/install.sh --help` lists every option.
 
-```{admonition} Back up the database key now
+```{admonition} Keep a recovery key
 :class: warning
-The service makes `/var/lib/aliaszero/aliaszero.key` when it first starts. Customer addresses and names are sealed with it. Without it the database can't be read, and replies to old conversations stop working.
+The installer makes the database key and keeps it in an encrypted system credential, away from the database. Customer addresses and names are sealed with it. Without it the database can't be read, and replies to old conversations stop working. Make a recovery key on your own computer with `aliaszero key recovery-new --out recovery.key` and run the installer with `--recovery-key recovery.key.pub`, so the service keeps signed, sealed backups.
 ```
 
 ## Finish the outside parts
@@ -57,7 +60,7 @@ The [setup guide](setup.md) walks through each one.
 Check the server first:
 
 ```bash
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 curl -s http://127.0.0.1:8090/healthz
 ```
 

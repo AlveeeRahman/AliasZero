@@ -3,7 +3,7 @@
 Start with these two commands. Most problems show up in one of them.
 
 ```bash
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 sudo journalctl -u aliaszero -n 50 --no-pager
 ```
 
@@ -74,6 +74,18 @@ The reply address doesn't match a conversation the server knows. The conversatio
 
 Write the start address as `reply+new.jane=customer.example@example.com`, with `=` in place of the `@` of the customer's address. See [start addresses](concepts.md#start-addresses).
 
+### A Subject start came back to you as support mail
+
+The Subject did not start with an address and a colon, or the mail did not come from an owner mailbox, so it was treated as ordinary support mail. Write `jane@customer.example: Your subject`, with nothing before the address.
+
+### "send a Subject start to the support address only"
+
+The person's address was also in To or Cc, so they got a copy straight from your mailbox. Put only the support address in To.
+
+### "your mail provider's DKIM signature does not cover the Subject"
+
+Your provider signed the mail without the Subject, so a Subject start can't be tied to the person. Use a start address instead.
+
 ### Your mail from Outlook didn't go out
 
 That is expected. Mail from Outlook or Microsoft 365 to a start address is held until you confirm it. Look for a note from the support name with "confirmation" after it, and reply to it within 24 hours. If you set `ALIASZERO_OUTLOOK_START=refuse`, the mail bounces instead.
@@ -110,11 +122,11 @@ Their mail app sent no threading headers. The mail still reaches you.
 
 ### The Message-ID on the customer's copy is not the one AliasZero set
 
-Some SMTP providers, Resend among them, put in their own Message-ID. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
+Some receiving servers put in their own Message-ID. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
 
 ### Mail lands in spam
 
-Check that your SMTP provider shows your domain as verified. Then open a delivered mail and check that the headers show `dkim=pass` and `dmarc=pass` for your domain.
+Run `sudo aliaszero doctor` and fix any DKIM, SPF or reverse DNS line it flags ([Sending mail](sending.md)). Then open a delivered mail and check that the headers show `dkim=pass` and `dmarc=pass` for your domain.
 
 ## Mail doesn't reach the server
 
@@ -136,6 +148,6 @@ If the Worker used the fallback and the server log shows no request at all, Clou
 
 On a new install these warnings are expected. They are DNS checks and never stop mail. Tighten them after the first week, as [step 7 of the setup guide](setup.md#7-tighten-dmarc-and-transport) shows.
 
-## The doctor says the key file is missing
+## The doctor says the database key is missing
 
-The database is sealed with a key, kept in `aliaszero.key` next to the database unless you set `ALIASZERO_DATA_KEY`. Without that key the stored conversations can't be read. Restore the file from your backup.
+The database is sealed with a key. Since version 2 it is kept in the encrypted system credential `/etc/aliaszero/data-key.cred`, or in `/etc/aliaszero/data.key`, and 1.x kept it in `aliaszero.key` next to the database. Without that key the stored conversations can't be read. Get it back from the recovery copy or a backup with your recovery key, as [Keys, backups and recovery](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md) shows. The service never makes a new key for a database that already exists.

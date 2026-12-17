@@ -4,16 +4,21 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,6 +37,11 @@ const MaxSkew = 5 * time.Minute
 // recipient, both covered by the Worker's signature.
 type Handler interface {
 	Handle(ctx context.Context, from, rcpt string, raw []byte) (relay.Result, error)
+}
+
+// MetricsWriter writes the relay's counts in the Prometheus text format.
+type MetricsWriter interface {
+	WriteMetrics(ctx context.Context, w io.Writer) error
 }
 
 // UnverifiedBytes is how many bytes of request bodies may be held at once
@@ -66,6 +76,17 @@ type Server struct {
 	Relay  Handler
 	Log    *slog.Logger
 	Now    func() time.Time
+	// WKD, when set, serves the relay key under /.well-known/openpgpkey/.
+	WKD *WKD
+	// PipePolicies, when set, maps each mail domain to its owner pipe
+	// policy file, served at GET /.well-known/aliaszero.txt to requests for
+	// aliaszero.<domain>. A file is read again on each request so a key
+	// rotation needs no restart (docs/V2-OWNER-PIPE.md).
+	PipePolicies map[string]string
+	// MetricsToken and Metrics, when both are set, serve GET /metrics to a
+	// request with "Authorization: Bearer MetricsToken".
+	MetricsToken string
+	Metrics      MetricsWriter
 
 	once sync.Once
 	mu   sync.Mutex
@@ -165,7 +186,70 @@ func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("POST /inbound", s.inbound)
+	if s.WKD != nil {
+		mux.HandleFunc("GET /.well-known/openpgpkey/", s.wkd)
+	}
+	if len(s.PipePolicies) > 0 {
+		mux.HandleFunc("GET /.well-known/aliaszero.txt", s.pipePolicy)
+	}
+	if s.MetricsToken != "" && s.Metrics != nil {
+		mux.HandleFunc("GET /metrics", s.metrics)
+	}
 	return mux
+}
+
+// pipePolicy serves the owner pipe's policy file. It is public: it holds
+// only public keys, and other owners' servers fetch it.
+//
+// The file is picked by the request's host, aliaszero.<domain>. A request
+// to any other host gets the file only when there is just one, so a check
+// with curl against the server's own name works.
+func (s *Server) pipePolicy(w http.ResponseWriter, r *http.Request) {
+	host := strings.ToLower(r.Host)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	path, ok := s.PipePolicies[strings.TrimPrefix(strings.TrimSuffix(host, "."), "aliaszero.")]
+	if !ok && len(s.PipePolicies) == 1 {
+		for _, p := range s.PipePolicies {
+			path = p
+		}
+		ok = true
+	}
+	if !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		s.Log.Error("pipe policy", "err", redact.Err(err))
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "max-age=300")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(b)
+}
+
+// metrics serves the counts. Counts say how busy the relay is, so they
+// need the token like everything else that isn't public.
+func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
+	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(s.MetricsToken)) != 1 {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="aliaszero"`)
+		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "bad token"})
+		return
+	}
+	var b bytes.Buffer
+	if err := s.Metrics.WriteMetrics(r.Context(), &b); err != nil {
+		s.Log.Error("metrics", "err", redact.Err(err))
+		s.reply(w, http.StatusInternalServerError, map[string]string{"error": "temporary failure"})
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(b.Bytes())
 }
 
 func (s *Server) reply(w http.ResponseWriter, code int, v map[string]string) {

@@ -4,31 +4,37 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 
 | Command | What it does |
 | --- | --- |
-| `aliaszero init --domain D --alias A --owners O` | Prints a starting settings file with a fresh secret. |
+| `aliaszero init --domain D --alias A [--alias A2 ...] --owners O [--inbox A2=M ...]` | Prints a starting settings file with a fresh secret. |
 | `aliaszero doctor` | Checks settings, file permissions, the database key, the database and your DNS records. |
 | `aliaszero check` | Shows what the settings will do. |
 | `aliaszero threads` | Lists conversations, with customer addresses masked. |
 | `aliaszero revoke ID` | Closes a conversation, so its reply address stops working. |
 | `aliaszero reopen ID` | Opens a closed conversation again. |
 | `aliaszero revoke-customer ADDRESS` | Closes every open conversation with one customer. |
+| `aliaszero suppressed` | Lists customer addresses that bounced or complained, which get no more replies. |
+| `aliaszero unsuppress ADDRESS` | Allows replies and starts to one of them again. |
 | `aliaszero wkd ADDRESS` | Shows the PGP key an address publishes through WKD, if any. |
+| `aliaszero key ...` | Makes, moves, rotates and recovers the database key. See [Keys, backups and recovery](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md). |
+| `aliaszero backup` | Makes a signed, sealed backup now. |
+| `aliaszero restore` | Opens a backup with your offline recovery key. |
+| `aliaszero verify-release` | Checks a release's `SHA256SUMS.sig`. |
 | `aliaszero serve` | Runs the server. This is what systemd starts. |
 | `aliaszero version` | Prints the version. |
 
 Commands that read settings take `--env FILE`. The default is `/etc/aliaszero/env`.
 
-Run them as the service user, so files stay owned by it:
+Run them with `sudo`:
 
 ```bash
-sudo -u aliaszero aliaszero threads
+sudo aliaszero threads
 ```
 
-Run as root, a command that opens the database refuses to start when the database is not owned by root, and tells you the line to use instead.
+Since version 2 the database key is an encrypted system credential that only root can open. A command that opens the database reads the key as root, then switches to the owner of the database before it opens it, so files there stay owned by the service user.
 
 ## doctor
 
 ```bash
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 ```
 
 The doctor prints one line per check. Each line starts with `ok`, `WARN` or `FAIL`. A `FAIL` line means the service should not run until you fix it, and the command exits with status 1. A `WARN` line never stops mail. The installer runs the doctor after every install and stops the service on any `FAIL`.
@@ -56,15 +62,15 @@ On a new install, the DMARC, MTA-STS and TLS-RPT warnings are expected. Tighten 
 ## check
 
 ```bash
-sudo -u aliaszero aliaszero check
+sudo aliaszero check
 ```
 
-`check` loads the settings and prints what they will do, without opening the database. It shows each support address and where its mail goes, the owner mailboxes and whether DKIM is required, the SMTP provider, how long conversations are kept, the leak policy and limits, where the database key comes from, and the PGP state. It also says whether Outlook replies are accepted and how Outlook start mail is handled. If `ALIASZERO_ALLOW_UNSIGNED_TO` is on or `ALIASZERO_REQUIRE_DKIM` is off, it prints a `WARNING` line.
+`check` loads the settings and prints what they will do, without opening the database. It shows each support address and where its mail goes, the owner mailboxes and whether DKIM is required, how outgoing mail is sent (EHLO name and any SOCKS5 proxy), how long conversations are kept, the leak policy and limits, where the database key comes from, and the PGP state. It also says whether Outlook replies are accepted and how Outlook start mail is handled. If `ALIASZERO_ALLOW_UNSIGNED_TO` is on or `ALIASZERO_REQUIRE_DKIM` is off, it prints a `WARNING` line.
 
 ## threads, revoke and reopen
 
 ```bash
-sudo -u aliaszero aliaszero threads
+sudo aliaszero threads
 ```
 
 `threads` lists up to 200 conversations, newest first, with these columns:
@@ -79,20 +85,37 @@ The ID is the first 10 characters of the conversation's id, and the customer add
 
 `revoke-customer jane@customer.example` closes every open conversation with that customer and prints how many it closed.
 
+## suppressed and unsuppress
+
+An address AliasZero stopped is refused for replies and starts. `suppressed` lists stopped addresses with the reason and date, masked like `threads`. `unsuppress jane@customer.example` allows mail to that address again.
+
+## queue
+
+```bash
+sudo aliaszero queue
+sudo aliaszero queue drop 42
+```
+
+`queue` lists the mail waiting to go out: its id, how many tries, the next try and the last error, with addresses masked. A reply waits there when the receiving server is down, says "try later", offers no TLS or shows a certificate that fails the checks. It is tried again after 5 minutes, then at gaps that double up to 4 hours. After 4 days a reply to a customer is given up and you get a notice. Mail to your own owner mailboxes is never given up. `queue drop ID` removes one mail for good. See [Sending mail](sending.md).
+
 ## init
 
 ```bash
 aliaszero init --domain example.com \
   --alias "Example Support <support@example.com>" \
-  --owners "you@example.net"
+  --alias "Founder <founder@example.com>" \
+  --owners "you@example.net" \
+  --inbox "founder@example.com=you@example.org"
 ```
 
-Prints a settings file to standard output with a fresh secret, your domain, support address and owners, the Resend SMTP defaults on port 465, and the database path. The installer uses it on the first run. Save the output to `/etc/aliaszero/env` and fill in the SMTP password.
+Give `--alias` once for each support address, as many as you need, and `--inbox` once for each address that gets a mailbox of its own. init checks the result the way the service reads it, so a typo, an unknown address in `--inbox` or a mailbox listed twice stops it.
+
+Prints a settings file to standard output with a fresh secret, your domain, support addresses, owners and inboxes, direct delivery with the DKIM key at `/etc/aliaszero/dkim.pem`, commented lines for an exit server, and the database path. The installer uses it on the first run. Save the output to `/etc/aliaszero/env` and make the key with `aliaszero dkim-key`.
 
 ## wkd
 
 ```bash
-sudo -u aliaszero aliaszero wkd jane@customer.example
+sudo aliaszero wkd jane@customer.example
 ```
 
 Looks up the PGP key a customer publishes through WKD, the same way the server does before it encrypts a reply. See [Encryption](encryption.md).

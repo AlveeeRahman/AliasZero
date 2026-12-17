@@ -7,7 +7,7 @@ The file is plain `KEY=value` lines, one per line, read the way systemd reads it
 After a change, check and restart:
 
 ```bash
-sudo -u aliaszero aliaszero doctor
+sudo aliaszero doctor
 sudo systemctl restart aliaszero
 ```
 
@@ -18,24 +18,27 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | Setting | What it holds | Rules |
 | --- | --- | --- |
 | `ALIASZERO_SECRET` | The secret shared with the Email Worker. | At least 32 characters. Make one with `openssl rand -hex 32`. |
-| `ALIASZERO_DOMAIN` | The domain of the support address and of every reply address. | Stored in lower case. |
-| `ALIASZERO_ALIASES` | The support addresses, each with the name customers see, separated by `;`. For example `Example Support <support@example.com>`. | At least one. Each must be on `ALIASZERO_DOMAIN` and must not start with the reply prefix. |
-| `ALIASZERO_OWNERS` | The mailboxes you reply from, separated by `,`. | At least one. None may be on `ALIASZERO_DOMAIN`, because that would loop. Never list a customer's address. |
-| `ALIASZERO_SMTP_HOST` | Your SMTP provider's host, for example `smtp.resend.com`. | Must be set. |
-| `ALIASZERO_SMTP_PASSWORD` | The SMTP password. For Resend, an API key with sending access. | Kept secret. The installer never prints it. |
+| `ALIASZERO_DOMAIN` | The domain of the support addresses and of every reply address. | Stored in lower case. |
+| `ALIASZERO_ALIASES` | Every support address, each with the name customers see, separated by `;`. For example `Example Support <support@example.com>; Founder <founder@example.com>; Sales <sales@example.com>`. | At least one, and no upper limit. Each must be on `ALIASZERO_DOMAIN` or one of `ALIASZERO_MORE_DOMAINS`, and must not start with the reply prefix. |
+| `ALIASZERO_OWNERS` | The mailboxes you reply from, separated by `,`. | At least one. None may be on `ALIASZERO_DOMAIN` or `ALIASZERO_MORE_DOMAINS`, because that would loop. Never list a customer's address. |
+| `ALIASZERO_SMTP_HOST` | With the SMTP relay (the default), the relay's host name, such as `smtp.resend.com`. | Required for the relay. |
+| `ALIASZERO_SMTP_USERNAME`, `ALIASZERO_SMTP_PASSWORD` | The relay's user name and password. For Resend, `resend` and an API key with sending access. | |
+| `ALIASZERO_DKIM_KEY` | With own server or exit server, the private key that signs outgoing mail. `aliaszero dkim-key FILE` makes it and prints the DNS record. | Required for `ALIASZERO_SEND=direct`. The installer makes `/etc/aliaszero/dkim.pem`. |
 
 ## Mail and storage
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ALIASZERO_SMTP_PORT` | `587` | The SMTP port. Use `465` or `587`. The installer and `env.example` write `465`. TLS 1.2 or later is always required. |
-| `ALIASZERO_SMTP_USERNAME` | empty | The SMTP user name. For Resend it is `resend`. |
 | `ALIASZERO_FORWARD_TO` | the first owner | Where customer mail goes. One plain address, not on your own domain. |
-| `ALIASZERO_ALIAS_INBOXES` | empty | Gives single support addresses an inbox of their own: `founder@example.com=you@mail.example`, entries separated by `;`, more mailboxes for one address separated by `,`. The first mailbox gets that address's mail, and only the listed mailboxes answer as it. Addresses not listed use `ALIASZERO_FORWARD_TO` and `ALIASZERO_OWNERS`. A mailbox may be in one place only. When every address is listed, `ALIASZERO_OWNERS` may be empty. |
+| `ALIASZERO_ALIAS_INBOXES` | empty | Gives any support address an inbox of its own: `founder@example.com=you@mail.example`, entries separated by `;`, more mailboxes for one address separated by `,`. The first mailbox gets that address's mail, and only the listed mailboxes answer as it. Addresses not listed use `ALIASZERO_FORWARD_TO` and `ALIASZERO_OWNERS`. A mailbox may be in one place only. When every address is listed, `ALIASZERO_OWNERS` may be empty. |
 | `ALIASZERO_LISTEN` | `127.0.0.1:8090` | Where the server listens. Keep it on localhost behind your web server. |
 | `ALIASZERO_DB_PATH` | `aliaszero.db` | The SQLite file. The installer sets `/var/lib/aliaszero/aliaszero.db`, so the command line finds the same file. |
-| `ALIASZERO_DATA_KEY` | empty | The database key as 64 hex characters (`openssl rand -hex 32`). When empty, the key file below is used. |
-| `ALIASZERO_DATA_KEY_FILE` | `aliaszero.key` next to the database | Where the database key lives. It is made on first start. Back it up. |
+| `ALIASZERO_DATA_KEY` | empty | The database key, a 1.x key as 64 hex characters or a version 2 key ring. Any process that can read the service's environment can read it, so prefer the encrypted credential. |
+| `ALIASZERO_DATA_KEY_FILE` | empty | A key file of your choice. When empty, the key comes from the encrypted credential `/etc/aliaszero/data-key.cred`, then `/etc/aliaszero/data.key`, then `aliaszero.key` next to the database (1.x). |
+| `ALIASZERO_RECOVERY_PUBLIC_KEY` | empty | Your offline recovery key's public half. Turns on backups and the recovery copy of the key. |
+| `ALIASZERO_BACKUP_DIR` | `backups` next to the database | Where backups go. |
+| `ALIASZERO_BACKUP_EVERY` | `24h` | How often to back up. `0` turns timed backups off. At least `1m`. |
+| `ALIASZERO_BACKUP_KEEP` | `7` | How many backups to keep. At least `1`. |
 | `ALIASZERO_KEEP_DAYS` | `180` | How many days a quiet conversation is kept. At least `1`. |
 | `ALIASZERO_REPLY_PREFIX` | `reply+` | The start of every reply address. No `@` or space. It must match the Worker's `REPLY_PREFIX`. |
 
@@ -55,6 +58,47 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_DAILY_SEND_LIMIT` | `500` | Sends in 24 hours. Forwards to you and your own replies and starts are counted apart, each up to this number. `0` turns it off. |
 | `ALIASZERO_CONFIRM_DAILY_LIMIT` | `20` | Confirmation notes for held Outlook start mail in 24 hours. `0` turns the cap off. |
 
+## Delivery events
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+
+## Spam scoring
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ALIASZERO_SPAM_URL` | empty | A self-hosted rspamd, for example `http://127.0.0.1:11333`. When set, customer mail is scored before it is forwarded. Plain `http` only to this machine. Empty turns this off. See the setup guide. |
+| `ALIASZERO_SPAM_ACTION` | `label` | `label` forwards spam with `X-Spam: Yes` and `[Spam]` before the Subject. `reject` refuses mail rspamd would reject, so the sender gets a bounce, and labels the rest. |
+| `ALIASZERO_SPAM_SENDER_IP` | `off` | `on` passes the sending server's IP address and HELO name to rspamd, read from the `Received` line Cloudflare's mail server adds, so SPF and IP blocklist rules run. Check one real mail's top `Received` line first. |
+| `ALIASZERO_SPAM_SPAMHAUS` | `off` | `on` lets rspamd's Spamhaus rules run (ZEN for the addresses in `Received` lines, DBL for the domains in the mail). Off, the relay asks rspamd to skip them. Spamhaus's free lists are for non-commercial, low-volume use through your own DNS resolver. See the setup guide. |
+
+## Mail that fails DMARC
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ALIASZERO_DMARC_ACTION` | `label` | What happens to customer mail whose From domain failed DMARC. `label` forwards it with `Unverified:` in front of the sender's name. `hold` keeps it on the server and sends you a note, then `aliaszero release ID` forwards it and `aliaszero drop ID` deletes it. `reject` refuses it. A missing or broken DMARC record is always labelled. |
+| `ALIASZERO_REPLY_CC` | `off` | `on` sends your replies to the other To and Cc addresses of the customer's mail as well, at most 19, when it passed DMARC. Your own addresses and the owners are left out. |
+| `ALIASZERO_MORE_DOMAINS` | empty | More domains on this install, separated by commas. Support addresses may be on any of them, and each conversation keeps the domain of its support address. Owners may be on none of them. Each needs its own Email Routing to the same Worker. Domains can also be added without a restart with `aliaszero domains add`. See the setup guide. |
+
+## Counts and failed sends
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ALIASZERO_METRICS_TOKEN` | empty | Turns on `GET /metrics`, in the Prometheus text format, for requests with `Authorization: Bearer` and this token. At least 32 characters. Counts only, no addresses. Empty turns it off. `aliaszero failures` works without it. |
+
+## Sending a forward once
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ALIASZERO_SEND` | `auto` | `auto` uses whichever way is set up. With both an SMTP relay and `ALIASZERO_DKIM_KEY`, it delivers mail itself when port 25 answers at start (through `ALIASZERO_SOCKS5` if set) and falls back to the SMTP relay when it does not. `relay` always sends through the SMTP relay in `ALIASZERO_SMTP_HOST`, as 1.x did. `direct` delivers to each recipient's mail servers on port 25 (own server or exit server), always over STARTTLS, honouring MTA-STS and DANE, signed with `ALIASZERO_DKIM_KEY`, and keeps mail that can't go out yet in the queue for 4 days. See [Sending mail](sending.md). |
+| `ALIASZERO_SMTP_PORT` | `587` | Relay only. `465` is TLS from the start, `587` is STARTTLS. The relay is never used without TLS. |
+| `ALIASZERO_SMTP_PQ` | `prefer` | Relay only. `require` refuses a relay that does not agree on a post-quantum key exchange (TLS 1.3 with X25519MLKEM768 or another hybrid group). The doctor shows which one it agreed. |
+| `ALIASZERO_EHLO_NAME` | `ALIASZERO_DOMAIN` | Direct only. The name given in EHLO. Set it to the reverse DNS name of the IP mail leaves from. |
+| `ALIASZERO_SOCKS5` | empty | Direct only. Send port 25 through a SOCKS5 proxy on an exit server: `host:port` or `socks5://user:password@host:port`. Not needed with a WireGuard tunnel. |
+| `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. |
+| `ALIASZERO_DKIM_SELECTOR` | `aliaszero` | The selector, so the record goes at `aliaszero._domainkey.DOMAIN`. |
+| `ALIASZERO_DIRECT_TLS` | `verify` | `verify` checks the receiving server's certificate on every delivery. `encrypt` checks it only where the domain's MTA-STS policy is `enforce`, and still never sends in plain text. |
+
 ## Reply checks
 
 | Setting | Default | What it does |
@@ -72,9 +116,14 @@ All three are off by default. [Encryption](encryption.md) covers them in full.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ALIASZERO_PGP` | `off` | The main switch. `on` needs `ALIASZERO_PGP_OWNER_KEY`, `ALIASZERO_PGP_WKD=on`, or both. |
-| `ALIASZERO_PGP_OWNER_KEY` | empty | The full path to your public key, for example `/etc/aliaszero/owner.asc`. Forwards to you are encrypted to it. Version 4 keys only. |
+| `ALIASZERO_PGP` | `off` | The main switch. `on` needs at least one of `ALIASZERO_PGP_OWNER_KEY`, `ALIASZERO_PGP_INBOX_KEYS`, `ALIASZERO_PGP_WKD=on` and `ALIASZERO_PGP_RELAY_KEY=on`. |
+| `ALIASZERO_PGP_OWNER_KEY` | empty | The full path to the public key of the mailbox in `ALIASZERO_FORWARD_TO` (the first owner by default), for example `/etc/aliaszero/owner.asc`. Forwards to that mailbox are encrypted to it. Version 4 keys only. |
+| `ALIASZERO_PGP_INBOX_KEYS` | empty | Keys for the mailboxes in `ALIASZERO_ALIAS_INBOXES`: `you@example.org=/etc/aliaszero/you.asc`, entries separated by `;`. Each mailbox must be the first one of an inbox entry. A forward is only ever encrypted to the key of the mailbox it goes to, and a mailbox with no key gets plain forwards. |
 | `ALIASZERO_PGP_WKD` | `off` | Encrypts replies to customers who publish a key through WKD. When no key is found, the reply goes out plain. |
+| `ALIASZERO_PGP_RELAY_KEY` | `off` | Gives the relay its own key, published in a Web Key Directory for each support and reply address. Mail encrypted to it is opened, cleaned and passed on. The relay can read that mail, so this is not end-to-end encryption. See [Encryption](encryption.md). |
+| `ALIASZERO_PGP_ROTATE_DAYS` | `10` | Days each subkey of the relay key is used, from 2 to 365. Its secret part is deleted the same number of days after it runs out. |
+| `ALIASZERO_PGP_REPLY_FALLBACK` | `plain` | A reply that reached the relay encrypted, for a customer with no known key. `plain` sends it unencrypted. `refuse` bounces it back to you. |
+| `ALIASZERO_ENCRYPTED_REPLIES` | `refuse` | An encrypted reply the relay can't open, such as S/MIME. `refuse` bounces it back to you with the reason, because the relay can't check it for your private address. `pass` sends it on unchanged, as version 1 did. This applies with PGP on or off. |
 
 ## Worker variables
 

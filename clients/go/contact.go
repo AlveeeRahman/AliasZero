@@ -126,3 +126,37 @@ func StartAddress(prefix, supportDomain, customer string) string {
 	local, dom, _ := strings.Cut(addr, "@")
 	return strings.ToLower(prefix) + "new." + local + "=" + dom + "@" + strings.ToLower(supportDomain)
 }
+
+// StartAddressAs is StartAddress for writing as one chosen support address,
+// named by its local part, for example "founder": the start address gets
+// "=" + as before the "@", as in reply+new.jane=example.org=founder@example.com.
+// Use it when the owner's mailbox answers for more than one support address.
+// It is "" when StartAddress is, or when as is not a plain local part.
+func StartAddressAs(prefix, supportDomain, customer, as string) string {
+	s := StartAddress(prefix, supportDomain, customer)
+	as = strings.ToLower(strings.TrimSpace(as))
+	if s == "" || as == "" {
+		return s
+	}
+	if strings.ContainsAny(as, "@=<> \t\r\n\"") {
+		return ""
+	}
+	at := strings.LastIndexByte(s, '@')
+	return s[:at] + "=" + as + s[at:]
+}
+
+// SubjectStart is the Subject for a Subject start: the owner writes a new
+// mail to the support address itself, for example founder@example.com, with
+// this Subject, and the server sends it to customer from that address with
+// the Subject subject. For example "jane@example.org: Your listing is live".
+// It is "" when customer is not a plain address.
+func SubjectStart(customer, subject string) string {
+	addr := strings.ToLower(CleanLine(customer))
+	if i := strings.LastIndexByte(addr, '<'); i >= 0 && strings.HasSuffix(addr, ">") {
+		addr = addr[i+1 : len(addr)-1]
+	}
+	if !emailRe.MatchString(addr) {
+		return ""
+	}
+	return addr + ": " + CleanLine(subject)
+}

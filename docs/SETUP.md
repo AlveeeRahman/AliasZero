@@ -1,6 +1,6 @@
 # Setting up AliasZero
 
-This guide uses one example setup: a domain on Cloudflare (Free plan), Cloudflare Email Routing for inbound mail, Resend (free plan) for outbound mail, and a Linux VM behind Caddy. Any SMTP provider that verifies your domain and listens on 465 or 587 works in place of Resend.
+This guide uses one example setup: a domain on Cloudflare (Free plan), Cloudflare Email Routing for inbound mail, an SMTP relay such as Resend for outbound mail, and a Linux VM behind Caddy. AliasZero can instead send mail itself on port 25 with no outside sending service, or through a small exit server over WireGuard where the host blocks port 25 ([Sending mail](../docs-src/sending.md)).
 
 Work through the steps in order. Nothing changes for real customers until step 6, so you can stop at any point before it.
 
@@ -14,20 +14,22 @@ The server can run on any host. What matters is that DNS and the mail edge are o
 - **Forwarded IP headers don't matter here.** AliasZero never reads `X-Forwarded-For` or `CF-Connecting-IP`. It trusts only the signature on each post, so a faked IP header changes nothing.
 - **Mail on the same domain.** Email Routing needs Cloudflare's MX records. If the host or another provider already receives mail for the same domain, only one set of MX records can win. Use Email Routing for the domain, or put AliasZero on a subdomain that has its own MX.
 
-## 1. Check the sending domain
+## 1. Plan outgoing mail
 
-Your SMTP provider must be allowed to sign for your domain, or replies land in spam.
+The installer's default is an SMTP relay such as Resend: it asks for the SMTP password, and you add the DKIM and SPF records your provider shows.
 
-- In Resend, open Domains and check your domain shows Verified for DKIM and SPF.
-- Make an API key with sending access only, limited to that domain. It is the SMTP password.
-
-To check from a shell (needs `dig`):
+With `--send direct`, AliasZero delivers replies itself on port 25. Check whether this host can, because most large clouds block it:
 
 ```
-dig +short TXT resend._domainkey.yourdomain   # DKIM public key
-dig +short MX send.yourdomain                  # bounce domain
-dig +short TXT send.yourdomain                 # SPF for the bounce domain
-dig +short TXT _dmarc.yourdomain               # DMARC policy
+timeout 10 bash -c 'exec 3<>/dev/tcp/gmail-smtp-in.l.google.com/25 && head -c 3 <&3' && echo " port 25 is open" || echo "port 25 is blocked"
+```
+
+If it is blocked, rent a small VPS that allows port 25 and follow "Exit server" in [Sending mail](../docs-src/sending.md). With `--send direct`, after the install you add a DKIM record, an SPF record and reverse DNS for the IP mail leaves from:
+
+```
+dig +short TXT aliaszero._domainkey.yourdomain   # DKIM public key
+dig +short TXT yourdomain                        # SPF, must list the sending IP
+dig +short TXT _dmarc.yourdomain                 # DMARC policy
 ```
 
 Leave DMARC at `p=none` until step 7 shows passing results.
@@ -37,16 +39,16 @@ Leave DMARC at `p=none` until step 7 shows passing results.
 Follow [Install](../README.md#install). In `/etc/aliaszero/env`:
 
 - `ALIASZERO_SECRET`: `openssl rand -hex 32`. You give the same value to the Worker.
-- `ALIASZERO_ALIASES`: for example `Example Support <support@example.com>`.
+- `ALIASZERO_ALIASES`: every support address, separated by `;`, as many as you need. For example `Example Support <support@example.com>; Founder <founder@example.com>`.
 - `ALIASZERO_OWNERS`: every mailbox you will reply from, for example your Gmail and your Proton address.
 - `ALIASZERO_FORWARD_TO`: where customer mail should land.
-- `ALIASZERO_SMTP_*`: `smtp.resend.com`, `465`, `resend`, the API key.
+- `ALIASZERO_DKIM_KEY=/etc/aliaszero/dkim.pem`: the installer makes the key and prints its DNS record. On an exit server through SOCKS5, also `ALIASZERO_SOCKS5`, and `ALIASZERO_EHLO_NAME` to match reverse DNS.
 - `ALIASZERO_DB_PATH=/var/lib/aliaszero/aliaszero.db`
-- The database key is made on first start next to the database (`aliaszero.key`). Back it up, or set `ALIASZERO_DATA_KEY` yourself. Without it the stored conversations can't be read.
+- The installer makes the database key and keeps it away from the database, in the encrypted system credential `/etc/aliaszero/data-key.cred` (or `/etc/aliaszero/data.key` without `systemd-creds`). Without it the stored conversations can't be read. Make a recovery key on your own computer first and pass its public half with `--recovery-key`, so the service keeps signed, sealed backups and a recovery copy of the key. See [RECOVERY.md](RECOVERY.md).
 
 To build one exact commit instead of the latest on the branch, run the installer with `ALIASZERO_COMMIT=<full 40-character commit id>`. It checks that the commit is on the branch.
 
-Then `sudo -u aliaszero aliaszero doctor`, start the service and `curl -s http://127.0.0.1:8090/healthz`. It answers `ok`.
+Then `sudo aliaszero doctor`, start the service and `curl -s http://127.0.0.1:8090/healthz`. It answers `ok`.
 
 ## 3. Expose the endpoint
 
@@ -110,7 +112,149 @@ From now on, reply to customer mail that came "via Support". Old forwards that c
 
 After a week of passing reports, move the DMARC record to `p=quarantine`, then `p=reject`. Your personal replies no longer use the domain, so nothing legitimate fails, and nobody else can send mail that passes as your domain. If you later want your logo shown next to your mail (BIMI), that comes after `p=reject`. BIMI's own requirements were not checked for this guide.
 
-Then set up MTA-STS and TLS-RPT so other servers must use TLS to reach you. The steps are in [ENCRYPTION.md](ENCRYPTION.md#level-1-make-senders-use-tls-to-reach-you-mta-sts-and-tls-rpt).
+Then set up MTA-STS and TLS-RPT so other servers must use TLS to reach you. `aliaszero mta-sts` prints the records and the policy file for your domain, and the steps are in [ENCRYPTION.md](ENCRYPTION.md#level-1-make-senders-use-tls-to-reach-you-mta-sts-and-tls-rpt).
+
+## Bounces and spam complaints
+
+A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers "try later" leaves the reply in the queue, tried again for 4 days. A bounce that arrives later, after the receiving server first took the mail, comes back to the support address as a normal bounce mail.
+
+`sudo aliaszero suppressed` lists addresses AliasZero itself stopped, and `sudo aliaszero unsuppress ADDRESS` allows mail to one again. `sudo aliaszero queue` lists the mail waiting to go out.
+
+## Optional: spam scoring with rspamd
+
+Paid mail hosts score every incoming mail and file spam away from your inbox. AliasZero can do the same with [rspamd](https://rspamd.com), a free, open-source spam filter that runs on your own server. No mail goes to an outside service. Off by default.
+
+1. Install rspamd on the same server, from your distribution's packages or rspamd's own. Its scanner listens on port 11333, and rspamd's own examples use `localhost:11333`. Keep it bound to this machine.
+2. Set `ALIASZERO_SPAM_URL=http://127.0.0.1:11333` in `/etc/aliaszero/env`, then `sudo systemctl restart aliaszero`. Plain `http` is allowed only to `localhost`, `127.0.0.1` or `::1`, because the whole mail crosses the connection. Use `https` for a scanner on another host.
+3. `sudo aliaszero check` shows whether spam scoring is on.
+
+What happens to customer mail:
+
+- The relay sends each customer mail to rspamd's `/checkv2` with the envelope sender and the support address, before it is forwarded.
+- Mail rspamd marks as spam (`add header`, `rewrite subject`, `soft reject` or `reject`) is forwarded with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and the rules that added most to it, and `[Spam]` before the Subject. A mail app filter on `X-Spam: Yes` can file it in a folder.
+- `ALIASZERO_SPAM_ACTION=reject` refuses mail rspamd would reject, so the sender gets a bounce and you never see it. Milder spam is still labelled. The default, `label`, never refuses mail, so a wrong score costs you nothing but a folder.
+- If rspamd is down, slow (over 10 seconds) or answers badly, the mail is forwarded unlabelled and the failure is logged and counted. Support mail is never held up by the scanner.
+- Your replies to customers are not scored.
+- By default the relay doesn't pass the sending server's IP address to rspamd, because Cloudflare's Worker doesn't hand it over. Rules that check the connecting IP, such as SPF, don't fire. Content rules, rspamd's learning and blocklist rules that read the addresses in `Received` lines still do.
+- `ALIASZERO_SPAM_SENDER_IP=on` reads the address from the top `Received` line, and only when Cloudflare's own mail server (`mx.cloudflare.net`) wrote it. Lower lines are ignored, because the sender can write those. The address and the name the sender gave in HELO go to rspamd, so SPF and IP blocklist rules run. Mail without such a line is scored as before. Cloudflare doesn't document the format of this line, so look at the top `Received` line of one real mail before you turn it on. Spamhaus's lists stay off unless you also set `ALIASZERO_SPAM_SPAMHAUS=on`, as the next points say.
+- The relay asks rspamd to skip its `hfilter` rules, because it never knows the sending host's name from reverse DNS, and those rules would otherwise add points to every mail. It does this with rspamd's `Settings` request header, so a settings rule of your own in rspamd is not applied to this mail.
+- `ALIASZERO_SPAM_SPAMHAUS` is `off` by default. Stock rspamd asks Spamhaus about the addresses in `Received` lines (the ZEN list) and the domains in the mail (the DBL list) on every mail, even with no sender IP. While the setting is off, the relay asks rspamd to skip its `spamhaus` group, so mail that AliasZero scores sends no question to Spamhaus.
+- Turn it on only if your use fits Spamhaus's terms at `https://www.spamhaus.org/blocklists/dnsbl-fair-use-policy/`. Its free public lists are for non-commercial use at non-commercial volume, and the questions must come from a DNS resolver on your own network or a public resolver that supports ECS. Spamhaus refuses questions sent through big public resolvers such as `1.1.1.1` or `8.8.8.8`, so run a local resolver such as Unbound and point rspamd at it.
+- Spamhaus also gives some non-commercial users a free Data Query Service key, after a sign-up form. The key goes into rspamd's own config with Spamhaus's `rspamd-dqs` files, never into AliasZero. Keep `ALIASZERO_SPAM_SPAMHAUS=on` with those files, because some of their rules sit outside the `spamhaus` group and the setting can't switch them all off.
+- When Spamhaus refuses a question, rspamd adds a `BLOCKED` symbol with no score, such as `RBL_SPAMHAUS_BLOCKED_OPENRESOLVER`. The relay then logs one warning, counts `spam-list-refused` in `/metrics`, and the mail is scored without Spamhaus's lists.
+
+## Optional: hold mail that fails DMARC
+
+By default a customer mail whose From domain failed DMARC still reaches you, with `Unverified:` in front of the sender's name. You can have it held or refused instead:
+
+```
+ALIASZERO_DMARC_ACTION=hold
+```
+
+`hold` keeps the mail on the server and sends you a short note from the support address. Nothing goes back to the sender. Then:
+
+```
+sudo aliaszero held
+sudo aliaszero release ID
+sudo aliaszero drop ID
+```
+
+A released mail is forwarded within a minute, still marked `Unverified:`. Held mail is deleted after 30 days. You get at most 20 notes a day.
+
+`reject` refuses the mail, so the sender gets a bounce. Only a plain DMARC `fail` is held or refused. A domain with no DMARC record, or a broken one, is labelled as before. `sudo aliaszero check` shows the setting.
+
+## Optional: pause or turn off one support address, or block a sender
+
+Each support address, from `ALIASZERO_ALIASES` or added with `aliaszero addresses add`, can be paused or turned off without changing the settings or restarting:
+
+```
+sudo aliaszero addresses
+sudo aliaszero pause support@example.com
+sudo aliaszero disable support@example.com
+sudo aliaszero enable support@example.com
+```
+
+- `pause` holds new mail to the address. It waits in `sudo aliaszero held` with the reason `paused`, and you release or drop it as above. A released mail is forwarded even while the address stays paused. No note is sent, since you paused it yourself.
+- `disable` refuses new mail, so the sender gets a bounce saying the address no longer takes mail.
+- `enable` forwards new mail again. Mail held while the address was paused stays held until you release or drop it.
+
+These change only mail sent to the address. Replies you send from it work as before.
+
+To stop mail from one sender, block the address, or a whole domain written as `@domain`:
+
+```
+sudo aliaszero block someone@customer.example
+sudo aliaszero block @customer.example
+sudo aliaszero blocks
+sudo aliaszero unblock @customer.example
+```
+
+A blocked sender's mail is dropped without a bounce, so they learn nothing. The relay checks the From address, the Reply-To and the envelope sender. A domain block covers that exact domain, not its subdomains. `blocks` shows how many mails each entry dropped. Blocked addresses are sealed in the database like the others.
+
+## Optional: replies that reach everyone the customer wrote to
+
+A customer often writes to your support address and a colleague at once. By default your reply goes to the customer alone. Set this to keep the others:
+
+```
+ALIASZERO_REPLY_CC=on
+```
+
+- The relay keeps the other To and Cc addresses of the customer's mail, without your own addresses and without the owners in `ALIASZERO_OWNERS`. A conversation keeps at most 19 of them, so a reply goes to 20 people at most.
+- They are kept only when Cloudflare reports that the customer's mail passed DMARC. A forged mail can't make your replies go to strangers.
+- Each forward shows who your reply will reach in an `X-AliasZero-Cc` header. Your reply goes to the customer in To and the others in Cc, in one send. Your own Cc line is not used.
+- Any of the others can write back on the same conversation, as the customer can. Their own new To and Cc addresses join too, up to the cap.
+- An address that stopped taking mail (see the events section) is left out. When the provider refuses one of the others, the reply still goes to the rest, and the refused address is listed in `sudo aliaszero failures`. When it refuses the customer, the reply fails as before.
+- The addresses are sealed in the database like the others, and go away with the conversation.
+
+## Optional: more domains on one install
+
+One install can answer for support addresses on several domains, for example `support@example.com` and `help@second.example`. List the extra domains, separated by commas:
+
+```
+ALIASZERO_MORE_DOMAINS=second.example
+ALIASZERO_ALIASES=Example Support <support@example.com>; Second Help <help@second.example>
+```
+
+- Each support address in `ALIASZERO_ALIASES` may be on `ALIASZERO_DOMAIN` or on any of these domains. The owners in `ALIASZERO_OWNERS` and `ALIASZERO_FORWARD_TO` may be on none of them, because that would loop.
+- A conversation stays on the domain of its support address. Its reply addresses and Message-IDs use that domain, so a customer of `second.example` never sees `example.com`.
+- A start address works on each domain, and the start goes out as a support address on the domain you sent it to.
+- Each extra domain needs the same mail setup as the main one: Email Routing in Cloudflare with its support addresses and a `reply@` rule sent to the same `aliaszero-inbound` Worker, Subaddressing turned on, a DMARC record, and the sending records your mail provider asks for. For MTA-STS, run `aliaszero mta-sts --domain second.example`.
+- `sudo aliaszero doctor` checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It also checks that each domain publishes the DKIM key in `ALIASZERO_DKIM_KEY`, has at most one SPF record and that it does not end in `+all`, and warns when port 25 does not answer.
+- The Web Key Directory answers for each domain at the host it is asked on.
+
+Restart the service after you change `ALIASZERO_MORE_DOMAINS` or `ALIASZERO_ALIASES`.
+
+### Adding a domain or an address without a restart
+
+You can also add domains and support addresses while the service runs. They are kept sealed in the database, and the service picks up a change with the next message, so no restart is needed:
+
+```
+sudo aliaszero domains add second.example
+sudo aliaszero addresses add "Second Help <help@second.example>"
+sudo aliaszero addresses add "Billing <billing@second.example>" --owners books@mail.example
+sudo aliaszero domains
+sudo aliaszero addresses
+```
+
+- An address added without `--owners` forwards to the shared mailbox in `ALIASZERO_OWNERS`. With `--owners` it gets mailboxes of its own, like an entry in `ALIASZERO_ALIAS_INBOXES`. Run `addresses add` again for the same address to change its name or mailboxes.
+- The same checks as for the settings file apply. A new domain may not hold an owner's mailbox, an address must be on one of your domains and must not start with the reply prefix, and a mailbox can answer for one group of addresses only.
+- `sudo aliaszero addresses remove help@second.example` stops new mail to an address at once. Conversations already started keep their history in `sudo aliaszero threads`. `sudo aliaszero domains remove second.example` works once no address is left on it.
+- What is in the settings file always wins. These commands can't change or remove a domain or an address from the settings file, and an address listed in both uses the settings file's name and mailboxes.
+- `pause`, `disable`, `enable`, `relay-key` and `doctor` include the added domains and addresses, and so does the Web Key Directory.
+- A new domain still needs its own mail setup in Cloudflare and DNS, as listed above, before mail reaches it.
+
+## Optional: counts and failed sends
+
+`sudo aliaszero failures` lists the last 50 sends the mail provider did not take, with the address masked and the provider's answer. They are kept 30 days.
+
+For a dashboard, set a token and read `/metrics` in the Prometheus text format:
+
+```
+ALIASZERO_METRICS_TOKEN=$(openssl rand -hex 32)
+curl -H "Authorization: Bearer $ALIASZERO_METRICS_TOKEN" http://127.0.0.1:8090/metrics
+```
+
+It shows counts only: what the relay did in the last 24 hours by kind, held mail and stopped addresses. No address or subject. Without the token `/metrics` doesn't exist.
 
 ## Rolling back
 

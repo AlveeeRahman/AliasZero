@@ -104,7 +104,7 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
 
 <section id="what">
   <h2>What you get</h2>
-  <p>A small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and sends through any SMTP provider on port 465 or 587, so it works where port 25 is blocked. With Cloudflare Email Routing and the Resend free plan it costs nothing.</p>
+  <p>A small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and sends through an SMTP relay such as Cloudflare Email Sending, so it works where port 25 is blocked, or straight to the receiving servers with no outside account.</p>
   <div class="grid">
     <div class="card"><h3>One support address</h3><p>Customers write to support@yourdomain. You read and reply in the mail app you already have.</p></div>
     <div class="card"><h3>Only you can reply</h3><p>Your mailbox's own DKIM signature is the proof. Anyone else who writes to a reply address is refused.</p></div>
@@ -160,7 +160,7 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
 
 <section id="install">
   <h2>Install</h2>
-  <p>You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and an SMTP provider that has verified your domain. Resend's free plan works.</p>
+  <p>You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and a way to send: Cloudflare Email Sending, another SMTP relay, or direct delivery where port 25 is open.</p>
 <pre><code>git clone https://github.com/AlveeeRahman/AliasZero.git &amp;&amp; cd AliasZero
 sudo ./deploy/install.sh --domain example.com \
   --alias "Example Support &lt;support@example.com&gt;" \

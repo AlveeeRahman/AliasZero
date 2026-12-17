@@ -172,6 +172,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -184,13 +191,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="command-line.html">
-    Command line
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -199,6 +199,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="clients.html">
     Client libraries
@@ -360,6 +367,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -473,6 +487,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
 <li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
@@ -549,8 +564,9 @@
 <li><p>Customer data stays private at rest. Addresses and names are sealed in the database.</p></li>
 </ol>
 <p>This page says how the code keeps each promise, and where it stops. The repository’s <code class="docutils literal notranslate"><span class="pre">SECURITY.md</span></code> says how to report a problem privately.</p>
-<a class="reference internal image-reference" href="_images/trust-boundaries.png"><img alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support&#64;, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare's addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM with aliaszero.key next to it, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support&#64;. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each." src="_images/trust-boundaries.png" style="width: 100%;" />
+<a class="reference internal image-reference" href="_images/trust-boundaries.png"><img alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support&#64;, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare's addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support&#64;. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each." src="_images/trust-boundaries.png" style="width: 100%;" />
 </a>
+<p>The picture still shows the SMTP provider of 1.x. From 2.0.0, AliasZero signs and delivers mail itself on port 25, over TLS, from your server or through your exit server (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>).</p>
 <section id="who-it-plans-for">
 <h2>Who it plans for<a class="headerlink" href="#who-it-plans-for" title="Link to this heading">#</a></h2>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -569,7 +585,7 @@
 <tr class="row-even"><td><p>Someone on a network hop</p></td>
 <td><p>Read or change traffic on any hop that isn’t TLS.</p></td>
 </tr>
-<tr class="row-odd"><td><p>Someone who takes over your mailbox, Cloudflare, the SMTP provider or the host</p></td>
+<tr class="row-odd"><td><p>Someone who takes over your mailbox, Cloudflare, the host or the exit server</p></td>
 <td><p>Out of scope for the relay. Turn on two-step sign-in everywhere and keep your keys private.</p></td>
 </tr>
 </tbody>
@@ -600,7 +616,7 @@
 <li><p>Your owner addresses are replaced with the support address in quotes and signatures, and your name in quote lines with the support name. This covers attached contact cards, calendar files and attached emails too. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY=block</span></code> refuses such a reply instead.</p></li>
 <li><p>A signed reply goes out unsigned. That covers PGP/MIME, inline PGP and S/MIME with a separate signature. The signature, its certificate and any attached public key are left out, because they would tie the reply to your address. The signed text is checked and rewritten like any other. Proton Mail’s “Attach public key” file is left out the same way.</p></li>
 <li><p>An opaque S/MIME message (<code class="docutils literal notranslate"><span class="pre">smime.p7m</span></code>) can’t be taken apart, so it is refused when it names your private address.</p></li>
-<li><p>A reply with a part AliasZero can’t decode, or with Outlook’s <code class="docutils literal notranslate"><span class="pre">winmail.dat</span></code>, is refused. An encrypted reply is the one exception. Nobody but the customer can read it, so it passes through unchanged and unchecked. See <a class="reference internal" href="encryption.html"><span class="std std-doc">Encryption</span></a>.</p></li>
+<li><p>A reply with a part AliasZero can’t decode, or with Outlook’s <code class="docutils literal notranslate"><span class="pre">winmail.dat</span></code>, is refused. An encrypted reply the relay can’t open is refused too, since version 2, because it can’t be checked. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENCRYPTED_REPLIES=pass</span></code> lets it through unchanged. A reply encrypted to the relay’s own key is opened and checked like any other. See <a class="reference internal" href="encryption.html"><span class="std std-doc">Encryption</span></a>.</p></li>
 </ul>
 </section>
 <section id="every-hop-is-checked">
@@ -610,7 +626,7 @@
 <li><p>The Worker signs each post with HMAC-SHA256 over a timestamp, the envelope and a hash of the body. The server accepts it only within 5 minutes and remembers each signature, so a captured post can’t be sent again.</p></li>
 <li><p>The Worker posts only to an <code class="docutils literal notranslate"><span class="pre">https</span></code> address, with a secret of 32 characters or more. It never follows a redirect.</p></li>
 <li><p>When the server can’t be reached, the Worker by default tells the sender’s server to try again later. No copy reaches your inbox without a <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address unless you choose <code class="docutils literal notranslate"><span class="pre">forward-unsafe</span></code>.</p></li>
-<li><p>Outgoing SMTP needs TLS 1.2 or later.</p></li>
+<li><p>Outgoing mail needs STARTTLS with TLS 1.2 or later and a certificate that passes the checks (MTA-STS and DANE where published). Without it, the mail waits in the queue and is never sent in clear.</p></li>
 <li><p>Posts that are too large or badly formed are refused before or while the body is read.</p></li>
 <li><p>A per-customer hourly limit and a daily send cap stop floods.</p></li>
 </ul>
@@ -783,7 +799,7 @@
 <td><p>In place, the origin TLS mode is your setting</p></td>
 </tr>
 <tr class="row-odd"><td><p>T1040 Network Sniffing</p></td>
-<td><p>https only from the Worker, TLS required for SMTP</p></td>
+<td><p>https only from the Worker, TLS required on port 25, queued instead of sent in clear</p></td>
 <td><p>D3-ET</p></td>
 <td><p>In place</p></td>
 </tr>
@@ -838,7 +854,7 @@
 <td><p>Your setting, two-step sign-in</p></td>
 </tr>
 <tr class="row-even"><td><p>T1078 Valid Accounts</p></td>
-<td><p>Out of scope: Cloudflare, SMTP provider and host logins</p></td>
+<td><p>Out of scope: Cloudflare, host and exit server logins</p></td>
 <td><p>D3-CH</p></td>
 <td><p>Your setting</p></td>
 </tr>

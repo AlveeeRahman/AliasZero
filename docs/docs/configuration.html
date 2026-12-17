@@ -170,6 +170,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -182,13 +189,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="command-line.html">
-    Command line
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -197,6 +197,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="clients.html">
     Client libraries
@@ -358,6 +365,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -471,6 +485,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Settings</a></li>
 <li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
@@ -543,7 +558,7 @@
 <p>Every server setting is an environment variable in <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code>. The installer writes that file on the first run. Later runs keep it. <code class="docutils literal notranslate"><span class="pre">deploy/env.example</span></code> in the repository lists every setting with its default.</p>
 <p>The file is plain <code class="docutils literal notranslate"><span class="pre">KEY=value</span></code> lines, one per line, read the way systemd reads it. Keep it owned by <code class="docutils literal notranslate"><span class="pre">root:aliaszero</span></code> with mode <code class="docutils literal notranslate"><span class="pre">0640</span></code>. The doctor fails if anyone else can read it.</p>
 <p>After a change, check and restart:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
 sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aliaszero
 </pre></div>
 </div>
@@ -563,24 +578,28 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <td><p>At least 32 characters. Make one with <code class="docutils literal notranslate"><span class="pre">openssl</span> <span class="pre">rand</span> <span class="pre">-hex</span> <span class="pre">32</span></code>.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN</span></code></p></td>
-<td><p>The domain of the support address and of every reply address.</p></td>
+<td><p>The domain of the support addresses and of every reply address.</p></td>
 <td><p>Stored in lower case.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code></p></td>
-<td><p>The support addresses, each with the name customers see, separated by <code class="docutils literal notranslate"><span class="pre">;</span></code>. For example <code class="docutils literal notranslate"><span class="pre">Example</span> <span class="pre">Support</span> <span class="pre">&lt;support&#64;example.com&gt;</span></code>.</p></td>
-<td><p>At least one. Each must be on <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN</span></code> and must not start with the reply prefix.</p></td>
+<td><p>Every support address, each with the name customers see, separated by <code class="docutils literal notranslate"><span class="pre">;</span></code>. For example <code class="docutils literal notranslate"><span class="pre">Example</span> <span class="pre">Support</span> <span class="pre">&lt;support&#64;example.com&gt;;</span> <span class="pre">Founder</span> <span class="pre">&lt;founder&#64;example.com&gt;;</span> <span class="pre">Sales</span> <span class="pre">&lt;sales&#64;example.com&gt;</span></code>.</p></td>
+<td><p>At least one, and no upper limit. Each must be on <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN</span></code> or one of <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MORE_DOMAINS</span></code>, and must not start with the reply prefix.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code></p></td>
 <td><p>The mailboxes you reply from, separated by <code class="docutils literal notranslate"><span class="pre">,</span></code>.</p></td>
-<td><p>At least one. None may be on <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN</span></code>, because that would loop. Never list a customer’s address.</p></td>
+<td><p>At least one. None may be on <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN</span></code> or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MORE_DOMAINS</span></code>, because that would loop. Never list a customer’s address.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_HOST</span></code></p></td>
-<td><p>Your SMTP provider’s host, for example <code class="docutils literal notranslate"><span class="pre">smtp.resend.com</span></code>.</p></td>
-<td><p>Must be set.</p></td>
+<td><p>With the SMTP relay (the default), the relay’s host name, such as <code class="docutils literal notranslate"><span class="pre">smtp.resend.com</span></code>.</p></td>
+<td><p>Required for the relay.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PASSWORD</span></code></p></td>
-<td><p>The SMTP password. For Resend, an API key with sending access.</p></td>
-<td><p>Kept secret. The installer never prints it.</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_USERNAME</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PASSWORD</span></code></p></td>
+<td><p>The relay’s user name and password. For Resend, <code class="docutils literal notranslate"><span class="pre">resend</span></code> and an API key with sending access.</p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code></p></td>
+<td><p>With own server or exit server, the private key that signs outgoing mail. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">dkim-key</span> <span class="pre">FILE</span></code> makes it and prints the DNS record.</p></td>
+<td><p>Required for <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND=direct</span></code>. The installer makes <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/dkim.pem</span></code>.</p></td>
 </tr>
 </tbody>
 </table>
@@ -596,21 +615,13 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PORT</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">587</span></code></p></td>
-<td><p>The SMTP port. Use <code class="docutils literal notranslate"><span class="pre">465</span></code> or <code class="docutils literal notranslate"><span class="pre">587</span></code>. The installer and <code class="docutils literal notranslate"><span class="pre">env.example</span></code> write <code class="docutils literal notranslate"><span class="pre">465</span></code>. TLS 1.2 or later is always required.</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_USERNAME</span></code></p></td>
-<td><p>empty</p></td>
-<td><p>The SMTP user name. For Resend it is <code class="docutils literal notranslate"><span class="pre">resend</span></code>.</p></td>
-</tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code></p></td>
 <td><p>the first owner</p></td>
 <td><p>Where customer mail goes. One plain address, not on your own domain.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIAS_INBOXES</span></code></p></td>
 <td><p>empty</p></td>
-<td><p>Gives single support addresses an inbox of their own: <code class="docutils literal notranslate"><span class="pre">founder&#64;example.com=you&#64;mail.example</span></code>, entries separated by <code class="docutils literal notranslate"><span class="pre">;</span></code>, more mailboxes for one address separated by <code class="docutils literal notranslate"><span class="pre">,</span></code>. The first mailbox gets that address’s mail, and only the listed mailboxes answer as it. Addresses not listed use <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code>. A mailbox may be in one place only. When every address is listed, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> may be empty.</p></td>
+<td><p>Gives any support address an inbox of its own: <code class="docutils literal notranslate"><span class="pre">founder&#64;example.com=you&#64;mail.example</span></code>, entries separated by <code class="docutils literal notranslate"><span class="pre">;</span></code>, more mailboxes for one address separated by <code class="docutils literal notranslate"><span class="pre">,</span></code>. The first mailbox gets that address’s mail, and only the listed mailboxes answer as it. Addresses not listed use <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code>. A mailbox may be in one place only. When every address is listed, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> may be empty.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_LISTEN</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">127.0.0.1:8090</span></code></p></td>
@@ -622,11 +633,27 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY</span></code></p></td>
 <td><p>empty</p></td>
-<td><p>The database key as 64 hex characters (<code class="docutils literal notranslate"><span class="pre">openssl</span> <span class="pre">rand</span> <span class="pre">-hex</span> <span class="pre">32</span></code>). When empty, the key file below is used.</p></td>
+<td><p>The database key, a 1.x key as 64 hex characters or a version 2 key ring. Any process that can read the service’s environment can read it, so prefer the encrypted credential.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY_FILE</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">aliaszero.key</span></code> next to the database</p></td>
-<td><p>Where the database key lives. It is made on first start. Back it up.</p></td>
+<td><p>empty</p></td>
+<td><p>A key file of your choice. When empty, the key comes from the encrypted credential <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/data-key.cred</span></code>, then <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/data.key</span></code>, then <code class="docutils literal notranslate"><span class="pre">aliaszero.key</span></code> next to the database (1.x).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_RECOVERY_PUBLIC_KEY</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>Your offline recovery key’s public half. Turns on backups and the recovery copy of the key.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_BACKUP_DIR</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">backups</span></code> next to the database</p></td>
+<td><p>Where backups go.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_BACKUP_EVERY</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">24h</span></code></p></td>
+<td><p>How often to back up. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns timed backups off. At least <code class="docutils literal notranslate"><span class="pre">1m</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_BACKUP_KEEP</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">7</span></code></p></td>
+<td><p>How many backups to keep. At least <code class="docutils literal notranslate"><span class="pre">1</span></code>.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">180</span></code></p></td>
@@ -692,6 +719,138 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </table>
 </div>
 </section>
+<section id="delivery-events">
+<h2>Delivery events<a class="headerlink" href="#delivery-events" title="Link to this heading">#</a></h2>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Setting</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+</table>
+</div>
+</section>
+<section id="spam-scoring">
+<h2>Spam scoring<a class="headerlink" href="#spam-scoring" title="Link to this heading">#</a></h2>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Setting</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_URL</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>A self-hosted rspamd, for example <code class="docutils literal notranslate"><span class="pre">http://127.0.0.1:11333</span></code>. When set, customer mail is scored before it is forwarded. Plain <code class="docutils literal notranslate"><span class="pre">http</span></code> only to this machine. Empty turns this off. See the setup guide.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_ACTION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">label</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">label</span></code> forwards spam with <code class="docutils literal notranslate"><span class="pre">X-Spam:</span> <span class="pre">Yes</span></code> and <code class="docutils literal notranslate"><span class="pre">[Spam]</span></code> before the Subject. <code class="docutils literal notranslate"><span class="pre">reject</span></code> refuses mail rspamd would reject, so the sender gets a bounce, and labels the rest.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_SENDER_IP</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> passes the sending server’s IP address and HELO name to rspamd, read from the <code class="docutils literal notranslate"><span class="pre">Received</span></code> line Cloudflare’s mail server adds, so SPF and IP blocklist rules run. Check one real mail’s top <code class="docutils literal notranslate"><span class="pre">Received</span></code> line first.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_SPAMHAUS</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> lets rspamd’s Spamhaus rules run (ZEN for the addresses in <code class="docutils literal notranslate"><span class="pre">Received</span></code> lines, DBL for the domains in the mail). Off, the relay asks rspamd to skip them. Spamhaus’s free lists are for non-commercial, low-volume use through your own DNS resolver. See the setup guide.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="mail-that-fails-dmarc">
+<h2>Mail that fails DMARC<a class="headerlink" href="#mail-that-fails-dmarc" title="Link to this heading">#</a></h2>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Setting</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DMARC_ACTION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">label</span></code></p></td>
+<td><p>What happens to customer mail whose From domain failed DMARC. <code class="docutils literal notranslate"><span class="pre">label</span></code> forwards it with <code class="docutils literal notranslate"><span class="pre">Unverified:</span></code> in front of the sender’s name. <code class="docutils literal notranslate"><span class="pre">hold</span></code> keeps it on the server and sends you a note, then <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">release</span> <span class="pre">ID</span></code> forwards it and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">drop</span> <span class="pre">ID</span></code> deletes it. <code class="docutils literal notranslate"><span class="pre">reject</span></code> refuses it. A missing or broken DMARC record is always labelled.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_REPLY_CC</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> sends your replies to the other To and Cc addresses of the customer’s mail as well, at most 19, when it passed DMARC. Your own addresses and the owners are left out.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_MORE_DOMAINS</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>More domains on this install, separated by commas. Support addresses may be on any of them, and each conversation keeps the domain of its support address. Owners may be on none of them. Each needs its own Email Routing to the same Worker. Domains can also be added without a restart with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">domains</span> <span class="pre">add</span></code>. See the setup guide.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="counts-and-failed-sends">
+<h2>Counts and failed sends<a class="headerlink" href="#counts-and-failed-sends" title="Link to this heading">#</a></h2>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Setting</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_METRICS_TOKEN</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>Turns on <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/metrics</span></code>, in the Prometheus text format, for requests with <code class="docutils literal notranslate"><span class="pre">Authorization:</span> <span class="pre">Bearer</span></code> and this token. At least 32 characters. Counts only, no addresses. Empty turns it off. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">failures</span></code> works without it.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="sending-a-forward-once">
+<h2>Sending a forward once<a class="headerlink" href="#sending-a-forward-once" title="Link to this heading">#</a></h2>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Setting</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">auto</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">auto</span></code> uses whichever way is set up. With both an SMTP relay and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>, it delivers mail itself when port 25 answers at start (through <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SOCKS5</span></code> if set) and falls back to the SMTP relay when it does not. <code class="docutils literal notranslate"><span class="pre">relay</span></code> always sends through the SMTP relay in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_HOST</span></code>, as 1.x did. <code class="docutils literal notranslate"><span class="pre">direct</span></code> delivers to each recipient’s mail servers on port 25 (own server or exit server), always over STARTTLS, honouring MTA-STS and DANE, signed with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>, and keeps mail that can’t go out yet in the queue for 4 days. See <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PORT</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">587</span></code></p></td>
+<td><p>Relay only. <code class="docutils literal notranslate"><span class="pre">465</span></code> is TLS from the start, <code class="docutils literal notranslate"><span class="pre">587</span></code> is STARTTLS. The relay is never used without TLS.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PQ</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">prefer</span></code></p></td>
+<td><p>Relay only. <code class="docutils literal notranslate"><span class="pre">require</span></code> refuses a relay that does not agree on a post-quantum key exchange (TLS 1.3 with X25519MLKEM768 or another hybrid group). The doctor shows which one it agreed.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_EHLO_NAME</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN</span></code></p></td>
+<td><p>Direct only. The name given in EHLO. Set it to the reverse DNS name of the IP mail leaves from.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SOCKS5</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>Direct only. Send port 25 through a SOCKS5 proxy on an exit server: <code class="docutils literal notranslate"><span class="pre">host:port</span></code> or <code class="docutils literal notranslate"><span class="pre">socks5://user:password&#64;host:port</span></code>. Not needed with a WireGuard tunnel.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DANE_RESOLVER</span></code></p></td>
+<td><p>empty</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host:port</span></code> of a DNSSEC-validating resolver on this machine, such as Unbound at <code class="docutils literal notranslate"><span class="pre">127.0.0.1:53</span></code>. Turns on DANE TLSA checks.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_SELECTOR</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span></code></p></td>
+<td><p>The selector, so the record goes at <code class="docutils literal notranslate"><span class="pre">aliaszero._domainkey.DOMAIN</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DIRECT_TLS</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">verify</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">verify</span></code> checks the receiving server’s certificate on every delivery. <code class="docutils literal notranslate"><span class="pre">encrypt</span></code> checks it only where the domain’s MTA-STS policy is <code class="docutils literal notranslate"><span class="pre">enforce</span></code>, and still never sends in plain text.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
 <section id="reply-checks">
 <h2>Reply checks<a class="headerlink" href="#reply-checks" title="Link to this heading">#</a></h2>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -736,15 +895,35 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
-<td><p>The main switch. <code class="docutils literal notranslate"><span class="pre">on</span></code> needs <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_OWNER_KEY</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_WKD=on</span></code>, or both.</p></td>
+<td><p>The main switch. <code class="docutils literal notranslate"><span class="pre">on</span></code> needs at least one of <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_OWNER_KEY</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_INBOX_KEYS</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_WKD=on</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_RELAY_KEY=on</span></code>.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_OWNER_KEY</span></code></p></td>
 <td><p>empty</p></td>
-<td><p>The full path to your public key, for example <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/owner.asc</span></code>. Forwards to you are encrypted to it. Version 4 keys only.</p></td>
+<td><p>The full path to the public key of the mailbox in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code> (the first owner by default), for example <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/owner.asc</span></code>. Forwards to that mailbox are encrypted to it. Version 4 keys only.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_WKD</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_INBOX_KEYS</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>Keys for the mailboxes in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIAS_INBOXES</span></code>: <code class="docutils literal notranslate"><span class="pre">you&#64;example.org=/etc/aliaszero/you.asc</span></code>, entries separated by <code class="docutils literal notranslate"><span class="pre">;</span></code>. Each mailbox must be the first one of an inbox entry. A forward is only ever encrypted to the key of the mailbox it goes to, and a mailbox with no key gets plain forwards.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_WKD</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
 <td><p>Encrypts replies to customers who publish a key through WKD. When no key is found, the reply goes out plain.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_RELAY_KEY</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p>Gives the relay its own key, published in a Web Key Directory for each support and reply address. Mail encrypted to it is opened, cleaned and passed on. The relay can read that mail, so this is not end-to-end encryption. See <a class="reference internal" href="encryption.html"><span class="std std-doc">Encryption</span></a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_ROTATE_DAYS</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">10</span></code></p></td>
+<td><p>Days each subkey of the relay key is used, from 2 to 365. Its secret part is deleted the same number of days after it runs out.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_REPLY_FALLBACK</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">plain</span></code></p></td>
+<td><p>A reply that reached the relay encrypted, for a customer with no known key. <code class="docutils literal notranslate"><span class="pre">plain</span></code> sends it unencrypted. <code class="docutils literal notranslate"><span class="pre">refuse</span></code> bounces it back to you.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENCRYPTED_REPLIES</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">refuse</span></code></p></td>
+<td><p>An encrypted reply the relay can’t open, such as S/MIME. <code class="docutils literal notranslate"><span class="pre">refuse</span></code> bounces it back to you with the reason, because the relay can’t check it for your private address. <code class="docutils literal notranslate"><span class="pre">pass</span></code> sends it on unchanged, as version 1 did. This applies with PGP on or off.</p></td>
 </tr>
 </tbody>
 </table>
@@ -854,6 +1033,11 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mail-and-storage">Mail and storage</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#privacy">Privacy</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#limits">Limits</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#delivery-events">Delivery events</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#spam-scoring">Spam scoring</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mail-that-fails-dmarc">Mail that fails DMARC</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#counts-and-failed-sends">Counts and failed sends</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#sending-a-forward-once">Sending a forward once</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reply-checks">Reply checks</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#pgp">PGP</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#worker-variables">Worker variables</a></li>

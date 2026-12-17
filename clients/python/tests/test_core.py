@@ -180,3 +180,21 @@ def test_start_address_matches_the_go_client():
     assert start_address("reply+", "example.com", "d.sample@acme-nord.de.example") == "reply+new.d.sample=acme-nord.de.example@example.com"
     assert start_address("reply+", "example.com", "not an address") == ""
     assert start_address("reply+", "example.com", "") == ""
+
+
+def test_start_address_can_name_the_support_address():
+    from aliaszero import start_address
+
+    assert start_address("reply+", "example.com", "Jane <Jane.Doe@Example.org>", as_local="Founder") == "reply+new.jane.doe=example.org=founder@example.com"
+    assert start_address("reply+", "example.com", "jane@example.org", as_local="") == "reply+new.jane=example.org@example.com"
+    assert start_address("reply+", "example.com", "jane@example.org", as_local="a@b") == ""
+    assert start_address("reply+", "example.com", "jane@example.org", as_local="x=y") == ""
+
+
+def test_subject_start_matches_the_go_client():
+    from aliaszero import subject_start
+
+    assert subject_start("Jane <Jane.Doe@Example.org>", "Your listing is live") == "jane.doe@example.org: Your listing is live"
+    assert subject_start("d.sample@acme-nord.de.example", " Hi\r\n") == "d.sample@acme-nord.de.example: Hi"
+    assert subject_start("not an address", "Hi") == ""
+    assert subject_start("", "Hi") == ""

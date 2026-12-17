@@ -170,6 +170,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -182,13 +189,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="command-line.html">
-    Command line
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -197,6 +197,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="clients.html">
     Client libraries
@@ -358,6 +365,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -471,6 +485,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
 <li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
@@ -547,8 +562,8 @@
 <ul class="simple">
 <li><p>Cloudflare Email Routing receives mail for your domain and hands it to the Email Worker.</p></li>
 <li><p>The Email Worker posts the raw message to your server over HTTPS, signed with a shared secret.</p></li>
-<li><p>The AliasZero server checks the signature, decides what the mail is, and sends the result through your SMTP provider.</p></li>
-<li><p>Your SMTP provider signs the outgoing mail for your domain, so it passes DMARC.</p></li>
+<li><p>The AliasZero server checks the signature, decides what the mail is, and signs the result with your domain’s DKIM key and delivers it.</p></li>
+<li><p>Outgoing mail is signed with your domain’s DKIM key, so it passes DMARC. AliasZero delivers it itself on port 25, from your server or through an exit server (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>).</p></li>
 <li><p>One SQLite file on your server holds the conversations, with customer details sealed.</p></li>
 </ul>
 </section>
@@ -562,7 +577,7 @@
 <li><p>You press Reply. Your provider sends the answer to the reply address, so Cloudflare hands it back to the Worker.</p></li>
 <li><p>AliasZero checks that the answer came from one of your owner mailboxes, with a valid DKIM signature from that mailbox’s own domain.</p></li>
 <li><p>It builds a new message from the support address to the customer, threaded onto the mails the customer already has. Your addresses are removed from the quoted text. The body and attachments otherwise go through as written.</p></li>
-<li><p>Your SMTP provider signs it for your domain and sends it. The customer’s next mail joins the same conversation.</p></li>
+<li><p>AliasZero signs it for your domain and delivers it, over TLS. The customer’s next mail joins the same conversation.</p></li>
 </ol>
 <p>The forward’s From and Reply-To are both the <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address. Some mail apps answer to From and others to Reply-To, so plain Reply goes back through AliasZero either way.</p>
 </section>
@@ -572,6 +587,16 @@
 <p>A reply address only lets mail out when it comes from one of your owner mailboxes, signed by that mailbox’s provider. Anyone else who writes to it gets a bounce: “this address only accepts replies from the mailbox owner”. A stranger and a failed signature get the same bounce, so the bounce can’t be used to test a guess of your address.</p>
 <p>You can close a conversation with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">revoke</span></code>, and its reply address stops working. Conversations with no activity for 180 days are deleted.</p>
 </section>
+<section id="subject-start">
+<h2>Subject start<a class="headerlink" href="#subject-start" title="Link to this heading">#</a></h2>
+<p>The easiest way to write first. Write a new mail to the support address itself and put the person’s address and a colon at the front of the Subject:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>To:      founder@example.com
+Subject: jane@customer.example: Your listing is live
+</pre></div>
+</div>
+<p>AliasZero sends it to <code class="docutils literal notranslate"><span class="pre">jane&#64;customer.example</span></code> from <code class="docutils literal notranslate"><span class="pre">founder&#64;example.com</span></code> with the Subject <code class="docutils literal notranslate"><span class="pre">Your</span> <span class="pre">listing</span> <span class="pre">is</span> <span class="pre">live</span></code>. It goes out only when the mail comes from a mailbox that answers for that support address, with a valid DKIM signature from its provider that covers the Subject. Keep the support address alone in To: if the person is also in To or Cc, it is refused, because they already have a copy from your mailbox. Mail from anyone else, or with an ordinary Subject, is forwarded as normal support mail. The clients build the Subject with <code class="docutils literal notranslate"><span class="pre">SubjectStart</span></code> in Go, <code class="docutils literal notranslate"><span class="pre">subjectStart</span></code> in TypeScript and <code class="docutils literal notranslate"><span class="pre">subject_start</span></code> in Python.</p>
+<p>An Outlook mailbox that answers for more than one support address gets a confirmation note for a Subject start, because Outlook does not sign To. Any other Outlook mailbox does not.</p>
+</section>
 <section id="start-addresses">
 <h2>Start addresses<a class="headerlink" href="#start-addresses" title="Link to this heading">#</a></h2>
 <p>A start address lets you write first, from the support address. It also moves someone who wrote to your own mailbox over to support.</p>
@@ -580,7 +605,8 @@
 </pre></div>
 </div>
 <p>The last <code class="docutils literal notranslate"><span class="pre">=</span></code> stands for the <code class="docutils literal notranslate"><span class="pre">&#64;</span></code>, because a domain never holds one. Write a new mail from your own mailbox, put the start address alone in To, and send it. AliasZero runs the same owner checks as a reply, joins or opens the customer’s conversation, and sends your mail from <code class="docutils literal notranslate"><span class="pre">support&#64;example.com</span></code>. Their answer comes back with a <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address, so from then on you press Reply.</p>
-<p>A start address is refused when it names no valid address, names the support domain or one of your owner mailboxes, or comes from anyone who is not an owner. The clients have a helper that builds one: <code class="docutils literal notranslate"><span class="pre">StartAddress</span></code> in Go, <code class="docutils literal notranslate"><span class="pre">startAddress</span></code> in TypeScript and <code class="docutils literal notranslate"><span class="pre">start_address</span></code> in Python.</p>
+<p>When your mailbox answers for more than one support address, the start goes out as the first one in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code>. To choose, add <code class="docutils literal notranslate"><span class="pre">=</span></code> and the local part of the address to use before the <code class="docutils literal notranslate"><span class="pre">&#64;</span></code>: <code class="docutils literal notranslate"><span class="pre">reply+new.jane=customer.example=sales&#64;example.com</span></code> writes as <code class="docutils literal notranslate"><span class="pre">sales&#64;example.com</span></code>. It is refused if your mailbox does not answer for that address.</p>
+<p>A start address is refused when it names no valid address, names the support domain or one of your owner mailboxes, or comes from anyone who is not an owner. The clients have a helper that builds one: <code class="docutils literal notranslate"><span class="pre">StartAddress</span></code> in Go, <code class="docutils literal notranslate"><span class="pre">startAddress</span></code> in TypeScript and <code class="docutils literal notranslate"><span class="pre">start_address</span></code> in Python. <code class="docutils literal notranslate"><span class="pre">StartAddressAs</span></code> in Go, the fourth argument of <code class="docutils literal notranslate"><span class="pre">startAddress</span></code> and <code class="docutils literal notranslate"><span class="pre">as_local</span></code> in <code class="docutils literal notranslate"><span class="pre">start_address</span></code> choose the support address.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
 <tr class="row-odd"><th class="head"><p>The mail you are answering</p></th>
@@ -598,7 +624,7 @@
 <td><p>Your answer from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p>You want to write first</p></td>
-<td><p>Write a new mail to their start address</p></td>
+<td><p>Write to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> with <code class="docutils literal notranslate"><span class="pre">their&#64;address:</span> <span class="pre">Subject</span></code>, or to their start address</p></td>
 <td><p>A mail from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code></p></td>
 </tr>
 </tbody>
@@ -699,6 +725,7 @@
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-parts">The parts</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#a-customer-writes-in-and-you-reply">A customer writes in, and you reply</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reply-addresses">Reply addresses</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#subject-start">Subject start</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#start-addresses">Start addresses</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#outlook-and-start-addresses">Outlook and start addresses</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-server-keeps">What the server keeps</a></li>

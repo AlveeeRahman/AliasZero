@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"mime"
 	"net/mail"
+	"net/textproto"
 	"strings"
 
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
@@ -17,7 +19,14 @@ import (
 //
 //	reply+new.jane=customer.example@example.com
 //
-// writes to jane@customer.example from the support address. A reply token
+// writes to jane@customer.example from the support address. When the
+// writing mailbox answers for more than one support address, the local part
+// of the one to write as can follow after one more "=":
+//
+//	reply+new.jane=customer.example=founder@example.com
+//
+// writes as founder@example.com. Without it the start goes out as the first
+// address in ALIASZERO_ALIASES that the mailbox answers for. A reply token
 // never contains a dot, so a start address can't be mistaken for one.
 const StartMarker = "new."
 
@@ -35,10 +44,34 @@ func StartAddress(prefix, domain, customer string) string {
 	return strings.ToLower(prefix) + StartMarker + local + "=" + dom + "@" + strings.ToLower(domain)
 }
 
-// parseStart reads the customer address out of the part of a start address
-// after the marker. The last "=" stands for the "@", because a domain never
-// contains one.
-func parseStart(spec string) (string, bool) {
+// StartAddressAs is StartAddress for writing as the support address whose
+// local part is as, for example "founder". An empty as gives StartAddress.
+func StartAddressAs(prefix, domain, customer, as string) string {
+	s := StartAddress(prefix, domain, customer)
+	as = strings.ToLower(strings.TrimSpace(as))
+	if s == "" || as == "" {
+		return s
+	}
+	at := strings.LastIndexByte(s, '@')
+	return s[:at] + "=" + as + s[at:]
+}
+
+// parseStart reads the part of a start address after the marker: the
+// customer, and the local part of the support address to write as when the
+// spec ends in "=" and one of locals. as is "" when the spec names none.
+func parseStart(spec string, locals map[string]bool) (customer, as string, ok bool) {
+	if i := strings.LastIndexByte(spec, '='); i > 0 && locals[strings.ToLower(spec[i+1:])] {
+		if c, ok := parseCustomer(spec[:i]); ok {
+			return c, strings.ToLower(spec[i+1:]), true
+		}
+	}
+	c, ok := parseCustomer(spec)
+	return c, "", ok
+}
+
+// parseCustomer reads the customer address out of a start spec. The last
+// "=" stands for the "@", because a domain never contains one.
+func parseCustomer(spec string) (string, bool) {
 	i := strings.LastIndexByte(spec, '=')
 	if i <= 0 || i == len(spec)-1 {
 		return "", false
@@ -56,13 +89,22 @@ func parseStart(spec string) (string, bool) {
 // conversation or starts one, so the customer's answer reaches the owner the
 // usual way, with a reply address.
 func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message, raw []byte) (Result, error) {
-	customer, ok := parseStart(spec)
+	// reply+new.founder@ names a support address and no person: a Subject
+	// start, with the person at the front of the Subject.
+	dom := r.domainOf(rcpt)
+	if !strings.Contains(spec, "=") {
+		if alias := r.aliasByLocal(spec, dom); alias != nil {
+			return r.subjectStart(ctx, alias, rcpt, msg, raw)
+		}
+	}
+	customer, as, ok := parseStart(spec, r.aliasLocals(dom))
 	if !ok {
-		return "", Rejected{"this start address does not name a valid address, write it as " + r.cfg.ReplyPrefix + StartMarker + "name=example.org@" + r.cfg.Domain}
+		return "", Rejected{"this start address does not name a valid address, write it as " + r.cfg.ReplyPrefix + StartMarker + "name=example.org@" + dom +
+			", or " + r.cfg.ReplyPrefix + StartMarker + "name=example.org=support@" + dom + " to choose which support address it comes from"}
 	}
 	// The sender is checked first, so only the owner learns whether a
 	// start address names the owner's own mailbox.
-	toSigned, err := r.checkOwnerMail(msg, raw, rcpt, "start", r.allOwners())
+	chk, err := r.checkOwnerMail(msg, raw, rcpt, "start", r.allOwners())
 	if errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
@@ -75,9 +117,15 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	// answers for, never as another one.
 	from, _ := mail.ParseAddress(msg.Header.Get("From")) // checked by checkOwnerMail
 	owner := strings.ToLower(from.Address)
-	alias := r.aliasFor(owner)
+	alias := r.aliasFor(owner, dom)
+	if as != "" {
+		alias = r.aliasByLocal(as, dom)
+		if alias == nil || !r.groupFor(alias.Address).has(owner) {
+			return "", Rejected{"your mailbox does not answer for " + as + "@" + dom + ", so it can't write as it"}
+		}
+	}
 	if alias == nil {
-		return "", Rejected{"no support address is set up for your mailbox"}
+		return "", Rejected{"no support address on " + dom + " is set up for your mailbox"}
 	}
 	ownerID := firstID(msg.Header.Get("Message-Id"))
 	dedupe := ownerID
@@ -94,17 +142,22 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 		r.log.Info("duplicate start ignored")
 		return Replied, nil
 	}
-	if !toSigned {
+	if !chk.toSigned {
 		return r.holdStart(ctx, alias, rcpt, customer, owner, ownerID, msg, raw)
 	}
-	return r.sendStart(ctx, alias, rcpt, customer, dedupe, msg)
+	return r.sendStart(ctx, alias, customer, startName(msg, rcpt), nil, dedupe, msg)
 }
 
-// sendStart sends an owner's start mail to customer from alias. dedupe is
-// the mail's Message-ID, or the hash of the whole mail when it has none.
-func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, rcpt, customer, dedupe string, msg *Message) (Result, error) {
+// sendStart sends an owner's start mail to customer from alias. name is the
+// customer's display name for a new conversation. subject, when not nil,
+// replaces the mail's Subject. dedupe is the mail's Message-ID, or the hash
+// of the whole mail when it has none.
+func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, name string, subject *string, dedupe string, msg *Message) (Result, error) {
 	perCustomer := dedupe + " " + customer
 	if err := r.underDailyLimit(ctx, eventOwnerSent); err != nil {
+		return "", err
+	}
+	if err := r.refuseSuppressed(ctx, customer); err != nil {
 		return "", err
 	}
 
@@ -115,7 +168,7 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, rcpt, custom
 	if token == "" {
 		token = newToken()
 		if err := r.store.CreateThread(ctx, store.Thread{Token: token, Alias: alias.String(),
-			CustomerName: startName(msg, rcpt), CustomerAddr: customer}); err != nil {
+			CustomerName: name, CustomerAddr: customer}); err != nil {
 			return "", fmt.Errorf("create thread: %w", err)
 		}
 	}
@@ -163,11 +216,24 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, rcpt, custom
 		}
 	}
 
-	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token))
+	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token, alias.Address))
 	if err != nil {
 		return "", err
 	}
-	outID := NewMessageID(r.cfg.Domain)
+	outID := NewMessageID(r.domainOf(alias.Address))
+	if subject != nil {
+		// Read the rest from the Subject after the leak check, so nothing
+		// it removed comes back.
+		rest := *subject
+		dec := new(mime.WordDecoder)
+		if s, err := dec.DecodeHeader(head.Get("Subject")); err == nil {
+			if _, _, r2, ok := parseSubjectStart(s); ok {
+				rest = r2
+			}
+		}
+		head = cloneHeader(head)
+		head.Set("Subject", mime.QEncoding.Encode("utf-8", rest))
+	}
 	out := Outgoing{
 		From:       alias,
 		To:         &mail.Address{Address: customer},
@@ -189,6 +255,7 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, rcpt, custom
 	}
 	if err := r.send.Send(ctx, alias.Address, customer, out.Build(&Message{Header: head, Body: body})); err != nil {
 		_ = r.store.Forget(ctx, reserve)
+		r.failed(ctx, FailedStart, customer, err)
 		return "", sendFailed("send start", err, true)
 	}
 	r.sent(ctx, eventOwnerSent)
@@ -270,4 +337,14 @@ func startName(msg *Message, rcpt string) string {
 		}
 	}
 	return ""
+}
+
+// cloneHeader copies a header, so a change to the copy leaves the message
+// as it arrived.
+func cloneHeader(h textproto.MIMEHeader) textproto.MIMEHeader {
+	out := make(textproto.MIMEHeader, len(h))
+	for k, v := range h {
+		out[k] = append([]string(nil), v...)
+	}
+	return out
 }

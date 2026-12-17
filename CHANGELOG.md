@@ -2,15 +2,117 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
-## Planned for 2.0
+## 2.0.0 (unreleased)
 
-- Encrypted replies through the alias are in progress. Until then, an encrypted reply passes through unchanged and can't be cleaned, and an opaque S/MIME reply that names your private address is refused.
+Replies can now be encrypted through the alias, and the relay still removes your private address from them.
 
-## Unreleased
+- **Breaking:** an encrypted reply the relay can't open, such as S/MIME or PGP encrypted to the customer's own key, is now refused and bounced back to you with the reason, because the relay can't check it for your private address. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends such replies on unchanged, as 1.7.0 did. This applies with PGP on or off.
+- New `ALIASZERO_PGP_RELAY_KEY=on` gives the relay its own OpenPGP key. The server publishes it in a Web Key Directory for each support address and reply address, and adds it as an Autocrypt header to forwards and replies. Mail encrypted to it is opened, cleaned like any other mail, and passed on: to the customer encrypted to their key and signed by the relay when their key is known, to you encrypted to your key when `ALIASZERO_PGP_OWNER_KEY` is set. The relay can read this mail, so it is not end-to-end encryption. [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has a table of who can read what.
+- The relay key's encryption subkeys change every `ALIASZERO_PGP_ROTATE_DAYS` days (10 by default). Each secret part is deleted the same number of days after its subkey runs out, so a later copy of the database can't open older mail. Database backups made before a deletion still can.
+- New `ALIASZERO_SEND` picks how mail goes out. `auto`, the default, uses whichever way is set up: with both, it delivers itself when port 25 answers at start and falls back to the SMTP relay when it does not. `relay` sends through an SMTP relay such as Resend, exactly as 1.x did, so a 1.x settings file works unchanged. `direct` has AliasZero deliver each mail itself to the recipient's mail servers on port 25, signed with `ALIASZERO_DKIM_KEY`, with no outside sending service. `aliaszero dkim-key FILE` makes the key and prints the DNS record. `docs-src/sending.md` has all three ways.
+- Two ways to run `direct`: on a host where port 25 is open (own server), or with port 25 sent through a small exit server over WireGuard or `ALIASZERO_SOCKS5`. The exit server only passes on TLS it can't read.
+- With `direct`, STARTTLS is always required, with TLS 1.2 or later and a checked certificate. MTA-STS is followed, and DANE TLSA records are checked when `ALIASZERO_DANE_RESOLVER` points to a validating resolver. The hybrid post-quantum key exchange is offered on every connection.
+- With `direct`, mail that can't go out yet waits in a sealed queue on disk and is tried again for 4 days (5 minutes, then doubling up to 4 hours), then given up with a notice to you. Mail to your own owner mailboxes is never given up. A 5xx refusal is not retried. New commands `aliaszero queue` and `aliaszero queue drop ID`.
+- New `ALIASZERO_EHLO_NAME` sets the name given in EHLO, to match reverse DNS.
+- With `direct`, `aliaszero doctor` warns, and does not fail, when port 25 is blocked, because incoming mail still works and replies wait in the queue.
+- Removed the Resend event path. `/events`, `ALIASZERO_EVENTS_SECRET`, `ALIASZERO_SMTP_IDEMPOTENCY` and `aliaszero resend-tls` are gone. Those settings are ignored if still set, and `aliaszero check` names them. The SMTP relay itself, `ALIASZERO_SMTP_PQ` and the doctor's relay checks stay. The installer keeps `--smtp-host`, `--smtp-port` and `--smtp-user`, and adds `--send direct`, `--ehlo-name` and `--socks5`.
+- Every forward carries a Message-ID. A customer's id too long to write is replaced with a fresh one.
 
-- `ALIASZERO_ALIAS_INBOXES` gives single support addresses an inbox of their own, for example `founder@example.com=you@mail.example`. That address's mail goes to its mailbox, and only its mailboxes may answer its conversations or start one as it. Without the setting nothing changes.
-- A start address mail now goes out as the support address the writing mailbox answers for. Without `ALIASZERO_ALIAS_INBOXES` that is still the first address, as before.
+- A customer's Autocrypt key is kept only when Cloudflare reports that their mail passed DMARC and the header names their own From address.
+- `ALIASZERO_PGP_REPLY_FALLBACK=refuse` bounces a reply that reached the relay encrypted when the customer has no known key. The default, `plain`, sends it unencrypted.
+- New command `aliaszero relay-key [ADDRESS]` prints the relay's public key for a support or reply address. `aliaszero doctor` shows the relay key's state and warns when mail encrypted to the relay would reach you as plain text. The installer has a `--relay-key` flag, and `deploy/Caddyfile.snippet` has the block that sends `/.well-known/openpgpkey/` to the server.
+- The database key moves away from the database. `sudo aliaszero key migrate` (the installer runs it) puts it in an encrypted system credential, `/etc/aliaszero/data-key.cred`, which systemd seals to the TPM where one is found outside a container, and to a root-only host key otherwise. Without `systemd-creds` it goes to `/etc/aliaszero/data.key`, readable by root only. `key migrate --remove-old` deletes the old `aliaszero.key` once the service runs on the new place. The service never makes a new key for a database that already exists.
+- Commands that open the database now run with `sudo`. They read the key as root, then switch to the owner of the database.
+- New offline recovery key, made on your own computer with `aliaszero key recovery-new`. With `ALIASZERO_RECOVERY_PUBLIC_KEY` set, the service keeps a recovery copy of the key next to the database and makes backups (`ALIASZERO_BACKUP_DIR`, `ALIASZERO_BACKUP_EVERY`, `ALIASZERO_BACKUP_KEEP`). Both are sealed to the recovery key with ML-KEM-1024 + P-384 and signed with ML-DSA-87. `aliaszero restore` and `aliaszero key recover` check the signature before they open anything. The signing key is held by the server, so a signature shows the file was made by your server and not changed since, not that the server was never broken into.
+- New `aliaszero key rotate` makes a new database key and re-seals every stored value in one transaction, and `key rotate-signing` makes a new signing key. After `key rotate`, 1.7.0 can no longer read the database.
+- New `aliaszero release-sign` and `aliaszero verify-release` sign and check a release's `SHA256SUMS` with ML-DSA-87.
+- `aliaszero doctor` shows where the key is, its key ids, the recovery copy and the age of the newest backup, and warns about a key still in the 1.x place.
+- New command `aliaszero mta-sts` writes the MTA-STS and TLS reporting setup for your own domain: the `_mta-sts` and `_smtp._tls` TXT records, the policy file, and the variables for a new Worker template in `workers/mta-sts/` that serves the policy. It starts in `testing` mode, and `--mode enforce` switches. `aliaszero doctor` now fetches the policy the way a sender does (HTTPS, no redirect, `text/plain`), checks that it names every MX host (a missing host is a `FAIL` in enforce mode), and shows where TLS reports go.
+- A reply sent with Outlook's Encrypt or Do Not Forward (`message.rpmsg`) is refused with the reason, because the customer could not open it and it can name your Microsoft account. Mail customers send with S/MIME, Outlook's Encrypt or Proton's password protection still reaches you unchanged (inside your PGP encryption when an owner key is set), now covered by tests.
+- `aliaszero mta-sts` writes one `*.` pattern, such as `*.mx.cloudflare.net`, when every MX host sits one level under the same provider name, so the policy keeps holding when the provider adds a route host. `--exact-mx` lists each host by name.
+- With `ALIASZERO_LINE=prefer`, Line now falls back to SMTP only for a peer whose domain has an MTA-STS policy in `enforce` mode or DANE for every MX host. For other peers the message waits and is tried again. `ALIASZERO_LINE_FALLBACK=any` brings back the old behaviour, and `doctor` warns about it.
+- [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has a table of every hop: whether it is encrypted, safe from someone in the middle, and post-quantum, and who sets it.
+- Built with Go 1.27.4. Still only the Go standard library.
+- [docs/RECOVERY.md](docs/RECOVERY.md) has the steps for keys, backups and recovery.
+- The database gets one new table for the relay key. Its schema version stays 2, so 1.7.0 can still open it.
+- The Email Worker and `POST /inbound` are unchanged. The clients gain helpers for start addresses and Subject starts (below).
+- [docs/V2-ENCRYPTED-REPLIES.md](docs/V2-ENCRYPTED-REPLIES.md) has the research and the design.
+
+### Internal encryption: sealed mail between AliasZero owners
+
+Internal encryption is AliasZero's own encryption between servers, in two parts: A, trusted keys through DNS, and B, the sealed envelope. External encryption, which a person adds themselves with Outlook, Proton or PGP, is unchanged.
+
+- New `ALIASZERO_PIPE=on` turns on internal encryption. It seals mail to other AliasZero servers that publish a policy, so only their server can open it, even if a server on the way could read the mail. Sealing is HPKE (RFC 9180) with ML-KEM-768 and X25519, HKDF-SHA256 and AES-256-GCM, signed with the server's Line key. Mail to everyone else is unchanged. Off by default.
+- Servers find each other's keys without manual pins: a pin in `ALIASZERO_LINE_PEERS` first, then DANE (a TLSA record checked by a local DNSSEC validating resolver), then an HTTPS policy at `aliaszero.<domain>/.well-known/aliaszero.txt`, announced by a `_aliaszero.<domain>` TXT record. The service serves its own policy file.
+- With the pipe on, Line also sends to and takes mail from servers that publish their Line key.
+- With the pipe on, `ALIASZERO_LINE_FALLBACK=protected` also lets Line fall back to SMTP for a peer that publishes a trusted sealing key, because that fallback goes sealed. Mail to such a peer is never sent plain: if sealing fails it waits and is tried again.
+- New commands `aliaszero pipe setup` (makes the keys and prints the settings and DNS records), `pipe rotate` and `pipe check DOMAIN`. The service renews the sealing key by itself 30 days before it expires. `aliaszero doctor` checks the keys, the policy file and the TXT record.
+- [docs/V2-OWNER-PIPE.md](docs/V2-OWNER-PIPE.md) has the setup steps, what is and is not protected, and three points still unverified.
+
+### Bounces and spam complaints
+
+- New commands `aliaszero suppressed` and `aliaszero unsuppress ADDRESS`. Stopped addresses are sealed in the database like every other address, and `key rotate` re-seals them. The table is new and the schema version stays 2.
+
+### Spam scoring
+
+- New `ALIASZERO_SPAM_URL` points the relay at a self-hosted rspamd. Customer mail is scored before it is forwarded, and spam arrives with `X-Spam: Yes`, an `X-AliasZero-Spam` header with the score and top rules, and `[Spam]` before the Subject. `ALIASZERO_SPAM_ACTION=reject` refuses what rspamd would reject. A failed or slow check (10 second limit) forwards the mail unlabelled. Owner replies are not scored. Off by default. `aliaszero check` shows whether it is on.
+- New `ALIASZERO_SPAM_SENDER_IP=on` passes the sending server's IP address and HELO name to rspamd, taken only from the `Received` line Cloudflare's mail server adds, so SPF and IP blocklist rules run. Off by default.
+- New `ALIASZERO_SPAM_SPAMHAUS=on` lets rspamd's Spamhaus rules run. Off by default, and while it is off the relay asks rspamd to skip them, which stock rspamd otherwise runs on every mail. When Spamhaus refuses rspamd's questions, the relay logs one warning and counts `spam-list-refused`.
+
+### Pause, disable and block
+
+- New commands `aliaszero addresses`, `pause`, `disable` and `enable` set the state of one support address. A paused address holds new mail in the quarantine with the reason `paused`, and `aliaszero release` forwards it. A disabled address refuses new mail with a 5xx answer. Replies from the address are not affected.
+- New commands `aliaszero block`, `unblock` and `blocks` drop mail from a sender address or a whole `@domain`, matched on From, Reply-To and the envelope sender, without a bounce. Blocked senders are sealed and keyed by a blind index, and `key rotate` re-seals them. Both tables are new and the schema version stays 2.
+
+### Replies to everyone on the conversation
+
+- New `ALIASZERO_REPLY_CC=on` keeps the other To and Cc addresses of a customer's mail, at most 19, when it passed DMARC. Your replies then go to the customer and to them in one send, and any of them can write back on the same conversation. Your own addresses, the owners and stopped addresses are left out. Forwards name them in an `X-AliasZero-Cc` header. A refused Cc address is listed in `aliaszero failures` and does not stop the reply. Off by default. The table is new and sealed, and the schema version stays 2.
+
+### More domains on one install
+
+- New `ALIASZERO_MORE_DOMAINS` lets one install answer for support addresses on several domains. Each conversation keeps the domain of its support address in its reply addresses and Message-IDs. A start address goes out from the domain it was sent to. The Web Key Directory answers per domain, and `aliaszero doctor` checks MX, DMARC, MTA-STS and TLS reporting for each one. One-domain installs are unchanged.
+- New `aliaszero domains add|remove` and `aliaszero addresses add|remove` add domains and support addresses while the service runs. They are kept sealed in the database and used from the next message, with no restart. Entries in the settings file always win. `aliaszero addresses` now also shows where each address forwards to.
+- `aliaszero doctor` now checks SPF and DKIM for each domain, and warns about two SPF records on one domain, an SPF record ending in `+all`, or a revoked DKIM key.
+
+### Mail that fits every SMTP server
+
+- Before a message goes to the mail provider, any part with a line longer than 998 characters (RFC 5322 section 2.1.1) is re-encoded, and so is any part with 8-bit bytes when the provider does not offer 8BITMIME (RFC 6152). Text parts become quoted-printable and other parts base64, with their charset and content unchanged. Signed and encrypted parts are never touched.
+- A message to or from an address with non-ASCII letters is refused with `553 5.6.7` when the provider does not offer SMTPUTF8 (RFC 6531 section 3.2), instead of failing with an unclear error.
+
+### Newsletters keep their unsubscribe button
+
+- A forward now keeps the sender's `List-Id`, `List-Unsubscribe` and `List-Unsubscribe-Post` (RFC 2369 and RFC 8058) when a valid DKIM signature aligned with the From domain covers each one and it appears once. `List-Unsubscribe` keeps only its `https` links, because a `mailto` link would be answered from the owner's own mailbox and show the owner's address. One-click unsubscribe is kept only with such a link. Anything unsigned, added or doubled is dropped as before.
+
+### A forward goes out once
+
+
+### Counts and failed sends
+
+- New `aliaszero failures` lists the last 50 sends the mail provider did not take: forwards, replies, starts and notes, with the address masked and the provider's answer, addresses masked too. They are sealed in the database and kept 30 days.
+- New `ALIASZERO_METRICS_TOKEN` turns on `GET /metrics` in the Prometheus text format, behind that bearer token. It shows what the relay did in the last 24 hours by kind (forwards, replies, failed sends, spam, DMARC, bounces, complaints, notes), held mail and stopped addresses. Counts only. Off by default.
+
+### Mail that fails DMARC
+
+- New `ALIASZERO_DMARC_ACTION` decides what happens to customer mail whose From domain failed DMARC, as Cloudflare's Authentication-Results header reports it. `label`, the default, forwards it with `Unverified:` as before. `hold` keeps it sealed on the server and sends the owner a short note, at most 20 a day. `aliaszero held` lists held mail, `aliaszero release ID` has the service forward it within a minute, still marked `Unverified:`, and `aliaszero drop ID` deletes it. Held mail is deleted after 30 days. `reject` refuses it. Only a plain `fail` counts, so `none`, `temperror` and `permerror` are labelled. `aliaszero check` shows the setting.
+
+### As many support addresses as you need
+
+- `ALIASZERO_ALIASES` takes any number of support addresses, as before. The installer and `aliaszero init` now take them too: give `--alias` once per address. Before, they took one.
+- `ALIASZERO_ALIAS_INBOXES` gives any support address an inbox of its own, for example `founder@example.com=you@mail.example`. That address's mail goes to its mailbox, and only its mailboxes may answer its conversations or start one as it. Without the setting nothing changes. The installer and `aliaszero init` take it as `--inbox`, once per address, and init checks the result the way the service reads it.
+- New `ALIASZERO_PGP_INBOX_KEYS` gives each inbox its own PGP key, for example `you@mail.example=/etc/aliaszero/you.asc`. A forward is only ever encrypted to the key of the mailbox it goes to. Before, every forward was encrypted to `ALIASZERO_PGP_OWNER_KEY`, which another inbox could not open. That key now covers `ALIASZERO_FORWARD_TO` only, so with no separate inboxes nothing changes. `aliaszero doctor` checks each key and warns about an inbox that gets plain forwards.
+- A start address mail goes out as the first support address the writing mailbox answers for. Without `ALIASZERO_ALIAS_INBOXES` that is still the first address, as before. To choose another, add `=` and its local part before the `@`, as in `reply+new.jane=customer.example=sales@example.com`. A mailbox can't choose an address it does not answer for. The clients build these with `StartAddressAs` in Go, a fourth argument to `startAddress` in TypeScript and `as_local` in Python.
+- New Subject start: write to the support address itself, for example `founder@example.com`, and put the person's address and a colon at the front of the Subject: `jane@customer.example: Your listing is live`. AliasZero sends it to them from that support address with the Subject `Your listing is live`. No start address to build. It goes out only when the mail comes from a mailbox that answers for that support address, carries a valid DKIM signature from its provider that covers Subject, Date and Message-ID, and is recently dated. Every major provider signs Subject, Outlook included, so a copy of your mail can't be aimed at someone else, and an Outlook Subject start needs no confirmation note. Two cases still get the note: an Outlook mailbox that answers for more than one support address, because Outlook does not sign To. The person's own address must not also be in To or Cc, since they would already have a copy from your mailbox. Mail from anyone else with an address-like Subject is ordinary support mail. `reply+new.<local>@` works the same way. Start addresses keep working. The clients gain `SubjectStart` in Go, `subjectStart` in TypeScript and `subject_start` in Python.
 - A customer's mail to one address no longer continues a conversation of an address with another inbox.
+- `aliaszero doctor` lists every support address the relay key is published for, not only the first.
+
+### More kinds of websites
+
+- New PHP client, `clients/php`, for PHP 8.1 or newer with no other dependencies. It has a contact endpoint for plain PHP and a Laravel controller and service provider.
+- New WordPress plugin, `integrations/wordpress`: a `[aliaszero_contact]` form, and a switch that sends Contact Form 7 forms through AliasZero, falling back to Contact Form 7's own mail when AliasZero can't be reached. `scripts/build-wp-plugin.sh` builds the zip. It is not on wordpress.org.
+- New Ruby client, `clients/ruby`, for Ruby 3.0 or newer, standard library only, with a Rack app for Rails and Sinatra.
+- A website's own form mail, written From the site's domain with the visitor in Reply-To (WordPress's `wordpress@` address, or a shop sending as the support address), is now forwarded to you when it is authenticated for your domain by DMARC or an aligned DKIM signature. Before, it was dropped as a loop. Unauthenticated mail From your domain, and mail from reply addresses or your own mailbox, is still dropped.
+- Contact form notifications from Shopify, BigCommerce, Wix, Squarespace, Webflow and Netlify are replayed through the dev server in CI.
+- [docs/V2-BACKEND-COMPAT.md](docs/V2-BACKEND-COMPAT.md) sorts websites into eight groups by how AliasZero fits, from Shopify to Rails.
 
 ## 1.7.0 (2026-12-10)
 

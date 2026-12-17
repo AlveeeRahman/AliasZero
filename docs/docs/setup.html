@@ -53,7 +53,7 @@
     <link rel="icon" href="_static/favicon.ico"/>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
-    <link rel="next" title="Deploy checklist" href="deploy-checklist.html" />
+    <link rel="next" title="Sending mail" href="sending.html" />
     <link rel="prev" title="How it works" href="concepts.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
@@ -170,6 +170,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -182,13 +189,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="command-line.html">
-    Command line
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -197,6 +197,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="clients.html">
     Client libraries
@@ -358,6 +365,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -471,6 +485,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
 <li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
@@ -541,7 +556,7 @@
   <section class="tex2jax_ignore mathjax_ignore" id="full-setup">
 <h1>Full setup<a class="headerlink" href="#full-setup" title="Link to this heading">#</a></h1>
 <p>This guide walks through every step by hand, with the checks to run before real mail goes through. <a class="reference internal" href="get-started.html"><span class="std std-doc">Get started</span></a> is the short version.</p>
-<p>It uses one example setup: a domain on Cloudflare (the Free plan is enough), Cloudflare Email Routing for mail coming in, Resend for mail going out, and a Linux server behind Caddy. Any SMTP provider that verifies your domain and listens on port 465 or 587 works in place of Resend.</p>
+<p>It uses one example setup: a domain on Cloudflare (the Free plan is enough), Cloudflare Email Routing for mail coming in, an SMTP relay such as Resend for mail going out, and a Linux server behind Caddy. To send without an outside service, AliasZero can deliver mail itself on port 25 instead, or through a small exit server over WireGuard where your host blocks port 25 (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>).</p>
 <a class="reference internal image-reference" href="_images/install-deploy.png"><img alt="Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply&#64; rule and point support&#64; at the Worker. To update later, pull the new code and run install.sh again." src="_images/install-deploy.png" style="width: 100%;" />
 </a>
 <p>Work through the steps in order. Nothing changes for real customers until step 6, so you can stop at any point before it.</p>
@@ -556,35 +571,28 @@
 <li><p>Mail on the same domain. Email Routing needs Cloudflare’s MX records. If another provider already receives mail for the domain, only one set of MX records can win. Use Email Routing for the domain, or put AliasZero on a subdomain with its own MX records.</p></li>
 </ul>
 </section>
-<section id="check-the-sending-domain">
-<span id="1-check-the-sending-domain"></span><h2>1. Check the sending domain<a class="headerlink" href="#check-the-sending-domain" title="Link to this heading">#</a></h2>
-<p>Your SMTP provider must be allowed to sign mail for your domain, or replies land in spam.</p>
-<ul class="simple">
-<li><p>In Resend, open Domains and check that your domain shows Verified for DKIM and SPF.</p></li>
-<li><p>Make an API key with sending access only, limited to that domain. It is your SMTP password.</p></li>
-</ul>
-<p>To check from a shell (this needs <code class="docutils literal notranslate"><span class="pre">dig</span></code>):</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>dig<span class="w"> </span>+short<span class="w"> </span>TXT<span class="w"> </span>resend._domainkey.example.com<span class="w">   </span><span class="c1"># DKIM public key</span>
-dig<span class="w"> </span>+short<span class="w"> </span>MX<span class="w"> </span>send.example.com<span class="w">                  </span><span class="c1"># bounce domain</span>
-dig<span class="w"> </span>+short<span class="w"> </span>TXT<span class="w"> </span>send.example.com<span class="w">                 </span><span class="c1"># SPF for the bounce domain</span>
-dig<span class="w"> </span>+short<span class="w"> </span>TXT<span class="w"> </span>_dmarc.example.com<span class="w">               </span><span class="c1"># DMARC policy</span>
+<section id="plan-outgoing-mail">
+<span id="1-plan-outgoing-mail"></span><h2>1. Plan outgoing mail<a class="headerlink" href="#plan-outgoing-mail" title="Link to this heading">#</a></h2>
+<p>The installer’s default is an SMTP relay such as Resend. It asks for the SMTP password (for Resend, an API key with sending access), and after the install you add the DKIM and SPF records your provider shows. Nothing else is needed here.</p>
+<p>To send without an outside service, run the installer with <code class="docutils literal notranslate"><span class="pre">--send</span> <span class="pre">direct</span></code> and AliasZero delivers replies itself on port 25. Check now whether this host can, because most large clouds block it:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>timeout<span class="w"> </span><span class="m">10</span><span class="w"> </span>bash<span class="w"> </span>-c<span class="w"> </span><span class="s1">'exec 3&lt;&gt;/dev/tcp/gmail-smtp-in.l.google.com/25 &amp;&amp; head -c 3 &lt;&amp;3'</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">" port 25 is open"</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"port 25 is blocked"</span>
 </pre></div>
 </div>
-<p>Leave DMARC at <code class="docutils literal notranslate"><span class="pre">p=none</span></code> until step 7.</p>
+<p>If it is open, own server works. If it is blocked, rent a small VPS that allows port 25 and follow “Exit server” in <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>. With <code class="docutils literal notranslate"><span class="pre">--send</span> <span class="pre">direct</span></code> you will add a DKIM record, an SPF record and reverse DNS for the sending IP after the install. Leave DMARC at <code class="docutils literal notranslate"><span class="pre">p=none</span></code> until step 7.</p>
 </section>
 <section id="install-the-server">
 <span id="2-install-the-server"></span><h2>2. Install the server<a class="headerlink" href="#install-the-server" title="Link to this heading">#</a></h2>
-<p>You need a Linux server with systemd, Go 1.26 or newer, git, and Node 22.12 or newer for the Worker in step 4. On the server, from a clean checkout:</p>
+<p>You need a Linux server with systemd, Go 1.27 or newer, git, and Node 22.12 or newer for the Worker in step 4. On the server, from a clean checkout:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/AlveeeRahman/AliasZero.git<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>AliasZero
 sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<span class="w"> </span>example.com<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--alias<span class="w"> </span><span class="s2">"Example Support &lt;support@example.com&gt;"</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--owners<span class="w"> </span><span class="s2">"you@example.net, you@example.org"</span>
+<span class="w">  </span>--alias<span class="w"> </span><span class="s2">"Founder &lt;founder@example.com&gt;"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--alias<span class="w"> </span><span class="s2">"Sales &lt;sales@example.com&gt;"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--owners<span class="w"> </span><span class="s2">"you@example.net"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--inbox<span class="w"> </span><span class="s2">"founder@example.com=you@example.org"</span>
 </pre></div>
 </div>
-<p>The installer asks for the SMTP password without showing it. To run it without a terminal, export <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PASSWORD</span></code> first and keep it through <code class="docutils literal notranslate"><span class="pre">sudo</span></code>:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>--preserve-env<span class="o">=</span>ALIASZERO_SMTP_PASSWORD<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<span class="w"> </span>example.com<span class="w"> </span>...
-</pre></div>
-</div>
+<p>The installer makes the DKIM key that signs outgoing mail, at <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/dkim.pem</span></code>, and prints its DNS record. If this host blocks port 25, set up the exit server from <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a> first, or after: until port 25 is open, replies wait in the queue for up to 4 days and incoming mail is not affected.</p>
 <section id="installer-options">
 <h3>Installer options<a class="headerlink" href="#installer-options" title="Link to this heading">#</a></h3>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -595,25 +603,25 @@ sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--domain</span> <span class="pre">D</span></code></p></td>
-<td><p>The domain of the support address. Needed on the first run.</p></td>
+<td><p>The domain of the support addresses. Needed on the first run.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--alias</span> <span class="pre">&quot;N</span> <span class="pre">&lt;a&#64;D&gt;&quot;</span></code></p></td>
-<td><p>The support address as customers see it. Needed on the first run.</p></td>
+<td><p>A support address as customers see it. Give it once for each address, as many as you need. At least one is needed on the first run.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--owners</span> <span class="pre">&quot;a,</span> <span class="pre">b&quot;</span></code></p></td>
 <td><p>The mailboxes you reply from. Needed on the first run.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--forward-to</span> <span class="pre">ADDR</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--inbox</span> <span class="pre">&quot;a&#64;D=m&quot;</span></code></p></td>
+<td><p>Gives one support address a mailbox of its own (<code class="docutils literal notranslate"><span class="pre">a&#64;D=m1,m2</span></code> for several). Give it once per address. Addresses without one use <code class="docutils literal notranslate"><span class="pre">--owners</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--forward-to</span> <span class="pre">ADDR</span></code></p></td>
 <td><p>Where customer mail goes. The first owner by default.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-host</span> <span class="pre">H</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">smtp.resend.com</span></code> by default.</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--ehlo-name</span> <span class="pre">NAME</span></code></p></td>
+<td><p>The name given in EHLO, the reverse DNS name of the IP mail leaves from. The domain by default.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-port</span> <span class="pre">P</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">465</span></code> or <code class="docutils literal notranslate"><span class="pre">587</span></code>. <code class="docutils literal notranslate"><span class="pre">465</span></code> by default.</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-user</span> <span class="pre">U</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">resend</span></code> by default.</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--socks5</span> <span class="pre">HOST:PORT</span></code></p></td>
+<td><p>Send port 25 through a SOCKS5 proxy on an exit server. Not needed with a WireGuard tunnel.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--pgp-key</span> <span class="pre">FILE</span></code></p></td>
 <td><p>Your PGP public key. Forwards are encrypted to it.</p></td>
@@ -632,25 +640,26 @@ sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<
 <li><p>It checks that it runs as root, with systemd, Go and git, from a checkout with no local changes. It also looks for Go in <code class="docutils literal notranslate"><span class="pre">/usr/local/go/bin</span></code>, because <code class="docutils literal notranslate"><span class="pre">sudo</span></code> drops that folder from the path.</p></li>
 <li><p>It prints the commit it builds and a version taken from the nearest <code class="docutils literal notranslate"><span class="pre">v</span></code> tag before that commit. A build after that tag gets a longer name. For example, 12 commits after <code class="docutils literal notranslate"><span class="pre">v1.6.0</span></code> the version reads like <code class="docutils literal notranslate"><span class="pre">1.6.0-12-gabc1234</span></code>, where the last part is the start of the commit id.</p></li>
 <li><p>It builds <code class="docutils literal notranslate"><span class="pre">/usr/local/bin/aliaszero</span></code> and creates the <code class="docutils literal notranslate"><span class="pre">aliaszero</span></code> user.</p></li>
-<li><p>On the first run, it writes <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> with a new secret. The file is owned by <code class="docutils literal notranslate"><span class="pre">root:aliaszero</span></code> with mode <code class="docutils literal notranslate"><span class="pre">0640</span></code>. On later runs it says “keeping /etc/aliaszero/env” and changes nothing in it.</p></li>
+<li><p>On the first run, it writes <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> with a new secret and makes the DKIM key. The file is owned by <code class="docutils literal notranslate"><span class="pre">root:aliaszero</span></code> with mode <code class="docutils literal notranslate"><span class="pre">0640</span></code>. On later runs it says “keeping /etc/aliaszero/env” and changes nothing in it.</p></li>
 <li><p>It runs <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">check</span></code>. A settings problem stops the install here.</p></li>
 <li><p>It installs the systemd service, starts it and waits for the health check.</p></li>
 <li><p>It runs the doctor. If the doctor prints a <code class="docutils literal notranslate"><span class="pre">FAIL</span></code> line, the installer stops the service.</p></li>
-<li><p>It prints the steps left for you: backing up the key, the Caddy block, the Worker commands and the Email Routing rules.</p></li>
+<li><p>It prints the steps left for you: the DKIM, SPF and reverse DNS records, backing up the key, the Caddy block, the Worker commands and the Email Routing rules.</p></li>
 </ol>
 <p>The installer never changes Cloudflare, your DNS or your web server.</p>
 </section>
-<section id="back-up-the-database-key">
-<h3>Back up the database key<a class="headerlink" href="#back-up-the-database-key" title="Link to this heading">#</a></h3>
-<p>The database key is made on the first start, next to the database, as <code class="docutils literal notranslate"><span class="pre">/var/lib/aliaszero/aliaszero.key</span></code>. Without it the stored conversations can’t be read. Copy it somewhere safe now:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>cp<span class="w"> </span>/var/lib/aliaszero/aliaszero.key<span class="w"> </span>/path/to/your/backup/
+<section id="keep-a-recovery-key">
+<h3>Keep a recovery key<a class="headerlink" href="#keep-a-recovery-key" title="Link to this heading">#</a></h3>
+<p>The installer keeps the database key away from the database, in the encrypted system credential <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/data-key.cred</span></code> (or <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/data.key</span></code> without <code class="docutils literal notranslate"><span class="pre">systemd-creds</span></code>). Without it the stored conversations can’t be read. On your own computer, make a recovery key and give the installer its public half:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aliaszero<span class="w"> </span>key<span class="w"> </span>recovery-new<span class="w"> </span>--out<span class="w"> </span>recovery.key
+sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--recovery-key<span class="w"> </span>recovery.key.pub
 </pre></div>
 </div>
-<p>You can set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY</span></code> yourself instead. See <a class="reference internal" href="configuration.html"><span class="std std-doc">Configuration</span></a>.</p>
+<p>The service then keeps a sealed copy of the key and makes signed, sealed backups. Keep <code class="docutils literal notranslate"><span class="pre">recovery.key</span></code> off the server. <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md">Keys, backups and recovery</a> has every step.</p>
 </section>
 <section id="check-the-server">
 <h3>Check the server<a class="headerlink" href="#check-the-server" title="Link to this heading">#</a></h3>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
 curl<span class="w"> </span>-s<span class="w"> </span>http://127.0.0.1:8090/healthz
 </pre></div>
 </div>
@@ -768,9 +777,9 @@ sudo<span class="w"> </span>sed<span class="w"> </span>-n<span class="w"> </span
 </ol>
 <p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">journalctl</span> <span class="pre">-u</span> <span class="pre">aliaszero</span></code> shows at least one line per message, with the outcome and a masked token. Customer and owner addresses are masked. The support address is shown as it is.</p>
 </section>
-<section id="switch-the-support-address">
-<span id="6-switch-the-support-address"></span><h2>6. Switch the support address<a class="headerlink" href="#switch-the-support-address" title="Link to this heading">#</a></h2>
-<p>Change the Email Routing rule for <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> from “Send to an email” to “Send to a Worker” with <code class="docutils literal notranslate"><span class="pre">aliaszero-inbound</span></code>. Remove the rule for the test address, take the test address out of <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code>, and restart the service.</p>
+<section id="switch-the-support-addresses">
+<span id="6-switch-the-support-addresses"></span><h2>6. Switch the support addresses<a class="headerlink" href="#switch-the-support-addresses" title="Link to this heading">#</a></h2>
+<p>For each support address, change its Email Routing rule from “Send to an email” to “Send to a Worker” with <code class="docutils literal notranslate"><span class="pre">aliaszero-inbound</span></code>. Remove the rule for the test address, take the test address out of <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code>, and restart the service.</p>
 <p>From now on, reply to customer mail that came “via” your support name. Older mail that reached you straight from a customer still replies from your personal address. Answer those with a <a class="reference internal" href="concepts.html#start-addresses"><span class="std std-ref">start address</span></a>, or ask the customer to write to support again.</p>
 </section>
 <section id="tighten-dmarc-and-transport">
@@ -783,7 +792,7 @@ sudo<span class="w"> </span>sed<span class="w"> </span>-n<span class="w"> </span
 <p>Only the mailboxes in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> can reply as support. Every other sender gets a bounce. To reply from more of your own mailboxes, add them to the list, separated by commas, and restart:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>nano<span class="w"> </span>/etc/aliaszero/env
 <span class="c1"># ALIASZERO_OWNERS=you@example.net, you@example.org, me@example.net</span>
-sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
 sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aliaszero
 </pre></div>
 </div>
@@ -793,23 +802,155 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <li><p>Add only your own mailboxes. Never add a customer’s address, and never one on your support domain, which would make a loop.</p></li>
 </ul>
 </section>
-<section id="a-separate-inbox-for-one-address">
-<h2>A separate inbox for one address<a class="headerlink" href="#a-separate-inbox-for-one-address" title="Link to this heading">#</a></h2>
-<p>Every support address shares one inbox by default. To give one address a mailbox of its own, for example <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> in your Outlook while <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> stays in Proton, list it in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIAS_INBOXES</span></code>:</p>
+<section id="many-support-addresses-each-with-its-own-inbox">
+<h2>Many support addresses, each with its own inbox<a class="headerlink" href="#many-support-addresses-each-with-its-own-inbox" title="Link to this heading">#</a></h2>
+<p>There is no limit on support addresses. Every address in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code> shares one inbox by default. To give an address a mailbox of its own, for example <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> in your Outlook and <code class="docutils literal notranslate"><span class="pre">sales&#64;</span></code> with your sales team while <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> stays in Proton, list it in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIAS_INBOXES</span></code>:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>nano<span class="w"> </span>/etc/aliaszero/env
-<span class="c1"># ALIASZERO_ALIASES=Example Support &lt;support@example.com&gt;; Founder &lt;founder@example.com&gt;</span>
+<span class="c1"># ALIASZERO_ALIASES=Example Support &lt;support@example.com&gt;; Founder &lt;founder@example.com&gt;; Sales &lt;sales@example.com&gt;</span>
 <span class="c1"># ALIASZERO_OWNERS=you@example.net</span>
-<span class="c1"># ALIASZERO_ALIAS_INBOXES=founder@example.com=you@example.org</span>
-sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+<span class="c1"># ALIASZERO_ALIAS_INBOXES=founder@example.com=you@example.org; sales@example.com=sales1@example.org,sales2@example.org</span>
+sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
 sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aliaszero
 </pre></div>
 </div>
 <ul class="simple">
-<li><p>Mail to <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> goes to <code class="docutils literal notranslate"><span class="pre">you&#64;example.org</span></code>. Mail to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> still goes to <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code>, or the first owner.</p></li>
-<li><p>Only <code class="docutils literal notranslate"><span class="pre">you&#64;example.org</span></code> can answer <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> conversations or start one as <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code>, and only <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> can answer <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>. A reply from the wrong inbox bounces.</p></li>
-<li><p>A mailbox can be in one place only, so neither inbox can ever write as the other address. Two addresses with the same list share it.</p></li>
-<li><p>Point the new address’s Email Routing rule at the Worker, as for <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>.</p></li>
+<li><p>Mail to <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> goes to <code class="docutils literal notranslate"><span class="pre">you&#64;example.org</span></code>, mail to <code class="docutils literal notranslate"><span class="pre">sales&#64;</span></code> to <code class="docutils literal notranslate"><span class="pre">sales1&#64;example.org</span></code>. Mail to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>, and to any address not listed, still goes to <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code>, or the first owner.</p></li>
+<li><p>Only the mailboxes listed for an address can answer its conversations or start one as it, and only <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> can answer <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>. A reply from the wrong inbox bounces.</p></li>
+<li><p>A mailbox can be in one place only, so no inbox can ever write as another inbox’s address. Two addresses with the same list share it.</p></li>
+<li><p>A <a class="reference internal" href="concepts.html#start-addresses"><span class="std std-ref">start address</span></a> mail goes out as the first address your mailbox answers for. To choose another, add <code class="docutils literal notranslate"><span class="pre">=</span></code> and its local part before the <code class="docutils literal notranslate"><span class="pre">&#64;</span></code>, for example <code class="docutils literal notranslate"><span class="pre">reply+new.jane=customer.example=sales&#64;example.com</span></code>.</p></li>
+<li><p>With PGP on, give each inbox its own key in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_INBOX_KEYS</span></code>. See <a class="reference internal" href="encryption.html"><span class="std std-doc">Encryption</span></a>.</p></li>
+<li><p>Point each new address’s Email Routing rule at the Worker, as for <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>.</p></li>
 </ul>
+<p>The installer can set this up on the first run: give <code class="docutils literal notranslate"><span class="pre">--alias</span></code> once per address and <code class="docutils literal notranslate"><span class="pre">--inbox</span> <span class="pre">&quot;founder&#64;example.com=you&#64;example.org&quot;</span></code> once per address with its own mailbox.</p>
+</section>
+<section id="bounces-and-spam-complaints">
+<h2>Bounces and spam complaints<a class="headerlink" href="#bounces-and-spam-complaints" title="Link to this heading">#</a></h2>
+<p>A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers “try later” leaves the reply in the queue, tried again for 4 days. A bounce that arrives later, after the receiving server first took the mail, comes back to the support address as a normal bounce mail.</p>
+<p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">suppressed</span></code> lists addresses AliasZero itself stopped, and <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">unsuppress</span> <span class="pre">ADDRESS</span></code> allows mail to one again. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">queue</span></code> lists the mail waiting to go out.</p>
+</section>
+<section id="optional-spam-scoring-with-rspamd">
+<h2>Optional: spam scoring with rspamd<a class="headerlink" href="#optional-spam-scoring-with-rspamd" title="Link to this heading">#</a></h2>
+<p>Paid mail hosts score every incoming mail and file spam away from your inbox. AliasZero can do the same with <a class="reference external" href="https://rspamd.com">rspamd</a>, a free, open-source spam filter that runs on your own server. No mail goes to an outside service. Off by default.</p>
+<ol class="arabic simple">
+<li><p>Install rspamd on the same server, from your distribution’s packages or rspamd’s own. Its scanner listens on port 11333, and rspamd’s own examples use <code class="docutils literal notranslate"><span class="pre">localhost:11333</span></code>. Keep it bound to this machine.</p></li>
+<li><p>Set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_URL=http://127.0.0.1:11333</span></code> in <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code>, then <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">systemctl</span> <span class="pre">restart</span> <span class="pre">aliaszero</span></code>. Plain <code class="docutils literal notranslate"><span class="pre">http</span></code> is allowed only to <code class="docutils literal notranslate"><span class="pre">localhost</span></code>, <code class="docutils literal notranslate"><span class="pre">127.0.0.1</span></code> or <code class="docutils literal notranslate"><span class="pre">::1</span></code>, because the whole mail crosses the connection. Use <code class="docutils literal notranslate"><span class="pre">https</span></code> for a scanner on another host.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">check</span></code> shows whether spam scoring is on.</p></li>
+</ol>
+<p>What happens to customer mail:</p>
+<ul class="simple">
+<li><p>The relay sends each customer mail to rspamd’s <code class="docutils literal notranslate"><span class="pre">/checkv2</span></code> with the envelope sender and the support address, before it is forwarded.</p></li>
+<li><p>Mail rspamd marks as spam (<code class="docutils literal notranslate"><span class="pre">add</span> <span class="pre">header</span></code>, <code class="docutils literal notranslate"><span class="pre">rewrite</span> <span class="pre">subject</span></code>, <code class="docutils literal notranslate"><span class="pre">soft</span> <span class="pre">reject</span></code> or <code class="docutils literal notranslate"><span class="pre">reject</span></code>) is forwarded with <code class="docutils literal notranslate"><span class="pre">X-Spam:</span> <span class="pre">Yes</span></code>, an <code class="docutils literal notranslate"><span class="pre">X-AliasZero-Spam</span></code> header with the score and the rules that added most to it, and <code class="docutils literal notranslate"><span class="pre">[Spam]</span></code> before the Subject. A mail app filter on <code class="docutils literal notranslate"><span class="pre">X-Spam:</span> <span class="pre">Yes</span></code> can file it in a folder.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_ACTION=reject</span></code> refuses mail rspamd would reject, so the sender gets a bounce and you never see it. Milder spam is still labelled. The default, <code class="docutils literal notranslate"><span class="pre">label</span></code>, never refuses mail, so a wrong score costs you nothing but a folder.</p></li>
+<li><p>If rspamd is down, slow (over 10 seconds) or answers badly, the mail is forwarded unlabelled and the failure is logged and counted. Support mail is never held up by the scanner.</p></li>
+<li><p>Your replies to customers are not scored.</p></li>
+<li><p>By default the relay doesn’t pass the sending server’s IP address to rspamd, because Cloudflare’s Worker doesn’t hand it over. Rules that check the connecting IP, such as SPF, don’t fire. Content rules, rspamd’s learning and blocklist rules that read the addresses in <code class="docutils literal notranslate"><span class="pre">Received</span></code> lines still do.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_SENDER_IP=on</span></code> reads the address from the top <code class="docutils literal notranslate"><span class="pre">Received</span></code> line, and only when Cloudflare’s own mail server (<code class="docutils literal notranslate"><span class="pre">mx.cloudflare.net</span></code>) wrote it. Lower lines are ignored, because the sender can write those. The address and the name the sender gave in HELO go to rspamd, so SPF and IP blocklist rules run. Mail without such a line is scored as before. Cloudflare doesn’t document the format of this line, so look at the top <code class="docutils literal notranslate"><span class="pre">Received</span></code> line of one real mail before you turn it on. Spamhaus’s lists stay off unless you also set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_SPAMHAUS=on</span></code>, as the next points say.</p></li>
+<li><p>The relay asks rspamd to skip its <code class="docutils literal notranslate"><span class="pre">hfilter</span></code> rules, because it never knows the sending host’s name from reverse DNS, and those rules would otherwise add points to every mail. It does this with rspamd’s <code class="docutils literal notranslate"><span class="pre">Settings</span></code> request header, so a settings rule of your own in rspamd is not applied to this mail.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_SPAMHAUS</span></code> is <code class="docutils literal notranslate"><span class="pre">off</span></code> by default. Stock rspamd asks Spamhaus about the addresses in <code class="docutils literal notranslate"><span class="pre">Received</span></code> lines (the ZEN list) and the domains in the mail (the DBL list) on every mail, even with no sender IP. While the setting is off, the relay asks rspamd to skip its <code class="docutils literal notranslate"><span class="pre">spamhaus</span></code> group, so mail that AliasZero scores sends no question to Spamhaus.</p></li>
+<li><p>Turn it on only if your use fits Spamhaus’s terms at <code class="docutils literal notranslate"><span class="pre">https://www.spamhaus.org/blocklists/dnsbl-fair-use-policy/</span></code>. Its free public lists are for non-commercial use at non-commercial volume, and the questions must come from a DNS resolver on your own network or a public resolver that supports ECS. Spamhaus refuses questions sent through big public resolvers such as <code class="docutils literal notranslate"><span class="pre">1.1.1.1</span></code> or <code class="docutils literal notranslate"><span class="pre">8.8.8.8</span></code>, so run a local resolver such as Unbound and point rspamd at it.</p></li>
+<li><p>Spamhaus also gives some non-commercial users a free Data Query Service key, after a sign-up form. The key goes into rspamd’s own config with Spamhaus’s <code class="docutils literal notranslate"><span class="pre">rspamd-dqs</span></code> files, never into AliasZero. Keep <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_SPAMHAUS=on</span></code> with those files, because some of their rules sit outside the <code class="docutils literal notranslate"><span class="pre">spamhaus</span></code> group and the setting can’t switch them all off.</p></li>
+<li><p>When Spamhaus refuses a question, rspamd adds a <code class="docutils literal notranslate"><span class="pre">BLOCKED</span></code> symbol with no score, such as <code class="docutils literal notranslate"><span class="pre">RBL_SPAMHAUS_BLOCKED_OPENRESOLVER</span></code>. The relay then logs one warning, counts <code class="docutils literal notranslate"><span class="pre">spam-list-refused</span></code> in <code class="docutils literal notranslate"><span class="pre">/metrics</span></code>, and the mail is scored without Spamhaus’s lists.</p></li>
+</ul>
+</section>
+<section id="optional-hold-mail-that-fails-dmarc">
+<h2>Optional: hold mail that fails DMARC<a class="headerlink" href="#optional-hold-mail-that-fails-dmarc" title="Link to this heading">#</a></h2>
+<p>By default a customer mail whose From domain failed DMARC still reaches you, with <code class="docutils literal notranslate"><span class="pre">Unverified:</span></code> in front of the sender’s name. You can have it held or refused instead:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ALIASZERO_DMARC_ACTION</span><span class="o">=</span><span class="n">hold</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">hold</span></code> keeps the mail on the server and sends you a short note from the support address. Nothing goes back to the sender. Then:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">held</span>
+<span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">release</span> <span class="n">ID</span>
+<span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">drop</span> <span class="n">ID</span>
+</pre></div>
+</div>
+<p>A released mail is forwarded within a minute, still marked <code class="docutils literal notranslate"><span class="pre">Unverified:</span></code>. Held mail is deleted after 30 days. You get at most 20 notes a day.</p>
+<p><code class="docutils literal notranslate"><span class="pre">reject</span></code> refuses the mail, so the sender gets a bounce. Only a plain DMARC <code class="docutils literal notranslate"><span class="pre">fail</span></code> is held or refused. A domain with no DMARC record, or a broken one, is labelled as before. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">check</span></code> shows the setting.</p>
+</section>
+<section id="optional-pause-or-turn-off-one-support-address-or-block-a-sender">
+<h2>Optional: pause or turn off one support address, or block a sender<a class="headerlink" href="#optional-pause-or-turn-off-one-support-address-or-block-a-sender" title="Link to this heading">#</a></h2>
+<p>Each support address, from <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code> or added with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">addresses</span> <span class="pre">add</span></code>, can be paused or turned off without changing the settings or restarting:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">addresses</span>
+<span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">pause</span> <span class="n">support</span><span class="nd">@example</span><span class="o">.</span><span class="n">com</span>
+<span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">disable</span> <span class="n">support</span><span class="nd">@example</span><span class="o">.</span><span class="n">com</span>
+<span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">enable</span> <span class="n">support</span><span class="nd">@example</span><span class="o">.</span><span class="n">com</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">pause</span></code> holds new mail to the address. It waits in <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">held</span></code> with the reason <code class="docutils literal notranslate"><span class="pre">paused</span></code>, and you release or drop it as above. A released mail is forwarded even while the address stays paused. No note is sent, since you paused it yourself.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">disable</span></code> refuses new mail, so the sender gets a bounce saying the address no longer takes mail.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">enable</span></code> forwards new mail again. Mail held while the address was paused stays held until you release or drop it.</p></li>
+</ul>
+<p>These change only mail sent to the address. Replies you send from it work as before.</p>
+<p>To stop mail from one sender, block the address, or a whole domain written as <code class="docutils literal notranslate"><span class="pre">&#64;domain</span></code>:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">block</span> <span class="n">someone</span><span class="nd">@customer</span><span class="o">.</span><span class="n">example</span>
+<span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">block</span> <span class="nd">@customer</span><span class="o">.</span><span class="n">example</span>
+<span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">blocks</span>
+<span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">unblock</span> <span class="nd">@customer</span><span class="o">.</span><span class="n">example</span>
+</pre></div>
+</div>
+<p>A blocked sender’s mail is dropped without a bounce, so they learn nothing. The relay checks the From address, the Reply-To and the envelope sender. A domain block covers that exact domain, not its subdomains. <code class="docutils literal notranslate"><span class="pre">blocks</span></code> shows how many mails each entry dropped. Blocked addresses are sealed in the database like the others.</p>
+</section>
+<section id="optional-replies-that-reach-everyone-the-customer-wrote-to">
+<h2>Optional: replies that reach everyone the customer wrote to<a class="headerlink" href="#optional-replies-that-reach-everyone-the-customer-wrote-to" title="Link to this heading">#</a></h2>
+<p>A customer often writes to your support address and a colleague at once. By default your reply goes to the customer alone. Set this to keep the others:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ALIASZERO_REPLY_CC</span><span class="o">=</span><span class="n">on</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>The relay keeps the other To and Cc addresses of the customer’s mail, without your own addresses and without the owners in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code>. A conversation keeps at most 19 of them, so a reply goes to 20 people at most.</p></li>
+<li><p>They are kept only when Cloudflare reports that the customer’s mail passed DMARC. A forged mail can’t make your replies go to strangers.</p></li>
+<li><p>Each forward shows who your reply will reach in an <code class="docutils literal notranslate"><span class="pre">X-AliasZero-Cc</span></code> header. Your reply goes to the customer in To and the others in Cc, in one send. Your own Cc line is not used.</p></li>
+<li><p>Any of the others can write back on the same conversation, as the customer can. Their own new To and Cc addresses join too, up to the cap.</p></li>
+<li><p>An address that stopped taking mail (see the events section) is left out. When the provider refuses one of the others, the reply still goes to the rest, and the refused address is listed in <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">failures</span></code>. When it refuses the customer, the reply fails as before.</p></li>
+<li><p>The addresses are sealed in the database like the others, and go away with the conversation.</p></li>
+</ul>
+</section>
+<section id="optional-more-domains-on-one-install">
+<h2>Optional: more domains on one install<a class="headerlink" href="#optional-more-domains-on-one-install" title="Link to this heading">#</a></h2>
+<p>One install can answer for support addresses on several domains, for example <code class="docutils literal notranslate"><span class="pre">support&#64;example.com</span></code> and <code class="docutils literal notranslate"><span class="pre">help&#64;second.example</span></code>. List the extra domains, separated by commas:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ALIASZERO_MORE_DOMAINS</span><span class="o">=</span><span class="n">second</span><span class="o">.</span><span class="n">example</span>
+<span class="n">ALIASZERO_ALIASES</span><span class="o">=</span><span class="n">Example</span> <span class="n">Support</span> <span class="o">&lt;</span><span class="n">support</span><span class="nd">@example</span><span class="o">.</span><span class="n">com</span><span class="o">&gt;</span><span class="p">;</span> <span class="n">Second</span> <span class="n">Help</span> <span class="o">&lt;</span><span class="n">help</span><span class="nd">@second</span><span class="o">.</span><span class="n">example</span><span class="o">&gt;</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>Each support address in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code> may be on <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN</span></code> or on any of these domains. The owners in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FORWARD_TO</span></code> may be on none of them, because that would loop.</p></li>
+<li><p>A conversation stays on the domain of its support address. Its reply addresses and Message-IDs use that domain, so a customer of <code class="docutils literal notranslate"><span class="pre">second.example</span></code> never sees <code class="docutils literal notranslate"><span class="pre">example.com</span></code>.</p></li>
+<li><p>A start address works on each domain, and the start goes out as a support address on the domain you sent it to.</p></li>
+<li><p>Each extra domain needs the same mail setup as the main one: Email Routing in Cloudflare with its support addresses and a <code class="docutils literal notranslate"><span class="pre">reply&#64;</span></code> rule sent to the same <code class="docutils literal notranslate"><span class="pre">aliaszero-inbound</span></code> Worker, Subaddressing turned on, a DMARC record, the DKIM record and the SPF record from <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>. For MTA-STS, run <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mta-sts</span> <span class="pre">--domain</span> <span class="pre">second.example</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It also checks that each domain publishes the DKIM key in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>, has at most one SPF record and that it does not end in <code class="docutils literal notranslate"><span class="pre">+all</span></code>.</p></li>
+<li><p>The Web Key Directory answers for each domain at the host it is asked on.</p></li>
+</ul>
+<p>Restart the service after you change <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MORE_DOMAINS</span></code> or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIASES</span></code>.</p>
+<section id="adding-a-domain-or-an-address-without-a-restart">
+<h3>Adding a domain or an address without a restart<a class="headerlink" href="#adding-a-domain-or-an-address-without-a-restart" title="Link to this heading">#</a></h3>
+<p>You can also add domains and support addresses while the service runs. They are kept sealed in the database, and the service picks up a change with the next message, so no restart is needed:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">domains</span> <span class="n">add</span> <span class="n">second</span><span class="o">.</span><span class="n">example</span>
+<span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">addresses</span> <span class="n">add</span> <span class="s2">"Second Help &lt;help@second.example&gt;"</span>
+<span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">addresses</span> <span class="n">add</span> <span class="s2">"Billing &lt;billing@second.example&gt;"</span> <span class="o">--</span><span class="n">owners</span> <span class="n">books</span><span class="nd">@mail</span><span class="o">.</span><span class="n">example</span>
+<span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">domains</span>
+<span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">addresses</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>An address added without <code class="docutils literal notranslate"><span class="pre">--owners</span></code> forwards to the shared mailbox in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code>. With <code class="docutils literal notranslate"><span class="pre">--owners</span></code> it gets mailboxes of its own, like an entry in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALIAS_INBOXES</span></code>. Run <code class="docutils literal notranslate"><span class="pre">addresses</span> <span class="pre">add</span></code> again for the same address to change its name or mailboxes.</p></li>
+<li><p>The same checks as for the settings file apply. A new domain may not hold an owner’s mailbox, an address must be on one of your domains and must not start with the reply prefix, and a mailbox can answer for one group of addresses only.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">addresses</span> <span class="pre">remove</span> <span class="pre">help&#64;second.example</span></code> stops new mail to an address at once. Conversations already started keep their history in <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">threads</span></code>. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">domains</span> <span class="pre">remove</span> <span class="pre">second.example</span></code> works once no address is left on it.</p></li>
+<li><p>What is in the settings file always wins. These commands can’t change or remove a domain or an address from the settings file, and an address listed in both uses the settings file’s name and mailboxes.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">pause</span></code>, <code class="docutils literal notranslate"><span class="pre">disable</span></code>, <code class="docutils literal notranslate"><span class="pre">enable</span></code>, <code class="docutils literal notranslate"><span class="pre">relay-key</span></code> and <code class="docutils literal notranslate"><span class="pre">doctor</span></code> include the added domains and addresses, and so does the Web Key Directory.</p></li>
+<li><p>A new domain still needs its own mail setup in Cloudflare and DNS, as listed above, before mail reaches it.</p></li>
+</ul>
+</section>
+</section>
+<section id="optional-counts-and-failed-sends">
+<h2>Optional: counts and failed sends<a class="headerlink" href="#optional-counts-and-failed-sends" title="Link to this heading">#</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">failures</span></code> lists the last 50 sends the mail provider did not take, with the address masked and the provider’s answer. They are kept 30 days.</p>
+<p>For a dashboard, set a token and read <code class="docutils literal notranslate"><span class="pre">/metrics</span></code> in the Prometheus text format:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>ALIASZERO_METRICS_TOKEN=$(openssl rand -hex 32)
+curl -H "Authorization: Bearer $ALIASZERO_METRICS_TOKEN" http://127.0.0.1:8090/metrics
+</pre></div>
+</div>
+<p>It shows counts only: what the relay did in the last 24 hours by kind, held mail and stopped addresses. No address or subject. Without the token <code class="docutils literal notranslate"><span class="pre">/metrics</span></code> doesn’t exist.</p>
 </section>
 <section id="update">
 <h2>Update<a class="headerlink" href="#update" title="Link to this heading">#</a></h2>
@@ -855,11 +996,11 @@ sudo<span class="w"> </span>userdel<span class="w"> </span>aliaszero
       </div>
     </a>
     <a class="right-next"
-       href="deploy-checklist.html"
+       href="sending.html"
        title="next page">
       <div class="prev-next-info">
         <p class="prev-next-subtitle">next</p>
-        <p class="prev-next-title">Deploy checklist</p>
+        <p class="prev-next-title">Sending mail</p>
       </div>
       <i class="fa-solid fa-angle-right"></i>
     </a>
@@ -883,11 +1024,11 @@ sudo<span class="w"> </span>userdel<span class="w"> </span>aliaszero
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#before-you-start">Before you start</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#check-the-sending-domain">1. Check the sending domain</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#plan-outgoing-mail">1. Plan outgoing mail</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install-the-server">2. Install the server</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#installer-options">Installer options</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-installer-does">What the installer does</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#back-up-the-database-key">Back up the database key</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#keep-a-recovery-key">Keep a recovery key</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#check-the-server">Check the server</a></li>
 </ul>
 </li>
@@ -897,10 +1038,20 @@ sudo<span class="w"> </span>userdel<span class="w"> </span>aliaszero
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#deploy-the-email-worker">4. Deploy the Email Worker</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#test-with-an-address-that-isn-t-live">5. Test with an address that isn’t live</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#switch-the-support-address">6. Switch the support address</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#switch-the-support-addresses">6. Switch the support addresses</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tighten-dmarc-and-transport">7. Tighten DMARC and transport</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reply-from-more-mail-apps">Reply from more mail apps</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#a-separate-inbox-for-one-address">A separate inbox for one address</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#many-support-addresses-each-with-its-own-inbox">Many support addresses, each with its own inbox</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#bounces-and-spam-complaints">Bounces and spam complaints</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#optional-spam-scoring-with-rspamd">Optional: spam scoring with rspamd</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#optional-hold-mail-that-fails-dmarc">Optional: hold mail that fails DMARC</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#optional-pause-or-turn-off-one-support-address-or-block-a-sender">Optional: pause or turn off one support address, or block a sender</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#optional-replies-that-reach-everyone-the-customer-wrote-to">Optional: replies that reach everyone the customer wrote to</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#optional-more-domains-on-one-install">Optional: more domains on one install</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#adding-a-domain-or-an-address-without-a-restart">Adding a domain or an address without a restart</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#optional-counts-and-failed-sends">Optional: counts and failed sends</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#update">Update</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#roll-back">Roll back</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#uninstall">Uninstall</a></li>

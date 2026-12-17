@@ -77,12 +77,15 @@ class Contact:
         return e
 
 
-def start_address(prefix: str, support_domain: str, customer: str) -> str:
+def start_address(prefix: str, support_domain: str, customer: str, as_local: str = "") -> str:
     """The address the owner writes to, from the personal mailbox, to send a
     message to ``customer`` from the support address: prefix + "new." + local
     + "=" + domain + "@" + support_domain, for example
     reply+new.jane=example.org@example.com. Empty when ``customer`` is not a
-    plain address. Matches StartAddress in the Go client."""
+    plain address. ``as_local`` picks the support address to write as, by its
+    local part ("founder" gives reply+new.jane=example.org=founder@example.com),
+    for a mailbox that answers for more than one. Matches StartAddress and
+    StartAddressAs in the Go client."""
     addr = clean_line(customer).lower()
     i = addr.rfind("<")
     if i >= 0 and addr.endswith(">"):
@@ -90,4 +93,24 @@ def start_address(prefix: str, support_domain: str, customer: str) -> str:
     if not _EMAIL.match(addr) or "@" in prefix + support_domain or " " in prefix + support_domain or not support_domain:
         return ""
     local, _, dom = addr.partition("@")
-    return f"{prefix.lower()}new.{local}={dom}@{support_domain.lower()}"
+    as_local = as_local.strip().lower()
+    if any(c in as_local for c in "@=<> \t\r\n\""):
+        return ""
+    chosen = f"={as_local}" if as_local else ""
+    return f"{prefix.lower()}new.{local}={dom}{chosen}@{support_domain.lower()}"
+
+
+def subject_start(customer: str, subject: str) -> str:
+    """The Subject for a Subject start: the owner writes a new mail to the
+    support address itself, for example founder@example.com, with this
+    Subject, and the server sends it to ``customer`` from that address with
+    the Subject ``subject``. For example "jane@example.org: Your listing is
+    live". Empty when ``customer`` is not a plain address. Matches
+    SubjectStart in the Go client."""
+    addr = clean_line(customer).lower()
+    i = addr.rfind("<")
+    if i >= 0 and addr.endswith(">"):
+        addr = addr[i + 1 : -1]
+    if not _EMAIL.match(addr):
+        return ""
+    return f"{addr}: {clean_line(subject)}"

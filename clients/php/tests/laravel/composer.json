@@ -1,0 +1,19 @@
+{
+    "name": "aliaszero/laravel-smoke-test",
+    "description": "Checks the Laravel adapter against real Illuminate packages. Not part of the client.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.2",
+        "aliaszero/client": "@dev",
+        "illuminate/config": "^12.0",
+        "illuminate/container": "^12.0",
+        "illuminate/http": "^12.0",
+        "illuminate/support": "^12.0",
+        "vlucas/phpdotenv": "^5.6"
+    },
+    "repositories": [
+        {"type": "path", "url": "../..", "options": {"symlink": true}}
+    ],
+    "config": {"sort-packages": true}
+}

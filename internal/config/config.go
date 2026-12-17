@@ -5,24 +5,35 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/mail"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/line"
+	"github.com/AlveeeRahman/AliasZero/internal/spam"
 )
 
 // Config is everything aliaszero needs.
 type Config struct {
-	Listen     string
-	DBPath     string
-	Secret     string
-	Domain     string
-	Aliases    []*mail.Address
-	Owners     []string
-	OwnerNames []string
-	ForwardTo  string
+	Listen string
+	DBPath string
+	Secret string
+	// Retired lists settings this version no longer reads that are still
+	// set, so aliaszero doctor can say they can be removed.
+	Retired []string
+	Domain  string
+	// MoreDomains are other domains served by the same install, from
+	// ALIASZERO_MORE_DOMAINS. Support addresses may be on any of them.
+	MoreDomains []string
+	Aliases     []*mail.Address
+	Owners      []string
+	OwnerNames  []string
+	ForwardTo   string
 	// Inboxes give single support addresses a mailbox of their own, from
 	// ALIASZERO_ALIAS_INBOXES. Addresses not listed use ForwardTo and Owners.
 	Inboxes     []Inbox
@@ -43,11 +54,44 @@ type Config struct {
 	ConfirmDailyLimit int
 	Keep              time.Duration
 
-	// DataKey is the 64-hex-character key that seals customer data in the
-	// database. When empty, the key is read from DataKeyFile, which is
-	// created on first start.
+	// SpamURL is a self-hosted rspamd, from ALIASZERO_SPAM_URL. Empty turns
+	// spam scoring off. SpamAction is label or reject.
+	SpamURL    string
+	SpamAction string
+	// SpamSenderIP, from ALIASZERO_SPAM_SENDER_IP (off by default), gives
+	// rspamd the sending server's IP and HELO from Cloudflare's Received line.
+	SpamSenderIP bool
+	// SpamSpamhaus, from ALIASZERO_SPAM_SPAMHAUS (off by default), lets
+	// rspamd's Spamhaus rules run. Off, the relay asks rspamd to skip them.
+	SpamSpamhaus bool
+	// DMARCAction is what happens to customer mail whose From domain failed
+	// DMARC, from ALIASZERO_DMARC_ACTION: label, hold or reject.
+	DMARCAction string
+	// MetricsToken turns on GET /metrics for requests that send it as a
+	// bearer token, from ALIASZERO_METRICS_TOKEN. Empty turns it off.
+	MetricsToken string
+	// ReplyCc keeps the other people a customer wrote to with the
+	// conversation, so the owner's replies reach them too, from
+	// ALIASZERO_REPLY_CC (on or off, default off).
+	ReplyCc bool
+
+	// DataKey is the key ring that seals customer data in the database,
+	// given in the settings: 64 hex characters (a 1.x key) or a version 2
+	// ring. DataKeyFile is a file to read it from. Both are optional. When
+	// neither is set, internal/keystore looks in the systemd credential,
+	// /etc/aliaszero/data.key and the 1.x place next to the database.
 	DataKey     string
 	DataKeyFile string
+
+	// RecoveryPublicKey is the path of the offline recovery key's public
+	// half (aliaszero key recovery-new). With it set the service keeps a
+	// sealed recovery copy of the key ring and writes backups.
+	RecoveryPublicKey string
+	// BackupDir is where backups go, BackupEvery how often (0 turns them
+	// off) and BackupKeep how many are kept.
+	BackupDir   string
+	BackupEvery time.Duration
+	BackupKeep  int
 	// LeakPolicy is rewrite, block or off. See internal/relay.
 	LeakPolicy string
 	// RatePerHour caps new messages from one customer address per hour.
@@ -65,11 +109,94 @@ type Config struct {
 	// PGPOwnerKey is a file with the owner's public key. When set, forwards
 	// are encrypted to it.
 	PGPOwnerKey string
+	// PGPInboxKeys maps a mailbox that gets forwards to a file with that
+	// mailbox's public key, from ALIASZERO_PGP_INBOX_KEYS. A key belongs to
+	// one mailbox: forwards are only ever encrypted to the key of the
+	// mailbox they go to. PGPOwnerKey is the key of ForwardTo.
+	PGPInboxKeys map[string]string
 	// PGPWKD looks up customers' keys in their Web Key Directory and
 	// encrypts replies to them. A failed lookup only warns.
 	PGPWKD bool
+	// PGPRelayKey gives the relay its own OpenPGP key, published in a Web Key
+	// Directory for each alias and reply address, so mail encrypted to those
+	// addresses can be opened, cleaned and passed on.
+	PGPRelayKey bool
+	// PGPRotate is how long each encryption subkey of the relay key is
+	// used. Its secret part is deleted the same length of time after it
+	// expires.
+	PGPRotate time.Duration
+	// PGPReplyFallback is plain or refuse: what to do with a reply that
+	// arrived encrypted when the customer has no known key.
+	PGPReplyFallback string
+	// EncryptedReplies is refuse or pass: what to do with an encrypted reply
+	// the relay can't open.
+	EncryptedReplies string
 
+	// Send is how mail leaves, from ALIASZERO_SEND. relay hands each mail to
+	// the SMTP account in ALIASZERO_SMTP_HOST (such as Resend), as 1.x did.
+	// direct delivers each mail to the recipient's own mail servers on port
+	// 25, signed with AliasZero's own DKIM key, from this server or through
+	// an exit server (internal/directsend). auto, the default, uses whichever
+	// is set up: with both, direct when port 25 answers at start, and the
+	// SMTP relay when it does not.
+	Send string
+	// SMTPHost, SMTPPort, SMTPUsername and SMTPPassword are the outgoing
+	// SMTP account used when Send is relay.
 	SMTPHost, SMTPPort, SMTPUsername, SMTPPassword string
+	// SMTPRequirePQ is ALIASZERO_SMTP_PQ=require: send to the SMTP relay
+	// only over TLS 1.3 with a hybrid post-quantum key exchange.
+	SMTPRequirePQ bool
+	// DKIMKey is the private key file that signs direct deliveries, from
+	// ALIASZERO_DKIM_KEY, published at DKIMSelector._domainkey.DOMAIN.
+	DKIMKey, DKIMSelector string
+	// DirectTLS is verify or encrypt, from ALIASZERO_DIRECT_TLS. See
+	// internal/directsend.
+	DirectTLS string
+	// EHLOName is the name AliasZero gives in EHLO, from ALIASZERO_EHLO_NAME,
+	// ALIASZERO_DOMAIN by default. It should be the PTR name of the IP the
+	// mail leaves from.
+	EHLOName string
+	// SOCKS5 is ALIASZERO_SOCKS5: a SOCKS5 proxy (host:port, or
+	// socks5://user:password@host:port) that outgoing port 25 connections
+	// go through. Empty dials directly.
+	SOCKS5 string
+	// DANEResolver is ALIASZERO_DANE_RESOLVER: a local DNSSEC-validating
+	// resolver (host:port) used to check DANE TLSA records. Empty is off.
+	DANEResolver string
+
+	// Line is ALIASZERO_LINE: off, prefer or require. With prefer, mail to
+	// a configured peer goes over QUIC and falls back to SMTP for the
+	// reasons in docs/V2-LINE.md. With require it never falls back.
+	Line string
+	// LineRequirePQ is ALIASZERO_LINE_PQ, require by default: Line accepts
+	// only a hybrid post-quantum key exchange.
+	LineRequirePQ bool
+	// LineFallbackAny is ALIASZERO_LINE_FALLBACK=any. By default
+	// (protected) a prefer-mode fallback to SMTP happens only when the peer's
+	// domain makes senders use TLS, with MTA-STS in enforce mode or DANE.
+	LineFallbackAny bool
+	// LineListen is ALIASZERO_LINE_LISTEN, the UDP address to receive Line
+	// mail on. Empty means this instance only sends.
+	LineListen string
+	// LineKey is ALIASZERO_LINE_KEY, the file with this instance's Line key.
+	LineKey string
+	// LinePeers is ALIASZERO_LINE_PEERS, parsed: other AliasZero instances
+	// by mail domain.
+	LinePeers map[string]line.Peer
+	// LineClients is ALIASZERO_LINE_CLIENTS, parsed: pin to client name.
+	LineClients map[string]string
+
+	// Pipe is ALIASZERO_PIPE=on: the owner pipe (docs/V2-OWNER-PIPE.md).
+	// This instance publishes its Line key and sealing keys, seals mail to
+	// other owners who publish theirs, and opens sealed mail sent to it.
+	Pipe bool
+	// PipeDir is ALIASZERO_PIPE_DIR, where the sealing keys and the policy
+	// file live. By default the pipe folder next to the database.
+	PipeDir string
+	// PipeResolver is ALIASZERO_PIPE_RESOLVER, a DNSSEC validating
+	// resolver (host:port) for DANE. Empty uses a resolver on this host
+	// from /etc/resolv.conf if there is one, and otherwise DANE is off.
+	PipeResolver string
 }
 
 // Inbox is one ALIASZERO_ALIAS_INBOXES entry: customer mail to Alias goes to
@@ -92,15 +219,23 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	var errs []error
 	c := Config{
-		Listen:       get("ALIASZERO_LISTEN", "127.0.0.1:8090"),
-		DBPath:       get("ALIASZERO_DB_PATH", "aliaszero.db"),
-		Secret:       get("ALIASZERO_SECRET", ""),
-		Domain:       strings.ToLower(get("ALIASZERO_DOMAIN", "")),
-		ReplyPrefix:  strings.ToLower(get("ALIASZERO_REPLY_PREFIX", "reply+")),
+		Listen:      get("ALIASZERO_LISTEN", "127.0.0.1:8090"),
+		DBPath:      get("ALIASZERO_DB_PATH", "aliaszero.db"),
+		Secret:      get("ALIASZERO_SECRET", ""),
+		Domain:      strings.ToLower(get("ALIASZERO_DOMAIN", "")),
+		ReplyPrefix: strings.ToLower(get("ALIASZERO_REPLY_PREFIX", "reply+")),
+
 		SMTPHost:     get("ALIASZERO_SMTP_HOST", ""),
 		SMTPPort:     get("ALIASZERO_SMTP_PORT", "587"),
 		SMTPUsername: get("ALIASZERO_SMTP_USERNAME", ""),
 		SMTPPassword: get("ALIASZERO_SMTP_PASSWORD", ""),
+	}
+	// Settings from earlier 2.0 builds that change nothing now. They are
+	// ignored, not refused.
+	for _, k := range []string{"ALIASZERO_EVENTS_SECRET", "ALIASZERO_SMTP_IDEMPOTENCY"} {
+		if get(k, "") != "" {
+			c.Retired = append(c.Retired, k)
+		}
 	}
 	if len(c.Secret) < 32 {
 		errs = append(errs, errors.New("ALIASZERO_SECRET must be at least 32 characters (openssl rand -hex 32)"))
@@ -108,11 +243,75 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.Domain == "" {
 		errs = append(errs, errors.New("ALIASZERO_DOMAIN must be set, for example example.com"))
 	}
-	if c.SMTPHost == "" {
-		errs = append(errs, errors.New("ALIASZERO_SMTP_HOST must be set, for example smtp.resend.com"))
+	for _, v := range strings.Split(get("ALIASZERO_MORE_DOMAINS", ""), ",") {
+		if v = strings.ToLower(strings.TrimSpace(v)); v == "" {
+			continue
+		}
+		switch {
+		case !domainName(v):
+			errs = append(errs, fmt.Errorf("ALIASZERO_MORE_DOMAINS entry %q is not a domain such as example.org", v))
+		case v == c.Domain || contains(c.MoreDomains, v):
+			errs = append(errs, fmt.Errorf("ALIASZERO_MORE_DOMAINS lists %s twice or repeats ALIASZERO_DOMAIN", v))
+		default:
+			c.MoreDomains = append(c.MoreDomains, v)
+		}
 	}
-	if p, err := strconv.Atoi(c.SMTPPort); err != nil || p <= 0 || p > 65535 {
-		errs = append(errs, errors.New("ALIASZERO_SMTP_PORT must be a port number such as 587 or 465"))
+	c.Send = strings.ToLower(get("ALIASZERO_SEND", "auto"))
+	c.DKIMKey = get("ALIASZERO_DKIM_KEY", "")
+	c.DKIMSelector = strings.ToLower(get("ALIASZERO_DKIM_SELECTOR", "aliaszero"))
+	c.DirectTLS = strings.ToLower(get("ALIASZERO_DIRECT_TLS", "verify"))
+	c.EHLOName = strings.ToLower(strings.TrimSuffix(get("ALIASZERO_EHLO_NAME", c.Domain), "."))
+	if c.EHLOName != "" && !domainName(c.EHLOName) {
+		errs = append(errs, errors.New("ALIASZERO_EHLO_NAME must be a host name such as out.example.com"))
+	}
+	c.SOCKS5 = get("ALIASZERO_SOCKS5", "")
+	if c.SOCKS5 != "" {
+		if _, _, err := SOCKS5Parts(c.SOCKS5); err != nil {
+			errs = append(errs, fmt.Errorf("ALIASZERO_SOCKS5: %w", err))
+		}
+	}
+	c.DANEResolver = get("ALIASZERO_DANE_RESOLVER", "")
+	if c.DANEResolver != "" {
+		if _, _, err := net.SplitHostPort(c.DANEResolver); err != nil {
+			errs = append(errs, errors.New("ALIASZERO_DANE_RESOLVER must be host:port, such as 127.0.0.1:53"))
+		}
+	}
+	switch c.Send {
+	case "relay", "direct":
+	case "auto":
+		if c.SMTPHost == "" && c.DKIMKey == "" {
+			errs = append(errs, errors.New("no way to send mail: set ALIASZERO_SMTP_HOST for an SMTP relay such as smtp.resend.com, or ALIASZERO_DKIM_KEY to deliver mail yourself (aliaszero dkim-key makes the key)"))
+		}
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SEND must be auto, relay or direct"))
+	}
+	if c.Send == "relay" && c.SMTPHost == "" {
+		errs = append(errs, errors.New("ALIASZERO_SMTP_HOST must be set, for example smtp.resend.com, or set ALIASZERO_SEND=direct to deliver mail yourself"))
+	}
+	if c.SOCKS5 != "" && !c.CanDirect() {
+		errs = append(errs, errors.New("ALIASZERO_SOCKS5 only applies to direct delivery, which needs ALIASZERO_DKIM_KEY"))
+	}
+	if c.CanRelay() {
+		if p, err := strconv.Atoi(c.SMTPPort); err != nil || p <= 0 || p > 65535 {
+			errs = append(errs, errors.New("ALIASZERO_SMTP_PORT must be a port number such as 587 or 465"))
+		}
+		switch pq := strings.ToLower(get("ALIASZERO_SMTP_PQ", "prefer")); pq {
+		case "prefer", "require":
+			c.SMTPRequirePQ = pq == "require"
+		default:
+			errs = append(errs, errors.New("ALIASZERO_SMTP_PQ must be prefer or require"))
+		}
+	}
+	if c.Send == "direct" || c.CanDirect() {
+		if c.DKIMKey == "" {
+			errs = append(errs, errors.New("ALIASZERO_SEND=direct needs ALIASZERO_DKIM_KEY, a key file made with aliaszero dkim-key, since receiving servers drop unsigned mail"))
+		}
+		if !dkimSelector(c.DKIMSelector) {
+			errs = append(errs, errors.New("ALIASZERO_DKIM_SELECTOR must be letters, digits and hyphens, such as aliaszero"))
+		}
+		if c.DirectTLS != "verify" && c.DirectTLS != "encrypt" {
+			errs = append(errs, errors.New("ALIASZERO_DIRECT_TLS must be verify or encrypt"))
+		}
 	}
 	if c.ReplyPrefix == "" || strings.ContainsAny(c.ReplyPrefix, "@ ") {
 		errs = append(errs, errors.New("ALIASZERO_REPLY_PREFIX must be a local-part prefix such as reply+"))
@@ -126,8 +325,8 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q: %w", v, err))
 			continue
 		}
-		if !strings.HasSuffix(strings.ToLower(a.Address), "@"+c.Domain) {
-			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q is not on %s", a.Address, c.Domain))
+		if !c.OnOurDomain(a.Address) {
+			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q is not on %s", a.Address, strings.Join(c.Domains(), " or ")))
 		}
 		if strings.HasPrefix(strings.ToLower(a.Address), c.ReplyPrefix) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_ALIASES entry %q starts with the reply prefix", a.Address))
@@ -145,7 +344,7 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_OWNERS entry %q: %w", v, err))
 			continue
 		}
-		if c.Domain != "" && strings.HasSuffix(v, "@"+c.Domain) {
+		if c.OnOurDomain(v) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_OWNERS entry %q is on the relay's own domain, which would loop", v))
 		}
 		c.Owners = append(c.Owners, v)
@@ -163,12 +362,24 @@ func Load(getenv func(string) string) (Config, error) {
 		switch {
 		case err != nil || a.Name != "" || strings.ToLower(a.Address) != c.ForwardTo:
 			errs = append(errs, fmt.Errorf("ALIASZERO_FORWARD_TO must be one plain address such as you@proton.me, got %q", v))
-		case c.Domain != "" && strings.HasSuffix(c.ForwardTo, "@"+c.Domain):
+		case c.OnOurDomain(c.ForwardTo):
 			errs = append(errs, fmt.Errorf("ALIASZERO_FORWARD_TO %q is on the relay's own domain, which would loop", v))
 		}
 	}
 	c.DataKey = get("ALIASZERO_DATA_KEY", "")
-	c.DataKeyFile = get("ALIASZERO_DATA_KEY_FILE", filepath.Join(filepath.Dir(c.DBPath), "aliaszero.key"))
+	c.DataKeyFile = get("ALIASZERO_DATA_KEY_FILE", "")
+	c.RecoveryPublicKey = get("ALIASZERO_RECOVERY_PUBLIC_KEY", "")
+	c.BackupDir = get("ALIASZERO_BACKUP_DIR", filepath.Join(filepath.Dir(c.DBPath), "backups"))
+	if d, err := time.ParseDuration(get("ALIASZERO_BACKUP_EVERY", "24h")); err != nil || d < 0 || (d > 0 && d < time.Minute) {
+		errs = append(errs, errors.New("ALIASZERO_BACKUP_EVERY must be a duration such as 24h or 6h, at least 1m, or 0 to turn backups off"))
+	} else {
+		c.BackupEvery = d
+	}
+	if n, err := strconv.Atoi(get("ALIASZERO_BACKUP_KEEP", "7")); err != nil || n < 1 {
+		errs = append(errs, errors.New("ALIASZERO_BACKUP_KEEP must be a whole number, at least 1"))
+	} else {
+		c.BackupKeep = n
+	}
 	for _, v := range strings.Split(get("ALIASZERO_OWNER_NAMES", ""), ",") {
 		if v = strings.TrimSpace(v); v != "" {
 			c.OwnerNames = append(c.OwnerNames, v)
@@ -207,11 +418,99 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, fmt.Errorf("%s must be on or off", k))
 		return false
 	}
+	c.ReplyCc = onOff("ALIASZERO_REPLY_CC", "off")
 	c.PGP = onOff("ALIASZERO_PGP", "off")
 	c.PGPOwnerKey = get("ALIASZERO_PGP_OWNER_KEY", "")
 	c.PGPWKD = onOff("ALIASZERO_PGP_WKD", "off")
-	if c.PGP && c.PGPOwnerKey == "" && !c.PGPWKD {
-		errs = append(errs, errors.New("ALIASZERO_PGP=on needs ALIASZERO_PGP_OWNER_KEY, ALIASZERO_PGP_WKD=on, or both"))
+	c.PGPRelayKey = onOff("ALIASZERO_PGP_RELAY_KEY", "off")
+	c.PGPInboxKeys, errs = loadInboxKeys(get("ALIASZERO_PGP_INBOX_KEYS", ""), c, errs)
+	if c.PGP && c.PGPOwnerKey == "" && len(c.PGPInboxKeys) == 0 && !c.PGPWKD && !c.PGPRelayKey {
+		errs = append(errs, errors.New("ALIASZERO_PGP=on needs ALIASZERO_PGP_OWNER_KEY, ALIASZERO_PGP_INBOX_KEYS, ALIASZERO_PGP_WKD=on or ALIASZERO_PGP_RELAY_KEY=on"))
+	}
+	if rd, err := strconv.Atoi(get("ALIASZERO_PGP_ROTATE_DAYS", "10")); err != nil || rd < 2 || rd > 365 {
+		errs = append(errs, errors.New("ALIASZERO_PGP_ROTATE_DAYS must be a whole number of days from 2 to 365"))
+	} else {
+		c.PGPRotate = time.Duration(rd) * 24 * time.Hour
+	}
+	c.PGPReplyFallback = strings.ToLower(get("ALIASZERO_PGP_REPLY_FALLBACK", "plain"))
+	if c.PGPReplyFallback != "plain" && c.PGPReplyFallback != "refuse" {
+		errs = append(errs, errors.New("ALIASZERO_PGP_REPLY_FALLBACK must be plain or refuse"))
+	}
+	c.Line = strings.ToLower(get("ALIASZERO_LINE", "off"))
+	if c.Line != "off" && c.Line != "prefer" && c.Line != "require" {
+		errs = append(errs, errors.New("ALIASZERO_LINE must be off, prefer or require"))
+	}
+	switch pq := strings.ToLower(get("ALIASZERO_LINE_PQ", "require")); pq {
+	case "prefer", "require":
+		c.LineRequirePQ = pq == "require"
+	default:
+		errs = append(errs, errors.New("ALIASZERO_LINE_PQ must be prefer or require"))
+	}
+	switch fb := strings.ToLower(get("ALIASZERO_LINE_FALLBACK", "protected")); fb {
+	case "protected", "any":
+		c.LineFallbackAny = fb == "any"
+	default:
+		errs = append(errs, errors.New("ALIASZERO_LINE_FALLBACK must be protected or any"))
+	}
+	c.LineListen = get("ALIASZERO_LINE_LISTEN", "")
+	if c.LineListen != "" {
+		if _, _, err := net.SplitHostPort(c.LineListen); err != nil {
+			errs = append(errs, errors.New("ALIASZERO_LINE_LISTEN must be a UDP address such as :7443"))
+		}
+	}
+	c.LineKey = get("ALIASZERO_LINE_KEY", "")
+	var err error
+	if c.LinePeers, err = line.ParsePeers(get("ALIASZERO_LINE_PEERS", "")); err != nil {
+		errs = append(errs, fmt.Errorf("ALIASZERO_LINE_PEERS: %w", err))
+	}
+	if c.LineClients, err = line.ParseClients(get("ALIASZERO_LINE_CLIENTS", "")); err != nil {
+		errs = append(errs, fmt.Errorf("ALIASZERO_LINE_CLIENTS: %w", err))
+	}
+	for _, own := range append([]string{c.Domain}, c.MoreDomains...) {
+		if _, self := c.LinePeers[strings.ToLower(own)]; self {
+			errs = append(errs, fmt.Errorf("ALIASZERO_LINE_PEERS lists %s, a domain this relay serves, which would loop", own))
+		}
+	}
+	lineUsed := c.Line != "off" || c.LineListen != ""
+	if lineUsed && c.LineKey == "" {
+		errs = append(errs, errors.New("ALIASZERO_LINE_KEY must be set when Line is on (aliaszero line keygen makes one)"))
+	}
+	if lineUsed && c.LineKey != "" && !filepath.IsAbs(c.LineKey) {
+		errs = append(errs, errors.New("ALIASZERO_LINE_KEY must be a full path, for example /etc/aliaszero/line.key"))
+	}
+	switch v := strings.ToLower(get("ALIASZERO_PIPE", "off")); v {
+	case "off", "on":
+		c.Pipe = v == "on"
+	default:
+		errs = append(errs, errors.New("ALIASZERO_PIPE must be off or on"))
+	}
+	c.PipeDir = get("ALIASZERO_PIPE_DIR", filepath.Join(filepath.Dir(c.DBPath), "pipe"))
+	c.PipeResolver = get("ALIASZERO_PIPE_RESOLVER", "")
+	if c.PipeResolver != "" {
+		if _, _, err := net.SplitHostPort(c.PipeResolver); err != nil {
+			errs = append(errs, errors.New("ALIASZERO_PIPE_RESOLVER must be host:port, such as 127.0.0.1:53"))
+		}
+	}
+	if c.Pipe && !lineUsed && c.LineKey == "" {
+		errs = append(errs, errors.New("ALIASZERO_PIPE=on needs ALIASZERO_LINE_KEY (aliaszero pipe setup makes one)"))
+	}
+	if c.Pipe && !lineUsed && c.LineKey != "" && !filepath.IsAbs(c.LineKey) {
+		errs = append(errs, errors.New("ALIASZERO_LINE_KEY must be a full path, for example /etc/aliaszero/line.key"))
+	}
+	if c.Pipe && !filepath.IsAbs(c.PipeDir) {
+		errs = append(errs, errors.New("ALIASZERO_PIPE_DIR must be a full path, for example /var/lib/aliaszero/pipe (set ALIASZERO_DB_PATH to a full path or set this)"))
+	}
+	// With the owner pipe on, peers are found from what they publish, so
+	// Line needs none listed.
+	if c.Line != "off" && len(c.LinePeers) == 0 && !c.Pipe {
+		errs = append(errs, errors.New("ALIASZERO_LINE is on but ALIASZERO_LINE_PEERS lists no peers (or set ALIASZERO_PIPE=on)"))
+	}
+	if c.LineListen != "" && len(c.LinePeers) == 0 && len(c.LineClients) == 0 && !c.Pipe {
+		errs = append(errs, errors.New("ALIASZERO_LINE_LISTEN is set but no peers or clients are allowed to connect (or set ALIASZERO_PIPE=on)"))
+	}
+	c.EncryptedReplies = strings.ToLower(get("ALIASZERO_ENCRYPTED_REPLIES", "refuse"))
+	if c.EncryptedReplies != "refuse" && c.EncryptedReplies != "pass" {
+		errs = append(errs, errors.New("ALIASZERO_ENCRYPTED_REPLIES must be refuse or pass"))
 	}
 	if c.PGPOwnerKey != "" && !filepath.IsAbs(c.PGPOwnerKey) {
 		errs = append(errs, errors.New("ALIASZERO_PGP_OWNER_KEY must be a full path, for example /etc/aliaszero/owner.asc"))
@@ -246,12 +545,87 @@ func Load(getenv func(string) string) (Config, error) {
 	} else {
 		c.ConfirmDailyLimit = n
 	}
+	if v := get("ALIASZERO_SPAM_URL", ""); v != "" {
+		u, err := spam.ParseURL(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("ALIASZERO_SPAM_URL: %w", err))
+		}
+		c.SpamURL = u
+	}
+	switch v := strings.ToLower(get("ALIASZERO_SPAM_SENDER_IP", "off")); v {
+	case "on", "true", "1", "yes":
+		c.SpamSenderIP = true
+	case "off", "false", "0", "no":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SPAM_SENDER_IP must be on or off"))
+	}
+	switch v := strings.ToLower(get("ALIASZERO_SPAM_SPAMHAUS", "off")); v {
+	case "on", "true", "1", "yes":
+		c.SpamSpamhaus = true
+	case "off", "false", "0", "no":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SPAM_SPAMHAUS must be on or off"))
+	}
+	c.SpamAction = strings.ToLower(get("ALIASZERO_SPAM_ACTION", "label"))
+	if c.SpamAction != "label" && c.SpamAction != "reject" {
+		errs = append(errs, errors.New("ALIASZERO_SPAM_ACTION must be label or reject"))
+	}
+	c.DMARCAction = strings.ToLower(get("ALIASZERO_DMARC_ACTION", "label"))
+	if c.DMARCAction != "label" && c.DMARCAction != "hold" && c.DMARCAction != "reject" {
+		errs = append(errs, errors.New("ALIASZERO_DMARC_ACTION must be label, hold or reject"))
+	}
+	c.MetricsToken = get("ALIASZERO_METRICS_TOKEN", "")
+	if c.MetricsToken != "" && (len(c.MetricsToken) < 32 || strings.ContainsAny(c.MetricsToken, " \t\r\n")) {
+		errs = append(errs, errors.New("ALIASZERO_METRICS_TOKEN must be at least 32 characters with no spaces, for example from openssl rand -hex 32"))
+	}
 	days, err := strconv.Atoi(get("ALIASZERO_KEEP_DAYS", "180"))
 	if err != nil || days < 1 {
 		errs = append(errs, errors.New("ALIASZERO_KEEP_DAYS must be a whole number of days"))
 	}
 	c.Keep = time.Duration(days) * 24 * time.Hour
 	return c, errors.Join(errs...)
+}
+
+// loadInboxKeys reads ALIASZERO_PGP_INBOX_KEYS, entries separated by ";",
+// each a mailbox, "=", and the full path of its public key file:
+// you@mail.example=/etc/aliaszero/you.asc. The mailbox must be one that gets
+// forwards: the first mailbox of an ALIASZERO_ALIAS_INBOXES entry, or
+// ALIASZERO_FORWARD_TO (whose key may also be set with
+// ALIASZERO_PGP_OWNER_KEY, but not both).
+func loadInboxKeys(v string, c Config, errs []error) (map[string]string, []error) {
+	if strings.TrimSpace(v) == "" {
+		return nil, errs
+	}
+	gets := map[string]bool{}
+	if c.ForwardTo != "" {
+		gets[c.ForwardTo] = true
+	}
+	for _, in := range c.Inboxes {
+		gets[in.Owners[0]] = true
+	}
+	out := map[string]string{}
+	for _, entry := range strings.Split(v, ";") {
+		if entry = strings.TrimSpace(entry); entry == "" {
+			continue
+		}
+		left, right, ok := strings.Cut(entry, "=")
+		box, path := strings.ToLower(strings.TrimSpace(left)), strings.TrimSpace(right)
+		switch {
+		case !ok || box == "" || path == "":
+			errs = append(errs, fmt.Errorf("ALIASZERO_PGP_INBOX_KEYS entry %q must be a mailbox, =, and a key file, for example you@mail.example=/etc/aliaszero/you.asc", entry))
+		case !filepath.IsAbs(path):
+			errs = append(errs, fmt.Errorf("ALIASZERO_PGP_INBOX_KEYS entry for %s: %s must be a full path", box, path))
+		case !gets[box]:
+			errs = append(errs, fmt.Errorf("ALIASZERO_PGP_INBOX_KEYS entry for %s: no address forwards to that mailbox (use ALIASZERO_FORWARD_TO or the first mailbox of an ALIASZERO_ALIAS_INBOXES entry)", box))
+		case out[box] != "":
+			errs = append(errs, fmt.Errorf("ALIASZERO_PGP_INBOX_KEYS lists %s more than once", box))
+		case box == c.ForwardTo && c.PGPOwnerKey != "":
+			errs = append(errs, fmt.Errorf("ALIASZERO_PGP_INBOX_KEYS lists %s, whose key is already ALIASZERO_PGP_OWNER_KEY. Set it in one place", box))
+		default:
+			out[box] = path
+		}
+	}
+	return out, errs
 }
 
 // loadInboxes reads ALIASZERO_ALIAS_INBOXES, a list of entries separated by
@@ -297,7 +671,7 @@ func loadInboxes(v string, c Config, errs []error) ([]Inbox, []error) {
 			case err != nil || a.Name != "" || strings.ToLower(a.Address) != o:
 				errs = append(errs, fmt.Errorf("ALIASZERO_ALIAS_INBOXES entry for %s: %q must be one plain address such as you@mail.example", alias, o))
 				continue
-			case c.Domain != "" && strings.HasSuffix(o, "@"+c.Domain):
+			case c.OnOurDomain(o):
 				errs = append(errs, fmt.Errorf("ALIASZERO_ALIAS_INBOXES entry for %s: %q is on the relay's own domain, which would loop", alias, o))
 				continue
 			}
@@ -337,3 +711,84 @@ func contains(list []string, v string) bool {
 	}
 	return false
 }
+
+// Domains lists every domain the install serves, ALIASZERO_DOMAIN first.
+func (c Config) Domains() []string {
+	if c.Domain == "" {
+		return c.MoreDomains
+	}
+	return append([]string{c.Domain}, c.MoreDomains...)
+}
+
+// OnOurDomain reports whether addr is on one of the install's domains.
+func (c Config) OnOurDomain(addr string) bool {
+	i := strings.LastIndexByte(addr, '@')
+	if i < 0 {
+		return false
+	}
+	return contains(c.Domains(), strings.ToLower(addr[i+1:]))
+}
+
+// DomainName reports whether d looks like a domain name such as
+// example.org, in lower case.
+func DomainName(d string) bool { return domainName(d) }
+
+// domainName reports whether d looks like a domain name: letters, digits,
+// hyphens and dots, with at least one dot.
+func domainName(d string) bool {
+	if len(d) > 253 || !strings.Contains(d, ".") || strings.HasPrefix(d, ".") || strings.HasSuffix(d, ".") || strings.Contains(d, "..") {
+		return false
+	}
+	for _, r := range d {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+// dkimSelector reports whether s is one DNS label of letters, digits and
+// hyphens.
+func dkimSelector(s string) bool {
+	if s == "" || len(s) > 63 || s[0] == '-' || s[len(s)-1] == '-' {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// SOCKS5Parts splits ALIASZERO_SOCKS5 into the proxy address and its login,
+// which is empty when the proxy needs none.
+func SOCKS5Parts(v string) (addr string, user *url.Userinfo, err error) {
+	if !strings.Contains(v, "://") {
+		v = "socks5://" + v
+	}
+	u, err := url.Parse(v)
+	if err != nil {
+		return "", nil, errors.New("must be host:port or socks5://user:password@host:port")
+	}
+	if u.Scheme != "socks5" && u.Scheme != "socks5h" {
+		return "", nil, errors.New("only socks5:// proxies are supported")
+	}
+	if host, port, err := net.SplitHostPort(u.Host); err != nil || host == "" || !validPort(port) {
+		return "", nil, errors.New("must name a port, such as 127.0.0.1:1080")
+	}
+	return u.Host, u.User, nil
+}
+
+func validPort(p string) bool {
+	n, err := strconv.Atoi(p)
+	return err == nil && n > 0 && n < 65536
+}
+
+// CanRelay reports whether mail may go out through the SMTP relay: an SMTP
+// host is set and ALIASZERO_SEND is not direct.
+func (c Config) CanRelay() bool { return c.SMTPHost != "" && c.Send != "direct" }
+
+// CanDirect reports whether AliasZero may deliver mail itself: a DKIM key is
+// set and ALIASZERO_SEND is not relay.
+func (c Config) CanDirect() bool { return c.DKIMKey != "" && c.Send != "relay" }

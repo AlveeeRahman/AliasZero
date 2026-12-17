@@ -1,0 +1,29 @@
+{
+    "name": "aliaszero/client",
+    "description": "Send contact form messages and support mail to an AliasZero relay from PHP, Laravel or WordPress.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.1",
+        "ext-json": "*",
+        "ext-mbstring": "*"
+    },
+    "suggest": {
+        "ext-curl": "Used for HTTP when present. Without it the client uses PHP streams."
+    },
+    "autoload": {
+        "psr-4": {
+            "AliasZero\\": "src/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "AliasZero\\Laravel\\AliasZeroServiceProvider"
+            ]
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

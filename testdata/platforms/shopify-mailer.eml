@@ -1,0 +1,11 @@
+Authentication-Results: mx.cloudflare.net; dkim=pass header.d=shopify.com; spf=pass smtp.mailfrom=shopify.com; dmarc=pass header.from=shopify.com
+From: Example Shop <mailer@shopify.example>
+Reply-To: Jane Doe <jane@customer.example>
+To: support@example.com
+Subject: New customer message on December 13, 2026
+Date: Sun, 13 Dec 2026 07:00:00 +0000
+Message-ID: <shopify-1@shopify.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+You received a new message from your online store contact form.\r\n\r\nName: Jane Doe\r\nEmail: jane@customer.example\r\nBody: Where is my order?

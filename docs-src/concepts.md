@@ -8,8 +8,8 @@ The addresses on this page are placeholders. `support@example.com` is the suppor
 
 - Cloudflare Email Routing receives mail for your domain and hands it to the Email Worker.
 - The Email Worker posts the raw message to your server over HTTPS, signed with a shared secret.
-- The AliasZero server checks the signature, decides what the mail is, and sends the result through your SMTP provider.
-- Your SMTP provider signs the outgoing mail for your domain, so it passes DMARC.
+- The AliasZero server checks the signature, decides what the mail is, and signs the result with your domain's DKIM key and delivers it.
+- Outgoing mail is signed with your domain's DKIM key, so it passes DMARC. AliasZero delivers it itself on port 25, from your server or through an exit server ([Sending mail](sending.md)).
 - One SQLite file on your server holds the conversations, with customer details sealed.
 
 ## A customer writes in, and you reply
@@ -24,7 +24,7 @@ The addresses on this page are placeholders. `support@example.com` is the suppor
 3. You press Reply. Your provider sends the answer to the reply address, so Cloudflare hands it back to the Worker.
 4. AliasZero checks that the answer came from one of your owner mailboxes, with a valid DKIM signature from that mailbox's own domain.
 5. It builds a new message from the support address to the customer, threaded onto the mails the customer already has. Your addresses are removed from the quoted text. The body and attachments otherwise go through as written.
-6. Your SMTP provider signs it for your domain and sends it. The customer's next mail joins the same conversation.
+6. AliasZero signs it for your domain and delivers it, over TLS. The customer's next mail joins the same conversation.
 
 The forward's From and Reply-To are both the `reply+` address. Some mail apps answer to From and others to Reply-To, so plain Reply goes back through AliasZero either way.
 
@@ -35,6 +35,19 @@ Each conversation has its own reply address, `reply+<token>@example.com`. The to
 A reply address only lets mail out when it comes from one of your owner mailboxes, signed by that mailbox's provider. Anyone else who writes to it gets a bounce: "this address only accepts replies from the mailbox owner". A stranger and a failed signature get the same bounce, so the bounce can't be used to test a guess of your address.
 
 You can close a conversation with `aliaszero revoke`, and its reply address stops working. Conversations with no activity for 180 days are deleted.
+
+## Subject start
+
+The easiest way to write first. Write a new mail to the support address itself and put the person's address and a colon at the front of the Subject:
+
+```text
+To:      founder@example.com
+Subject: jane@customer.example: Your listing is live
+```
+
+AliasZero sends it to `jane@customer.example` from `founder@example.com` with the Subject `Your listing is live`. It goes out only when the mail comes from a mailbox that answers for that support address, with a valid DKIM signature from its provider that covers the Subject. Keep the support address alone in To: if the person is also in To or Cc, it is refused, because they already have a copy from your mailbox. Mail from anyone else, or with an ordinary Subject, is forwarded as normal support mail. The clients build the Subject with `SubjectStart` in Go, `subjectStart` in TypeScript and `subject_start` in Python.
+
+An Outlook mailbox that answers for more than one support address gets a confirmation note for a Subject start, because Outlook does not sign To. Any other Outlook mailbox does not.
 
 ## Start addresses
 
@@ -48,13 +61,15 @@ reply+new.jane=customer.example@example.com
 
 The last `=` stands for the `@`, because a domain never holds one. Write a new mail from your own mailbox, put the start address alone in To, and send it. AliasZero runs the same owner checks as a reply, joins or opens the customer's conversation, and sends your mail from `support@example.com`. Their answer comes back with a `reply+` address, so from then on you press Reply.
 
-A start address is refused when it names no valid address, names the support domain or one of your owner mailboxes, or comes from anyone who is not an owner. The clients have a helper that builds one: `StartAddress` in Go, `startAddress` in TypeScript and `start_address` in Python.
+When your mailbox answers for more than one support address, the start goes out as the first one in `ALIASZERO_ALIASES`. To choose, add `=` and the local part of the address to use before the `@`: `reply+new.jane=customer.example=sales@example.com` writes as `sales@example.com`. It is refused if your mailbox does not answer for that address.
+
+A start address is refused when it names no valid address, names the support domain or one of your owner mailboxes, or comes from anyone who is not an owner. The clients have a helper that builds one: `StartAddress` in Go, `startAddress` in TypeScript and `start_address` in Python. `StartAddressAs` in Go, the fourth argument of `startAddress` and `as_local` in `start_address` choose the support address.
 
 | The mail you are answering | What you do | What the customer sees |
 | --- | --- | --- |
 | A customer wrote to `support@` | Press Reply. Change nothing. | Your answer from `support@` |
 | A customer wrote to your own mailbox | Write a new mail to their start address | Your answer from `support@` |
-| You want to write first | Write a new mail to their start address | A mail from `support@` |
+| You want to write first | Write to `support@` with `their@address: Subject`, or to their start address | A mail from `support@` |
 
 ```{note}
 If someone wrote to your personal address before you set up AliasZero, that conversation lives in your personal mailbox. Pressing Reply there goes straight out from your own address. AliasZero never sees that mail, so it can't stop it. Use their start address instead.

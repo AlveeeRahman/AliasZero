@@ -8,9 +8,11 @@
 # Needs: Go (go.mod's version, fetched with GOTOOLCHAIN=auto if older),
 # Node 22.22.2 or newer with npm (.nvmrc has the tested version; the test tools
 # jsdom 31 and vitest 5 and the Astryx CLI refuse older Node, while the built JS
-# client still runs on Node 20.3), Python 3.10 or newer, curl.
+# client still runs on Node 20.3), Python 3.10 or newer, curl, PHP 8.1 or newer
+# with mbstring, Ruby 3.0 or newer, zip. The Laravel check also needs PHP 8.2
+# and Composer, and is skipped (and listed as SKIP) without them.
 # repro/Dockerfile builds a clean machine with exactly the tested versions.
-# Nothing here talks to Resend, Cloudflare or the VM. The end to end tests
+# Nothing here talks to Cloudflare, an SMTP relay or the VM. The end to end tests
 # use cmd/aliaszero-devserver on 127.0.0.1 with a fake mail sender.
 
 set -uo pipefail
@@ -51,6 +53,13 @@ counts() {
     m=$(grep -E '^(=+ )?[0-9]+ (passed|failed|errors?|skipped)\b.* in [0-9.]+s' "$f" | tail -1)
     p=$(grep -oE '[0-9]+ passed' <<<"$m" | grep -oE '[0-9]+' || echo 0)
     x=$(grep -oE '[0-9]+ (failed|errors?)' <<<"$m" | awk '{s+=$1} END {print s+0}')
+  elif grep -qE '^[0-9]+ passed, [0-9]+ failed' "$f"; then                   # PHP runner
+    m=$(grep -E '^[0-9]+ passed, [0-9]+ failed' "$f" | tail -1)
+    p=$(grep -oE '^[0-9]+' <<<"$m"); x=$(grep -oE '[0-9]+ failed' <<<"$m" | grep -oE '[0-9]+')
+  elif grep -qE '^[0-9]+ runs, [0-9]+ assertions' "$f"; then                  # minitest
+    m=$(grep -E '^[0-9]+ runs, [0-9]+ assertions' "$f" | tail -1)
+    x=$(grep -oE '[0-9]+ (failures|errors)' <<<"$m" | awk '{s+=$1} END {print s+0}')
+    p=$(( $(grep -oE '^[0-9]+' <<<"$m") - x ))
   elif grep -qE '^(--- PASS|--- FAIL)' "$f"; then                              # go test -v
     p=$(grep -cE '^\s*--- PASS' "$f")
     x=$(grep -cE '^\s*--- FAIL' "$f")
@@ -91,8 +100,14 @@ summary() {
   exit $((FAILED > 0))
 }
 
+wp_zip_check() {
+  scripts/build-wp-plugin.sh "$WORK/wp" >/dev/null && rm -rf "$WORK/wpx" && mkdir "$WORK/wpx" && (cd "$WORK/wpx" && unzip -q "$WORK/wp/aliaszero-contact.zip") &&
+    php -r 'define("ABSPATH", "/"); function add_action() {} function add_filter() {} require $argv[1]; if (!class_exists("AliasZero\\Client")) exit(1); echo "zip loads its bundled client\n";' "$WORK/wpx/aliaszero-contact/aliaszero-contact.php"
+}
 gofmt_check() { local bad; bad=$(gofmt -l cmd internal clients/go); [ -z "$bad" ] || { echo "not gofmt-clean:"; echo "$bad"; return 1; }; }
 in_dir() { local d="$1"; shift; (cd "$d" && "$@"); }
+# skip PACKAGE NAME WHY records a step that could not run on this machine.
+skip() { echo; echo "=== [$1] $2"; echo "skipped: $3"; RESULTS+=("SKIP  [$1] $2: $3"); }
 
 # gitleaks over every commit, not only the files as they are now. Uses the
 # gitleaks on PATH, or builds the pinned version with Go.
@@ -157,6 +172,7 @@ step go "go test" go test -count=1 -v ./...
 step go "go build aliaszero" go build -o "$WORK/aliaszero" ./cmd/aliaszero
 step go "go build devserver" go build -o "$WORK/azdev" ./cmd/aliaszero-devserver
 step worker "node --test" in_dir workers/inbound node --test worker.test.mjs
+step mta-sts-worker "node --test" in_dir workers/mta-sts node --test worker.test.mjs
 # Not a pipeline step: the dev server must keep running in this shell.
 echo
 echo "=== [go] start dev server"
@@ -207,5 +223,22 @@ from openapi_spec_validator.readers import read_from_filename
 spec, _ = read_from_filename('api/openapi.yaml')
 validate(spec)
 print('api/openapi.yaml is a valid OpenAPI', spec['openapi'], 'document')"
+
+# ---- PHP client, Laravel adapter and WordPress plugin. The client has no
+# dependencies, so its tests are plain PHP. The Laravel check installs real
+# Illuminate packages from clients/php/tests/laravel/composer.lock.
+step php "php tests (+ dev server)" php clients/php/tests/run.php
+step platforms "shop and site form mail replayed (+ dev server)" env ALIASZERO_SECRET="$DEV_SECRET" python3 -I scripts/platform_replay.py "$DEV_URL"
+step wordpress "plugin files parse" bash -c 'for f in $(find integrations/wordpress -name "*.php"); do php -l "$f" >/dev/null || { echo "$f"; exit 1; }; done; echo "plugin files parse"'
+step wordpress "plugin zip builds and loads its client" wp_zip_check
+if command -v composer >/dev/null && php -r 'exit(PHP_VERSION_ID >= 80200 ? 0 : 1);'; then
+  step laravel "composer install (lock file)" in_dir clients/php/tests/laravel composer install -q --no-interaction --no-progress
+  step laravel "adapter on Illuminate (+ dev server)" in_dir clients/php/tests/laravel php smoke.php
+else
+  skip laravel "adapter on Illuminate" "needs PHP 8.2 or newer and Composer"
+fi
+
+# ---- Ruby client and Rack app, standard library and bundled minitest only
+step ruby "minitest (+ dev server)" in_dir clients/ruby ruby -w -Ilib -Itest test/test_aliaszero.rb
 
 summary

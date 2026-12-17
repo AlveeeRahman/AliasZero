@@ -10,6 +10,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -105,6 +106,94 @@ CREATE TABLE IF NOT EXISTS pgp_keys (
 	armored TEXT NOT NULL,         -- sealed
 	updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS relay_key (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	secret TEXT NOT NULL,          -- sealed: the relay's own OpenPGP private key
+	updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS suppressed (
+	addr_key TEXT PRIMARY KEY,     -- blind index of the lower-case address
+	addr TEXT NOT NULL,            -- sealed
+	reason TEXT NOT NULL,          -- bounced, complained or suppressed
+	created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS quarantine (
+	id TEXT PRIMARY KEY,           -- random id the owner names in the commands
+	mail_key TEXT NOT NULL,        -- blind index of the mail's Message-ID, so a retry is held once
+	alias TEXT NOT NULL,           -- the support address it was sent to
+	env_from TEXT NOT NULL,        -- sealed: the envelope sender
+	sender TEXT NOT NULL,          -- sealed: the From address, unverified
+	raw TEXT NOT NULL,             -- sealed: the whole mail
+	reason TEXT NOT NULL,          -- why it is held, for example dmarc
+	released INTEGER NOT NULL DEFAULT 0, -- 1 once the owner released it, the service then forwards it
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS quarantine_mail ON quarantine(mail_key);
+CREATE TABLE IF NOT EXISTS failures (
+	id TEXT PRIMARY KEY,
+	kind TEXT NOT NULL,            -- forward, reply, start or note
+	rcpt TEXT NOT NULL,            -- sealed: who the mail was for
+	reason TEXT NOT NULL,          -- sealed: the provider's answer, addresses masked
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS failures_time ON failures(created_at);
+CREATE TABLE IF NOT EXISTS outqueue (
+	id TEXT PRIMARY KEY,           -- random id
+	env_from TEXT NOT NULL,        -- sealed: the envelope sender
+	rcpt TEXT NOT NULL,            -- sealed: the recipient
+	raw TEXT NOT NULL,             -- sealed: the whole mail, not yet signed
+	created_at TEXT NOT NULL,
+	next_at TEXT NOT NULL,         -- when to try again
+	tries INTEGER NOT NULL DEFAULT 0,
+	last_error TEXT NOT NULL DEFAULT '', -- sealed: the last failure, addresses masked
+	notified INTEGER NOT NULL DEFAULT 0  -- 1 once the owners were told it is late
+);
+CREATE INDEX IF NOT EXISTS outqueue_next ON outqueue(next_at);
+CREATE TABLE IF NOT EXISTS sending (
+	id TEXT PRIMARY KEY,           -- blind index of the mailbox and the mail's dedupe key
+	token TEXT NOT NULL,           -- sealed: the reply token the forward used
+	msg_id TEXT NOT NULL,          -- sealed: the Message-ID the forward used
+	date TEXT NOT NULL,            -- the Date the forward used
+	created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS alias_state (
+	alias TEXT PRIMARY KEY,        -- the support address, lower case
+	state TEXT NOT NULL,           -- paused or disabled, an address with no row is on
+	updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS blocked (
+	sender_key TEXT PRIMARY KEY,   -- blind index of the blocked address or @domain
+	sender TEXT NOT NULL,          -- sealed: the blocked address or @domain
+	hits INTEGER NOT NULL DEFAULT 0, -- mails dropped because of this entry
+	created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS thread_cc (
+	id TEXT PRIMARY KEY,           -- blind index of the conversation and the address
+	thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+	addr TEXT NOT NULL,            -- sealed: a person on the customer's To or Cc
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS thread_cc_thread ON thread_cc(thread_id, created_at);
+CREATE TABLE IF NOT EXISTS domains (
+	domain_key TEXT PRIMARY KEY,   -- blind index of the domain
+	name TEXT NOT NULL,            -- sealed: a domain added with aliaszero domains add
+	created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS support_addresses (
+	addr_key TEXT PRIMARY KEY,     -- blind index of the address
+	addr TEXT NOT NULL,            -- sealed: a support address added with aliaszero addresses add
+	name TEXT NOT NULL,            -- sealed: the name customers see, may be empty
+	owners TEXT NOT NULL,          -- sealed: its own mailboxes, comma separated, empty for the shared ones
+	created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS directory_rev (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	rev INTEGER NOT NULL           -- goes up on every change to domains or support_addresses
+);
+CREATE TABLE IF NOT EXISTS key_check (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	value TEXT NOT NULL            -- sealed: a fixed text, so a wrong key is caught at once
+);
 `
 
 // Open opens or creates the database at path. Databases written by the first
@@ -120,6 +209,10 @@ func Open(path string, s *seal.Sealer) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	st := &Store{db: db, seal: s}
 	if err := st.migrate(context.Background()); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := st.checkKey(context.Background()); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -613,6 +706,41 @@ func (s *Store) Key(ctx context.Context, addr string) (source, armored string, u
 	return source, armored, parseTime(u), err
 }
 
+// RelayKey loads the relay's own OpenPGP private key. found is false when
+// none has been made yet.
+func (s *Store) RelayKey(ctx context.Context) (data []byte, found bool, err error) {
+	var sealed string
+	err = s.db.QueryRowContext(ctx, `SELECT secret FROM relay_key WHERE id = 1`).Scan(&sealed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	plain, err := s.seal.Open(sealed, "relay-key")
+	if err != nil {
+		return nil, false, err
+	}
+	data, err = base64.StdEncoding.DecodeString(plain)
+	return data, err == nil, err
+}
+
+// PutRelayKey replaces the relay's OpenPGP private key. The old row is
+// overwritten with zeros (secure_delete), and the write-ahead log is folded
+// into the database and emptied, so a key part the caller removed is not
+// left in either file. Copies outside the database, such as backups and
+// what the disk itself keeps, are out of reach.
+func (s *Store) PutRelayKey(ctx context.Context, data []byte) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO relay_key (id, secret, updated_at) VALUES (1, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET secret = excluded.secret, updated_at = excluded.updated_at`,
+		s.seal.Seal(base64.StdEncoding.EncodeToString(data), "relay-key"), now())
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	return err
+}
+
 // Prune deletes conversations idle for longer than keep, rate limit events
 // older than two days, held mails whose hold ended, and replay records and
 // held starts older than thirty days, and returns
@@ -631,5 +759,8 @@ func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	// a late retry of the same mail gets the same answer.
 	_, _ = s.db.ExecContext(ctx, `UPDATE held_starts SET raw = '' WHERE raw != '' AND expires_at < ?`, time.Now().UTC().Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM held_starts WHERE created_at < ?`, time.Now().UTC().Add(-30*24*time.Hour).Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM quarantine WHERE created_at < ?`, time.Now().UTC().Add(-QuarantineKeep).Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM failures WHERE created_at < ?`, time.Now().UTC().Add(-FailureKeep).Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM sending WHERE created_at < ?`, time.Now().UTC().Add(-SendingKeep).Format(stamp))
 	return res.RowsAffected()
 }

@@ -82,3 +82,39 @@ func TestTwoInboxesMayShareOneListButNotOverlap(t *testing.T) {
 		t.Fatalf("a mailbox in two different lists must be refused, got %v", err)
 	}
 }
+
+func TestEachInboxCanHaveItsOwnKey(t *testing.T) {
+	m := withFounder(base())
+	m["ALIASZERO_ALIAS_INBOXES"] = "founder@example.com=me@outlook.example"
+	m["ALIASZERO_PGP"] = "on"
+	m["ALIASZERO_PGP_OWNER_KEY"] = "/etc/aliaszero/owner.asc"
+	m["ALIASZERO_PGP_INBOX_KEYS"] = " Me@Outlook.example = /etc/aliaszero/outlook.asc "
+	c, err := Load(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.PGPInboxKeys) != 1 || c.PGPInboxKeys["me@outlook.example"] != "/etc/aliaszero/outlook.asc" {
+		t.Fatalf("%+v", c.PGPInboxKeys)
+	}
+	// Inbox keys alone are enough to turn PGP on.
+	delete(m, "ALIASZERO_PGP_OWNER_KEY")
+	if _, err := Load(env(m)); err != nil {
+		t.Fatal(err)
+	}
+	for v, want := range map[string]string{
+		"me@outlook.example":                                  "must be a mailbox",
+		"me@outlook.example=outlook.asc":                      "full path",
+		"stranger@mail.example=/k.asc":                        "no address forwards to that mailbox",
+		"me@outlook.example=/a.asc;me@outlook.example=/b.asc": "more than once",
+		"owner@proton.example=/a.asc":                         "already ALIASZERO_PGP_OWNER_KEY",
+	} {
+		m := withFounder(base())
+		m["ALIASZERO_ALIAS_INBOXES"] = "founder@example.com=me@outlook.example"
+		m["ALIASZERO_PGP"] = "on"
+		m["ALIASZERO_PGP_OWNER_KEY"] = "/etc/aliaszero/owner.asc"
+		m["ALIASZERO_PGP_INBOX_KEYS"] = v
+		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v, want %q", v, err, want)
+		}
+	}
+}

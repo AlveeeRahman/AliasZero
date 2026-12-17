@@ -1,11 +1,15 @@
 module github.com/AlveeeRahman/AliasZero
 
-go 1.26.0
+go 1.27.0
+
+toolchain go1.27.4
 
 require (
 	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/ProtonMail/gopenpgp/v3 v3.5.2
 	github.com/emersion/go-msgauth v0.7.1
+	github.com/quic-go/quic-go v0.66.0
+	golang.org/x/net v0.62.0
 	modernc.org/sqlite v1.63.0
 )
 

@@ -8,7 +8,27 @@
 //	aliaszero revoke ID         close a conversation
 //	aliaszero reopen ID         open it again
 //	aliaszero revoke-customer ADDRESS
+//	aliaszero suppressed        list customer addresses that stopped taking mail
+//	aliaszero unsuppress ADDRESS allow mail to one of them again
+//	aliaszero held              list mail held because DMARC failed
+//	aliaszero release ID        forward a held mail
+//	aliaszero drop ID           delete a held mail
+//	aliaszero failures          list the last sends the mail provider did not take
+//	aliaszero queue [drop ID]   list outgoing mail waiting for another try, or remove one
+//	aliaszero addresses         list the support addresses and whether they take mail
+//	aliaszero pause ADDRESS     hold new mail to a support address
+//	aliaszero disable ADDRESS   refuse new mail to a support address
+//	aliaszero enable ADDRESS    forward mail to it again
+//	aliaszero block SENDER      drop mail from an address or @domain
+//	aliaszero unblock SENDER    lift a block
+//	aliaszero blocks            list blocked senders
 //	aliaszero wkd ADDRESS       look up a customer's published PGP key
+//	aliaszero relay-key [ADDRESS] print the relay's public key for an address
+//	aliaszero key ...            move, rotate and recover the database key
+//	aliaszero backup            write one sealed, signed backup now
+//	aliaszero restore ...       open a backup with the offline recovery key
+//	aliaszero release-key-new, release-sign, verify-release
+//	aliaszero line ...          Line keys and status (QUIC between AliasZero instances)
 //	aliaszero version
 package main
 
@@ -16,22 +36,34 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
+	"github.com/AlveeeRahman/AliasZero/internal/directsend"
+	"github.com/AlveeeRahman/AliasZero/internal/keystore"
+	"github.com/AlveeeRahman/AliasZero/internal/outqueue"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
+	"github.com/AlveeeRahman/AliasZero/internal/pipe"
+	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
+	"github.com/AlveeeRahman/AliasZero/internal/spam"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
+	"golang.org/x/net/proxy"
 )
 
 var version = "dev"
@@ -40,17 +72,60 @@ const usage = `usage: aliaszero COMMAND
 
   init --domain D --alias A --owners O   print a starting settings file
   doctor                                 check settings, key, database and DNS
+  line keygen FILE | pin FILE | status   Line keys and fallback counts
+  pipe setup | rotate | check DOMAIN     internal encryption between AliasZero
+                                         servers: make keys, print the records,
+                                         test a domain
+  mta-sts [--mode testing|enforce]       print the MTA-STS and TLS reporting
+                                         records and policy for your domain
+  dkim-key FILE                          make the DKIM key for direct delivery
+                                         and print its DNS record
   check                                  show what the settings will do
   threads                                list conversations
   revoke ID                              close a conversation
   reopen ID                              open a closed conversation again
   revoke-customer ADDRESS                close every conversation with one customer
+  suppressed                             list customer addresses that bounced or
+                                         complained, which get no more replies
+  unsuppress ADDRESS                     allow replies to one of them again
+  held                                   list mail held because the sender's
+                                         domain failed DMARC
+  release ID                             forward a held mail (the service sends
+                                         it within a minute)
+  drop ID                                delete a held mail
+  failures                               list the last sends the receiving
+                                         server did not take
+  queue                                  list outgoing mail waiting for another
+                                         try (4 days for customers, owners'
+                                         mail until it goes out)
+  queue drop ID                          remove a queued mail, it is not sent
+  addresses                              list the support addresses and whether
+                                         each one is on, paused or disabled
+  pause ADDRESS                          hold new mail to a support address for
+                                         you to release or drop
+  disable ADDRESS                        refuse new mail to a support address,
+                                         the sender gets a bounce
+  enable ADDRESS                         forward mail to the address again
+  block SENDER                           drop mail from an address, or from a
+                                         whole domain written as @domain
+  unblock SENDER                         lift a block
+  blocks                                 list blocked senders
   wkd ADDRESS                            look up the PGP key an address publishes
+  relay-key [ADDRESS]                    print the relay's public key for an address
+  key COMMAND                            move, rotate and recover the database key
+                                         (aliaszero key for the list)
+  backup                                 write one sealed, signed backup now
+  restore --recovery-key F --signer F BACKUP FOLDER
+                                         open a backup with your offline key
+  release-key-new --out FILE             make a release signing key (ML-DSA-87)
+  release-sign --key FILE SHA256SUMS     sign a release
+  verify-release --pub FILE SHA256SUMS   check a release signature
   serve                                  run the relay
   version
 
 Commands that read settings take --env FILE (default /etc/aliaszero/env).
-Run them as the service user: sudo -u aliaszero aliaszero doctor
+Run them with sudo: they read the database key as root, then run as the
+database's owner, for example: sudo aliaszero doctor
 `
 
 func main() {
@@ -71,7 +146,18 @@ func main() {
 		if doctor(os.Args[2:], os.Stdout, log, netLookup{net.DefaultResolver}) {
 			os.Exit(1)
 		}
-	case "threads", "revoke", "reopen", "revoke-customer":
+	case "dkim-key":
+		if err := dkimKeyCmd(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	case "mta-sts":
+		if err := mtaSTS(os.Args[2:], os.Stdout, netLookup{net.DefaultResolver}, time.Now()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress", "held", "release", "drop", "failures", "queue",
+		"addresses", "domains", "pause", "disable", "enable", "block", "unblock", "blocks":
 		if err := manage(os.Args[1], os.Args[2:], os.Stdout, log); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -93,17 +179,51 @@ func main() {
 					to, owners = in.Owners[0], in.Owners
 				}
 			}
-			fmt.Printf("alias %s: customer mail is forwarded to %s, replies come back to %s<token>@%s, answered by %v\n", a, to, cfg.ReplyPrefix, cfg.Domain, owners)
+			fmt.Printf("alias %s: customer mail is forwarded to %s, replies come back to %s<token>@%s, answered by %v\n", a, to, cfg.ReplyPrefix, addrDomain(a.Address), owners)
 		}
+		fmt.Println("domains and support addresses added with aliaszero domains add and aliaszero addresses add are in the database: list them with aliaszero domains and aliaszero addresses")
 		fmt.Printf("DKIM check of owner replies: %v\n", cfg.RequireDKIM)
-		fmt.Printf("outgoing SMTP: %s:%s, conversations kept %v after the last message\n", cfg.SMTPHost, cfg.SMTPPort, cfg.Keep)
+		if cfg.Send == "auto" && cfg.CanDirect() && cfg.CanRelay() {
+			fmt.Printf("outgoing mail: ALIASZERO_SEND=auto picks at each start. When port 25 answers, AliasZero delivers mail itself. When it does not, the SMTP relay %s:%s sends\n", cfg.SMTPHost, cfg.SMTPPort)
+		}
+		if cfg.CanDirect() {
+			fmt.Printf("outgoing mail: delivered directly to each recipient's mail servers on port 25, DKIM selector %s, TLS %s, EHLO name %s (ALIASZERO_SEND=%s)\n", cfg.DKIMSelector, cfg.DirectTLS, cfg.EHLOName, cfg.Send)
+			if cfg.SOCKS5 != "" {
+				host, _, _ := config.SOCKS5Parts(cfg.SOCKS5)
+				fmt.Printf("port 25 goes through the SOCKS5 proxy at %s\n", host)
+			}
+		}
+		if cfg.CanRelay() {
+			fmt.Printf("outgoing mail: through the SMTP relay %s:%s (ALIASZERO_SEND=%s)\n", cfg.SMTPHost, cfg.SMTPPort, cfg.Send)
+		}
+		fmt.Printf("conversations kept %v after the last message\n", cfg.Keep)
+		for _, k := range cfg.Retired {
+			fmt.Printf("%s is set but no longer used (it was for an earlier 2.0 build), you can remove it\n", k)
+		}
 		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d forwards and %d replies per day (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit, cfg.DailySendLimit)
-		if cfg.DataKey != "" {
+		switch {
+		case cfg.DataKey != "":
 			fmt.Println("database key: from ALIASZERO_DATA_KEY")
+		case cfg.DataKeyFile != "":
+			fmt.Printf("database key: %s (ALIASZERO_DATA_KEY_FILE)\n", cfg.DataKeyFile)
+		default:
+			fmt.Printf("database key: the encrypted system credential %s, or %s, or the 1.x place next to the database (sudo aliaszero doctor shows which)\n", keystore.CredFile, keystore.DefaultFile)
+		}
+		if cfg.RecoveryPublicKey != "" {
+			every := "off"
+			if cfg.BackupEvery > 0 {
+				every = "every " + cfg.BackupEvery.String()
+			}
+			fmt.Printf("recovery key: %s. Recovery copy of the key kept, backups %s into %s, newest %d kept\n", cfg.RecoveryPublicKey, every, cfg.BackupDir, cfg.BackupKeep)
 		} else {
-			fmt.Printf("database key: %s (made on first start if missing, back it up)\n", cfg.DataKeyFile)
+			fmt.Println("recovery key: not set, so no recovery copy and no backups (see docs/RECOVERY.md)")
 		}
 		fmt.Println(pgpSummary(cfg))
+		if cfg.EncryptedReplies == "pass" {
+			fmt.Println("encrypted replies the relay can't open: sent on unchanged (ALIASZERO_ENCRYPTED_REPLIES=pass)")
+		} else {
+			fmt.Println("encrypted replies the relay can't open: refused, the owner gets a bounce (ALIASZERO_ENCRYPTED_REPLIES=refuse)")
+		}
 		if cfg.AllowUnsignedTo {
 			fmt.Println("WARNING: ALIASZERO_ALLOW_UNSIGNED_TO is on, anyone holding a recent signed mail of yours could send it to a customer as support")
 		}
@@ -117,6 +237,27 @@ func main() {
 				fmt.Printf("Outlook start mail: held until you answer a note, at most %d notes a day (ALIASZERO_OUTLOOK_START, ALIASZERO_CONFIRM_DAILY_LIMIT)\n", cfg.ConfirmDailyLimit)
 			}
 		}
+		if cfg.SpamURL == "" {
+			fmt.Println("spam scoring: off (ALIASZERO_SPAM_URL)")
+		} else {
+			fmt.Printf("spam scoring: rspamd, spam is %s (ALIASZERO_SPAM_ACTION)\n", map[string]string{"label": "labelled", "reject": "refused when rspamd says reject, labelled otherwise"}[cfg.SpamAction])
+			if cfg.SpamSpamhaus {
+				fmt.Println("Spamhaus lists: on, check that your use fits Spamhaus's terms (ALIASZERO_SPAM_SPAMHAUS)")
+			} else {
+				fmt.Println("Spamhaus lists: off (ALIASZERO_SPAM_SPAMHAUS)")
+			}
+		}
+		if cfg.MetricsToken == "" {
+			fmt.Println("metrics: off (ALIASZERO_METRICS_TOKEN)")
+		} else {
+			fmt.Println("metrics: GET /metrics with the bearer token (ALIASZERO_METRICS_TOKEN)")
+		}
+		if cfg.ReplyCc {
+			fmt.Println("people on the customer's To and Cc: kept with the conversation and sent your replies (ALIASZERO_REPLY_CC)")
+		} else {
+			fmt.Println("people on the customer's To and Cc: your replies go to the customer only (ALIASZERO_REPLY_CC)")
+		}
+		fmt.Printf("mail that fails DMARC: %s (ALIASZERO_DMARC_ACTION)\n", map[string]string{"label": "forwarded with Unverified in the sender's name", "hold": "held for you to release or drop, with a note", "reject": "refused"}[cfg.DMARCAction])
 		if !cfg.RequireDKIM {
 			fmt.Println("WARNING: ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
 		}
@@ -126,6 +267,42 @@ func main() {
 			os.Exit(2)
 		}
 		if !wkdLookup(os.Args[2], os.Stdout, pgp.NewWKD()) {
+			os.Exit(1)
+		}
+	case "relay-key":
+		if err := relayKey(os.Args[2:], os.Stdout, log); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "key":
+		if err := keyCmd(os.Args[2:], os.Stdout, log); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "backup":
+		if err := backupNow(os.Args[2:], os.Stdout, log); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "restore":
+		if err := restoreCmd(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "release-key-new", "release-sign", "verify-release":
+		run := map[string]func([]string, io.Writer) error{"release-key-new": releaseKeyNew, "release-sign": releaseSign, "verify-release": verifyRelease}[os.Args[1]]
+		if err := run(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "pipe":
+		if err := pipeCmd(os.Args[2:], os.Stdout, time.Now()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "line":
+		if err := lineCmd(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 	case "serve":
@@ -142,41 +319,81 @@ func main() {
 	}
 }
 
-// dataKey returns the database key from the environment, or from the key
-// file, making the file on first start.
-func dataKey(cfg config.Config, log *slog.Logger) ([]byte, error) {
-	if cfg.DataKey != "" {
-		return seal.ParseKey(cfg.DataKey)
+// ownerKeyFiles lists each mailbox that gets forwards and has a key, with
+// its key file: ALIASZERO_FORWARD_TO's from ALIASZERO_PGP_OWNER_KEY, the rest
+// from ALIASZERO_PGP_INBOX_KEYS.
+func ownerKeyFiles(cfg config.Config) map[string]string {
+	files := map[string]string{}
+	if cfg.PGPOwnerKey != "" && cfg.ForwardTo != "" {
+		files[cfg.ForwardTo] = cfg.PGPOwnerKey
 	}
-	key, created, err := seal.LoadOrCreateKeyFile(cfg.DataKeyFile)
-	if err != nil {
-		return nil, fmt.Errorf("database key %s: %w", cfg.DataKeyFile, err)
+	for box, file := range cfg.PGPInboxKeys {
+		files[box] = file
 	}
-	if created {
-		log.Warn("made a new database key, back it up, without it the database cannot be read", "file", cfg.DataKeyFile)
-	}
-	return key, nil
+	return files
 }
 
 // pgpPolicy builds the encryption the settings ask for, or nil when it is
 // off. An owner key that can't be used stops the start, so a setup mistake
-// shows up at once rather than as plain forwards.
-func pgpPolicy(cfg config.Config) (relay.Encryption, error) {
+// shows up at once rather than as plain forwards. The relay key is returned
+// too, for the Web Key Directory and the rotation timer.
+func pgpPolicy(ctx context.Context, cfg config.Config, st *store.Store) (relay.Encryption, *pgp.RelayKey, error) {
 	if !cfg.PGP {
-		return nil, nil
+		return nil, nil, nil
 	}
-	p := &pgp.Policy{}
-	if cfg.PGPOwnerKey != "" {
-		k, err := pgp.LoadKeyFile(cfg.PGPOwnerKey, time.Now())
+	p := &pgp.Policy{Keys: st, RefusePlain: cfg.PGPReplyFallback == "refuse"}
+	// Each key belongs to one mailbox, so a forward is only encrypted to the
+	// key of the mailbox it goes to.
+	p.OwnerKeys = map[string]*pgp.Key{}
+	for box, file := range ownerKeyFiles(cfg) {
+		k, err := pgp.LoadKeyFile(file, time.Now())
 		if err != nil {
-			return nil, fmt.Errorf("ALIASZERO_PGP_OWNER_KEY %s: %w", cfg.PGPOwnerKey, err)
+			return nil, nil, fmt.Errorf("owner key for %s, %s: %w", box, file, err)
 		}
-		p.OwnerKey = k
+		p.OwnerKeys[box] = k
 	}
 	if cfg.PGPWKD {
 		p.WKD = pgp.NewWKD()
 	}
-	return p, nil
+	if cfg.PGPRelayKey {
+		rk, err := pgp.OpenRelayKey(ctx, st, "aliaszero@"+cfg.Domain, cfg.PGPRotate, nil)
+		if err != nil {
+			return nil, nil, fmt.Errorf("relay key: %w", err)
+		}
+		p.Relay = rk
+	}
+	return p, p.Relay, nil
+}
+
+// wkdFor serves the relay key for the support addresses and the reply
+// addresses, including the ones added in the database while it runs.
+func wkdFor(cfg config.Config, rk *pgp.RelayKey, rl *relay.Relay) *server.WKD {
+	if rk == nil {
+		return nil
+	}
+	current := func() ([]string, map[string]string, map[string]bool) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		aliases := map[string]bool{}
+		fixed := map[string]string{}
+		for _, a := range rl.SupportAddresses(ctx) {
+			addr := strings.ToLower(a.Address)
+			aliases[addr] = true
+			l := strings.SplitN(addr, "@", 2)[0]
+			fixed[pgp.Hash(l)] = l
+		}
+		return rl.Domains(ctx), fixed, aliases
+	}
+	domains, fixed, _ := current()
+	return &server.WKD{Keys: rk, Domains: domains, Fixed: fixed,
+		Current: func() ([]string, map[string]string) {
+			d, f, _ := current()
+			return d, f
+		},
+		Serve: func(l, d string) bool {
+			_, _, aliases := current()
+			return aliases[l+"@"+d] || relay.IsReplyLocal(cfg.ReplyPrefix, l)
+		}}
 }
 
 func pgpSummary(cfg config.Config) string {
@@ -184,11 +401,21 @@ func pgpSummary(cfg config.Config) string {
 		return "PGP: off"
 	}
 	s := "PGP: on"
-	if cfg.PGPOwnerKey != "" {
-		s += ", forwards encrypted to the key in " + cfg.PGPOwnerKey
+	files := ownerKeyFiles(cfg)
+	boxes := make([]string, 0, len(files))
+	for box := range files {
+		boxes = append(boxes, box)
+	}
+	slices.Sort(boxes)
+	for _, box := range boxes {
+		s += ", forwards to " + box + " encrypted to the key in " + files[box]
 	}
 	if cfg.PGPWKD {
 		s += ", replies encrypted when the customer publishes a key (WKD), plain otherwise"
+	}
+	if cfg.PGPRelayKey {
+		s += fmt.Sprintf(", relay key on (subkeys used %d days, then deleted %d days after), reply fallback %s",
+			int(cfg.PGPRotate.Hours()/24), int(cfg.PGPRotate.Hours()/24), cfg.PGPReplyFallback)
 	}
 	return s
 }
@@ -198,42 +425,107 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	key, err := dataKey(cfg, log)
+	creds, _ := keystore.DetectSystemd()
+	found, created, err := keystore.LoadForServe(keystore.Standard(cfg.DBPath, cfg.DataKey, cfg.DataKeyFile, creds))
 	if err != nil {
 		return err
 	}
-	sl, err := seal.New(key)
+	switch {
+	case created:
+		log.Warn("made a new database key. Make an offline recovery key and set ALIASZERO_RECOVERY_PUBLIC_KEY, see docs/RECOVERY.md", "file", found.Path)
+	case found.Kind == keystore.KindLegacy:
+		log.Warn("the database key is still next to the database, where 1.x kept it. Move it: sudo aliaszero key migrate", "file", found.Path)
+	case found.Kind == keystore.KindEnv:
+		log.Warn("the database key is in the settings (ALIASZERO_DATA_KEY). Move it: sudo aliaszero key migrate")
+	}
+	sl, err := seal.NewRing(found.Ring)
 	if err != nil {
 		return err
+	}
+	if os.MkdirAll(filepath.Dir(cfg.DBPath), 0o750) == nil {
+		release, err := keystore.Lock(cfg.DBPath)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
 	st, err := store.Open(cfg.DBPath, sl)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
+	if n, err := st.Stale(context.Background()); err == nil && n > 0 && len(found.Ring.Keys) > 0 {
+		log.Warn("some values are sealed with an older data key, run key rotate again to finish", "count", n)
+	}
+	log.Info("database key", "place", string(found.Kind), "key_ids", strings.Join(found.Ring.IDs(), " "))
 
-	enc, err := pgpPolicy(cfg)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	if err := keepSafe(ctx, cfg, st, found, log); err != nil {
+		return err
+	}
+
+	enc, rk, err := pgpPolicy(ctx, cfg, st)
 	if err != nil {
 		return err
 	}
-	rl := relay.New(relay.Config{
-		Domain: cfg.Domain, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
-		Inboxes:     relayInboxes(cfg.Inboxes),
-		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
-		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
-		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
-		PlainSender: !cfg.SenderNotice, PGP: enc,
-	}, st, smtpout.Relay{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, HelloName: cfg.Domain}, log)
+	pr, err := pipeStart(cfg, log)
+	if err != nil {
+		return err
+	}
+	var smtp relay.Sender
+	mode, why := pickSend(cfg, netLookup{net.DefaultResolver})
+	log.Info("outgoing mail", "mode", mode, "why", why)
+	if mode == "relay" {
+		// As in 1.x: a failed hand-off goes back to the inbound side, which
+		// tries again, so the relay account's own queue does the waiting.
+		smtp = smtpRelay(cfg, log)
+	} else {
+		direct, err := outSender(cfg, log)
+		if err != nil {
+			return err
+		}
+		oq := &outqueue.Queue{
+			Next: direct, Store: st, Keep: ownerMailbox(cfg), Late: lateNotice(cfg, direct, log),
+			Log: func(msg string, args ...any) { log.Warn(msg, args...) },
+		}
+		go oq.Run(ctx)
+		smtp = oq
+	}
+	wm, err := wireMail(cfg, st, enc, pr, smtp, log)
+	if err != nil {
+		return err
+	}
+	inbound, rl, lr := wm.inbound, wm.relay, wm.line
+	pr.maintain(ctx, cfg, log)
+	lineErr := lr.start(ctx, cfg, inbound, pr.lineAccept(), log)
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: rl, Log: log}).Routes(),
+		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: inbound, PipePolicies: pr.policies(cfg), Log: log, WKD: wkdFor(cfg, rk, rl), MetricsToken: cfg.MetricsToken, Metrics: rl}).Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
+	if rk != nil {
+		go func() {
+			t := time.NewTicker(time.Hour)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+				if changed, err := rk.Rotate(ctx); err != nil {
+					log.Error("relay key rotation", "err", err)
+				} else if changed {
+					log.Info("relay key rotated", "fingerprint", rk.Fingerprint())
+				}
+			}
+		}()
+	}
 
 	go func() {
 		t := time.NewTicker(24 * time.Hour)
@@ -252,6 +544,25 @@ func serve(log *slog.Logger) error {
 		}
 	}()
 
+	// Held mail the owner released with aliaszero release is forwarded by
+	// this process, which holds the settings and the sending setup.
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			if n, err := rl.ForwardReleased(ctx); err != nil {
+				log.Error("released mail", "err", err)
+			} else if n > 0 {
+				log.Info("released mail handled", "count", n)
+			}
+		}
+	}()
+
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Info("aliaszero listening", "addr", cfg.Listen, "version", version)
@@ -260,6 +571,8 @@ func serve(log *slog.Logger) error {
 		if !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
+	case err := <-lineErr:
+		return err
 	case <-ctx.Done():
 	}
 	shut, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -273,4 +586,179 @@ func relayInboxes(in []config.Inbox) []relay.Inbox {
 		out = append(out, relay.Inbox{Alias: i.Alias, Owners: i.Owners})
 	}
 	return out
+}
+
+// smtpRelay is the outgoing SMTP account (ALIASZERO_SEND=relay). Each
+// connection's TLS version and key exchange go to the debug log, and a
+// classical key exchange to the warning log once.
+// wireMail builds the mail path that serve runs around base, the sender that
+// hands mail to the SMTP relay or delivers it directly. Outgoing mail tries
+// Line first when it is on, then goes out sealed (internal encryption, part B)
+// to a domain whose sealing key is trusted through DNS (part A), then plain
+// through base. Incoming mail is opened when sealed, then goes to the relay.
+func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipeRun, base relay.Sender, log *slog.Logger) (*mailWiring, error) {
+	smtp := base
+	if pr != nil {
+		smtp = &pipe.Sealer{Next: smtp, Resolver: pr.res, Signer: pr.id.Key, Log: log, Stats: pr.stats}
+	}
+	sender, lr, err := lineSender(cfg, smtp, pr, log)
+	if err != nil {
+		return nil, err
+	}
+	rl := relay.New(relay.Config{
+		Domain: cfg.Domain, MoreDomains: cfg.MoreDomains, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,
+		Inboxes:     relayInboxes(cfg.Inboxes),
+		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
+		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
+		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
+		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
+		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
+		ReplyCc: cfg.ReplyCc,
+	}, st, sender, log)
+	var inbound pipe.Handler = rl
+	if pr != nil {
+		inbound = &pipe.Opener{Next: rl, Keys: pr.keys, Resolver: pr.res, Domain: cfg.Domain, Log: log, Stats: pr.stats}
+	}
+	return &mailWiring{inbound: inbound, relay: rl, line: lr, out: sender}, nil
+}
+
+// mailWiring is what wireMail builds. out is the outgoing sender the relay
+// uses: Line around the sealed envelope around base, as far as each is on.
+type mailWiring struct {
+	inbound pipe.Handler
+	relay   *relay.Relay
+	line    *lineRun
+	out     relay.Sender
+}
+
+func smtpRelay(cfg config.Config, log *slog.Logger) smtpout.Relay {
+	var warned atomic.Bool
+	return smtpout.Relay{
+		Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
+		HelloName: cfg.Domain, RequirePQ: cfg.SMTPRequirePQ,
+		OnTLS: func(i smtpout.TLSInfo) {
+			log.Debug("smtp relay tls", "tls", i.String(), "post_quantum", i.PostQuantum())
+			if !i.PostQuantum() && warned.CompareAndSwap(false, true) {
+				log.Warn("the SMTP relay connection has no post-quantum key exchange", "tls", i.String())
+			}
+		},
+	}
+}
+
+// outSender is direct delivery (ALIASZERO_SEND=direct) to each recipient's
+// own mail servers, from this server or through ALIASZERO_SOCKS5.
+func outSender(cfg config.Config, log *slog.Logger) (relay.Sender, error) {
+	key, err := directsend.LoadKey(cfg.DKIMKey)
+	if err != nil {
+		return nil, fmt.Errorf("ALIASZERO_DKIM_KEY: %w", err)
+	}
+	dial, err := outDialer(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("ALIASZERO_SOCKS5: %w", err)
+	}
+	var dane *directsend.DANE
+	if cfg.DANEResolver != "" {
+		dane = &directsend.DANE{Resolver: cfg.DANEResolver}
+	}
+	return &directsend.Sender{
+		HelloName: cfg.EHLOName,
+		Dial:      dial,
+		DANE:      dane,
+		DKIM:      &directsend.DKIM{Selector: cfg.DKIMSelector, Key: key},
+		TLS:       cfg.DirectTLS,
+		OnTLS: func(host string, i smtpout.TLSInfo) {
+			log.Debug("direct delivery tls", "host", host, "tls", i.String(), "post_quantum", i.PostQuantum())
+		},
+		Log: func(msg string, args ...any) { log.Warn(msg, args...) },
+	}, nil
+}
+
+// spamChecker is rspamd when ALIASZERO_SPAM_URL is set, and nil otherwise.
+// A nil interface, not a nil *spam.Rspamd, keeps the relay's check off.
+func spamChecker(cfg config.Config) relay.SpamChecker {
+	if cfg.SpamURL == "" {
+		return nil
+	}
+	return &spam.Rspamd{URL: cfg.SpamURL, Spamhaus: cfg.SpamSpamhaus}
+}
+
+// addrDomain is the lower-case domain of an address.
+func addrDomain(addr string) string {
+	return strings.ToLower(addr[strings.LastIndexByte(addr, '@')+1:])
+}
+
+// outDialer is how outgoing port 25 connections are opened: directly (nil),
+// or through the SOCKS5 proxy in ALIASZERO_SOCKS5.
+func outDialer(cfg config.Config) (func(ctx context.Context, network, addr string) (net.Conn, error), error) {
+	if cfg.SOCKS5 == "" {
+		return nil, nil
+	}
+	addr, user, err := config.SOCKS5Parts(cfg.SOCKS5)
+	if err != nil {
+		return nil, err
+	}
+	var auth *proxy.Auth
+	if user != nil {
+		pw, _ := user.Password()
+		auth = &proxy.Auth{User: user.Username(), Password: pw}
+	}
+	d, err := proxy.SOCKS5("tcp", addr, auth, &net.Dialer{Timeout: 10 * time.Second})
+	if err != nil {
+		return nil, err
+	}
+	cd, ok := d.(proxy.ContextDialer)
+	if !ok {
+		return nil, errors.New("the SOCKS5 dialer can't take a context")
+	}
+	return cd.DialContext, nil
+}
+
+// ownerMailbox reports the owners' own mailboxes from the settings. The
+// queue never gives up mail for them, so customer mail is not lost.
+func ownerMailbox(cfg config.Config) func(string) bool {
+	own := map[string]bool{}
+	add := func(a string) {
+		if a != "" {
+			own[strings.ToLower(a)] = true
+		}
+	}
+	add(cfg.ForwardTo)
+	for _, o := range cfg.Owners {
+		add(o)
+	}
+	for _, in := range cfg.Inboxes {
+		for _, o := range in.Owners {
+			add(o)
+		}
+	}
+	return func(rcpt string) bool { return own[strings.ToLower(rcpt)] }
+}
+
+// lateNotice tells the owners that a queued mail is late or given up. It
+// goes straight to the sender, once, and is only logged if that fails.
+func lateNotice(cfg config.Config, send relay.Sender, log *slog.Logger) func(context.Context, store.Queued, bool, error) {
+	return func(ctx context.Context, q store.Queued, final bool, err error) {
+		what := "AliasZero keeps trying every 4 hours. To stop, run: aliaszero queue drop " + q.ID
+		subject := "Delivery delayed"
+		if final {
+			what = "AliasZero has stopped trying and removed it."
+			subject = "Delivery failed"
+		}
+		to := cfg.ForwardTo
+		if to == "" && len(cfg.Owners) > 0 {
+			to = cfg.Owners[0]
+		}
+		if to == "" {
+			log.Error("queued mail late, no owner to tell", "id", q.ID, "final", final)
+			return
+		}
+		date := time.Now().UTC()
+		body := fmt.Sprintf("A message from %s to %s could not be delivered since %s, after %d tries.\r\n\r\nThe last answer was: %s\r\n\r\n%s\r\n",
+			q.From, q.Rcpt, q.Created.UTC().Format(time.RFC1123Z), q.Tries+1, redact.Err(err), what)
+		msg := "From: AliasZero <" + q.From + ">\r\nTo: <" + to + ">\r\nSubject: " + subject + "\r\nDate: " + date.Format(time.RFC1123Z) +
+			"\r\nMessage-ID: <queue." + q.ID + "." + strconv.FormatInt(date.UnixNano(), 36) + "@" + cfg.Domain + ">\r\nAuto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + body
+		if serr := send.Send(ctx, q.From, to, []byte(msg)); serr != nil {
+			log.Error("could not tell the owner about a late queued mail", "id", q.ID, "final", final, "err", redact.Err(serr))
+		}
+	}
 }

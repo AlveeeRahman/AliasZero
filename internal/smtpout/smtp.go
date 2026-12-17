@@ -1,17 +1,23 @@
-// Package smtpout hands finished messages to an SMTP relay such as Resend,
-// Brevo or SMTP2GO. It only authenticates over TLS: STARTTLS on port 587,
-// implicit TLS on port 465. This follows internal/mailer in example.com.
+// Package smtpout hands finished messages to an SMTP server: the SMTP relay
+// with ALIASZERO_SEND=relay, or the receiving mail server when
+// internal/directsend delivers mail itself. It
+// only talks over TLS: STARTTLS on port 587 or 25, implicit TLS on port 465.
 package smtpout
 
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"net/smtp"
+	"net/textproto"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/mimefix"
 )
 
 // Relay is one SMTP account. Username empty means no authentication.
@@ -20,6 +26,86 @@ type Relay struct {
 	// HelloName is the name sent in EHLO, normally the relay's own domain
 	// (ALIASZERO_DOMAIN). Empty uses the domain of the sender address.
 	HelloName string
+	// RequirePQ refuses to send unless the TLS connection to the relay uses
+	// TLS 1.3 with a hybrid post-quantum key exchange (ALIASZERO_SMTP_PQ=require).
+	// Off, the hybrid groups are still offered first and a classical one is
+	// taken only when the relay knows no hybrid group.
+	RequirePQ bool
+	// OnTLS, if set, is told the TLS version and key exchange of each
+	// connection, so the service can log them.
+	OnTLS func(TLSInfo)
+	// Prepared says raw is already final: CRLF line ends, 7-bit safe and
+	// perhaps DKIM-signed. It is then sent byte for byte, since any change
+	// would break the signature.
+	Prepared bool
+	// SkipVerify takes TLS without checking the server's certificate. Only
+	// internal/directsend sets it, and only when the operator chose
+	// opportunistic TLS and the receiving domain has no enforced MTA-STS
+	// policy. The connection is still encrypted, but not proven to reach
+	// the right server.
+	SkipVerify bool
+	// RootCAs, when set, is trusted instead of the system's roots (tests).
+	RootCAs *x509.CertPool
+	// VerifyConnection, when set, runs after the TLS handshake and can
+	// refuse the connection. internal/directsend uses it for DANE, together
+	// with SkipVerify, since DANE replaces the usual certificate checks.
+	VerifyConnection func(tls.ConnectionState) error
+	// Dial, when set, opens the TCP connection instead of a plain dialer,
+	// for example through a SOCKS5 proxy.
+	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+
+	roots *x509.CertPool // tests only: trust this pool instead of the system's
+}
+
+// TLSInfo is what one connection to the relay negotiated.
+type TLSInfo struct {
+	Version uint16
+	Group   tls.CurveID
+}
+
+// PostQuantum reports whether the key exchange was a hybrid post-quantum one.
+func (i TLSInfo) PostQuantum() bool { return slices.Contains(hybridGroups, i.Group) }
+
+func (i TLSInfo) String() string {
+	return tls.VersionName(i.Version) + ", key exchange " + i.Group.String()
+}
+
+// hybridGroups combine ML-KEM (FIPS 203) with a classical curve, so the
+// session key stays safe unless both are broken. Go offers them by default
+// from 1.24 and 1.26, but GODEBUG=tlsmlkem=0 or tlssecpmlkem=0 would turn the
+// defaults off. Naming them here keeps them on. crypto/tls picks among these
+// in its own order and ignores the order of the list.
+var hybridGroups = []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024}
+
+// ErrNotPostQuantum means RequirePQ is on and the relay did not agree on a
+// hybrid post-quantum key exchange. Nothing was sent.
+var ErrNotPostQuantum = errors.New("the SMTP relay did not agree on a post-quantum key exchange (TLS 1.3 with X25519MLKEM768 or another hybrid group), nothing was sent; set ALIASZERO_SMTP_PQ=prefer to allow classical key exchange")
+
+func (r Relay) tlsConfig() *tls.Config {
+	roots := r.roots
+	if roots == nil {
+		roots = r.RootCAs
+	}
+	cfg := &tls.Config{ServerName: r.Host, MinVersion: tls.VersionTLS12, RootCAs: roots, InsecureSkipVerify: r.SkipVerify, VerifyConnection: r.VerifyConnection}
+	if r.RequirePQ {
+		cfg.MinVersion = tls.VersionTLS13
+		cfg.CurvePreferences = slices.Clone(hybridGroups)
+	} else {
+		cfg.CurvePreferences = append(slices.Clone(hybridGroups), tls.X25519, tls.CurveP256, tls.CurveP384)
+	}
+	return cfg
+}
+
+// checkTLS reports the connection and, with RequirePQ, refuses a classical one.
+func (r Relay) checkTLS(st tls.ConnectionState) error {
+	info := TLSInfo{Version: st.Version, Group: st.CurveID}
+	if r.OnTLS != nil {
+		r.OnTLS(info)
+	}
+	if r.RequirePQ && (info.Version < tls.VersionTLS13 || !info.PostQuantum()) {
+		return ErrNotPostQuantum
+	}
+	return nil
 }
 
 // Each SMTP command gets its own deadline, so one slow step can't hang a
@@ -35,18 +121,137 @@ var (
 
 // Send delivers raw, an already built message, to rcpt.
 func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
+	_, err := r.SendTo(ctx, from, []string{rcpt}, raw)
+	return err
+}
+
+// SendTo delivers raw to several recipients in one transaction. The first
+// recipient must be taken, or nothing is sent. A later recipient the server
+// refuses, or one it can't take for lack of SMTPUTF8, is left out and
+// returned in refused with the server's answer.
+func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []byte) (refused map[string]error, err error) {
+	if len(rcpts) == 0 {
+		return nil, errors.New("smtp: no recipient")
+	}
+	c, deadline, err := r.open(ctx, from)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	if r.Username != "" {
+		deadline(commandTimeout)
+		if err := c.Auth(smtp.PlainAuth("", r.Username, r.Password, r.Host)); err != nil {
+			return nil, fmt.Errorf("smtp auth: %w", err)
+		}
+	}
+	// RFC 6531 section 3.2: without SMTPUTF8 a message to or from an
+	// address with non-ASCII letters is refused here, with the status the
+	// RFC gives, instead of failing somewhere down the line.
+	utf8OK, _ := c.Extension("SMTPUTF8")
+	noUTF8 := &textproto.Error{Code: 553, Msg: "5.6.7 the mail provider does not take addresses with non-ASCII letters (it does not offer SMTPUTF8)"}
+	if !utf8OK && (!ascii(from) || !ascii(rcpts[0])) {
+		return nil, noUTF8
+	}
+	data := raw
+	if !r.Prepared {
+		eightBit, _ := c.Extension("8BITMIME")
+		data, _ = mimefix.Fix(CanonicalLines(raw), eightBit)
+	}
+	deadline(commandTimeout)
+	if err := c.Mail(from); err != nil {
+		return nil, fmt.Errorf("smtp mail from: %w", err)
+	}
+	for i, rcpt := range rcpts {
+		if !utf8OK && !ascii(rcpt) {
+			refused = addRefused(refused, rcpt, noUTF8)
+			continue
+		}
+		deadline(commandTimeout)
+		if err := c.Rcpt(rcpt); err != nil {
+			if i == 0 {
+				return nil, fmt.Errorf("smtp rcpt: %w", err)
+			}
+			refused = addRefused(refused, rcpt, fmt.Errorf("smtp rcpt: %w", err))
+		}
+	}
+	deadline(commandTimeout)
+	w, err := c.Data()
+	if err != nil {
+		return nil, fmt.Errorf("smtp data: %w", err)
+	}
+	deadline(dataTimeout)
+	if _, err := w.Write(data); err != nil {
+		return nil, fmt.Errorf("smtp write: %w", err)
+	}
+	if err := w.Close(); err != nil {
+		return nil, fmt.Errorf("smtp send: %w", err)
+	}
+	deadline(commandTimeout)
+	return refused, c.Quit()
+}
+
+func addRefused(m map[string]error, rcpt string, err error) map[string]error {
+	if m == nil {
+		m = map[string]error{}
+	}
+	m[rcpt] = err
+	return m
+}
+
+func ascii(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+// Probe connects to the relay, sets up TLS as Send would and leaves again
+// without logging in or sending. aliaszero doctor uses it to show what the
+// hop to the relay negotiates. With RequirePQ, a classical key exchange is
+// returned together with ErrNotPostQuantum.
+func (r Relay) Probe(ctx context.Context) (TLSInfo, error) {
+	var info TLSInfo
+	next := r.OnTLS
+	r.OnTLS = func(i TLSInfo) {
+		info = i
+		if next != nil {
+			next(i)
+		}
+	}
+	c, _, err := r.open(ctx, "")
+	if err != nil {
+		return info, err
+	}
+	defer c.Close()
+	return info, c.Quit()
+}
+
+// open dials the relay, greets it and has TLS up and checked. Nothing is
+// sent over the connection before TLS: the login and the mail go only
+// through the encrypted channel, and a relay that does not offer STARTTLS
+// is refused rather than used in plain text.
+func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.Duration), error) {
 	addr := net.JoinHostPort(r.Host, r.Port)
-	tlsCfg := &tls.Config{ServerName: r.Host, MinVersion: tls.VersionTLS12}
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	var conn net.Conn
-	var err error
-	if r.Port == "465" {
-		conn, err = (&tls.Dialer{NetDialer: dialer, Config: tlsCfg}).DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = dialer.DialContext(ctx, "tcp", addr)
+	tlsCfg := r.tlsConfig()
+	dial := r.Dial
+	if dial == nil {
+		dial = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
+	}
+	conn, err := dial(ctx, "tcp", addr)
+	if err == nil && r.Port == "465" {
+		tc := tls.Client(conn, tlsCfg)
+		hctx, cancel := context.WithTimeout(ctx, commandTimeout)
+		err = tc.HandshakeContext(hctx)
+		cancel()
+		if err != nil {
+			conn.Close()
+		}
+		conn = tc
 	}
 	if err != nil {
-		return fmt.Errorf("smtp dial: %w", err)
+		return nil, nil, fmt.Errorf("smtp dial: %w", err)
 	}
 	// deadline sets the time the next step may take. A TLS connection made
 	// by StartTLS reads and writes through conn, so it follows too.
@@ -61,9 +266,12 @@ func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 	c, err := smtp.NewClient(conn, r.Host)
 	if err != nil {
 		conn.Close()
-		return fmt.Errorf("smtp greeting: %w", err)
+		return nil, nil, fmt.Errorf("smtp greeting: %w", err)
 	}
-	defer c.Close()
+	fail := func(err error) (*smtp.Client, func(time.Duration), error) {
+		c.Close()
+		return nil, nil, err
+	}
 	// net/smtp greets with "localhost" unless told otherwise. RFC 5321
 	// section 4.1.4 asks for the client's own name.
 	name := r.HelloName
@@ -74,46 +282,29 @@ func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 	}
 	if name != "" {
 		if err := c.Hello(name); err != nil {
-			return fmt.Errorf("smtp hello: %w", err)
+			return fail(fmt.Errorf("smtp hello: %w", err))
 		}
 	}
 	if r.Port != "465" {
 		deadline(commandTimeout)
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return errors.New("smtp server does not offer STARTTLS")
+			return fail(errors.New("smtp server does not offer STARTTLS"))
 		}
 		if err := c.StartTLS(tlsCfg); err != nil {
-			return fmt.Errorf("smtp starttls: %w", err)
+			if r.RequirePQ {
+				return fail(fmt.Errorf("smtp starttls, post-quantum key exchange required: %w", err))
+			}
+			return fail(fmt.Errorf("smtp starttls: %w", err))
 		}
 	}
-	if r.Username != "" {
-		deadline(commandTimeout)
-		if err := c.Auth(smtp.PlainAuth("", r.Username, r.Password, r.Host)); err != nil {
-			return fmt.Errorf("smtp auth: %w", err)
-		}
+	st, ok := c.TLSConnectionState()
+	if !ok {
+		return fail(errors.New("smtp: no TLS connection"))
 	}
-	deadline(commandTimeout)
-	if err := c.Mail(from); err != nil {
-		return fmt.Errorf("smtp mail from: %w", err)
+	if err := r.checkTLS(st); err != nil {
+		return fail(err)
 	}
-	deadline(commandTimeout)
-	if err := c.Rcpt(rcpt); err != nil {
-		return fmt.Errorf("smtp rcpt: %w", err)
-	}
-	deadline(commandTimeout)
-	w, err := c.Data()
-	if err != nil {
-		return fmt.Errorf("smtp data: %w", err)
-	}
-	deadline(dataTimeout)
-	if _, err := w.Write(CanonicalLines(raw)); err != nil {
-		return fmt.Errorf("smtp write: %w", err)
-	}
-	if err := w.Close(); err != nil {
-		return fmt.Errorf("smtp send: %w", err)
-	}
-	deadline(commandTimeout)
-	return c.Quit()
+	return c, deadline, nil
 }
 
 // CanonicalLines turns every bare CR into CRLF. net/smtp dot-stuffs a line

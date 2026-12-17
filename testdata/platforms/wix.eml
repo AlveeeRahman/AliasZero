@@ -1,0 +1,11 @@
+Authentication-Results: mx.cloudflare.net; dkim=pass header.d=wix.example; spf=pass smtp.mailfrom=wix.example; dmarc=pass header.from=wix.example
+From: Example Site <forms@wix.example>
+Reply-To: Jane Doe <jane@customer.example>
+To: support@example.com
+Subject: New form submission
+Date: Sun, 13 Dec 2026 07:00:00 +0000
+Message-ID: <wix-1@wix.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+You have a new form submission.\r\n\r\nName: Jane Doe\r\nEmail: jane@customer.example\r\nMessage: Can I book a call?

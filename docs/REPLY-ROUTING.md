@@ -10,7 +10,7 @@ The addresses below are placeholders. `support@example.com` is the support addre
 | --- | --- | --- |
 | A customer wrote to `support@` | Press Reply. Change nothing. | Your answer from `support@` |
 | A customer wrote to your own mailbox | Write a new mail to their start address | Your answer from `support@` |
-| You want to write first | Write a new mail to their start address | A mail from `support@` |
+| You want to write first | Write to `support@` with `their@address: Subject`, or to their start address | A mail from `support@` |
 
 A start address is `reply+new.<part before @>=<domain>@<your domain>`, all lowercase. For `jane@customer.example` on `example.com` it is `reply+new.jane=customer.example@example.com`.
 
@@ -34,6 +34,27 @@ A contact form that hands its copies to AliasZero should follow the same rule. I
 2. AliasZero opens a conversation with a random token and forwards the mail to you From and Reply-To `"Jane (jane@customer.example) via Example Support" <reply+<token>@example.com>`.
 3. You press Reply. Your answer goes to `reply+<token>@example.com`, which Cloudflare hands back to the Worker.
 4. AliasZero checks that the answer came from one of your mailboxes with a valid DKIM signature, removes your addresses from the body, and sends it to the customer from `support@example.com` in the same thread.
+
+## Subject start: write first without a start address
+
+Write a new mail to the support address itself, for example `founder@example.com`, and put the person's address and a colon at the front of the Subject:
+
+```text
+To:      founder@example.com
+Subject: jane@customer.example: Your listing is live
+```
+
+AliasZero sends it to `jane@customer.example` from `founder@example.com`, with the Subject `Your listing is live`. Their answer comes back with a `reply+` address, as for any start.
+
+It goes out only when all of these hold:
+
+1. The mail comes from a mailbox that answers for that support address.
+2. Its provider's DKIM signature is valid and covers Subject, Date and Message-ID, and it is recently dated. Gmail, Proton, iCloud and Outlook all sign Subject. The signed Subject is what ties the mail to the person, so a copy of it can't be sent to someone else.
+3. The Subject starts with an address and a colon. `Jane Doe <jane@customer.example>: Hi` works too.
+
+Put the support address alone in To. If the person is also in To or Cc, the mail is refused: they already got a copy straight from your mailbox. A copy that arrives again is sent once. Outlook needs no confirmation note here, except for a mailbox that answers for more than one support address: Outlook does not sign To, so the note asks which mail you meant, and it then goes out as the address you wrote to.
+
+Mail to the support address with any other Subject, or from anyone who is not an owner, is ordinary support mail and is forwarded as usual. A Subject start that fails a check is refused and bounced back to you with the reason. `reply+new.founder@example.com` (a start address with no `=`) works the same way.
 
 ## How a start address works
 
@@ -83,5 +104,6 @@ Use mailboxes you own for every test.
 3. Open the received answer's headers. They should show `dkim=pass`, `spf=pass` and `dmarc=pass` for your domain, and none of your own addresses.
 4. From your owner mailbox, write a new mail to the test mailbox's start address. It should arrive From `support@`, and the log should say `started`.
 5. Answer it from the test mailbox. Your owner mailbox should get the answer with a `reply+` address.
-6. Write to a start address from a mailbox that is not an owner. It should bounce with a refusal.
-7. Stop the server for a minute and write to `support@`. Nothing should reach your owner mailbox until the server is back, then the mail should arrive through the relay with a `reply+` address.
+6. From your owner mailbox, write to `support@` with the Subject `<test mailbox>: Subject test`. It should arrive From `support@` with the Subject `Subject test`, and the log should say `subject start`.
+7. Write to a start address from a mailbox that is not an owner. It should bounce with a refusal.
+8. Stop the server for a minute and write to `support@`. Nothing should reach your owner mailbox until the server is back, then the mail should arrive through the relay with a `reply+` address.

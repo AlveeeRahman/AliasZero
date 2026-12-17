@@ -1,7 +1,7 @@
 // Command aliaszero-devserver runs the real AliasZero HTTP endpoint and relay
 // on your own machine, with an outbox in memory instead of SMTP. It exists so
 // the client packages under clients/ and the examples can be tested end to
-// end without Resend, Cloudflare or any mailbox. Never deploy it.
+// end without an SMTP relay, Cloudflare or any mailbox. Never deploy it.
 //
 //	aliaszero-devserver [-listen 127.0.0.1:8099] [-secret ...]
 //

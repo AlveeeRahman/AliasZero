@@ -108,9 +108,26 @@ urlpatterns = [path("api/", include("aliaszero.django.urls"))]  # POST /api/cont
 
 Or use `aliaszero.django.forms.ContactForm` in your own view and call `form.send()`. CSRF protection stays on: a script posting JSON sends the `csrftoken` cookie value in the `X-CSRFToken` header. [../examples/django_site](../examples/django_site) shows both.
 
+## PHP, Laravel and WordPress
+
+`clients/php` is the `aliaszero/client` Composer package, for PHP 8.1 or newer, with no other dependencies. Install it by path. Plain PHP:
+
+```php
+$client = new AliasZero\Client('http://127.0.0.1:8090/inbound', getenv('ALIASZERO_SECRET'), 'support@example.com');
+(new AliasZero\ContactEndpoint($client))->serve();
+```
+
+Laravel picks up its service provider by itself: set `ALIASZERO_ENDPOINT`, `ALIASZERO_SECRET` and `ALIASZERO_SUPPORT_ADDRESS` in `.env` and add `Route::post('/contact', AliasZero\Laravel\ContactController::class)->middleware('throttle:5,10');`. [php/README.md](php/README.md) has the rest.
+
+WordPress sites use the plugin in [../integrations/wordpress](../integrations/wordpress): a `[aliaszero_contact]` form, and a switch that sends Contact Form 7 forms through AliasZero.
+
+## Ruby and Rails
+
+`clients/ruby` is the `aliaszero` gem, for Ruby 3.0 or newer, standard library only. Install it by path. In Rails, `post "/contact", to: AliasZero::ContactApp.new(client: AliasZero::Client.new(...))` in `config/routes.rb`. [ruby/README.md](ruby/README.md) has the rest.
+
 ## Responses
 
-The Go handler, the JavaScript handler and the Django view answer the same way, so a form can post to either:
+The Go handler, the JavaScript handler, the Django view, the PHP endpoint and Laravel controller, and the Ruby Rack app answer the same way, so a form can post to any of them:
 
 | HTTP | Body | Meaning |
 | --- | --- | --- |
@@ -121,13 +138,15 @@ The Go handler, the JavaScript handler and the Django view answer the same way, 
 
 ## Errors from the clients
 
-| Class (Go: `errors.Is` value) | When |
+| Class (Go: `errors.Is` value; PHP and Ruby: the exception's `kind`) | When |
 | --- | --- |
 | `AliasZeroRejected` (`ErrRejected`) | HTTP 413 or 422. Don't retry |
 | `AliasZeroAuthError` (`ErrAuth`) | HTTP 401: wrong secret, or the clocks differ by more than five minutes |
 | `AliasZeroBadRequest` (`ErrBadRequest`) | HTTP 400 |
 | `AliasZeroTemporaryError` (`ErrTemporary`) | Network error, timeout or 5xx. Safe to retry |
 | `AliasZeroValidationError` (`*ValidationError`) | The contact input failed the checks. Nothing was sent |
+
+Which client fits which kind of website, including hosted shops and site builders that need no code at all, is in [../docs/V2-BACKEND-COMPAT.md](../docs/V2-BACKEND-COMPAT.md).
 
 ## Before a form goes live
 

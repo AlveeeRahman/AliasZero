@@ -1,0 +1,11 @@
+Authentication-Results: mx.cloudflare.net; dkim=pass header.d=squarespace.example; spf=pass smtp.mailfrom=squarespace.example; dmarc=pass header.from=squarespace.example
+From: Form Submission <form-submission@squarespace.example>
+Reply-To: Jane Doe <jane@customer.example>
+To: support@example.com
+Subject: Form Submission - New Form
+Date: Sun, 13 Dec 2026 07:00:00 +0000
+Message-ID: <sqsp-1@squarespace.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Name: Jane Doe\r\nEmail: jane@customer.example\r\nMessage: Is the shop open on Sunday?

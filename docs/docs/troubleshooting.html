@@ -170,6 +170,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -182,13 +189,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="command-line.html">
-    Command line
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -197,6 +197,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="clients.html">
     Client libraries
@@ -358,6 +365,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="deploy-checklist.html">
     Deploy checklist
   </a>
@@ -471,6 +485,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
 <li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
@@ -541,7 +556,7 @@
   <section class="tex2jax_ignore mathjax_ignore" id="troubleshooting">
 <h1>Troubleshooting<a class="headerlink" href="#troubleshooting" title="Link to this heading">#</a></h1>
 <p>Start with these two commands. Most problems show up in one of them.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
 sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>-n<span class="w"> </span><span class="m">50</span><span class="w"> </span>--no-pager
 </pre></div>
 </div>
@@ -609,6 +624,18 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 <h3>“this start address does not name a valid address”<a class="headerlink" href="#this-start-address-does-not-name-a-valid-address" title="Link to this heading">#</a></h3>
 <p>Write the start address as <code class="docutils literal notranslate"><span class="pre">reply+new.jane=customer.example&#64;example.com</span></code>, with <code class="docutils literal notranslate"><span class="pre">=</span></code> in place of the <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> of the customer’s address. See <a class="reference internal" href="concepts.html#start-addresses"><span class="std std-ref">start addresses</span></a>.</p>
 </section>
+<section id="a-subject-start-came-back-to-you-as-support-mail">
+<h3>A Subject start came back to you as support mail<a class="headerlink" href="#a-subject-start-came-back-to-you-as-support-mail" title="Link to this heading">#</a></h3>
+<p>The Subject did not start with an address and a colon, or the mail did not come from an owner mailbox, so it was treated as ordinary support mail. Write <code class="docutils literal notranslate"><span class="pre">jane&#64;customer.example:</span> <span class="pre">Your</span> <span class="pre">subject</span></code>, with nothing before the address.</p>
+</section>
+<section id="send-a-subject-start-to-the-support-address-only">
+<h3>“send a Subject start to the support address only”<a class="headerlink" href="#send-a-subject-start-to-the-support-address-only" title="Link to this heading">#</a></h3>
+<p>The person’s address was also in To or Cc, so they got a copy straight from your mailbox. Put only the support address in To.</p>
+</section>
+<section id="your-mail-provider-s-dkim-signature-does-not-cover-the-subject">
+<span id="your-mail-providers-dkim-signature-does-not-cover-the-subject"></span><h3>“your mail provider’s DKIM signature does not cover the Subject”<a class="headerlink" href="#your-mail-provider-s-dkim-signature-does-not-cover-the-subject" title="Link to this heading">#</a></h3>
+<p>Your provider signed the mail without the Subject, so a Subject start can’t be tied to the person. Use a start address instead.</p>
+</section>
 <section id="your-mail-from-outlook-didn-t-go-out">
 <span id="your-mail-from-outlook-didnt-go-out"></span><h3>Your mail from Outlook didn’t go out<a class="headerlink" href="#your-mail-from-outlook-didn-t-go-out" title="Link to this heading">#</a></h3>
 <p>That is expected. Mail from Outlook or Microsoft 365 to a start address is held until you confirm it. Look for a note from the support name with “confirmation” after it, and reply to it within 24 hours. If you set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OUTLOOK_START=refuse</span></code>, the mail bounces instead.</p>
@@ -643,11 +670,11 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 </section>
 <section id="the-message-id-on-the-customer-s-copy-is-not-the-one-aliaszero-set">
 <span id="the-message-id-on-the-customers-copy-is-not-the-one-aliaszero-set"></span><h3>The Message-ID on the customer’s copy is not the one AliasZero set<a class="headerlink" href="#the-message-id-on-the-customer-s-copy-is-not-the-one-aliaszero-set" title="Link to this heading">#</a></h3>
-<p>Some SMTP providers, Resend among them, put in their own Message-ID. Threading still works, because it rests on <code class="docutils literal notranslate"><span class="pre">In-Reply-To</span></code> and <code class="docutils literal notranslate"><span class="pre">References</span></code>, which carry the customer’s own message ids.</p>
+<p>Some receiving servers put in their own Message-ID. Threading still works, because it rests on <code class="docutils literal notranslate"><span class="pre">In-Reply-To</span></code> and <code class="docutils literal notranslate"><span class="pre">References</span></code>, which carry the customer’s own message ids.</p>
 </section>
 <section id="mail-lands-in-spam">
 <h3>Mail lands in spam<a class="headerlink" href="#mail-lands-in-spam" title="Link to this heading">#</a></h3>
-<p>Check that your SMTP provider shows your domain as verified. Then open a delivered mail and check that the headers show <code class="docutils literal notranslate"><span class="pre">dkim=pass</span></code> and <code class="docutils literal notranslate"><span class="pre">dmarc=pass</span></code> for your domain.</p>
+<p>Run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> and fix any DKIM, SPF or reverse DNS line it flags (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>). Then open a delivered mail and check that the headers show <code class="docutils literal notranslate"><span class="pre">dkim=pass</span></code> and <code class="docutils literal notranslate"><span class="pre">dmarc=pass</span></code> for your domain.</p>
 </section>
 </section>
 <section id="mail-doesn-t-reach-the-server">
@@ -681,9 +708,9 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 <h2>The doctor warns about DMARC, MTA-STS or TLS-RPT<a class="headerlink" href="#the-doctor-warns-about-dmarc-mta-sts-or-tls-rpt" title="Link to this heading">#</a></h2>
 <p>On a new install these warnings are expected. They are DNS checks and never stop mail. Tighten them after the first week, as <a class="reference internal" href="setup.html#tighten-dmarc-and-transport"><span class="std std-ref">step 7 of the setup guide</span></a> shows.</p>
 </section>
-<section id="the-doctor-says-the-key-file-is-missing">
-<h2>The doctor says the key file is missing<a class="headerlink" href="#the-doctor-says-the-key-file-is-missing" title="Link to this heading">#</a></h2>
-<p>The database is sealed with a key, kept in <code class="docutils literal notranslate"><span class="pre">aliaszero.key</span></code> next to the database unless you set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY</span></code>. Without that key the stored conversations can’t be read. Restore the file from your backup.</p>
+<section id="the-doctor-says-the-database-key-is-missing">
+<h2>The doctor says the database key is missing<a class="headerlink" href="#the-doctor-says-the-database-key-is-missing" title="Link to this heading">#</a></h2>
+<p>The database is sealed with a key. Since version 2 it is kept in the encrypted system credential <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/data-key.cred</span></code>, or in <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/data.key</span></code>, and 1.x kept it in <code class="docutils literal notranslate"><span class="pre">aliaszero.key</span></code> next to the database. Without that key the stored conversations can’t be read. Get it back from the recovery copy or a backup with your recovery key, as <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md">Keys, backups and recovery</a> shows. The service never makes a new key for a database that already exists.</p>
 </section>
 </section>
 
@@ -749,6 +776,9 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#problems-with-start-addresses">Problems with start addresses</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#this-start-address-does-not-name-a-valid-address">“this start address does not name a valid address”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-subject-start-came-back-to-you-as-support-mail">A Subject start came back to you as support mail</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#send-a-subject-start-to-the-support-address-only">“send a Subject start to the support address only”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#your-mail-provider-s-dkim-signature-does-not-cover-the-subject">“your mail provider’s DKIM signature does not cover the Subject”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#your-mail-from-outlook-didn-t-go-out">Your mail from Outlook didn’t go out</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#this-mail-was-already-used-for-another-start-address">“this mail was already used for another start address”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#too-many-start-mails-were-held-for-confirmation-today">“too many start mails were held for confirmation today”</a></li>
@@ -764,7 +794,7 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mail-doesn-t-reach-the-server">Mail doesn’t reach the server</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-doctor-warns-about-dmarc-mta-sts-or-tls-rpt">The doctor warns about DMARC, MTA-STS or TLS-RPT</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-doctor-says-the-key-file-is-missing">The doctor says the key file is missing</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-doctor-says-the-database-key-is-missing">The doctor says the database key is missing</a></li>
 </ul>
   </nav></div>
 
