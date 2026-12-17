@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Mail domains for {{.Customer.Name}}</title>
+<link rel="stylesheet" href="/mailhost.css">
+</head>
+<body>
+<main>
+<h1>Mail domains</h1>
+<p class="lead">{{.Customer.Name}}: up to {{.Customer.MaxDomains}} domains and {{.Customer.MaxMailboxes}} mailboxes, {{.Customer.QuotaMB}} MB each.</p>
+{{if .Error}}<p class="note err" role="alert">{{.Error}}</p>{{end}}
+{{if .Message}}<p class="note" role="status">{{.Message}}</p>{{end}}
+{{$t := .Token}}
+{{range .Domains}}
+<section class="card">
+<h2>{{.Domain.Name}} {{if .Verified}}<span class="ok">Ready</span>{{else}}<span class="bad">Waiting for DNS</span>{{end}}</h2>
+<h3>Records to add at your DNS provider</h3>
+<table>
+<thead><tr><th>Status</th><th>For</th><th>Name</th><th>Type</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>{{if .Ownership.OK}}<span class="ok">Found</span>{{else}}<span class="bad">Missing</span>{{end}}</td><td>{{.Ownership.Label}}</td><td><code>{{.Ownership.Name}}</code></td><td>{{.Ownership.Type}}</td><td><code>{{.Ownership.Want}}</code></td></tr>
+{{range .Checks}}<tr><td>{{if .Required}}{{if .OK}}<span class="ok">Found</span>{{else}}<span class="bad">Missing</span>{{end}}{{else}}<span class="opt">Optional</span>{{end}}</td><td>{{.Label}}</td><td><code>{{.Name}}</code></td><td>{{.Type}}</td><td><code>{{.Want}}</code></td></tr>
+{{end}}
+</tbody>
+</table>
+{{if not .Checks}}<p class="opt">Add the ownership record first. After it checks out, this list shows the mail records for the domain.</p>{{end}}
+<form method="post" action="/c/{{$t}}/domains/{{.Domain.Name}}/check"><button type="submit">Check DNS</button></form>
+{{if .Verified}}
+<h3>Mailboxes</h3>
+{{$d := .Domain.Name}}{{if .Mailboxes}}<ul>{{range .Mailboxes}}<li>{{.Local}}@{{$d}}</li>{{end}}</ul>{{end}}
+<form method="post" action="/c/{{$t}}/domains/{{.Domain.Name}}/mailboxes" autocomplete="off">
+<label>Mailbox name<input name="local" required maxlength="64" placeholder="support"></label>
+<label>Password<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+<label>Password again<input name="password2" type="password" required minlength="12" autocomplete="new-password"></label>
+<button type="submit">Make mailbox</button>
+</form>
+{{end}}
+</section>
+{{end}}
+<section class="card">
+<h2>Add a domain</h2>
+<form method="post" action="/c/{{$t}}/domains">
+<label>Domain<input name="domain" required maxlength="253" placeholder="example.com"></label>
+<button type="submit">Add domain</button>
+</form>
+</section>
+</main>
+</body>
+</html>

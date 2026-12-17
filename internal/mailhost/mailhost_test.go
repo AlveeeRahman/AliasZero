@@ -1,0 +1,306 @@
+package mailhost
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// stalwartZone is the zone text Stalwart 1.3.1 gave for a test domain, with
+// the keys shortened.
+const stalwartZone = `v1-ed25519-20261217._domainkey.example.test. IN TXT "v=DKIM1; k=ed25519; h=sha256; p=A/pgzV6cM0BTz4mwZhkWL2NB5+GN8ODE3Xvy/LCbnWA="
+v1-rsa-20261217._domainkey.example.test. IN TXT (
+    "v=DKIM1; k=rsa; h=sha256; p=MIIBIjANBgkq"
+    "hkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuRXC"
+)
+example.test. IN TXT "v=spf1 mx -all"
+example.test. IN MX 10 mail.example.net.
+_dmarc.example.test. IN TXT "v=DMARC1; p=reject; rua=mailto:postmaster@example.test"
+_imaps._tcp.example.test. IN SRV 0 1 993 mail.example.net.
+mta-sts.example.test. IN CNAME mail.example.net.
+`
+
+func TestParseZoneReadsStalwartsRecords(t *testing.T) {
+	rs := ParseZone(stalwartZone)
+	if len(rs) != 7 {
+		t.Fatalf("want 7 records, got %d: %+v", len(rs), rs)
+	}
+	if rs[1].Name != "v1-rsa-20261217._domainkey.example.test" || rs[1].Value != "v=DKIM1; k=rsa; h=sha256; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuRXC" {
+		t.Fatalf("split RSA record read as %+v", rs[1])
+	}
+	if rs[3].Type != "MX" || rs[3].Value != "10 mail.example.net" {
+		t.Fatalf("MX read as %+v", rs[3])
+	}
+	if got := ParseZone("a.example. 3600 IN TXT \"x;y\" ; comment\n"); len(got) != 1 || got[0].Value != "x;y" {
+		t.Fatalf("TTL, quoted ; and comment: %+v", got)
+	}
+}
+
+type fakeDNS struct {
+	txt map[string][]string
+	mx  map[string][]*net.MX
+}
+
+func (f *fakeDNS) LookupTXT(_ context.Context, n string) ([]string, error) {
+	if v, ok := f.txt[n]; ok {
+		return v, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: n, IsNotFound: true}
+}
+
+func (f *fakeDNS) LookupMX(_ context.Context, n string) ([]*net.MX, error) {
+	if v, ok := f.mx[n]; ok {
+		return v, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: n, IsNotFound: true}
+}
+
+// publish puts every required record of the zone into fake DNS, the way a
+// customer would at their DNS provider.
+func (f *fakeDNS) publish(zone string) {
+	for _, r := range ParseZone(zone) {
+		switch r.Type {
+		case "TXT":
+			f.txt[r.Name] = append(f.txt[r.Name], r.Value)
+		case "MX":
+			parts := strings.Fields(r.Value)
+			f.mx[r.Name] = append(f.mx[r.Name], &net.MX{Host: parts[1] + ".", Pref: 10})
+		}
+	}
+}
+
+func TestCheckZoneNeedsEveryRequiredRecord(t *testing.T) {
+	ctx := context.Background()
+	dns := &fakeDNS{txt: map[string][]string{}, mx: map[string][]*net.MX{}}
+	zone := ParseZone(stalwartZone)
+	if Ready(CheckZone(ctx, dns, "example.test", zone)) {
+		t.Fatal("ready with nothing published")
+	}
+	dns.publish(stalwartZone)
+	checks := CheckZone(ctx, dns, "example.test", zone)
+	if !Ready(checks) {
+		t.Fatalf("not ready with everything published: %+v", checks)
+	}
+	optional := 0
+	for _, c := range checks {
+		if !c.Required {
+			optional++
+		}
+	}
+	if optional != 2 {
+		t.Fatalf("want the SRV and CNAME listed as optional, got %d", optional)
+	}
+	// A DKIM key that differs from the server's is caught.
+	dns.txt["v1-rsa-20261217._domainkey.example.test"] = []string{"v=DKIM1; k=rsa; p=OTHER"}
+	if Ready(CheckZone(ctx, dns, "example.test", zone)) {
+		t.Fatal("ready with a wrong DKIM key")
+	}
+	// Records for other domains in a zone are never checked.
+	if got := CheckZone(ctx, dns, "other.test", zone); len(got) != 0 {
+		t.Fatalf("checked records outside the domain: %+v", got)
+	}
+}
+
+type fakeBackend struct {
+	domains   map[string]string
+	mailboxes map[string]int64
+	zone      string
+}
+
+func (f *fakeBackend) EnsureDomain(_ context.Context, name string) (string, error) {
+	if id, ok := f.domains[name]; ok {
+		return id, nil
+	}
+	id := "d" + name
+	f.domains[name] = id
+	return id, nil
+}
+
+func (f *fakeBackend) DomainZone(context.Context, string) (string, error) { return f.zone, nil }
+
+func (f *fakeBackend) CreateMailbox(_ context.Context, local, domainID, _ string, quota int64) (string, error) {
+	f.mailboxes[local+"@"+domainID] = quota
+	return "m" + local, nil
+}
+
+type panelFixture struct {
+	t     *testing.T
+	srv   *httptest.Server
+	store *Store
+	dns   *fakeDNS
+	be    *fakeBackend
+	token string
+	clock time.Time
+}
+
+func newPanel(t *testing.T) *panelFixture {
+	st, err := OpenStore(filepath.Join(t.TempDir(), "mailhost.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	f := &panelFixture{t: t, store: st, clock: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC),
+		dns: &fakeDNS{txt: map[string][]string{}, mx: map[string][]*net.MX{}},
+		be:  &fakeBackend{domains: map[string]string{}, mailboxes: map[string]int64{}, zone: stalwartZone}}
+	f.token, err = st.AddCustomer(context.Background(), "Acme", 1, 2, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Panel{Store: st, Backend: f.be, Resolver: f.dns, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Now: func() time.Time { return f.clock }}
+	f.srv = httptest.NewServer(p.Handler())
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *panelFixture) post(path string, form url.Values) (int, string) {
+	f.t.Helper()
+	f.clock = f.clock.Add(time.Minute)
+	req, _ := http.NewRequest(http.MethodPost, f.srv.URL+path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func TestPanelTakesADomainFromOwnershipToMailboxes(t *testing.T) {
+	f := newPanel(t)
+	base := "/c/" + f.token
+	if code, _ := f.post(base+"/domains", url.Values{"domain": {"Example.TEST"}}); code != http.StatusOK {
+		t.Fatalf("add domain: %d", code)
+	}
+	// Before ownership is proven, the mail server is never touched.
+	if _, body := f.post(base+"/domains/example.test/check", nil); !strings.Contains(body, "ownership record isn") {
+		t.Fatalf("check without ownership:\n%s", body)
+	}
+	if len(f.be.domains) != 0 {
+		t.Fatal("domain added to the mail server before ownership was proven")
+	}
+	// Mailboxes wait for the DNS records.
+	if code, _ := f.post(base+"/domains/example.test/mailboxes", url.Values{"local": {"jane"}, "password": {"a-long-password"}, "password2": {"a-long-password"}}); code != http.StatusBadRequest {
+		t.Fatalf("mailbox before DNS: %d", code)
+	}
+	d, _ := f.store.Domain(context.Background(), 1, "example.test")
+	f.dns.txt[VerifyName("example.test")] = []string{VerifyValue(d.VerifyToken)}
+	if _, body := f.post(base+"/domains/example.test/check", nil); !strings.Contains(body, "Some records are missing") {
+		t.Fatalf("check with ownership only:\n%s", body)
+	}
+	if f.be.domains["example.test"] == "" {
+		t.Fatal("proven domain not added to the mail server")
+	}
+	f.dns.publish(stalwartZone)
+	if _, body := f.post(base+"/domains/example.test/check", nil); !strings.Contains(body, "Everything is in place") {
+		t.Fatalf("check with every record:\n%s", body)
+	}
+	pw := url.Values{"password": {"a-long-password"}, "password2": {"a-long-password"}}
+	for _, bad := range []url.Values{
+		{"local": {"bad name"}, "password": pw["password"], "password2": pw["password2"]},
+		{"local": {"jane"}, "password": {"short"}, "password2": {"short"}},
+		{"local": {"jane"}, "password": {"a-long-password"}, "password2": {"another-password"}},
+	} {
+		if code, _ := f.post(base+"/domains/example.test/mailboxes", bad); code != http.StatusBadRequest {
+			t.Fatalf("bad mailbox %v accepted: %d", bad, code)
+		}
+	}
+	for _, local := range []string{"jane", "support"} {
+		v := url.Values{"local": {local}, "password": pw["password"], "password2": pw["password2"]}
+		if code, body := f.post(base+"/domains/example.test/mailboxes", v); code != http.StatusOK || !strings.Contains(body, local+"@example.test") {
+			t.Fatalf("mailbox %s: %d\n%s", local, code, body)
+		}
+	}
+	if f.be.mailboxes["jane@dexample.test"] != 100<<20 {
+		t.Fatalf("quota not passed to the mail server: %v", f.be.mailboxes)
+	}
+	// The allowance holds.
+	v := url.Values{"local": {"third"}, "password": pw["password"], "password2": pw["password2"]}
+	if _, body := f.post(base+"/domains/example.test/mailboxes", v); !strings.Contains(body, "as many mailboxes as your plan allows") {
+		t.Fatalf("third mailbox over a limit of 2:\n%s", body)
+	}
+	if _, body := f.post(base+"/domains", url.Values{"domain": {"second.test"}}); !strings.Contains(body, "as many domains as your plan allows") {
+		t.Fatalf("second domain over a limit of 1:\n%s", body)
+	}
+}
+
+func TestADomainWithOnlyAnEd25519KeyIsNotReady(t *testing.T) {
+	ed := `a._domainkey.example.test. IN TXT "v=DKIM1; k=ed25519; p=AAAA"`
+	if hasDKIM(ParseZone(ed)) {
+		t.Fatal("an Ed25519 key alone counted as enough")
+	}
+	if !hasDKIM(ParseZone(ed + "\n" + `b._domainkey.example.test. IN TXT "v=DKIM1; p=MIIB"`)) {
+		t.Fatal("an RSA key without k= (the default) not counted")
+	}
+}
+
+func TestPanelRefusesWrongLinksAndOtherSites(t *testing.T) {
+	f := newPanel(t)
+	resp, err := http.Get(f.srv.URL + "/c/not-a-real-link")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("wrong link: %d", resp.StatusCode)
+	}
+	resp, _ = http.Get(f.srv.URL + "/c/" + f.token)
+	resp.Body.Close()
+	for _, h := range []string{"Content-Security-Policy", "Referrer-Policy", "X-Frame-Options"} {
+		if resp.Header.Get(h) == "" {
+			t.Fatalf("panel page lacks %s", h)
+		}
+	}
+	if resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatal("panel page may be cached")
+	}
+	req, _ := http.NewRequest(http.MethodPost, f.srv.URL+"/c/"+f.token+"/domains", strings.NewReader("domain=evil.test"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	resp, _ = http.DefaultClient.Do(req)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-site post: %d", resp.StatusCode)
+	}
+	if ds, _ := f.store.Domains(context.Background(), 1); len(ds) != 0 {
+		t.Fatal("cross-site post added a domain")
+	}
+}
+
+func TestCheckURLKeepsTheSecretOffPlainHTTP(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		"https://mail.example.com": true, "http://127.0.0.1:8080": true, "http://localhost:8080": true,
+		"http://mail.example.com": false, "ftp://x": false, "mail.example.com": false,
+	} {
+		if (CheckURL(raw) == nil) != ok {
+			t.Fatalf("CheckURL(%q) ok=%v", raw, !ok)
+		}
+	}
+}
+
+func TestLoadConfigIsOffByDefault(t *testing.T) {
+	c, err := LoadConfig(func(string) string { return "" }, "/var/lib/aliaszero/aliaszero.db")
+	if err != nil || c.Enabled {
+		t.Fatalf("default: %+v %v", c, err)
+	}
+	env := map[string]string{"ALIASZERO_MAILHOST": "stalwart", "ALIASZERO_STALWART_URL": "http://mail.example.com"}
+	if _, err := LoadConfig(func(k string) string { return env[k] }, "/x/a.db"); err == nil {
+		t.Fatal("plain http Stalwart address accepted")
+	}
+	env = map[string]string{"ALIASZERO_MAILHOST": "stalwart", "ALIASZERO_STALWART_URL": "https://mail.example.com",
+		"ALIASZERO_STALWART_SECRET_FILE": "/etc/aliaszero/stalwart.secret", "ALIASZERO_MAILHOST_PUBLIC_URL": "https://panel.example.com/"}
+	c, err = LoadConfig(func(k string) string { return env[k] }, "/var/lib/aliaszero/aliaszero.db")
+	if err != nil || c.DBPath != "/var/lib/aliaszero/mailhost.db" || c.PublicURL != "https://panel.example.com" || c.MaxMailboxes != 5 {
+		t.Fatalf("stalwart mode: %+v %v", c, err)
+	}
+}
