@@ -28,7 +28,7 @@ if [ "$MODE" = --refresh-lock ]; then
   venv="$(mktemp -d)/venv"
   python3 -m venv "$venv"
   "$venv/bin/pip" install -q --upgrade pip
-  "$venv/bin/pip" install -q -e "$ROOT/clients/python[django,test]"
+  "$venv/bin/pip" install -q -e "$ROOT/clients/python[django,fastapi,flask,test]"
   setuptools_now=$(python3 -c 'import json,urllib.request;print(json.load(urllib.request.urlopen("https://pypi.org/pypi/setuptools/json"))["info"]["version"])')
   { sed -n '/^#/p' "$ROOT/clients/python/requirements-dev.lock"
     "$venv/bin/pip" list --format=freeze | grep -iE '^pip=='

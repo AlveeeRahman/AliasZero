@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "aliaszero"
 version = "2.0"
-description = "Client for the AliasZero inbound API, with a Django app for contact forms"
+description = "Client for the AliasZero inbound API, with ready contact handlers for Django, FastAPI and Flask"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
@@ -13,7 +13,9 @@ dependencies = []
 
 [project.optional-dependencies]
 django = ["Django>=4.2"]
-test = ["pytest>=8", "Django>=4.2", "openapi-spec-validator>=0.9"]
+fastapi = ["fastapi>=0.110", "python-multipart>=0.0.18"]
+flask = ["Flask>=3.1"]
+test = ["pytest>=8", "Django>=4.2", "openapi-spec-validator>=0.9", "httpx2>=2.14"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

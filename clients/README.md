@@ -71,13 +71,13 @@ else showErrors(result.errors ?? { form: result.error });
 
 [../examples/react-astryx](../examples/react-astryx) is a contact page built on Meta's Astryx design system with a small `useAliasZeroContact` hook. Copy the hook into any React app. It needs only `@aliaszero/client/browser`.
 
-## Python and Django
+## Python, Django, FastAPI and Flask
 
-`clients/python` is the `aliaszero` package, standard library only, for Python 3.10 or newer. Install it by path: `pip install "./clients/python[django]"`. To run its tests with the same versions CI uses:
+`clients/python` is the `aliaszero` package, standard library only, for Python 3.10 or newer. Install it by path: `pip install "./clients/python[django]"`. The ready FastAPI and Flask handlers are in the `[fastapi]` and `[flask]` extras, and [python/README.md](python/README.md) shows both. To run its tests with the same versions CI uses:
 
 ```
 python3 -m venv .venv
-.venv/bin/pip install -c clients/python/requirements-dev.lock -e "clients/python[django,test]"
+.venv/bin/pip install -c clients/python/requirements-dev.lock -e "clients/python[django,fastapi,flask,test]"
 cd clients/python && ../../.venv/bin/python -m pytest -q
 ```
 
