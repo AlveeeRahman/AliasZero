@@ -1,6 +1,6 @@
 # AliasZero on every kind of website
 
-Status: draft for 2.0. Written 13 December 2026. Every usage figure and platform fact below has its source and the date it was read.
+Status: part of 2.0. Written 13 December 2026, updated 17 December 2026 with the ranking and plan below. Every usage figure and platform fact below has its source and the date it was read.
 
 ## The short answer
 
@@ -48,7 +48,7 @@ Before this change, AliasZero dropped such a mail as a loop when the platform wr
 
 ### 3. PHP CMS: WordPress, WooCommerce, Joomla, Drupal
 
-- **Share.** WordPress runs 37.7% of all websites (57.2% of known CMS sites). Joomla 1.0%, Drupal 0.6%. PHP is the server language of 67.3% of sites. W3Techs, 13 and 12 December 2026. [W3Techs languages](https://w3techs.com/technologies/overview/programming_language)
+- **Share.** WordPress runs 37.6% of all websites (57.2% of known CMS sites). Joomla 1.0%, Drupal 0.6%. PHP is the server language of 67.3% of sites. W3Techs, 16 and 17 December 2026. [W3Techs languages](https://w3techs.com/technologies/overview/programming_language)
 - **Code the owner can run.** Plugins and modules in PHP.
 - **Route.** The AliasZero Contact plugin, [integrations/wordpress](../integrations/wordpress): a `[aliaszero_contact]` form, and a Contact Form 7 switch that sends every Contact Form 7 form through AliasZero and falls back to Contact Form 7's own mail if AliasZero can't be reached. Contact Form 7 lets a plugin skip its mail with the `wpcf7_skip_mail` filter ([Contact Form 7 source](https://github.com/rocklobster-in/contact-form-7/blob/master/includes/submission.php)). Joomla and Drupal sites use the PHP client in a small module, or the mail route.
 - **Built in this change.** The PHP client (`clients/php`, PHP 8.1+, no dependencies), the WordPress plugin, and a build script for the plugin zip. Nothing is published to wordpress.org.
@@ -72,7 +72,7 @@ Before this change, AliasZero dropped such a mail as a loop when the platform wr
 | Express, Next.js, node:http | `clients/js` | `createContactHandler`, `createNodeContactHandler` |
 | Go | `clients/go` | `ContactHandler` |
 
-All five answer the browser with the same JSON, so one front end fits any of them. All five pass the shared signature vector in `internal/server/testdata/signature.json` and the same start address cases as the Go client. Server-side share for context: PHP 67.3%, JavaScript 9.6%, Ruby 7.5%, Python 1.3%, Go under 0.1% of sites (W3Techs, 12 December 2026). Usage share is not the same as how many owners would pick AliasZero, so the order here is by what exists, not by share.
+All five answer the browser with the same JSON, so one front end fits any of them. All five pass the shared signature vector in `internal/server/testdata/signature.json` and the same start address cases as the Go client. Server-side share for context: PHP 67.3%, JavaScript 9.6%, Ruby 7.5%, Python 1.3%, Go under 0.1% of sites (W3Techs, 12 December 2026). Usage share is not the same as how many owners would pick AliasZero, so the order here is by what exists. The ranking below uses both measures.
 
 - **Effort and risk.** One route and one secret. Low risk when the backend is on the same host.
 
@@ -93,6 +93,43 @@ All five answer the browser with the same JSON, so one front end fits any of the
 - **Share.** ASP.NET 4.1%, Java 5.5% of sites (W3Techs, 12 December 2026).
 - **Route today.** The mail route.
 - **Missing.** A C# and a Java client. My estimate is that each would be about the size of the Ruby client: signature, contact rules, message builder, one handler. Not built in this change.
+
+## Which backends come first
+
+This ranks eight backends by how many site makers would use AliasZero through each. There is no single count for that, so the ranking uses two measures that can't be added together:
+
+- **Sites:** share of all websites, from W3Techs ([CMS](https://w3techs.com/technologies/overview/content_management), 16 December 2026, [server-side languages](https://w3techs.com/technologies/overview/programming_language), 17 December 2026).
+- **Developers:** share of the 10,281 people who answered the web frameworks question in the [Stack Overflow Developer Survey 2026](https://survey.stackoverflow.co/2026/technology/data) and did extensive work with that framework in the past year.
+
+| Rank | Backend | Sites | Developers | Way in | Tested for real |
+| --- | --- | --- | --- | --- | --- |
+| 1 | WordPress | 37.6% of all websites, 57.2% of known CMS | 13.3% | AliasZero Contact plugin | Yes, WordPress 7.2 with Contact Form 7 6.2.6 |
+| 2 | Node.js and Express | JavaScript is the server language of 9.6% of sites | Node.js 46.4%, Express 15.6% | `clients/js`, `createNodeContactHandler` | Yes, node:http and Express |
+| 3 | Next.js and React | in the 9.6% above | React 41.5%, Next.js 20.6% | `clients/js`, `createContactHandler` in a route handler | No, the handler shape is tested, not a real Next.js app |
+| 4 | Shopify | 5.6% of all websites, 8.5% of known CMS | not asked | Mail route, no code | No, replay only |
+| 5 | Django, and Python in general | Python is the server language of 1.3% of sites | Django 11.3%, FastAPI 18.5%, Flask 12.5% | `clients/python`, Django app | Yes, Django 5.2 with CSRF on |
+| 6 | Laravel and plain PHP | PHP is the server language of 67.3% of sites, most of it WordPress | Laravel 7.6% | `clients/php`, Laravel controller, `ContactEndpoint` | Yes for plain PHP. Laravel's controller on real Illuminate 12.77 packages, not a full Laravel app |
+| 7 | Static sites | static files serve 2.1% of sites | Astro 6.2% | Host form service on the mail route, or a function with `clients/js` | No, Netlify replay only |
+| 8 | Rails | Ruby is the server language of 7.5% of sites | Ruby on Rails 5.7% | `clients/ruby`, `AliasZero::ContactApp` | The Rack app on Rack 3.2 and WEBrick, not inside a Rails app |
+
+WordPress leads by sites, and Node.js leads among developers. Shopify is placed by its share of sites, since the survey doesn't ask about it. The rest follow the developer share, because the server language share can't be split by framework.
+
+### Site mail through the support address
+
+A site's own notification mail can reach the support address safely on every backend, under one rule in `internal/relay/relay.go`. Mail From an outside sender with the visitor in Reply-To, such as Shopify's or Netlify's notification, is forwarded like any customer mail. Mail From the site's own domain is forwarded only when Cloudflare's Authentication-Results header says DMARC pass, or a valid DKIM signature aligned with the domain signs it, and Reply-To names an outside visitor. Anything else From the domain is dropped as a loop or a forgery. `internal/relay/sitemail_test.go` covers both, and the live stack run showed WordPress's unsigned `wp_mail` being dropped with nothing sent.
+
+So a framework site that sends its own form mail From its domain needs that mail signed by its sender. The signed call through a client needs no mail signing at all, which is why it is the first choice wherever the site has a backend.
+
+### The plan for each
+
+1. **WordPress.** The owner uploads the plugin zip, puts `ALIASZERO_SECRET` in `wp-config.php`, sets the endpoint and support address, and turns on the Contact Form 7 switch if the site uses it. Next: check whether WPForms and Gravity Forms let a plugin skip their own mail, as Contact Form 7 does, and add a switch only where they do. Those forms use the mail route until then. Publishing to wordpress.org is a separate decision.
+2. **Node.js and Express.** The owner builds `clients/js`, installs it by path, sets `ALIASZERO_ENDPOINT`, `ALIASZERO_SECRET` and `ALIASZERO_SUPPORT_ADDRESS`, and mounts the handler on one route. Nothing is missing for the handler itself. The client is not on npm.
+3. **Next.js and React.** The owner adds `app/api/contact/route.ts` with `createContactHandler`, and the React form posts to it through the browser entry, which holds no secret. Next: run a real Next.js app in `scripts/live_stack.py`, as was done for Express.
+4. **Shopify.** The owner sets the store's sender email to the support address, keeps Shopify's DKIM records, and keeps one SPF and one DMARC record for the domain. Next: a live test with a store, then a Shopify app only if shops ask for a form with field checks.
+5. **Django and Python.** The owner adds the Django app's URLs and keeps CSRF on. Next: a small ready handler for FastAPI and Flask, each of which has more developers than Django in the survey. Today they call `submit_contact` from their own route.
+6. **Laravel and plain PHP.** The owner installs `clients/php`, adds the route in `routes/web.php` with a rate limit, and keeps Laravel's CSRF check on. Next: run a full Laravel app with `php artisan serve` in the live stack, with the route, its middleware and CSRF.
+7. **Static sites.** The owner points the host's form notifications at the support address, or adds a function with `clients/js` and a WAF skip rule for AliasZero's inbound path. Next: a live test of Netlify Forms and a short Astro example.
+8. **Rails.** The owner mounts `AliasZero::ContactApp` in `config/routes.rb`, with `rack-attack` or a similar rate limit and a captcha, because a mounted Rack app skips Rails' CSRF check. Next: run it inside a real Rails app in the live stack.
 
 ## Points the first ask missed
 
