@@ -238,6 +238,23 @@ func TestProtonSubjectStartWithAHiddenSubjectIsDelivered(t *testing.T) {
 	})
 }
 
+// RFC 9788 section 4 shows "[...]" outside in place of a hidden Subject.
+func TestSubjectStartWithAnRFC9788HiddenSubjectIsDelivered(t *testing.T) {
+	sendModes(t, func(t *testing.T, f *fixture) {
+		p := useRelayKey(t, f)
+		raw := protonStart(t, relayCert(t, p, "support@example.com"), "support@example.com", "dan@dan.example: Your listing is live", "e9@proton.example", true)
+		if !strings.Contains(raw, "Subject: ...\r\n") {
+			t.Fatal("test mail has no hidden Subject to replace")
+		}
+		raw = strings.Replace(raw, "Subject: ...\r\n", "Subject: [...]\r\n", 1)
+		res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", signNoTime(t, f, raw, protonKeys))
+		if err != nil || res != Replied {
+			t.Fatalf("got %v %v", res, err)
+		}
+		checkPlainStart(t, f, "Your listing is live")
+	})
+}
+
 func TestEncryptedSubjectStartToTheContactAddressIsDelivered(t *testing.T) {
 	sendModes(t, func(t *testing.T, f *fixture) {
 		p := useRelayKey(t, f)

@@ -1086,7 +1086,9 @@ func (r *Relay) openOwnerMail(msg *Message, logID, what string) (*Message, bool,
 // one, which it moved inside the encrypted part.
 func hiddenSubject(s string) bool {
 	s = strings.TrimSpace(s)
-	return s == "" || s == "..." || s == "…" || s == "Encrypted Message" || s == "Encrypted message"
+	// "[...]" is the placeholder RFC 9788 (Header Protection) shows; "..."
+	// is the older one Thunderbird and Autocrypt clients use.
+	return s == "" || s == "..." || s == "[...]" || s == "…" || s == "Encrypted Message" || s == "Encrypted message"
 }
 
 // notOwner is the refusal for mail that is not proven to come from the
