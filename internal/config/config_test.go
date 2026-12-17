@@ -435,3 +435,22 @@ func TestPipe(t *testing.T) {
 		}
 	}
 }
+
+func TestTrustedProxiesAreOffByDefaultAndChecked(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || len(c.TrustedProxies) != 0 {
+		t.Fatalf("default: %v %v", c.TrustedProxies, err)
+	}
+	m := base()
+	m["ALIASZERO_TRUSTED_PROXIES"] = "127.0.0.1, ::1, 10.0.0.0/8"
+	c, err = Load(env(m))
+	if err != nil || len(c.TrustedProxies) != 3 || c.TrustedProxies[0].String() != "127.0.0.1/32" || c.TrustedProxies[1].String() != "::1/128" {
+		t.Fatalf("list: %v %v", c.TrustedProxies, err)
+	}
+	for _, bad := range []string{"0.0.0.0/0", "::/0", "localhost", "10.0.0.0/99"} {
+		m["ALIASZERO_TRUSTED_PROXIES"] = bad
+		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "ALIASZERO_TRUSTED_PROXIES") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

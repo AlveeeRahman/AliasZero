@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
+	"github.com/AlveeeRahman/AliasZero/internal/redact"
 )
 
 // KeyPublisher gives the public key for one address on the domain.
@@ -37,6 +38,20 @@ type WKD struct {
 }
 
 func (s *Server) wkd(w http.ResponseWriter, r *http.Request) {
+	s.initLimits()
+	key, limited := s.source(r)
+	if limited && s.misses.Empty(key) {
+		tooMany(w)
+		return
+	}
+	// A lookup for an address the relay does not serve uses up one of the
+	// source's misses, so the directory can't be used to try names fast.
+	notFound := func() {
+		if limited {
+			s.misses.Allow(key)
+		}
+		http.NotFound(w, r)
+	}
 	k := s.WKD
 	domains, fixed := k.Domains, k.Fixed
 	if k.Current != nil {
@@ -52,7 +67,7 @@ func (s *Server) wkd(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if domain == "" {
-			http.NotFound(w, r)
+			notFound()
 			return
 		}
 		rest = after
@@ -64,25 +79,25 @@ func (s *Server) wkd(w http.ResponseWriter, r *http.Request) {
 	}
 	hash, ok := strings.CutPrefix(rest, "hu/")
 	if !ok || len(hash) != 32 || strings.Contains(hash, "/") {
-		http.NotFound(w, r)
+		notFound()
 		return
 	}
 	local, found := fixed[hash]
 	if !found {
 		local = r.URL.Query().Get("l")
 		if local == "" || pgp.Hash(local) != hash {
-			http.NotFound(w, r)
+			notFound()
 			return
 		}
 	}
 	local = strings.ToLower(local)
 	if !k.Serve(local, domain) {
-		http.NotFound(w, r)
+		notFound()
 		return
 	}
 	cert, err := k.Keys.Cert(local + "@" + domain)
 	if err != nil {
-		s.Log.Error("wkd", "err", err)
+		s.Log.Error("wkd", "err", redact.Err(err))
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}

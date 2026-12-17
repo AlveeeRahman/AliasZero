@@ -16,12 +16,14 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/ratelimit"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 )
@@ -87,6 +89,14 @@ type Server struct {
 	// request with "Authorization: Bearer MetricsToken".
 	MetricsToken string
 	Metrics      MetricsWriter
+	// TrustedProxies are the proxies, such as Caddy on this host, whose
+	// X-Forwarded-For header names the client for the limits per source
+	// (limits.go). Requests from this host or from a trusted proxy that
+	// names no other client are not limited.
+	TrustedProxies []netip.Prefix
+
+	limitOnce                   sync.Once
+	fails, publicLimit, misses *ratelimit.Limiter
 
 	once sync.Once
 	mu   sync.Mutex
@@ -184,13 +194,17 @@ func Sign(secret []byte, ts, from, to string, body []byte) string {
 // Routes returns the HTTP handler.
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
+	mux.HandleFunc("GET /healthz", s.public(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		io.WriteString(w, "ok\n")
+	}))
 	mux.HandleFunc("POST /inbound", s.inbound)
 	if s.WKD != nil {
-		mux.HandleFunc("GET /.well-known/openpgpkey/", s.wkd)
+		mux.HandleFunc("GET /.well-known/openpgpkey/", s.public(s.wkd))
 	}
 	if len(s.PipePolicies) > 0 {
-		mux.HandleFunc("GET /.well-known/aliaszero.txt", s.pipePolicy)
+		mux.HandleFunc("GET /.well-known/aliaszero.txt", s.public(s.pipePolicy))
 	}
 	if s.MetricsToken != "" && s.Metrics != nil {
 		mux.HandleFunc("GET /metrics", s.metrics)
@@ -238,7 +252,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(s.MetricsToken)) != 1 {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="aliaszero"`)
-		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "bad token"})
+		s.failed(w, r, http.StatusUnauthorized, map[string]string{"error": "bad token"})
 		return
 	}
 	var b bytes.Buffer
@@ -254,6 +268,8 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) reply(w http.ResponseWriter, code int, v map[string]string) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -266,17 +282,21 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 	}
 	ts, from, to := r.Header.Get("X-AliasZero-Timestamp"), r.Header.Get("X-AliasZero-From"), r.Header.Get("X-AliasZero-To")
 	sec, err := strconv.ParseInt(ts, 10, 64)
-	if err != nil || to == "" {
-		s.reply(w, http.StatusBadRequest, map[string]string{"error": "missing headers"})
+	if err != nil || to == "" || len(ts) > 20 {
+		s.failed(w, r, http.StatusBadRequest, map[string]string{"error": "missing headers"})
+		return
+	}
+	if !envelopeAddress(from) || !envelopeAddress(to) {
+		s.failed(w, r, http.StatusBadRequest, map[string]string{"error": "bad envelope address"})
 		return
 	}
 	if d := now().Sub(time.Unix(sec, 0)); d > MaxSkew || d < -MaxSkew {
-		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "stale request"})
+		s.failed(w, r, http.StatusUnauthorized, map[string]string{"error": "stale request"})
 		return
 	}
 	got := r.Header.Get("X-AliasZero-Signature")
 	if len(got) != 64 {
-		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
+		s.failed(w, r, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
 		return
 	}
 	if r.ContentLength > MaxMessage {
@@ -304,7 +324,7 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 	}
 	want := Sign(s.Secret, ts, from, to, body)
 	if !hmac.Equal([]byte(want), []byte(got)) {
-		s.reply(w, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
+		s.failed(w, r, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
 		return
 	}
 	fresh, full := s.firstUse(got, now())

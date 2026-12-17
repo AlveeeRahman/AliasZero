@@ -85,6 +85,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_METRICS_TOKEN` | empty | Turns on `GET /metrics`, in the Prometheus text format, for requests with `Authorization: Bearer` and this token. At least 32 characters. Counts only, no addresses. Empty turns it off. `aliaszero failures` works without it. |
+| `ALIASZERO_TRUSTED_PROXIES` | empty | Proxies whose `X-Forwarded-For` header names the client, separated by commas, such as `127.0.0.1,::1` for Caddy on the same host. The limits per client in [docs/HARDENING.md](../docs/HARDENING.md) need it behind a proxy. Empty means no forwarded header is read. |
 
 ## Sending a forward once
 

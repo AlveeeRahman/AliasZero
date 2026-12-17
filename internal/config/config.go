@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/mail"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -70,6 +71,12 @@ type Config struct {
 	// MetricsToken turns on GET /metrics for requests that send it as a
 	// bearer token, from ALIASZERO_METRICS_TOKEN. Empty turns it off.
 	MetricsToken string
+	// TrustedProxies, from ALIASZERO_TRUSTED_PROXIES, are the proxies
+	// whose X-Forwarded-For header names the client for the limits per
+	// source on the HTTP side, such as 127.0.0.1 for Caddy on this host.
+	// Empty by default: then no forwarded header is read, and requests
+	// from this host are not limited.
+	TrustedProxies []netip.Prefix
 	// ReplyCc keeps the other people a customer wrote to with the
 	// conversation, so the owner's replies reach them too, from
 	// ALIASZERO_REPLY_CC (on or off, default off).
@@ -578,12 +585,41 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.MetricsToken != "" && (len(c.MetricsToken) < 32 || strings.ContainsAny(c.MetricsToken, " \t\r\n")) {
 		errs = append(errs, errors.New("ALIASZERO_METRICS_TOKEN must be at least 32 characters with no spaces, for example from openssl rand -hex 32"))
 	}
+	c.TrustedProxies, errs = loadTrustedProxies(get("ALIASZERO_TRUSTED_PROXIES", ""), errs)
 	days, err := strconv.Atoi(get("ALIASZERO_KEEP_DAYS", "180"))
 	if err != nil || days < 1 {
 		errs = append(errs, errors.New("ALIASZERO_KEEP_DAYS must be a whole number of days"))
 	}
 	c.Keep = time.Duration(days) * 24 * time.Hour
 	return c, errors.Join(errs...)
+}
+
+// loadTrustedProxies reads ALIASZERO_TRUSTED_PROXIES, addresses or ranges
+// separated by commas, such as 127.0.0.1,::1. A range that holds every
+// address is refused: every client could then name its own address.
+func loadTrustedProxies(v string, errs []error) ([]netip.Prefix, []error) {
+	var out []netip.Prefix
+	for _, f := range strings.Split(v, ",") {
+		if f = strings.TrimSpace(f); f == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(f)
+		if err != nil {
+			a, aerr := netip.ParseAddr(f)
+			if aerr != nil {
+				errs = append(errs, fmt.Errorf("ALIASZERO_TRUSTED_PROXIES entry %q is not an address or range such as 127.0.0.1 or 10.0.0.0/8", f))
+				continue
+			}
+			a = a.Unmap()
+			p = netip.PrefixFrom(a, a.BitLen())
+		}
+		if p.Bits() == 0 {
+			errs = append(errs, fmt.Errorf("ALIASZERO_TRUSTED_PROXIES entry %q trusts every address, list only your proxies", f))
+			continue
+		}
+		out = append(out, p.Masked())
+	}
+	return out, errs
 }
 
 // loadInboxKeys reads ALIASZERO_PGP_INBOX_KEYS, entries separated by ";",

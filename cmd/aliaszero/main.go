@@ -508,13 +508,10 @@ func serve(log *slog.Logger) error {
 	pr.maintain(ctx, cfg, log)
 	lineErr := lr.start(ctx, cfg, inbound, pr.lineAccept(), log)
 
-	srv := &http.Server{
-		Addr:              cfg.Listen,
-		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: inbound, PipePolicies: pr.policies(cfg), Log: log, WKD: wkdFor(cfg, rk, rl), MetricsToken: cfg.MetricsToken, Metrics: rl}).Routes(),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       2 * time.Minute,
-		WriteTimeout:      2 * time.Minute,
-	}
+	srv := server.NewHTTPServer(cfg.Listen, (&server.Server{
+		Secret: []byte(cfg.Secret), Relay: inbound, PipePolicies: pr.policies(cfg), Log: log, WKD: wkdFor(cfg, rk, rl),
+		MetricsToken: cfg.MetricsToken, Metrics: rl, TrustedProxies: cfg.TrustedProxies,
+	}).Routes(), log)
 	if rk != nil {
 		go func() {
 			t := time.NewTicker(time.Hour)
