@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"strings"
 
+	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 )
 
@@ -84,8 +85,25 @@ func (r *Relay) subjectStartFor(msg *Message) bool {
 	if err != nil || !(group{owners: r.allOwners()}).has(from.Address) {
 		return false
 	}
-	_, _, _, ok := parseSubjectStart(decodedSubject(msg))
+	_, _, _, ok := parseSubjectStart(r.startSubject(msg))
 	return ok
+}
+
+// startSubject is the decoded Subject of a mail to a support address. A
+// mail app that encrypts the Subject shows "..." outside and keeps the real
+// one inside; for mail encrypted to the relay key that one is read.
+func (r *Relay) startSubject(msg *Message) string {
+	s := decodedSubject(msg)
+	if r.cfg.PGP == nil || !hiddenSubject(msg.Header.Get("Subject")) || !pgp.Encrypted(content(msg.Header), msg.Body) {
+		return s
+	}
+	if o, err := r.cfg.PGP.Open(content(msg.Header), msg.Body); err == nil && o != nil && o.Subject != "" {
+		if d, err := new(mime.WordDecoder).DecodeHeader(o.Subject); err == nil {
+			return d
+		}
+		return o.Subject
+	}
+	return s
 }
 
 // subjectStart sends a Subject start written to rcpt to the person its Subject
@@ -104,6 +122,12 @@ func (r *Relay) subjectStart(ctx context.Context, alias *mail.Address, rcpt stri
 	owner := strings.ToLower(from.Address)
 	if !g.has(owner) {
 		return "", Rejected{"your mailbox does not answer for " + alias.Address + ", so it can't write as it"}
+	}
+	// A start encrypted to the relay key is opened here, and one the relay
+	// can't open is refused here, before anything is held or sent.
+	msg, wanted, err := r.openStart(msg)
+	if err != nil {
+		return "", err
 	}
 	// The signed Subject is what ties the mail to the person. Without it a
 	// captured copy could be sent to anyone.
@@ -141,7 +165,7 @@ func (r *Relay) subjectStart(ctx context.Context, alias *mail.Address, rcpt stri
 		return r.holdStart(ctx, alias, rcpt, customer, owner, ownerID, msg, raw)
 	}
 	r.log.Info("subject start", "alias", alias.Address, "to", redact.Email(customer))
-	return r.sendStart(ctx, alias, customer, name, &rest, dedupe, msg)
+	return r.sendStart(ctx, alias, customer, name, &rest, dedupe, msg, wanted)
 }
 
 // addressedTo reports whether addr is in the mail's To or Cc.

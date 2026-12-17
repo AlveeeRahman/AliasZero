@@ -624,6 +624,14 @@
 <td><p>Forwarded to you unchanged. Your mail app needs the private half of the support key to open it</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">TestEncryptedCustomerMailIsForwardedUnchanged</span></code></p></td>
 </tr>
+<tr class="row-odd"><td><p>You send a Subject start or a start address mail encrypted to the relay key (Level 4, off by default)</p></td>
+<td><p>Opened and cleaned like a reply, then encrypted and signed for the person when their key is known, plain otherwise</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">TestProtonSubjectStartEncryptedToTheRelayKeyIsDelivered</span></code>, <code class="docutils literal notranslate"><span class="pre">TestAnEncryptedStartGoesOnEncryptedToAPersonWithAKey</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>You send start mail the relay can’t open (another key, S/MIME, or the relay key off)</p></td>
+<td><p>Refused with the reason before anything is sent. With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENCRYPTED_REPLIES=pass</span></code>, passed on unchanged</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">TestEncryptedStartTheRelayCantOpenIsRefusedBeforeAnySend</span></code></p></td>
+</tr>
 <tr class="row-odd"><td><p>A customer sends mail encrypted to the relay key (Level 4, dropped in 2.0, off by default)</p></td>
 <td><p>Opened and forwarded to you, encrypted to your key when <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_OWNER_KEY</span></code> is set</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">TestCustomerMailEncryptedToTheRelayReachesTheOwnerReadable</span></code></p></td>
@@ -758,7 +766,7 @@
 <section id="level-4-the-relay-s-own-key">
 <span id="level-4-the-relays-own-key"></span><h2>Level 4: the relay’s own key<a class="headerlink" href="#level-4-the-relay-s-own-key" title="Link to this heading">#</a></h2>
 <p>Version 2 dropped PGP forwarding and the relay key. The code is still in the server and stays off unless you turn it on, so this section is here for anyone who still uses it. For new setups, see <a class="reference internal" href="version-2.html"><span class="std std-doc">Version 2: A, B and Line</span></a>.</p>
-<p>With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP=on</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_RELAY_KEY=on</span></code>, the relay makes its own OpenPGP key and publishes it in a Web Key Directory for each support address and each reply address. Mail apps that look keys up find it and encrypt to it. Proton Mail looks up keys for outside domains this way, per its 2019 security update, so with the relay key on it encrypts your replies to reply addresses with no setting on your side. Each forward to you and each reply to a customer also carries an Autocrypt header with the key, for apps that read Autocrypt. Gmail, Outlook and Apple Mail don’t use OpenPGP keys, so for them nothing changes.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP=on</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_RELAY_KEY=on</span></code>, the relay makes its own OpenPGP key and publishes it in a Web Key Directory for each support address and each reply address. Mail apps that look keys up find it and encrypt to it. Proton Mail looks up keys for outside domains this way, per its 2019 security update, so with the relay key on it encrypts your replies to reply addresses, and your Subject starts to support addresses, with no setting on your side. Each forward to you and each reply to a customer also carries an Autocrypt header with the key, for apps that read Autocrypt. Gmail, Outlook and Apple Mail don’t use OpenPGP keys, so for them nothing changes.</p>
 <p>What the relay does with mail encrypted to its key:</p>
 <ul class="simple">
 <li><p><strong>Your reply</strong> is opened, cleaned of your private address like any other reply, and sent to the customer. If the customer’s key is known, the reply is encrypted to it and signed by the relay for the support address. If no key is known, it goes out plain, or is bounced back to you with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_REPLY_FALLBACK=refuse</span></code>.</p></li>

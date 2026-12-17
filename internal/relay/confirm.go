@@ -265,6 +265,11 @@ func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Messa
 		_ = r.store.DropHeld(ctx, token)
 		return "", Rejected{"the held mail can't be read"}
 	}
+	held, wanted, err := r.openStart(held)
+	if err != nil {
+		_ = r.store.DropHeld(ctx, token) // it can never go out
+		return "", err
+	}
 	dedupe := firstID(held.Header.Get("Message-Id"))
 	if dedupe == "" {
 		dedupe = rawKey(h.Raw)
@@ -283,7 +288,7 @@ func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Messa
 			alias, name, subject = a, n, &rest
 		}
 	}
-	res, err := r.sendStart(ctx, alias, h.Customer, name, subject, dedupe, held)
+	res, err := r.sendStart(ctx, alias, h.Customer, name, subject, dedupe, held, wanted)
 	if err != nil {
 		var rej Rejected
 		if errors.As(err, &rej) {

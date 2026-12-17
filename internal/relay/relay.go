@@ -940,23 +940,9 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 		InReplyTo:  inReplyTo,
 		References: refs,
 	}
-	reply := &Message{Header: head, Body: body}
-	if r.cfg.PGP != nil {
-		h, b, note, err := r.cfg.PGP.ForCustomer(ctx, alias.Address, t.CustomerAddr, content(head), body, wanted)
-		switch {
-		case errors.Is(err, pgp.ErrRefusePlain):
-			r.log.Warn("encrypted reply refused, the customer has no key", "thread", redact.Token(token))
-			return "", Rejected{"you sent this reply encrypted, but the customer has no OpenPGP key, and AliasZero is set not to send encrypted replies as plain mail (ALIASZERO_PGP_REPLY_FALLBACK=refuse)"}
-		case err != nil:
-			// Only a warning: the reply still goes out, as plain mail.
-			r.log.Warn("reply not encrypted", "thread", redact.Token(token), "why", redact.Err(err))
-		case note != "off":
-			r.log.Info("reply encryption", "thread", redact.Token(token), "result", note)
-			reply = &Message{Header: h, Body: b}
-		}
-		if v := r.cfg.PGP.Autocrypt(alias.Address); v != "" {
-			out.Extra = append(out.Extra, [2]string{"Autocrypt", v})
-		}
+	reply, err := r.forCustomer(ctx, alias, t.CustomerAddr, &Message{Header: head, Body: body}, wanted, &out, redact.Token(token), "reply")
+	if err != nil {
+		return "", err
 	}
 	// The check above and the send are not one step, so one mail delivered
 	// to two reply addresses at the same moment could pass the check twice.
@@ -997,16 +983,47 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	return Replied, nil
 }
 
-// refuseEncrypted is the bounce for an encrypted reply the relay can't open.
-const refuseEncrypted = "AliasZero can't open this encrypted reply, so it can't remove your own address from it, and the encryption itself can name your key. " +
-	"Send it without encryption. " +
-	"The server owner can let such replies through unchanged with ALIASZERO_ENCRYPTED_REPLIES=pass"
+// forCustomer encrypts an owner's mail to the customer's key when the
+// customer publishes one, and adds the relay's Autocrypt header to out.
+// wanted says the owner's mail arrived encrypted. what is "reply" or
+// "start mail".
+func (r *Relay) forCustomer(ctx context.Context, alias *mail.Address, customer string, m *Message, wanted bool, out *Outgoing, logID, what string) (*Message, error) {
+	if r.cfg.PGP == nil {
+		return m, nil
+	}
+	h, b, note, err := r.cfg.PGP.ForCustomer(ctx, alias.Address, customer, content(m.Header), m.Body, wanted)
+	switch {
+	case errors.Is(err, pgp.ErrRefusePlain):
+		r.log.Warn("encrypted "+what+" refused, the customer has no key", "thread", logID)
+		return nil, Rejected{"you sent this " + what + " encrypted, but the customer has no OpenPGP key, and AliasZero is set not to send encrypted mail on as plain mail (ALIASZERO_PGP_REPLY_FALLBACK=refuse)"}
+	case err != nil:
+		// Only a warning: the mail still goes out, as plain mail.
+		r.log.Warn(what+" not encrypted", "thread", logID, "why", redact.Err(err))
+	case note != "off":
+		r.log.Info(what+" encryption", "thread", logID, "result", note)
+		m = &Message{Header: h, Body: b}
+	}
+	if v := r.cfg.PGP.Autocrypt(alias.Address); v != "" {
+		out.Extra = append(out.Extra, [2]string{"Autocrypt", v})
+	}
+	return m, nil
+}
+
+// refuseEncrypted is the bounce for an encrypted owner mail the relay
+// can't open. what is "reply" or "start mail".
+func refuseEncrypted(what string) string {
+	return "AliasZero can't open this encrypted " + what + ", so it can't remove your own address from it, and the encryption itself can name your key. " +
+		"Send it without encryption. " +
+		"The server owner can let such mail through unchanged with ALIASZERO_ENCRYPTED_REPLIES=pass"
+}
 
 // refuseEncryptedKey is refuseEncrypted when the relay publishes a key the
 // owner's mail app could have used instead.
-const refuseEncryptedKey = "AliasZero can't open this encrypted reply, so it can't remove your own address from it, and the encryption itself can name your key. " +
-	"Send it without encryption, or encrypt it only to the key AliasZero publishes for the reply address. " +
-	"The server owner can let such replies through unchanged with ALIASZERO_ENCRYPTED_REPLIES=pass"
+func refuseEncryptedKey(what string) string {
+	return "AliasZero can't open this encrypted " + what + ", so it can't remove your own address from it, and the encryption itself can name your key. " +
+		"Send it without encryption, or encrypt it only to the key AliasZero publishes for its own addresses. " +
+		"The server owner can let such mail through unchanged with ALIASZERO_ENCRYPTED_REPLIES=pass"
+}
 
 // openReply decrypts an owner's reply that is encrypted to the relay key,
 // so it can be cleaned like any other reply. wanted reports that it arrived
@@ -1014,6 +1031,19 @@ const refuseEncryptedKey = "AliasZero can't open this encrypted reply, so it can
 // customer's key, with S/MIME, or with an inline block inside a multipart
 // mail) is refused, or with ALIASZERO_ENCRYPTED_REPLIES=pass sent unchanged.
 func (r *Relay) openReply(msg *Message, logID string) (*Message, bool, error) {
+	return r.openOwnerMail(msg, logID, "reply")
+}
+
+// openStart is openReply for an owner's start mail. A mail app that finds
+// the key the relay publishes for the support address, as Proton does,
+// encrypts the start to it. Sent on unopened, the person would get mail
+// nobody but the relay can read, and a sending service such as Resend
+// refuses it because it has no text part.
+func (r *Relay) openStart(msg *Message) (*Message, bool, error) {
+	return r.openOwnerMail(msg, "start", "start mail")
+}
+
+func (r *Relay) openOwnerMail(msg *Message, logID, what string) (*Message, bool, error) {
 	ch := content(msg.Header)
 	if !pgp.Encrypted(ch, msg.Body) {
 		return msg, false, nil
@@ -1021,7 +1051,7 @@ func (r *Relay) openReply(msg *Message, logID string) (*Message, bool, error) {
 	if r.cfg.PGP != nil {
 		o, err := r.cfg.PGP.Open(ch, msg.Body)
 		if err != nil {
-			r.log.Warn("encrypted reply not opened", "thread", logID, "why", redact.Err(err))
+			r.log.Warn("encrypted "+what+" not opened", "thread", logID, "why", redact.Err(err))
 		}
 		if o != nil {
 			h := textproto.MIMEHeader{}
@@ -1037,26 +1067,28 @@ func (r *Relay) openReply(msg *Message, logID string) (*Message, bool, error) {
 			if hiddenSubject(h.Get("Subject")) && o.Subject != "" {
 				h.Set("Subject", mime.QEncoding.Encode("utf-8", o.Subject))
 			}
-			r.log.Info("encrypted reply opened with the relay key", "thread", logID)
+			r.log.Info("encrypted "+what+" opened with the relay key", "thread", logID)
 			return &Message{Header: h, Body: o.Body}, true, nil
 		}
 	}
 	if r.cfg.EncryptedReplies == "pass" {
-		r.log.Info("encrypted reply passed through unchanged", "thread", logID)
+		r.log.Info("encrypted "+what+" passed through unchanged", "thread", logID)
 		return msg, false, nil
 	}
-	r.log.Warn("encrypted reply refused", "thread", logID)
+	r.log.Warn("encrypted "+what+" refused", "thread", logID)
 	if r.cfg.PGP != nil && r.cfg.PGP.Autocrypt("support@"+r.cfg.Domain) != "" {
-		return nil, false, Rejected{refuseEncryptedKey}
+		return nil, false, Rejected{refuseEncryptedKey(what)}
 	}
-	return nil, false, Rejected{refuseEncrypted}
+	return nil, false, Rejected{refuseEncrypted(what)}
 }
 
 // hiddenSubject reports a Subject that a mail app put in place of the real
 // one, which it moved inside the encrypted part.
 func hiddenSubject(s string) bool {
 	s = strings.TrimSpace(s)
-	return s == "" || s == "..." || s == "…" || s == "Encrypted Message" || s == "Encrypted message"
+	// "[...]" is the placeholder RFC 9788 (Header Protection) shows; "..."
+	// is the older one Thunderbird and Autocrypt clients use.
+	return s == "" || s == "..." || s == "[...]" || s == "…" || s == "Encrypted Message" || s == "Encrypted message"
 }
 
 // notOwner is the refusal for mail that is not proven to come from the
