@@ -253,7 +253,7 @@ $$
 \#\{\text{replies and starts in the last 24 h}\} < D
 $$
 
-with $D = 500$ by default (`ALIASZERO_DAILY_SEND_LIMIT`). The two counts are kept apart, so strangers writing to the support address can't use up your ability to answer. Setting $r$ or $D$ to 0 turns that limit off. A conversation with no activity for 180 days (`ALIASZERO_KEEP_DAYS`) is deleted.
+with $D = 90$ by default (`ALIASZERO_DAILY_SEND_LIMIT`). The two counts are kept apart, so strangers writing to the support address can't use up your ability to answer. Setting $r$ or $D$ to 0 turns that limit off. A conversation with no activity for 180 days (`ALIASZERO_KEEP_DAYS`) is deleted.
 
 ## Defences, mapped to ATT&CK and D3FEND
 

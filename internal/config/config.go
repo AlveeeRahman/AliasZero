@@ -414,7 +414,7 @@ func Load(getenv func(string) string) (Config, error) {
 	} else {
 		c.RatePerHour = n
 	}
-	if n, err := strconv.Atoi(get("ALIASZERO_DAILY_SEND_LIMIT", "500")); err != nil || n < 0 {
+	if n, err := strconv.Atoi(get("ALIASZERO_DAILY_SEND_LIMIT", "90")); err != nil || n < 0 {
 		errs = append(errs, errors.New("ALIASZERO_DAILY_SEND_LIMIT must be a whole number, 0 turns it off"))
 	} else {
 		c.DailySendLimit = n
