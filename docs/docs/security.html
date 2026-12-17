@@ -242,6 +242,13 @@
 
 
 <li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="version-2.html">
+    Version 2: A, B and Line
+  </a>
+</li>
+
+
+<li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="release-notes.html">
     Release notes
   </a>
@@ -430,6 +437,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="version-2.html">
+    Version 2: A, B and Line
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="release-notes.html">
     Release notes
   </a>
@@ -496,6 +510,7 @@
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="version-2.html">Version 2: A, B and Line</a></li>
 <li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
 </ul>
 
@@ -566,7 +581,7 @@
 <p>This page says how the code keeps each promise, and where it stops. The repository’s <code class="docutils literal notranslate"><span class="pre">SECURITY.md</span></code> says how to report a problem privately.</p>
 <a class="reference internal image-reference" href="_images/trust-boundaries.png"><img alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support&#64;, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare's addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support&#64;. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each." src="_images/trust-boundaries.png" style="width: 100%;" />
 </a>
-<p>The picture still shows the SMTP provider of 1.x. From 2.0, AliasZero signs and delivers mail itself on port 25, over TLS, from your server or through your exit server (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>).</p>
+<p>The picture still shows the SMTP provider of 1.x. From 2.0 that SMTP relay is still the default, and AliasZero can instead sign and deliver mail itself on port 25, over TLS, from your server or through your exit server (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>).</p>
 <section id="who-it-plans-for">
 <h2>Who it plans for<a class="headerlink" href="#who-it-plans-for" title="Link to this heading">#</a></h2>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -814,7 +829,7 @@
 <td><p>In place</p></td>
 </tr>
 <tr class="row-even"><td><p>T1114.002 Email Collection: Remote Email Collection</p></td>
-<td><p>Optional PGP/MIME, so a copy taken from a provider is ciphertext</p></td>
+<td><p>Optional PGP/MIME, so a copy taken from a provider is ciphertext. Dropped in version 2, code off by default</p></td>
 <td><p>D3-MENCR</p></td>
 <td><p>In place, opt-in</p></td>
 </tr>

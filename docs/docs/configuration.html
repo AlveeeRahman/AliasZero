@@ -240,6 +240,13 @@
 
 
 <li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="version-2.html">
+    Version 2: A, B and Line
+  </a>
+</li>
+
+
+<li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="release-notes.html">
     Release notes
   </a>
@@ -428,6 +435,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="version-2.html">
+    Version 2: A, B and Line
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="release-notes.html">
     Release notes
   </a>
@@ -494,6 +508,7 @@
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="version-2.html">Version 2: A, B and Line</a></li>
 <li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
 </ul>
 
@@ -882,8 +897,36 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </div>
 <p>The risk behind the two “allow” settings: anyone holding a recent signed mail of yours from such a provider, and one of your reply addresses, could send that mail on while its Date is less than 7 days old. <a class="reference internal" href="security.html#proving-a-reply-is-yours"><span class="std std-ref">Security</span></a> explains the check.</p>
 </section>
+<section id="version-2-a-b-and-line">
+<h2>Version 2: A, B and Line<a class="headerlink" href="#version-2-a-b-and-line" title="Link to this heading">#</a></h2>
+<p>All three are off by default. <a class="reference internal" href="version-2.html"><span class="std std-doc">Version 2: A, B and Line</span></a> explains them, and <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md">V2-LINE.md</a> and <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-OWNER-PIPE.md">V2-OWNER-PIPE.md</a> list every Line and pipe setting.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Setting</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> turns on internal encryption, A and B. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">pipe</span> <span class="pre">setup</span></code> makes the keys and prints what to publish.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">prefer</span></code> sends to Line peers over QUIC and falls back to SMTP when it has to. <code class="docutils literal notranslate"><span class="pre">require</span></code> never falls back: the mail waits and is tried again.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE_PQ</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">require</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">require</span></code> accepts only the X25519MLKEM768 hybrid. <code class="docutils literal notranslate"><span class="pre">prefer</span></code> also accepts plain X25519 from a peer that has no hybrid.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
 <section id="pgp">
 <h2>PGP<a class="headerlink" href="#pgp" title="Link to this heading">#</a></h2>
+<p>Version 2 dropped PGP forwarding and the relay key. The code is still in the server and stays off unless you turn it on, so this section is here for anyone who still uses it. For new setups, see <a class="reference internal" href="version-2.html"><span class="std std-doc">Version 2: A, B and Line</span></a>.</p>
 <p>All three are off by default. <a class="reference internal" href="encryption.html"><span class="std std-doc">Encryption</span></a> covers them in full.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
@@ -1039,6 +1082,7 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#counts-and-failed-sends">Counts and failed sends</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#sending-a-forward-once">Sending a forward once</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reply-checks">Reply checks</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#version-2-a-b-and-line">Version 2: A, B and Line</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#pgp">PGP</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#worker-variables">Worker variables</a></li>
 </ul>

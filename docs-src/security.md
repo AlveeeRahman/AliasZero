@@ -13,7 +13,7 @@ This page says how the code keeps each promise, and where it stops. The reposito
 :width: 100%
 ```
 
-The picture still shows the SMTP provider of 1.x. From 2.0, AliasZero signs and delivers mail itself on port 25, over TLS, from your server or through your exit server ([Sending mail](sending.md)).
+The picture still shows the SMTP provider of 1.x. From 2.0 that SMTP relay is still the default, and AliasZero can instead sign and deliver mail itself on port 25, over TLS, from your server or through your exit server ([Sending mail](sending.md)).
 
 ## Who it plans for
 
@@ -269,7 +269,7 @@ Technique ids follow ATT&CK Enterprise v20 and D3FEND 1.6.0.
 | T1040 Network Sniffing | https only from the Worker, TLS required on port 25, queued instead of sent in clear | D3-ET | In place |
 | T1190 Exploit Public-Facing Application | Strict header parsing, size checks before the body is read | D3-ITF | In place |
 | T1190 (server-side request forgery through a customer's domain) | Key lookups reach only public addresses, https only, size and time limits | D3-OTF | In place |
-| T1114.002 Email Collection: Remote Email Collection | Optional PGP/MIME, so a copy taken from a provider is ciphertext | D3-MENCR | In place, opt-in |
+| T1114.002 Email Collection: Remote Email Collection | Optional PGP/MIME, so a copy taken from a provider is ciphertext. Dropped in version 2, code off by default | D3-MENCR | In place, opt-in |
 | T1114.003 Email Collection: Forwarding Rule | Conversations expire and can be closed | D3-ACH | Partly |
 | T1528 Steal Application Access Token | Logs mask tokens, keys and addresses | D3-CRO | In place |
 | T1552.001 Unsecured Credentials: Credentials In Files | Settings and key files private to the service user, secret scanning of the whole history | D3-LFP | In place |

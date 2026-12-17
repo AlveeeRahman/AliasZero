@@ -110,7 +110,19 @@ The server checks every setting at start. If one is wrong, it prints every probl
 
 The risk behind the two "allow" settings: anyone holding a recent signed mail of yours from such a provider, and one of your reply addresses, could send that mail on while its Date is less than 7 days old. [Security](security.md#3-proving-a-reply-is-yours) explains the check.
 
+## Version 2: A, B and Line
+
+All three are off by default. [Version 2: A, B and Line](version-2.md) explains them, and [V2-LINE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md) and [V2-OWNER-PIPE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-OWNER-PIPE.md) list every Line and pipe setting.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ALIASZERO_PIPE` | `off` | `on` turns on internal encryption, A and B. `sudo aliaszero pipe setup` makes the keys and prints what to publish. |
+| `ALIASZERO_LINE` | `off` | `prefer` sends to Line peers over QUIC and falls back to SMTP when it has to. `require` never falls back: the mail waits and is tried again. |
+| `ALIASZERO_LINE_PQ` | `require` | `require` accepts only the X25519MLKEM768 hybrid. `prefer` also accepts plain X25519 from a peer that has no hybrid. |
+
 ## PGP
+
+Version 2 dropped PGP forwarding and the relay key. The code is still in the server and stays off unless you turn it on, so this section is here for anyone who still uses it. For new setups, see [Version 2: A, B and Line](version-2.md).
 
 All three are off by default. [Encryption](encryption.md) covers them in full.
 

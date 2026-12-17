@@ -81,7 +81,14 @@ What AliasZero protects, the maths behind each check, and the ATT&CK map.
 :link: encryption
 :link-type: doc
 
-TLS on every hop, MTA-STS, and optional PGP for forwards and replies.
+TLS on every hop, MTA-STS, and how mail a customer encrypts passes through.
+:::
+
+:::{grid-item-card} Version 2: A, B and Line
+:link: version-2
+:link-type: doc
+
+AliasZero's own encryption between two servers, and QUIC without head-of-line blocking, step by step.
 :::
 
 :::{grid-item-card} Release notes
@@ -91,6 +98,8 @@ TLS on every hop, MTA-STS, and optional PGP for forwards and replies.
 What changed in 2.0, 1.7.0, 1.6.0, 1.5.0 and 1.0.
 :::
 ::::
+
+AliasZero version 2 is a tribute from the future Pirate King to his big brother, Dr. Hee-Yong Kwon. The head-of-line blocking work and the QUIC integration in version 2 are Mr. Pirate's gift to his big brother, Dr. Hee-Yong Kwon. [Version 2: A, B and Line](version-2.md) says more.
 
 AliasZero is open source under the MIT licence. The code is at [github.com/AlveeeRahman/AliasZero](https://github.com/AlveeeRahman/AliasZero).
 
@@ -110,5 +119,6 @@ http-api
 troubleshooting
 security
 encryption
+version-2
 release-notes
 ```
