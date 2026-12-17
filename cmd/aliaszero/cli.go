@@ -671,7 +671,7 @@ type sendingProvider struct {
 	name string
 	dkim []string // DKIM names under the domain, any one is enough
 	spf  string   // where the provider's SPF record lives ("" = the domain itself)
-	inc  string   // the include: it must carry, "" if the name is random
+	inc  []string // the include: it must carry, any one is enough, none if the name is random
 }
 
 func providerFor(smtpHost string) (sendingProvider, bool) {
@@ -679,15 +679,17 @@ func providerFor(smtpHost string) (sendingProvider, bool) {
 	switch {
 	case h == "resend.com" || strings.HasSuffix(h, ".resend.com"):
 		// resend.com/docs/knowledge-base/cloudflare: TXT resend._domainkey,
-		// MX and TXT "v=spf1 include:amazonses.com ~all" on send.
-		return sendingProvider{"Resend", []string{"resend._domainkey"}, "send", "include:amazonses.com"}, true
+		// MX and TXT "v=spf1 include:amazonses.com ~all" on send. Domains on
+		// Resend Forge point send at send.forge.rmta.net with a CNAME, which
+		// answers with "v=spf1 include:_spf.forge.rmta.net ~all".
+		return sendingProvider{"Resend", []string{"resend._domainkey"}, "send", []string{"include:_spf.forge.rmta.net", "include:amazonses.com"}}, true
 	case h == "sendgrid.net" || strings.HasSuffix(h, ".sendgrid.net"):
 		// SendGrid domain authentication: CNAME s1._domainkey (automated
 		// security) or TXT m1._domainkey. The SPF host em#### is random.
-		return sendingProvider{"SendGrid", []string{"s1._domainkey", "m1._domainkey"}, "", ""}, true
+		return sendingProvider{"SendGrid", []string{"s1._domainkey", "m1._domainkey"}, "", nil}, true
 	case h == "mailjet.com" || strings.HasSuffix(h, ".mailjet.com"):
 		// dev.mailjet.com: TXT mailjet._domainkey, SPF include:spf.mailjet.com.
-		return sendingProvider{"Mailjet", []string{"mailjet._domainkey"}, "", "include:spf.mailjet.com"}, true
+		return sendingProvider{"Mailjet", []string{"mailjet._domainkey"}, "", []string{"include:spf.mailjet.com"}}, true
 	}
 	return sendingProvider{}, false
 }
@@ -702,7 +704,7 @@ func senderAuthCheck(ctx context.Context, dom, smtpHost string, lookup dnsLookup
 	}
 	// The domain's own SPF record matters for every provider: two records
 	// there break SPF for everything sent as the domain.
-	spfRecordCheck(ctx, dom, prov, known && prov.spf == "" && prov.inc != "", lookup, say)
+	spfRecordCheck(ctx, dom, prov, known && prov.spf == "" && len(prov.inc) > 0, lookup, say)
 
 	if !known {
 		say("WARN", "cannot tell where %s keeps the DKIM key for %s, check that your provider shows the domain as verified", smtpHost, dom)
@@ -746,8 +748,8 @@ func spfRecordCheck(ctx context.Context, name string, prov sendingProvider, must
 			if err != nil {
 				say("WARN", "could not read the SPF record at %s: %v", name, err)
 			} else {
-				if prov.inc != "" {
-					say("WARN", "no SPF record at %s, %s needs one with %s", name, prov.name, prov.inc)
+				if len(prov.inc) > 0 {
+					say("WARN", "no SPF record at %s, %s needs one with %s", name, prov.name, strings.Join(prov.inc, " or "))
 				} else {
 					say("WARN", "no SPF record at %s, %s needs one there", name, prov.name)
 				}
@@ -762,16 +764,22 @@ func spfRecordCheck(ctx context.Context, name string, prov sendingProvider, must
 			return
 		}
 	}
-	if prov.inc == "" || !must {
+	if len(prov.inc) == 0 || !must {
 		return
 	}
 	for _, t := range terms[1:] {
-		if strings.TrimLeft(t, "+") == prov.inc {
-			say("ok", "SPF at %s includes %s", name, strings.TrimPrefix(prov.inc, "include:"))
-			return
+		for _, inc := range prov.inc {
+			if strings.TrimLeft(t, "+") == inc {
+				say("ok", "SPF at %s includes %s", name, strings.TrimPrefix(inc, "include:"))
+				return
+			}
 		}
 	}
-	say("WARN", "the SPF record at %s does not include %s, so %s replies fail SPF", name, strings.TrimPrefix(prov.inc, "include:"), prov.name)
+	want := make([]string, len(prov.inc))
+	for i, inc := range prov.inc {
+		want[i] = strings.TrimPrefix(inc, "include:")
+	}
+	say("WARN", "the SPF record at %s does not include %s, so %s replies fail SPF", name, strings.Join(want, " or "), prov.name)
 }
 
 // dkimKey returns the p= value of a DKIM key record at name, nil when there

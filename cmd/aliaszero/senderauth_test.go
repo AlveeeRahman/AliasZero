@@ -31,11 +31,15 @@ func TestSenderAuthChecksEachProvidersRecords(t *testing.T) {
 			"send.second.example":              {"v=spf1 include:amazonses.com ~all"},
 		}, []string{"ok DKIM key for Resend found at resend._domainkey.second.example", "ok SPF at send.second.example includes amazonses.com"}, []string{"WARN"}},
 		{"resend missing both", "smtp.resend.com", map[string][]string{},
-			[]string{"WARN no DKIM key for Resend at resend._domainkey.second.example", "WARN no SPF record at send.second.example, Resend needs one with include:amazonses.com"}, nil},
+			[]string{"WARN no DKIM key for Resend at resend._domainkey.second.example", "WARN no SPF record at send.second.example, Resend needs one with include:_spf.forge.rmta.net or include:amazonses.com"}, nil},
 		{"resend wrong include", "smtp.resend.com", map[string][]string{
 			"resend._domainkey.second.example": {key},
 			"send.second.example":              {"v=spf1 include:spf.mail.example ~all"},
-		}, []string{"WARN the SPF record at send.second.example does not include amazonses.com"}, nil},
+		}, []string{"WARN the SPF record at send.second.example does not include _spf.forge.rmta.net or amazonses.com"}, nil},
+		{"resend forge", "smtp.resend.com", map[string][]string{
+			"resend._domainkey.second.example": {key},
+			"send.second.example":              {"v=spf1 include:_spf.forge.rmta.net ~all"},
+		}, []string{"ok DKIM key for Resend found at resend._domainkey.second.example", "ok SPF at send.second.example includes _spf.forge.rmta.net"}, []string{"WARN"}},
 		{"revoked key", "smtp.resend.com", map[string][]string{
 			"resend._domainkey.second.example": {"v=DKIM1; p="},
 			"send.second.example":              {"v=spf1 include:amazonses.com ~all"},
