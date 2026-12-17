@@ -2,6 +2,10 @@
 
 Every line below has its evidence: a test name and its result, a command and its output, or a file. A line without evidence stays open, and the release waits for it. Test results come from `go test -count=1 -v ./...` and `scripts/ci.sh` on the release branch, December 17, 2026.
 
+## Full CI
+
+`bash scripts/ci.sh` on commit 94e3478: 44 of 44 steps PASS, none skipped, exit 0. That covers gitleaks over the whole history, gofmt, go vet, `go test`, the Workers, every client, every example and the platform replay.
+
 ## Open
 
 - Live mail over Line between two separate AliasZero owners has not been run. The two-server tests in CI and the lab cover it. This does not block the release.
