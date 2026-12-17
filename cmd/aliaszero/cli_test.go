@@ -226,6 +226,7 @@ func TestDoctorOnlyWarnsWhenDNSCannotBeReached(t *testing.T) {
 }
 
 func TestDoctorPassesAFinishedSetup(t *testing.T) {
+	needRoot(t)
 	withCreds(t)
 	dir := t.TempDir()
 	makeDB(t, dir, jane)
