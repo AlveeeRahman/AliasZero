@@ -58,18 +58,14 @@ func CheckZone(ctx context.Context, r Resolver, domain string, zone []Record) []
 		case rec.Type == "MX" && rec.Name == domain:
 			out = append(out, checkMX(ctx, r, rec))
 		case rec.Type == "TXT" && rec.Name == domain && strings.HasPrefix(rec.Value, "v=spf1"):
-			out = append(out, checkTXT(ctx, r, rec, "Lets the mail server send for the domain (SPF)", func(t string) bool {
-				return strings.Join(strings.Fields(t), " ") == strings.Join(strings.Fields(rec.Value), " ")
-			}))
+			out = append(out, checkSPF(ctx, r, rec))
 		case rec.Type == "TXT" && strings.Contains(rec.Name, "._domainkey."):
 			want := dkimKey(rec.Value)
 			out = append(out, checkTXT(ctx, r, rec, "Signs outgoing mail (DKIM)", func(t string) bool {
 				return want != "" && dkimKey(t) == want
 			}))
 		case rec.Type == "TXT" && rec.Name == "_dmarc."+domain:
-			out = append(out, checkTXT(ctx, r, rec, "Tells receivers what to do with mail that fails (DMARC)", func(t string) bool {
-				return strings.HasPrefix(strings.TrimSpace(t), "v=DMARC1")
-			}))
+			out = append(out, checkDMARC(ctx, r, rec))
 		default:
 			out = append(out, Check{Label: "Optional: helps mail apps and secure delivery", Name: rec.Name, Type: rec.Type, Want: rec.Value})
 		}
@@ -121,6 +117,79 @@ func checkTXT(ctx context.Context, r Resolver, rec Record, label string, match f
 	for _, t := range txts {
 		if match(t) {
 			c.OK = true
+		}
+	}
+	return c
+}
+
+// checkSPF passes when the domain has exactly one SPF record (RFC 7208
+// section 4.5 makes two a permanent error), it allows every sender the mail
+// server's record allows, and it ends in -all or ~all so that other senders
+// fail. Extra mechanisms, such as a separate sending service, are fine.
+func checkSPF(ctx context.Context, r Resolver, rec Record) Check {
+	c := Check{Label: "Lets the mail server send for the domain (SPF)", Name: rec.Name, Type: "TXT", Want: rec.Value, Required: true}
+	txts, err := r.LookupTXT(ctx, rec.Name)
+	if err != nil && !isNotFound(err) {
+		c.Found = []string{"lookup failed"}
+		return c
+	}
+	var spf []string
+	for _, t := range txts {
+		if f := strings.Fields(strings.ToLower(t)); len(f) > 0 && f[0] == "v=spf1" {
+			spf = append(spf, t)
+		}
+	}
+	c.Found = spf
+	if len(spf) != 1 {
+		return c
+	}
+	have := map[string]bool{}
+	ends := false
+	for _, term := range strings.Fields(strings.ToLower(spf[0]))[1:] {
+		have[strings.TrimPrefix(term, "+")] = true
+		if term == "-all" || term == "~all" {
+			ends = true
+		}
+	}
+	for _, term := range strings.Fields(strings.ToLower(rec.Value))[1:] {
+		term = strings.TrimPrefix(term, "+")
+		if strings.HasSuffix(term, "all") {
+			continue
+		}
+		if !have[term] {
+			return c
+		}
+	}
+	c.OK = ends
+	return c
+}
+
+// checkDMARC passes when the domain has exactly one DMARC record (RFC 7489
+// section 6.6.3 ignores the policy when there are more) and its policy is
+// reject or quarantine. A p=none policy only reports, so mail forged with the
+// customer's domain would still be delivered.
+func checkDMARC(ctx context.Context, r Resolver, rec Record) Check {
+	c := Check{Label: "Tells receivers to refuse mail that fails (DMARC)", Name: rec.Name, Type: "TXT", Want: rec.Value, Required: true}
+	txts, err := r.LookupTXT(ctx, rec.Name)
+	if err != nil && !isNotFound(err) {
+		c.Found = []string{"lookup failed"}
+		return c
+	}
+	var dmarc []string
+	for _, t := range txts {
+		if strings.HasPrefix(strings.TrimSpace(t), "v=DMARC1") {
+			dmarc = append(dmarc, t)
+		}
+	}
+	c.Found = dmarc
+	if len(dmarc) != 1 {
+		return c
+	}
+	for i, part := range strings.Split(dmarc[0], ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if i == 1 && ok && strings.TrimSpace(k) == "p" {
+			v = strings.ToLower(strings.TrimSpace(v))
+			c.OK = v == "reject" || v == "quarantine"
 		}
 	}
 	return c

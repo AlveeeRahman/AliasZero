@@ -103,6 +103,44 @@ func TestCheckZoneNeedsEveryRequiredRecord(t *testing.T) {
 	if Ready(CheckZone(ctx, dns, "example.test", zone)) {
 		t.Fatal("ready with a wrong DKIM key")
 	}
+	dns = &fakeDNS{txt: map[string][]string{}, mx: map[string][]*net.MX{}}
+	dns.publish(stalwartZone)
+	if !Ready(CheckZone(ctx, dns, "example.test", zone)) {
+		t.Fatal("not ready after the right key was put back")
+	}
+	// SPF: an added sending service is fine, a missing -all or a second SPF
+	// record is not.
+	spf := func(v ...string) bool {
+		dns.txt["example.test"] = v
+		return Ready(CheckZone(ctx, dns, "example.test", zone))
+	}
+	if !spf("v=spf1 mx include:mail.example.net -all") {
+		t.Fatal("refused SPF with an extra sender")
+	}
+	if !spf("v=spf1 mx ~all", "some-site-verification=abc") {
+		t.Fatal("refused SPF with ~all beside another TXT record")
+	}
+	if spf("v=spf1 mx ?all") || spf("v=spf1 mx +all") || spf("v=spf1 a -all") {
+		t.Fatal("accepted SPF that lets anyone send or leaves the server out")
+	}
+	if spf("v=spf1 mx -all", "v=spf1 include:mail.example.net -all") {
+		t.Fatal("accepted two SPF records")
+	}
+	spf("v=spf1 mx -all")
+	// DMARC: the policy must be reject or quarantine, and there must be one record.
+	dmarc := func(v ...string) bool {
+		dns.txt["_dmarc.example.test"] = v
+		return Ready(CheckZone(ctx, dns, "example.test", zone))
+	}
+	if !dmarc("v=DMARC1; p=quarantine; rua=mailto:dmarc@example.test") {
+		t.Fatal("refused p=quarantine")
+	}
+	if dmarc("v=DMARC1; p=none; rua=mailto:dmarc@example.test") {
+		t.Fatal("accepted p=none, which lets forged mail through")
+	}
+	if dmarc("v=DMARC1; p=reject", "v=DMARC1; p=reject") {
+		t.Fatal("accepted two DMARC records")
+	}
 	// Records for other domains in a zone are never checked.
 	if got := CheckZone(ctx, dns, "other.test", zone); len(got) != 0 {
 		t.Fatalf("checked records outside the domain: %+v", got)
