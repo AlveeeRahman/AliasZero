@@ -196,6 +196,14 @@ func mailFor(subject, body string) []byte {
 
 func twoNodes(ctx context.Context, t *testing.T, lineMode string) (*node, *node) {
 	t.Helper()
+	a, b, _ := twoNodesWorld(ctx, t, lineMode)
+	return a, b
+}
+
+// twoNodesWorld is twoNodes that also returns the made-up DNS and HTTPS
+// both servers see, so a test can change what one of them publishes.
+func twoNodesWorld(ctx context.Context, t *testing.T, lineMode string) (*node, *node, *world) {
+	t.Helper()
 	w := &world{dirs: map[string]string{}, line: map[string]string{}}
 	a := startNode(ctx, t, w, "a.example", lineMode,
 		`ALIASZERO_ALIASES=support@a.example;team@a.example`,
@@ -203,7 +211,7 @@ func twoNodes(ctx context.Context, t *testing.T, lineMode string) (*node, *node)
 	b := startNode(ctx, t, w, "b.example", lineMode,
 		`ALIASZERO_ALIASES=desk@b.example;help@b.example`,
 		`ALIASZERO_ALIAS_INBOXES=desk@b.example=desk-staff@inbox.example; help@b.example=help-staff@inbox.example`)
-	return a, b
+	return a, b, w
 }
 
 func firstTo(t *testing.T, ms []outMail, rcpt string) outMail {

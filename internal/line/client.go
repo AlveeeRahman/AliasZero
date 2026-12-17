@@ -378,7 +378,7 @@ func (c *Client) Deliver(ctx context.Context, t Target, e Envelope) (Delivery, e
 		rep, err := readReply(str)
 		str.CancelRead(0)
 		if err == nil && rep.Code >= 300 {
-			return Delivery{}, rep
+			return Delivery{}, replyError(rep)
 		}
 		if r, ok := c.refused(werr); ok {
 			c.drop(t, qc)
@@ -402,9 +402,22 @@ func (c *Client) Deliver(ctx context.Context, t Target, e Envelope) (Delivery, e
 		return d, fmt.Errorf("line: %s: %w", t.Domain, err)
 	}
 	if rep.Code >= 300 {
-		return d, rep
+		return d, replyError(rep)
 	}
 	return d, nil
+}
+
+// replyError is the error for a non-2xx answer. A peer that does not take
+// this server's key for the sender's domain answers before its relay sees
+// the message. That can be a passing DNS failure on its side, or a policy
+// it has not fetched again since a key change. Nothing was delivered, so
+// it is a fallback like a refused handshake, not a bounce that would lose
+// the mail. The normal path still has its own checks (Guard, sealing).
+func replyError(rep Reply) error {
+	if rep.Code == 550 && rep.Text == keyNotPublished {
+		return &FallbackError{Reason: ReasonHandshake, Err: rep}
+	}
+	return rep
 }
 
 // earlyReplyTime is how long the client waits for an answer after the peer
