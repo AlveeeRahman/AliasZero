@@ -29,6 +29,7 @@
 //	aliaszero restore ...       open a backup with the offline recovery key
 //	aliaszero release-key-new, release-sign, verify-release
 //	aliaszero line ...          Line keys and status (QUIC between AliasZero instances)
+//	aliaszero mailhost ...      optional mail hosting with Stalwart: customers and their panel links
 //	aliaszero version
 package main
 
@@ -126,6 +127,10 @@ const usage = `usage: aliaszero COMMAND
   release-key-new --out FILE             make a release signing key (ML-DSA-87)
   release-sign --key FILE SHA256SUMS     sign a release
   verify-release --pub FILE SHA256SUMS   check a release signature
+  mailhost customer NAME | customers | ping
+                                         optional mail hosting with Stalwart:
+                                         make a customer's panel link, list
+                                         customers, check Stalwart answers
   serve                                  run the relay
   version                                print the version
   help                                   print this list
@@ -268,6 +273,9 @@ func main() {
 		if !cfg.RequireDKIM {
 			fmt.Println("WARNING: ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
 		}
+		if getenv, err := envGetter(env); err == nil {
+			fmt.Println(mailhostSummary(getenv, cfg.DBPath))
+		}
 	case "wkd":
 		if len(os.Args) != 3 {
 			fmt.Fprintln(os.Stderr, "usage: aliaszero wkd ADDRESS")
@@ -309,6 +317,11 @@ func main() {
 		}
 	case "line":
 		if err := lineCmd(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "mailhost":
+		if err := mailhostCmd(os.Args[2:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -573,6 +586,8 @@ func serve(log *slog.Logger) error {
 		}
 	}()
 
+	stopMailhost := startMailhost(ctx, os.Getenv, cfg.DBPath, log)
+
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Info("aliaszero listening", "addr", cfg.Listen, "version", version)
@@ -587,6 +602,7 @@ func serve(log *slog.Logger) error {
 	}
 	shut, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	stopMailhost(shut)
 	return srv.Shutdown(shut)
 }
 
@@ -606,6 +622,10 @@ func relayInboxes(in []config.Inbox) []relay.Inbox {
 // domain whose sealing key is trusted through DNS (internal encryption, part
 // A) is sealed first (part B). It then tries Line when Line is on and the
 // domain is a peer, and otherwise goes out through base. Incoming mail is opened when sealed, then goes to the relay.
+// ownerDKIMLookup is nil in production, where owner signatures are checked
+// against DNS. The end-to-end test points it at the test key's record.
+var ownerDKIMLookup relay.LookupTXT
+
 func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipeRun, base relay.Sender, log *slog.Logger) (*mailWiring, error) {
 	// The Sealer sits outside Line, so mail to a peer with a trusted sealing
 	// key is sealed (part B) both over Line and on every fallback.
@@ -624,7 +644,7 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
-		ReplyCc: cfg.ReplyCc,
+		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup,
 	}, st, sender, log)
 	var inbound pipe.Handler = rl
 	if pr != nil {

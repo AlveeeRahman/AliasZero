@@ -1,0 +1,185 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/config"
+	"github.com/AlveeeRahman/AliasZero/internal/mailhost"
+)
+
+// envGetter returns the lookup the settings come from: the process
+// environment, then the settings file when one is given and exists.
+func envGetter(envFile string) (func(string) string, error) {
+	if envFile == "" {
+		return os.Getenv, nil
+	}
+	file, err := config.ReadEnvFile(envFile)
+	if errors.Is(err, os.ErrNotExist) && envFile == DefaultEnvFile {
+		return os.Getenv, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return config.WithFile(file), nil
+}
+
+// startMailhost runs the mail hosting panel beside the relay when
+// ALIASZERO_MAILHOST=stalwart. A problem with it is logged and never stops
+// the relay, which keeps forwarding mail either way. The returned function
+// shuts the panel down.
+func startMailhost(ctx context.Context, getenv func(string) string, relayDB string, log *slog.Logger) func(context.Context) {
+	none := func(context.Context) {}
+	mc, err := mailhost.LoadConfig(getenv, relayDB)
+	if err != nil {
+		log.Error("mail hosting: settings, the panel is not running", "err", err)
+		return none
+	}
+	if !mc.Enabled {
+		return none
+	}
+	backend, err := mc.Backend()
+	if err != nil {
+		log.Error("mail hosting: Stalwart secret, the panel is not running", "err", err)
+		return none
+	}
+	if err := backend.Ping(ctx); err != nil {
+		// The panel still starts: Stalwart may come up later, and each
+		// action reports its own error to the customer.
+		log.Warn("mail hosting: Stalwart does not answer yet", "err", err)
+	}
+	st, err := mailhost.OpenStore(mc.DBPath)
+	if err != nil {
+		log.Error("mail hosting: database, the panel is not running", "err", err)
+		return none
+	}
+	panel := &mailhost.Panel{Store: st, Backend: backend, Resolver: net.DefaultResolver, Log: log}
+	srv := &http.Server{
+		Addr: mc.Listen, Handler: panel.Handler(),
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second,
+		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10,
+	}
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("mail hosting: panel stopped", "err", err)
+		}
+	}()
+	log.Info("mail hosting panel listening", "addr", mc.Listen, "backend", "stalwart")
+	return func(shut context.Context) {
+		_ = srv.Shutdown(shut)
+		_ = st.Close()
+	}
+}
+
+// mailhostSummary is the check command's line about mail hosting.
+func mailhostSummary(getenv func(string) string, relayDB string) string {
+	mc, err := mailhost.LoadConfig(getenv, relayDB)
+	switch {
+	case err != nil:
+		return fmt.Sprintf("mail hosting: settings have problems, the panel won't start: %v", err)
+	case !mc.Enabled:
+		return "mail hosting: off (ALIASZERO_MAILHOST)"
+	}
+	return fmt.Sprintf("mail hosting: on with Stalwart at %s, customer panel on %s (public address %s), limits for each new customer: domains %d, mailboxes %d, MB per mailbox %d",
+		mc.StalwartURL, mc.Listen, mc.PublicURL, mc.MaxDomains, mc.MaxMailboxes, mc.QuotaMB)
+}
+
+// mailhostCmd runs aliaszero mailhost ...
+func mailhostCmd(args []string, out io.Writer) error {
+	env, rest, err := flags("mailhost", args)
+	if err != nil {
+		return err
+	}
+	getenv, err := envGetter(env)
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load(getenv)
+	if err != nil {
+		return err
+	}
+	mc, err := mailhost.LoadConfig(getenv, cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	if !mc.Enabled {
+		return errors.New("mail hosting is off: set ALIASZERO_MAILHOST=stalwart and the ALIASZERO_STALWART_* settings first (docs/MAILHOST.md)")
+	}
+	if len(rest) == 0 {
+		return errors.New("usage: aliaszero mailhost customer NAME | customers | ping")
+	}
+	ctx := context.Background()
+	if rest[0] == "ping" {
+		b, err := mc.Backend()
+		if err != nil {
+			return err
+		}
+		if err := b.Ping(ctx); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Stalwart answers and takes the secret")
+		return nil
+	}
+	if os.Geteuid() == 0 {
+		// Run as the service user, so the database file stays the service's.
+		owned := mc.DBPath
+		if _, err := os.Stat(owned); err != nil {
+			owned = cfg.DBPath
+		}
+		if uid, gid, ok := fileOwner(owned); ok && uid != 0 {
+			if err := dropTo(uid, gid); err != nil {
+				return fmt.Errorf("become the database owner: %w", err)
+			}
+		}
+	}
+	st, err := mailhost.OpenStore(mc.DBPath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	switch rest[0] {
+	case "customer":
+		if len(rest) != 2 {
+			return errors.New("usage: aliaszero mailhost customer NAME")
+		}
+		token, err := st.AddCustomer(ctx, rest[1], mc.MaxDomains, mc.MaxMailboxes, mc.QuotaMB)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "panel link for %s (send it privately, anyone with it can manage the customer's mail):\n%s/c/%s\n", rest[1], mc.PublicURL, token)
+		fmt.Fprintln(out, "running this again for the same name makes a new link and the old one stops working")
+		return nil
+	case "customers":
+		list, err := st.Customers(ctx)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(out, "no customers yet: aliaszero mailhost customer NAME")
+			return nil
+		}
+		for _, c := range list {
+			ds, err := st.Domains(ctx, c.ID)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "%s: domains %d of %d, mailboxes up to %d, %d MB each, since %s\n", c.Name, len(ds), c.MaxDomains, c.MaxMailboxes, c.QuotaMB, c.CreatedAt.Format("2006-01-02"))
+			for _, d := range ds {
+				state := "waiting for DNS"
+				if !d.VerifiedAt.IsZero() {
+					state = "ready"
+				}
+				fmt.Fprintf(out, "  %s %s\n", d.Name, state)
+			}
+		}
+		return nil
+	}
+	return errors.New("usage: aliaszero mailhost customer NAME | customers | ping")
+}
