@@ -454,3 +454,34 @@ func TestTrustedProxiesAreOffByDefaultAndChecked(t *testing.T) {
 		}
 	}
 }
+
+// Everything that opens a listener, trusts more, or lets mail through with
+// fewer checks must stay off unless the operator sets it. This guards the
+// defaults against a later change.
+func TestRiskySettingsAreOffByDefault(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := map[string]bool{
+		"HTTP listens on loopback":           strings.HasPrefix(c.Listen, "127.0.0.1:"),
+		"no Line listener":                   c.LineListen == "",
+		"Line off":                           c.Line == "off",
+		"owner pipe off":                     !c.Pipe,
+		"no metrics":                         c.MetricsToken == "",
+		"no trusted proxies":                 len(c.TrustedProxies) == 0,
+		"owner replies need DKIM":            c.RequireDKIM,
+		"unsigned To not allowed":            !c.AllowUnsignedTo,
+		"certificates checked":               c.DirectTLS == "verify",
+		"Line needs post-quantum":            c.LineRequirePQ,
+		"Line falls back only to protected":  !c.LineFallbackAny,
+		"encrypted replies refused":          c.EncryptedReplies == "refuse",
+		"private addresses rewritten":        c.LeakPolicy == "rewrite",
+		"sender IP not sent to a spam check": !c.SpamSenderIP,
+	}
+	for name, ok := range checks {
+		if !ok {
+			t.Errorf("default changed: %s", name)
+		}
+	}
+}
