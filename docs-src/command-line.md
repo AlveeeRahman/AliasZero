@@ -13,7 +13,7 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 | `aliaszero revoke-customer ADDRESS` | Closes every open conversation with one customer. |
 | `aliaszero suppressed` | Lists customer addresses that bounced or complained, which get no more replies. |
 | `aliaszero unsuppress ADDRESS` | Allows replies and starts to one of them again. |
-| `aliaszero wkd ADDRESS` | Shows the PGP key an address publishes through WKD, if any. |
+| `aliaszero wkd ADDRESS` | Shows the PGP key an address publishes through WKD, if any. Goes with the PGP code that version 2 dropped. |
 | `aliaszero key ...` | Makes, moves, rotates and recovers the database key. See [Keys, backups and recovery](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md). |
 | `aliaszero backup` | Makes a signed, sealed backup now. |
 | `aliaszero restore` | Opens a backup with your offline recovery key. |

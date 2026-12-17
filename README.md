@@ -1,10 +1,10 @@
 ## A tribute
 
-AliasZero version 2 is a tribute from the future Pirate King to his big brother, Dr. Hee-Yong Kwon.
+AliasZero version 2 is a tribute from the future Pirate King to his big brother, Dr. Hee-Yong Kwon. The head-of-line blocking work and the QUIC integration in version 2 are Mr. Pirate's gift to his big brother, Dr. Hee-Yong Kwon.
 
-The way version 2 moves mail is built on his research. His paper showed how one lost packet can hold up every message behind it, and how an attacker can do that quietly without setting off alarms. Version 2 gives each message its own stream, so that can't happen here.
+His paper looks at IEEE 2030.5, the standard a utility uses to control distributed energy resources such as solar inverters and battery storage. It runs HTTP/1.1 over TCP, so every message waits in one line. A lost packet holds up all the bytes behind it until it is sent again, and a few heavy requests hold up the control command queued after them. On a commercial 3 kW solar inverter, a control command sent behind four heavy monitoring requests on one connection finished about 1.8 s after the first request. Suricata, an intrusion detection system, ran with the open Emerging Threats rules and raised no alert specific to either attack. One fix the paper names is to carry each message on its own stream, as QUIC does, so a lost packet holds up only the stream it belongs to.
 
-That stream design is AliasZero Line, the secure line in version 2. Each message gets its own QUIC stream, so a lost packet holds up only its own message. Line is built and off unless you turn it on. In a cloud lab, a small message sent behind four 1 MiB messages arrived in 37 ms over Line and in about 1.8 s over one TCP connection. How it works and all the measurements are in [docs/V2-LINE.md](docs/V2-LINE.md).
+AliasZero Line applies that fix to mail between two AliasZero servers. Each message gets its own QUIC stream, so a lost packet holds up only its own message. In our cloud lab, a small message sent behind four 1 MiB messages arrived in 37 ms over Line and in about 1.8 s over one TCP connection. Line is built and stays off unless you turn it on. [Version 2 on the docs site](https://alveeerahman.github.io/AliasZero/docs/version-2.html) explains it in plain words, and [docs/V2-LINE.md](docs/V2-LINE.md) has every measurement.
 
 > H.-Y. Kwon, A. Kareti, K.-T. Kim, B. Ahn, A. R. Akash and T. Kim, "Disrupting IEEE 2030.5 Standard Distributed Energy Resources (DER) Networks: Head-of-Line Blocking," in 2026 IEEE International Conference on Smart Grid Communications (SmartGridComm), 2026. DOI: [10.1109/SMARTGRIDCOMM69338.2026.11801632](https://doi.org/10.1109/SMARTGRIDCOMM69338.2026.11801632)
 
@@ -54,8 +54,7 @@ A reply goes out only when its From address is one of your mailboxes and it carr
 <li><a href="#things-people-ask">Things people ask</a></li>
 <li><a href="#how-it-works">How it works</a></li>
 <li><a href="#encryption-step-by-step">Encryption, step by step</a></li>
-<li><a href="#the-maths-behind-it">The maths behind it</a></li>
-<li><a href="#security-features">Security features</a>
+<li><a href="#security-and-the-maths">Security and the maths</a>
 <ol type="A">
 <li><a href="#openssf-scorecard">OpenSSF Scorecard</a></li>
 </ol>
@@ -90,7 +89,7 @@ If you run a small product, you want customers to write to `support@yourdomain` 
 3. **Your address hides in the details.** Received lines, Message-IDs, the quoted "you wrote" line and your signature can all name your mailbox even when the From is right.
 4. **The thread falls apart.** Mail apps group a conversation by Message-ID. If the relay drops those ids, every answer lands as a new mail. If it passes them through, your provider's ids, which carry its domain, reach the customer.
 
-Hosted helpdesks get around this by moving your support into their own inbox, on their servers. AliasZero keeps your inbox and keeps the data on your server, and it answers each of the four with a check you can read in the code. A DKIM signature tied to your domain proves a reply is yours. The outgoing message is rebuilt from scratch. A per-conversation map rewrites the threading ids. The conversation table is sealed, so a copied database shows nothing. [The maths behind it](#the-maths-behind-it) writes each of these down exactly.
+Hosted helpdesks get around this by moving your support into their own inbox, on their servers. AliasZero keeps your inbox and keeps the data on your server, and it answers each of the four with a check you can read in the code. A DKIM signature tied to your domain proves a reply is yours. The outgoing message is rebuilt from scratch. A per-conversation map rewrites the threading ids. The conversation table is sealed, so a copied database shows nothing. [The maths behind it](https://alveeerahman.github.io/AliasZero/docs/security.html#the-maths-behind-it) writes each of these down exactly.
 
 ## What you get
 
@@ -293,237 +292,13 @@ AliasZero talks about two kinds of encryption. **External encryption** is done b
 6. **Line, QUIC without head-of-line blocking.** On one TCP connection a lost packet holds up every message behind it until it is sent again. That is head-of-line blocking, the problem in [Kwon et al., 2026](https://doi.org/10.1109/SMARTGRIDCOMM69338.2026.11801632). Line gives each message its own QUIC stream, with TLS 1.3 and X25519MLKEM768 required, so a lost packet holds up only its own message. In a lab, a small message behind four 1 MiB messages arrived in 37 ms over Line and in about 1.8 s over one TCP connection. Line is off unless you turn it on.
 7. **Sealed storage.** Addresses, names and tokens are sealed in SQLite with AES-256-GCM. Backups are sealed to an offline key with ML-KEM-1024 and P-384 and signed with ML-DSA-87.
 
-[docs/ENCRYPTION.md](docs/ENCRYPTION.md) has the full hop table, and [docs/V2-OWNER-PIPE.md](docs/V2-OWNER-PIPE.md) has the setup for A and B.
+[Version 2 on the docs site](https://alveeerahman.github.io/AliasZero/docs/version-2.html) explains A, B and Line with the theory behind each. [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has the full hop table, and [docs/V2-OWNER-PIPE.md](docs/V2-OWNER-PIPE.md) has the setup for A and B.
 
-## The maths behind it
+## Security and the maths
 
-Each formula below is what the code computes, with the file that computes it. Some notation first. $\Vert$ joins two byte strings end to end. $\text{hex}$, $\text{b32}$ and $\text{b64}$ write bytes as text. $R_n$ is $n$ fresh bits from the operating system's random source (Go's `crypto/rand`). $\langle\text{LF}\rangle$ is a newline.
+AliasZero makes three promises. Nobody else can send as support, your private address never reaches a customer, and customer data stays private at rest.
 
-### 1. The reply token
-
-`internal/relay/relay.go`
-
-Each conversation gets its own reply address, $\texttt{reply+}t\texttt{@yourdomain}$, with
-
-$$t = \text{b32}_{\text{lower}}\big(R_{104}\big)\big[1..20\big]$$
-
-The server draws 13 random bytes, which is 104 bits. Base32 spends 5 bits per letter, so the first 20 letters keep exactly $20 \times 5 = 100$ bits. The letters are lower case because some mail systems change the case of the part before the `@`.
-
-The token is how a reply finds its customer, so two conversations must never share one. With $N$ conversations, the birthday bound gives the chance that any two tokens are equal as
-
-$$P_{\text{same}} \le \binom{N}{2} \cdot 2^{-100} < \frac{N^2}{2^{101}}$$
-
-For a million conversations that is below $4 \times 10^{-19}$. Guessing a token gains a stranger nothing either, because a reply also has to pass the check in part 3.
-
-### 2. The Worker's signature
-
-`workers/inbound/worker.js` and `internal/server/server.go`
-
-The Cloudflare Worker posts every message to the server with this signature:
-
-$$\sigma = \text{HMAC-SHA256}\Big(K,\ ts \Vert \langle\text{LF}\rangle \Vert f \Vert \langle\text{LF}\rangle \Vert r \Vert \langle\text{LF}\rangle \Vert \text{hex}\big(\text{SHA-256}(B)\big)\Big)$$
-
-$K$ is the shared secret `ALIASZERO_SECRET` (32 characters or more), $ts$ is the Unix time in seconds, $f$ and $r$ are the envelope sender and recipient, and $B$ is the raw message. The server accepts the post only when all three of these hold:
-
-$$\big|t_{\text{now}} - ts\big| \le 300\ \text{s}, \qquad \sigma = \sigma_{\text{expected}}, \qquad \sigma \notin S$$
-
-The HMAC ties the body, the sender and the recipient together, so changing any byte of them changes $\sigma$, and without $K$ nobody can make a valid one. The comparison uses `hmac.Equal`, which takes the same time no matter how many characters match, so timing tells an attacker nothing. The 300 second window makes an old captured post useless. $S$ is the set of signatures seen recently, and it closes the window itself. A signature stays in $S$ at least until it is 600 seconds old, twice the window, so a copy replayed inside the window is already in $S$ and is refused. $S$ holds at most 20,000 signatures. When it is full of fresh ones, the server answers "busy" rather than forget one early, and the Worker falls back as it does when the server is down.
-
-### 3. Proving a reply is yours
-
-`internal/relay/auth.go` and `internal/relay/relay.go`
-
-A reply from mailbox $m$, whose From domain is $d_F$, goes out only when
-
-$$m \in O \ \wedge\ \exists\, v :\ \text{valid}(v)\ \wedge\ \texttt{from} \in h(v)\ \wedge\ \text{aligned}(d_v, d_F)$$
-
-$O$ is your list of owner mailboxes (`ALIASZERO_OWNERS`). $v$ runs over the DKIM signatures on the message, $h(v)$ is the list of headers that $v$ signs, and $d_v$ is its signing domain. Alignment follows DMARC's relaxed rule:
-
-$$\text{aligned}(a, b) \iff a = b\ \ \vee\ \ \big(\text{the shorter of } a, b \text{ contains a dot}\ \wedge\ \text{the longer ends in "." followed by the shorter}\big)$$
-
-So `mail.example.com` aligns with `example.com`, and `com` aligns with nothing. A DKIM signature is made with a private key that only your mail provider holds, and checked against the public key it publishes in DNS for $d_v$. A stranger can copy your From address but can't make a valid signature for your domain, so $\text{valid}(v)$ fails for them. This check is on by default (`ALIASZERO_REQUIRE_DKIM=true`).
-
-Three more rules stop a signed reply from being used twice or in the wrong place:
-
-- **Right conversation.** $\texttt{date}, \texttt{message-id}, \texttt{to} \in h(v)$, and this conversation's reply address must be in a header the signature covers: the To, or a Cc when $\texttt{cc} \in h(v)$. A reply must also hold exactly one From and no repeated Sender, Reply-To, To, Cc, Bcc, Date, Message-ID, In-Reply-To, References or Subject, so each of To and Cc appears once and a name in $h(v)$ covers that one copy. Gmail and Proton sign To and Cc. iCloud signs To but not Cc, so an iCloud reply with a Cc goes out as long as the reply address is in To. Outlook.com and Microsoft 365 sign Date and Message-ID but never To (Outlook.com signs `From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-SenderADCheck`). Their replies are accepted by default when Microsoft made the signature: $d$ is `outlook`, `hotmail`, `live` or `msn` at `.com` or a country domain, $d$ ends in `.onmicrosoft.com`, or the selector record `s._domainkey.d` is a CNAME into `.onmicrosoft.com` or `.dkim.mail.microsoft`, which is how Microsoft 365 signs for a custom domain. For those replies only the reply address must be in To or Cc. `ALIASZERO_ALLOW_OUTLOOK=0` turns this off. `ALIASZERO_ALLOW_UNSIGNED_TO=1` extends the same rule to every other provider that doesn't sign To. Either way, anyone holding a recent signed mail of yours from such a provider and one of your secret reply addresses can send the mail there while its Date is inside the 7 day window. Start addresses are not secret, so a start mail from such a provider is held until you answer a note about it (see [Outlook and start addresses](#outlook-and-start-addresses)). A missing `t=` tag is fine; when there is one, it must be no older than 7 days too.
-- **Recent.** $-24\ \text{h} \le t_{\text{now}} - t_{\text{Date}} \le 7\ \text{d}$, read from the reply's Date header.
-- **Once only.** The dedupe key is $k = \text{Message-ID}$, or $k = \texttt{sha256:} \Vert \text{hex}\big(\text{SHA-256}(\text{raw message})\big)$ when the reply has none. A reply whose $k$ is already stored for this conversation is not sent again, and one stored under another conversation is refused.
-
-### 4. Threading without your ids
-
-`internal/relay/relay.go` and `internal/relay/message.go`
-
-Every reply AliasZero sends to a customer gets a fresh id, $\langle \text{hex}(R_{128}) \texttt{@yourdomain} \rangle$, so your provider's ids never leave. The store keeps a map $\mu$ from each id it has seen to the id the customer got, filed under the conversation's token $t$. When your reply lists ids $m_1, \dots, m_k$ in References and In-Reply-To, the customer's copy carries
-
-$$\text{References}' = \big(\, \mu(m_i)\ :\ \text{token}(m_i) = t \,\big)$$
-
-in the same order, with repeats removed. Ids from other conversations, and ids the customer never saw, are dropped. In-Reply-To becomes $\mu$ of the id you answered, or the last id this conversation sent when that one is unknown. The customer's mail app sees only ids it has already seen, so the answer joins the thread.
-
-### 5. Sealing the database
-
-`internal/seal/seal.go` and `internal/store/store.go`
-
-One 32 byte master key $M$, kept in a file that only the server's user can read, gives two keys through HKDF ([RFC 5869](https://www.rfc-editor.org/rfc/rfc5869)) with SHA-256. No salt is passed, which HKDF treats as 32 zero bytes:
-
-$$K_{\text{enc}} = \text{HKDF}\big(M,\ \text{"aliaszero column encryption v1"}\big), \qquad K_{\text{idx}} = \text{HKDF}\big(M,\ \text{"aliaszero blind index v1"}\big)$$
-
-The two labels give two independent 32 byte keys, so the encryption key and the index key are never the same. Reply tokens, customer names, customer addresses and outward Message-IDs are each stored as
-
-$$\texttt{az1:} \Vert\ \text{b64}\Big(n \Vert \text{AES-256-GCM}_{K_{\text{enc}}}\big(n,\ p,\ ad\big)\Big), \qquad n = R_{96}$$
-
-$p$ is the value and $ad$ names its row and column, for example `thread:<row id>:customer_addr`. GCM checks $ad$ when it decrypts without storing it, so a value copied into another row or column fails to open.
-
-The server still has to find a conversation by its token or by a customer's address without decrypting every row. Those columns also get a blind index:
-
-$$I(\kappa, v) = \text{hex}\Big(\text{HMAC-SHA256}\big(K_{\text{idx}},\ \kappa \Vert \texttt{0x00} \Vert v\big)\Big)$$
-
-$\kappa$ names the kind of value, such as `token`, so the same text in two columns never gives the same index. Someone with only the database file sees random-looking strings, and testing a guess needs $K_{\text{idx}}$. Someone with the running server and its key can read everything, as the server itself must.
-
-Because $n$ is random, two seals could in theory draw the same nonce. NIST [SP 800-38D](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf), section 8.3, keeps that risk negligible by capping random-nonce GCM at $2^{32}$ encryptions per key. Even at 10,000 sealed values a day, $2^{32}$ is more than a thousand years away.
-
-### 6. Limits
-
-`internal/relay/relay.go`, `internal/config/config.go` and `internal/store/store.go`
-
-A new message from customer $c$ is accepted while
-
-$$\#\{\text{messages from } c \text{ forwarded in the last hour}\} < r$$
-
-counted by the blind index of $c$'s address, with $r = 20$ by default (`ALIASZERO_RATE_PER_HOUR`). Only forwarded messages count, so retries of one message during an outage don't use the limit up. A message over the limit is answered 429, and the sender's server tries again later. The relay forwards customer mail only while
-
-$$\#\{\text{forwards in the last 24 h}\} < D$$
-
-and sends your replies and start mails only while
-
-$$\#\{\text{replies and starts in the last 24 h}\} < D$$
-
-with $D = 500$ by default (`ALIASZERO_DAILY_SEND_LIMIT`). The two counts are kept apart, so strangers writing to the support address can't use up your ability to answer. A conversation with no activity for 180 days (`ALIASZERO_KEEP_DAYS`) is deleted. Setting $r$ or $D$ to 0 turns that limit off.
-
-## Security features
-
-AliasZero makes three promises. Nobody else can send as support, your private address never reaches a customer, and customer data stays private at rest. Each line below is something the code does, with the file that does it.
-
-<p align="center"><img src="docs/images/workflow/trust-boundaries.png" width="900" alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support@, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare&#x27;s addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support@. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each."></p>
-
-The picture still shows the SMTP provider of 1.x. From 2.0 that SMTP relay is still the default, and AliasZero can instead sign and deliver mail itself on port 25, over TLS, from your server or through your exit server.
-
-The same system as a data-flow diagram, the way threat models draw it. Each dashed box is a trust boundary, and the numbers follow one customer mail and your answer. Your reply in step 6 comes in through Cloudflare like any other mail, so steps 2 to 4 repeat for it before step 7.
-
-```mermaid
-flowchart LR
-    OFF[("Recovery key<br/>offline, on your computer")]
-    C -- "1. mail to support@" --> ER
-    X -. "same path, same checks" .-> ER
-    YR -- "6. reply to reply+ address, DKIM signed" --> ER
-    ER -- "2. hands over the raw mail" --> W
-    W -- "3. HTTPS POST signed with HMAC-SHA256" --> AZ
-    KR -- "key at start" --> AZ
-    AZ <-->|"sealed reads and writes"| DB
-    AZ -- "timed backup" --> BK
-    OFF -. "opens backups only" .-> BK
-    AZ -- "4. port 25, STARTTLS required" --> SP
-    SP -- "5. forward, body untouched if encrypted" --> IN
-    SP -- "7. answer from support@" --> CI
-
-    subgraph NET["Boundary 1: the internet, nothing trusted"]
-        C["Customer sends<br/>jane@customer.example"]
-        X["Any other sender"]
-    end
-    subgraph ACC2["Boundary 4: your mail accounts, as you reply"]
-        YR["Your reply<br/>from the same mailbox"]
-    end
-    subgraph CF["Boundary 2: Cloudflare"]
-        ER["Email Routing<br/>MX for example.com"]
-        W["Email Worker"]
-    end
-    subgraph SRV["Boundary 3: your server"]
-        KR[("Key ring<br/>encrypted credential")]
-        AZ["AliasZero relay"]
-        DB[("SQLite database<br/>sealed values")]
-        BK[("Backups<br/>sealed and signed")]
-    end
-    subgraph ACC["Boundary 4: your mail accounts"]
-        SP["Receiving mail servers<br/>yours, then the customer's"]
-        IN["Your inbox<br/>Proton, Gmail, Outlook, iCloud"]
-    end
-    subgraph NET2["Boundary 1: the internet, as the answer arrives"]
-        CI["Customer receives<br/>same thread"]
-    end
-
-    classDef untrusted stroke:#b42318,stroke-width:2px
-    classDef store stroke:#0e7c7b,stroke-width:2px
-    class C,X,CI untrusted
-    class DB,KR,BK,OFF store
-    style NET stroke:#b42318,stroke-dasharray:6 4
-    style CF stroke:#0e7c7b,stroke-dasharray:6 4
-    style SRV stroke:#0e7c7b,stroke-dasharray:6 4
-    style NET2 stroke:#b42318,stroke-dasharray:6 4
-    style ACC2 stroke:#0e7c7b,stroke-dasharray:6 4
-    style ACC stroke:#0e7c7b,stroke-dasharray:6 4
-```
-
-| Crossing | Threat (STRIDE) | Control |
-| --- | --- | --- |
-| Internet to Cloudflare | Spoofing: someone types your address as From | A reply or a start goes out only with a valid DKIM signature aligned with an owner mailbox's domain |
-| Worker to your server | Tampering and replay of a post | HMAC-SHA256 over a timestamp, the envelope and a body hash. 5 minute window, each signature accepted once |
-| Your inbox to the relay | Replay of a signed mail you sent before | The signature covers Date and Message-ID. 7 days back, 1 day ahead, each Message-ID sent once |
-| Relay to customer | Information disclosure of your address | The mail is rebuilt, your headers dropped, threading ids mapped, your addresses in the text replaced |
-| Server disk | Disclosure of customer data | AES-256-GCM sealed values. The key sits in an encrypted credential, away from the database |
-| Backups | Disclosure and tampering | Sealed to an offline key with ML-KEM-1024 + P-384, signed with ML-DSA-87 |
-| Public endpoint | Denial of service | 20 forwards per sender per hour, 500 sends a day, size limits before the body is read |
-
-**What is encrypted, and where.** TLS protects mail on the way: each server that receives it can read it. Encryption the customer adds, such as S/MIME, PGP or Outlook's Encrypt, keeps the body closed until the reader opens it, and AliasZero passes it on untouched. A plain forward is encrypted all the way to your inbox and readable to your provider once it arrives.
-
-| Step or place | Protected by | Who can read the body |
-| --- | --- | --- |
-| Customer's server to Cloudflare | TLS. MTA-STS on your domain tells senders to require it | The customer's provider and Cloudflare |
-| Worker to your server | HTTPS plus the HMAC signature | Cloudflare and your server |
-| Your server to the receiving mail server | STARTTLS on port 25 with TLS 1.2 or later and a checked certificate (MTA-STS, DANE). Never sent in clear: mail waits in the queue instead. An exit server, if you use one, passes on TLS it can't read | The receiving provider |
-| A body the customer encrypted | S/MIME, PGP or Outlook's Encrypt, passed on untouched | Only the reader. Subject, From, To and Date stay readable |
-| Your inbox, plain mail | Your provider's own storage | Your provider |
-| Your AliasZero server | Bodies are never stored. Addresses, names and tokens are AES-256-GCM | Whoever runs the server, while mail passes |
-
-**Only you can send as support** (`internal/relay`)
-
-- A reply goes out only when its From is one of your owner mailboxes and it carries a valid DKIM signature from that mailbox's own domain.
-- It must have exactly one From and no repeated signed headers, so a second From can't ride on someone else's signature.
-- Your provider's DKIM signature must cover Date, Message-ID and To, and the reply or start address must be in the signed To, or in a Cc the signature covers. A signed copy can't be moved to another conversation or start address by adding an unsigned To or Cc. Outlook.com and Microsoft 365 don't sign To, so their replies are accepted on the reply address in To or Cc alone, and only when Microsoft signed them. That gives up this protection for Outlook replies (see the reply rules above). `ALIASZERO_ALLOW_OUTLOOK=0` refuses them. Their mail to a start address waits for your confirmation instead.
-- Each owner mail goes out once. Its Message-ID is recorded right before the send, so copies that arrive at the same moment can't both pass, and the record is kept 30 days, longer than the 7 day window, even when `ALIASZERO_KEEP_DAYS` is shorter.
-- A reply older than 7 days or dated more than a day ahead is refused, and a reply already sent is never sent twice.
-- Only the `Authentication-Results` header that Cloudflare adds (`mx.cloudflare.net`) is read. Any copy the sender wrote in is ignored.
-
-**Your address stays private** (`internal/relay`)
-
-- The message a customer gets is rebuilt from scratch. Only the MIME headers survive, and threading ids are mapped to ids the customer has already seen.
-- Your owner addresses are replaced with the support address in quotes and signatures, and your name in quote lines with the support name. This also covers attached contact cards, calendar files and attached emails. `ALIASZERO_LEAK_POLICY=block` refuses such a reply instead.
-- A signed reply (PGP/MIME, inline PGP or S/MIME with a separate signature) goes out unsigned: the signature, its certificate and an attached public key are left out, and the signed text is checked and rewritten like any other. The signature would name your key or certificate, which ties it to your address. Proton Mail's "Attach public key" file is left out the same way. An opaque S/MIME message (`smime.p7m`) can't be taken apart, so it is refused when it names your private address.
-- A reply with a part AliasZero can't decode, or with Outlook's `winmail.dat`, is refused rather than sent unchecked.
-
-**Every hop is checked** (`internal/server`, `workers/inbound`, `internal/smtpout`)
-
-- The Worker signs each post with HMAC-SHA256 over a timestamp, the envelope and a hash of the body. The server accepts it only within 5 minutes and remembers each signature, so a captured post can't be sent again.
-- The Worker posts only to an `https` URL with a secret of 32 characters or more. If the server can't be reached, the Worker tells the sender's server to retry later (`ALIASZERO_FALLBACK=retry`, the default), so no copy reaches your inbox without a `reply+` address. `off` refuses the mail, and `forward-unsafe` keeps the old raw forward, marked `X-AliasZero-Fallback`. The Worker bounces mail for good only on the relay's own refusals, 413 and 422. Any other 4xx, which a proxy in front of the relay could send, and a wait longer than `ALIASZERO_TIMEOUT_MS` (90 seconds by default) count as the server being down.
-- Outgoing SMTP needs TLS 1.2 or later. Oversize or malformed posts are refused before the body is read.
-- Per-customer hourly limits and a daily send cap stop floods.
-
-**Stored data is sealed** (`internal/seal`, `internal/store`, `internal/redact`)
-
-- Customer addresses, names and tokens are sealed in SQLite with AES-256-GCM, using keys derived with HKDF, and found again by blind index.
-- No message bodies or subjects are stored, and logs mask addresses and tokens.
-
-**Contact forms are safe by default** (`clients/`)
-
-- The secret never reaches the browser. CI builds the React example and fails if the secret shows up in the bundle.
-- Every client strips line breaks and control characters from names, emails and subjects, so a form can't inject mail headers.
-- Forms carry a hidden honeypot field, and the Go handler refuses posts from other sites unless you list them.
-
-**The code itself is watched** (`.github/`, `scripts/ci.sh`)
-
-- Every GitHub Action is pinned to a commit. Dependabot watches every module and package, and CodeQL and the OpenSSF Scorecard run on every push to `main`.
-- gitleaks scans the whole git history, and Go fuzz tests cover the relay, PGP and log redaction.
-- Releases carry `SHA256SUMS`. Releases 1.0.0 to 1.5.0 also carry signed build provenance. The 1.6.0, 1.7.0 and 2.0 downloads were built from the tagged commit and have checksums only.
-
-The defences are mapped to MITRE ATT&CK and D3FEND (email spoofing, impersonation, adversary-in-the-middle, public-facing input, server-side request forgery, credentials in files, supply chain) in [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md). [SECURITY.md](SECURITY.md) says what AliasZero does and does not protect, and how to report a problem privately.
+The [Security page](https://alveeerahman.github.io/AliasZero/docs/security.html) on the docs site lists every check the code makes, with the folder that makes it. It also writes down the maths behind each one: the reply token, the Worker's signature, the proof that a reply is yours, threading without your ids, the sealed database and the limits. [docs/V2-GUIDE.md](docs/V2-GUIDE.md) has the threat model, the data-flow diagram and the table of who can read mail at each hop. [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) maps the defences to MITRE ATT&CK and D3FEND, and [SECURITY.md](SECURITY.md) says how to report a problem privately.
 
 ### OpenSSF Scorecard
 

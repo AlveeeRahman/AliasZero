@@ -109,8 +109,8 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
     <div class="card"><h3>One support address</h3><p>Customers write to support@yourdomain. You read and reply in the mail app you already have.</p></div>
     <div class="card"><h3>Only you can reply</h3><p>Your mailbox's own DKIM signature is the proof. Anyone else who writes to a reply address is refused.</p></div>
     <div class="card"><h3>Nothing names you</h3><p>Every outgoing message is rebuilt, and your address is removed from headers, quotes and signatures.</p></div>
-    <div class="card"><h3>Mail keeps flowing</h3><p>DNS, DMARC and key lookups only warn. If the server is down, the Worker still forwards customer mail to you, marked so you know.</p></div>
-    <div class="card"><h3>Optional PGP</h3><p>Forwards can be encrypted to your key, and replies to customers who publish one.</p></div>
+    <div class="card"><h3>Mail keeps flowing</h3><p>DNS, DMARC and key lookups only warn. If the server is down, the Worker tells the sender's server to try again later, so the mail arrives late but still through the relay.</p></div>
+    <div class="card"><h3>Encrypted mail passes through</h3><p>Mail a customer encrypts with S/MIME, PGP or Outlook's Encrypt reaches you untouched. An encrypted reply from you is refused by default and comes back with the reason.</p></div>
     <div class="card"><h3>Any backend</h3><p>Contact forms from Go, Node, Bun, Deno, Python or Django, with a React example. The secret stays on your server.</p></div>
     <div class="card"><h3>No dashboard</h3><p>Conversations are listed, closed and reopened from the command line over SSH, so there's no extra login on the internet.</p></div>
   </div>
@@ -124,7 +124,7 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
     <li>You reply. Your provider sends it to the reply address, so Cloudflare hands it back to the Worker.</li>
     <li>AliasZero checks that the reply came from one of your mailboxes, with a valid DKIM signature from that mailbox's own domain.</li>
     <li>It builds a new message from your support address to the customer, threaded onto the messages they already have.</li>
-    <li>The SMTP provider signs it for your domain and sends it. The customer's next message joins the same thread.</li>
+    <li>The SMTP provider, or AliasZero itself when it delivers the mail, signs it for your domain and sends it. The customer's next message joins the same thread.</li>
   </ol>
   <figure class="fig"><img src="images/workflow/reply-flow.png" width="3600" height="4146" loading="lazy" alt="How a reply moves through AliasZero, in eight steps. 1, Jane writes to support@example.com from any mail app. 2, Cloudflare Email Routing receives it and the Email Worker posts it to your server, signed with your secret. 3, AliasZero checks the signature and its age, drops bounces, loops and repeats, and finds or opens Jane&#x27;s conversation with its own reply address. 4, the mail reaches your mailbox from Jane via Support, at a reply+ address, sent over TLS 1.2 or later. 5, you answer, and your mail provider signs the reply with DKIM. 6, AliasZero checks the reply: From is an owner, DKIM passes and signs Date and Message-ID, the reply address is in a signed To or Cc or Microsoft signed it, and the date is at most 7 days back and 1 day ahead. An auto-reply is dropped and anything else that fails bounces with the reason. 7, your address becomes support@ and your name the support name. 8, Jane gets the answer from support@example.com in the same thread."></figure>
 </section>
@@ -137,6 +137,7 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
     <li><b>Privacy</b> comes from rebuilding every outgoing message and rewriting your address out of quotes and signatures.</li>
     <li><b>Transport</b> is TLS on every hop, with HMAC-signed posts from the Worker and a replay window.</li>
     <li><b>Storage</b> is sealed with AES-256-GCM, and logs mask addresses and tokens.</li>
+    <li><b>Between two AliasZero servers</b>, version 2 can seal each mail so only the receiving server opens it, and carry it over QUIC so a lost packet holds up only its own message. Both are off unless you turn them on. <a href="docs/version-2.html">Version 2: A, B and Line</a> explains each step.</li>
     <li><b>Supply chain</b> is watched by pinned Actions, Dependabot, CodeQL, Go fuzzing and the OpenSSF Scorecard, and releases carry checksums.</li>
   </ul>
   <figure class="fig"><img src="images/workflow/trust-boundaries.png" width="3600" height="3708" loading="lazy" alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support@, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare&#x27;s addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM with aliaszero.key next to it, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support@. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each."></figure>
@@ -177,7 +178,8 @@ aliaszero threads                  list conversations, with customer addresses m
 aliaszero revoke ID                close a conversation, so its reply address stops working
 aliaszero reopen ID                open it again
 aliaszero revoke-customer ADDRESS  close every open conversation with one customer
-aliaszero wkd ADDRESS              show the PGP key an address publishes, if any</code></pre>
+aliaszero pause ADDRESS            hold new mail to a support address for you to release
+aliaszero failures                 list the last sends the receiving server did not take</code></pre>
 </section>
 
 <section id="faq">
@@ -185,13 +187,20 @@ aliaszero wkd ADDRESS              show the PGP key an address publishes, if any
   <details><summary>Why not just use Gmail's Send as?</summary><p>Google's help page says Gmail stops supporting it for outside addresses from January 2027, and it only ever worked in Gmail. AliasZero works from any mail app, because it relies on the DKIM signature every major provider already adds.</p></details>
   <details><summary>Can someone who knows the reply address write as me?</summary><p>No. A reply address only lets a message out when it comes from one of your mailboxes with that mailbox's own valid DKIM signature. A forged From fails, a second From is refused, and a signed reply copied into another conversation is refused too.</p></details>
   <details><summary>Does my address leak somewhere anyway?</summary><p>Not through the headers. The outgoing message is rebuilt, and every header that could name you is dropped. Not through the quoted text either, because your owner addresses are replaced with the support address by default. What you type yourself, like your name or a phone number in your signature, goes out as written.</p></details>
-  <details><summary>What happens when my server is down?</summary><p>Customer mail still reaches you, straight from the Worker, with a header that says the relay was skipped. A reply sent while it is down bounces back to you so you can send it again. If privacy matters more than uptime, one setting makes the Worker refuse instead, so the sender's server retries later.</p></details>
+  <details><summary>What happens when my server is down?</summary><p>By default the Worker tells the sender's server to try again later, for customer mail and your replies alike. The mail arrives late, but always through the relay, so no copy ever reaches you without a reply address. One setting makes the Worker bounce the mail instead.</p></details>
   <details><summary>My website is written in Go. Can it use AliasZero?</summary><p>Yes. <code>clients/go</code> is its own Go module with no dependencies outside the standard library. Its <code>ContactHandler</code> gives you a ready endpoint for a contact form.</p></details>
   <details><summary>Where does my customers' data go?</summary><p>Into one SQLite file on your own server, with addresses and names sealed. No message bodies or subjects are stored, and conversations are deleted after 180 days without activity.</p></details>
 </section>
 
+<section id="tribute">
+  <h2>A gift to his big brother</h2>
+  <p>AliasZero version 2 is a tribute from the future Pirate King to his big brother, Dr. Hee-Yong Kwon. The head-of-line blocking work and the QUIC integration in version 2 are Mr. Pirate's gift to his big brother, Dr. Hee-Yong Kwon.</p>
+  <p>His paper showed that on one TCP connection a lost packet, or a few heavy requests, can hold up a control command sent to a solar inverter, without setting off the intrusion detection system in the test. Between two AliasZero servers, version 2 can carry each message on its own QUIC stream, so a lost packet holds up only its own message.</p>
+  <p>H.-Y. Kwon, A. Kareti, K.-T. Kim, B. Ahn, A. R. Akash and T. Kim, &ldquo;Disrupting IEEE 2030.5 Standard Distributed Energy Resources (DER) Networks: Head-of-Line Blocking,&rdquo; 2026 IEEE SmartGridComm. <a href="https://doi.org/10.1109/SMARTGRIDCOMM69338.2026.11801632">DOI 10.1109/SMARTGRIDCOMM69338.2026.11801632</a></p>
+</section>
+
 <footer>
-  AliasZero is released under the <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/LICENSE">MIT licence</a>. It builds on go-msgauth, GopenPGP and modernc.org/sqlite, each under its own licence. Source on <a href="https://github.com/AlveeeRahman/AliasZero">GitHub</a>. Main page: <a href="https://buildforpeople.dev/p/aliaszero">AliasZero</a> on BuildForPeople.
+  AliasZero is released under the <a href="https://github.com/AlveeeRahman/AliasZero/blob/main/LICENSE">MIT licence</a>. It builds on go-msgauth, GopenPGP, quic-go and modernc.org/sqlite, each under its own licence. Source on <a href="https://github.com/AlveeeRahman/AliasZero">GitHub</a>. Main page: <a href="https://buildforpeople.dev/p/aliaszero">AliasZero</a> on BuildForPeople.
 </footer>
 </div>
 </body>

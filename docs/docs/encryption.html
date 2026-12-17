@@ -53,7 +53,7 @@
     <link rel="icon" href="_static/favicon.ico"/>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
-    <link rel="next" title="Release notes" href="release-notes.html" />
+    <link rel="next" title="Version 2: A, B and Line" href="version-2.html" />
     <link rel="prev" title="Security" href="security.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
@@ -235,6 +235,13 @@
 <li class=" current active">
   <a class="nav-link dropdown-item nav-internal" href="#" aria-current="page">
     Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="version-2.html">
+    Version 2: A, B and Line
   </a>
 </li>
 
@@ -428,6 +435,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="version-2.html">
+    Version 2: A, B and Line
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="release-notes.html">
     Release notes
   </a>
@@ -494,6 +508,7 @@
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="version-2.html">Version 2: A, B and Line</a></li>
 <li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
 </ul>
 
@@ -666,6 +681,7 @@
 </section>
 <section id="level-3-aliaszero-encrypts-for-you-with-pgp">
 <h2>Level 3: AliasZero encrypts for you with PGP<a class="headerlink" href="#level-3-aliaszero-encrypts-for-you-with-pgp" title="Link to this heading">#</a></h2>
+<p>Version 2 dropped PGP forwarding and the relay key. The code is still in the server and stays off unless you turn it on, so this section is here for anyone who still uses it. For new setups, see <a class="reference internal" href="version-2.html"><span class="std std-doc">Version 2: A, B and Line</span></a>.</p>
 <p>AliasZero can do the encryption itself, so you don’t need a PGP mail app for the customer’s side. It is off until you turn it on. When a key can’t be used, the mail goes out plain, as it would with PGP off. The one exception is <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_REPLY_FALLBACK=refuse</span></code> in Level 4.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
@@ -741,6 +757,7 @@
 </section>
 <section id="level-4-the-relay-s-own-key">
 <span id="level-4-the-relays-own-key"></span><h2>Level 4: the relay’s own key<a class="headerlink" href="#level-4-the-relay-s-own-key" title="Link to this heading">#</a></h2>
+<p>Version 2 dropped PGP forwarding and the relay key. The code is still in the server and stays off unless you turn it on, so this section is here for anyone who still uses it. For new setups, see <a class="reference internal" href="version-2.html"><span class="std std-doc">Version 2: A, B and Line</span></a>.</p>
 <p>With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP=on</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_RELAY_KEY=on</span></code>, the relay makes its own OpenPGP key and publishes it in a Web Key Directory for each support address and each reply address. Mail apps that look keys up find it and encrypt to it. Proton Mail looks up keys for outside domains this way, per its 2019 security update, so with the relay key on it encrypts your replies to reply addresses with no setting on your side. Each forward to you and each reply to a customer also carries an Autocrypt header with the key, for apps that read Autocrypt. Gmail, Outlook and Apple Mail don’t use OpenPGP keys, so for them nothing changes.</p>
 <p>What the relay does with mail encrypted to its key:</p>
 <ul class="simple">
@@ -830,11 +847,11 @@
       </div>
     </a>
     <a class="right-next"
-       href="release-notes.html"
+       href="version-2.html"
        title="next page">
       <div class="prev-next-info">
         <p class="prev-next-subtitle">next</p>
-        <p class="prev-next-title">Release notes</p>
+        <p class="prev-next-title">Version 2: A, B and Line</p>
       </div>
       <i class="fa-solid fa-angle-right"></i>
     </a>

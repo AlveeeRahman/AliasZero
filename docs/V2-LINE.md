@@ -1,6 +1,6 @@
 # AliasZero Line
 
-Line is a secure line between two AliasZero servers. It carries each message on its own QUIC stream inside one QUIC connection, with TLS 1.3 and the X25519MLKEM768 post-quantum hybrid key exchange. It is built on `feat/v2-line` for version 2. It is off unless you turn it on.
+Line is a secure line between two AliasZero servers. It carries each message on its own QUIC stream inside one QUIC connection, with TLS 1.3 and the X25519MLKEM768 post-quantum hybrid key exchange. It is part of version 2 and stays off unless you turn it on.
 
 Line answers the head-of-line blocking problem in this paper:
 
@@ -123,22 +123,22 @@ Every fallback reached the SMTP stand-in over TLS 1.3 with X25519MLKEM768. `pq_n
 
 `test/linelab/sweep.sh` and `sweep2.sh` send the same messages two ways from namespace A to a test receiver in namespace B: over Line, and as the same frames one after another on one TLS 1.3 TCP connection, both with X25519MLKEM768. The kernel here uses BBR for TCP by default, while most servers use CUBIC, so the TCP baseline was run with both. Each point is 1,000 messages of 16 KiB unless the table says otherwise. Delivery time runs from handing the message over to getting the receiver's answer. The raw numbers are in `docs/images/line/summary.csv`.
 
-**The paper's second test: four large messages ahead of a small one.** Four 1 MiB messages, then one 16 KiB message, on a 20 Mbit/s link with 10 ms one-way delay, 50 rounds.
+**The paper's second attack: four large messages ahead of a small one.** Four 1 MiB messages, then one 16 KiB message, on a 20 Mbit/s link with 10 ms one-way delay, 50 rounds.
 
 | Loss | Line median / p99 | TCP CUBIC median / p99 | TCP BBR median / p99 |
 |---|---|---|---|
 | 0% | 37 ms / 42 ms | 1,765 ms / 1,793 ms | 1,764 ms / 1,983 ms |
 | 2% | 63 ms / 165 ms | 9,810 ms / 11,685 ms | 1,779 ms / 2,056 ms |
 
-On TCP the small message waits for all 4 MiB ahead of it, about 1.8 s at 20 Mbit/s, which matches the paper's figure. On Line it goes first.
+On TCP the small message waits for all 4 MiB ahead of it, about 1.8 s at 20 Mbit/s. That is close to the 1.8 s the paper measured for a control command behind four heavy requests on one connection, though the paper's setup was different (HTTP/1.1 to a solar inverter). On Line it goes first.
 
-**The paper's third test: a slow message ahead of a small one.** The receiver takes 3 s to answer one message. A small message sent right after it, 30 rounds, no loss.
+**Like the paper's third attack, which the paper describes but does not test: a slow message ahead of a small one.** The receiver takes 3 s to answer one message. A small message sent right after it, 30 rounds, no loss.
 
 | | Line | TCP CUBIC | TCP BBR |
 |---|---|---|---|
 | Median / p99 | 23 ms / 24 ms | 3,039 ms / 3,040 ms | 3,025 ms / 3,028 ms |
 
-**The paper's first test: packet loss.** Messages arrive every 100 ms whatever happens to earlier ones, as mail does. Random loss each way, 10 ms one-way delay.
+**The paper's first attack: packet loss.** Messages arrive every 100 ms whatever happens to earlier ones, as mail does. Random loss each way, 10 ms one-way delay.
 
 ![Median and p99 delivery time per loss level](images/line/loss.png)
 

@@ -81,6 +81,8 @@ S/MIME works in new Outlook, classic Outlook and Outlook on the web for work or 
 
 ## Level 3: AliasZero encrypts for you with PGP
 
+Version 2 dropped PGP forwarding and the relay key. The code is still in the server and stays off unless you turn it on, so this section is here for anyone who still uses it. For new setups, see [Version 2: A, B and Line](version-2.md).
+
 AliasZero can do the encryption itself, so you don't need a PGP mail app for the customer's side. It is off until you turn it on. When a key can't be used, the mail goes out plain, as it would with PGP off. The one exception is `ALIASZERO_PGP_REPLY_FALLBACK=refuse` in Level 4.
 
 | Setting | What it does |
@@ -143,6 +145,8 @@ sudo aliaszero wkd jane@example.org
 AliasZero doesn't add or check ARC headers.
 
 ## Level 4: the relay's own key
+
+Version 2 dropped PGP forwarding and the relay key. The code is still in the server and stays off unless you turn it on, so this section is here for anyone who still uses it. For new setups, see [Version 2: A, B and Line](version-2.md).
 
 With `ALIASZERO_PGP=on` and `ALIASZERO_PGP_RELAY_KEY=on`, the relay makes its own OpenPGP key and publishes it in a Web Key Directory for each support address and each reply address. Mail apps that look keys up find it and encrypt to it. Proton Mail looks up keys for outside domains this way, per its 2019 security update, so with the relay key on it encrypts your replies to reply addresses with no setting on your side. Each forward to you and each reply to a customer also carries an Autocrypt header with the key, for apps that read Autocrypt. Gmail, Outlook and Apple Mail don't use OpenPGP keys, so for them nothing changes.
 

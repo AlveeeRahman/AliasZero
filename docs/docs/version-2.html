@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="./" data-theme="auto">
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<title>Version 2: A, B and Line | AliasZero documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "auto";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "auto";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+<link href="_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/astryx.css?v=dc53137b" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
+<link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+
+    <script src="_static/documentation_options.js?v=1fc8a8fd"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'version-2';</script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script defer="defer" src="_static/glow.js?v=36f4f1e7"></script>
+    <link rel="canonical" href="https://alveeerahman.github.io/AliasZero/docs/version-2.html" />
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Release notes" href="release-notes.html" />
+    <link rel="prev" title="Encryption" href="encryption.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+  
+    
+    <script src="_static/searchtools.js"></script>
+    <script src="_static/language_data.js"></script>
+    <script src="searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="auto">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="_static/aliaszero-mark-light.svg" class="logo__image only-light" alt="AliasZero documentation, home"/>
+    <img src="_static/aliaszero-mark-dark.svg" class="logo__image only-dark pst-js-only" alt="AliasZero documentation, home"/>
+  
+  
+    <p class="title logo__title">AliasZero</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+            <li class="nav-item dropdown">
+                <button class="btn dropdown-toggle nav-item" type="button"
+                data-bs-toggle="dropdown" aria-expanded="false"
+                aria-controls="pst-nav-more-links">
+                    More
+                </button>
+                <ul id="pst-nav-more-links" class="dropdown-menu">
+                    
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class=" current active">
+  <a class="nav-link dropdown-item nav-internal" href="#" aria-current="page">
+    Version 2: A, B and Line
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+                </ul>
+            </li>
+            
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Version 2: A, B and Line
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item"><nav class="bd-docs-nav bd-links" aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">AliasZero</p>
+  <div class="bd-toc-item navbar-nav">
+    <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
+<li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Version 2: A, B and Line</a></li>
+<li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
+</ul>
+
+  </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Version 2: A, B and Line</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section class="tex2jax_ignore mathjax_ignore" id="version-2-a-b-and-line">
+<h1>Version 2: A, B and Line<a class="headerlink" href="#version-2-a-b-and-line" title="Link to this heading">#</a></h1>
+<p>Version 2 adds AliasZero’s own encryption between two AliasZero servers, and a new way to carry mail between them. All three parts stay off unless you turn them on. Mail to anyone who doesn’t run AliasZero goes exactly as before.</p>
+<p>The head-of-line blocking work and the QUIC integration in version 2 are Mr. Pirate’s gift to his big brother, Dr. Hee-Yong Kwon. The last section of this page says more.</p>
+<section id="two-kinds-of-encryption">
+<h2>Two kinds of encryption<a class="headerlink" href="#two-kinds-of-encryption" title="Link to this heading">#</a></h2>
+<p><strong>External encryption</strong> is done by the person writing. They encrypt the mail in Outlook, Proton, Apple Mail or a PGP tool, and AliasZero passes it on byte for byte without opening it. An encrypted reply from you is refused by default and comes back with the reason, because AliasZero can’t check it for your address (<a class="reference internal" href="configuration.html"><span class="std std-doc">Settings</span></a>).</p>
+<p><strong>Internal encryption</strong> is AliasZero’s own. It has two parts, A and B below. The code and settings call it the owner pipe (<code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE</span></code>).</p>
+<p>A mail can carry both at once. An externally encrypted mail is sealed again by B and still arrives byte for byte.</p>
+</section>
+<section id="encryption-step-by-step">
+<h2>Encryption, step by step<a class="headerlink" href="#encryption-step-by-step" title="Link to this heading">#</a></h2>
+<p>Each step below protects the mail at a different place. Steps 1, 2 and 7 are on for everyone, and step 3 whenever AliasZero delivers mail itself. Steps 4 to 6 work only between two AliasZero servers that turned them on.</p>
+<ol class="arabic simple">
+<li><p><strong>TLS on every hop.</strong> Each time the mail moves between two machines, the link is wrapped in TLS 1.2 or later. The two sides first agree on a fresh secret key, then encrypt everything with it, so someone on the network sees only noise.</p></li>
+<li><p><strong>A post-quantum key exchange.</strong> AliasZero offers the hybrid group X25519MLKEM768 when it opens TLS. It runs a classic exchange (X25519) and a post-quantum one (ML-KEM, NIST FIPS 203) at once and mixes both results into the key, so an attacker has to break both. That guards against traffic recorded today and decrypted by a quantum computer later. A server that doesn’t support it gets the classic exchange.</p></li>
+<li><p><strong>STARTTLS that can’t be stripped.</strong> Mail servers meet on port 25 in plain text and switch to TLS with a STARTTLS command. Someone in the middle could delete that offer and read the mail. When AliasZero delivers mail itself, STARTTLS is required and the certificate is checked, with MTA-STS and DANE where the receiving domain publishes them. If TLS fails, the mail waits in the queue and is tried again. It is never sent in clear.</p></li>
+<li><p><strong>A, keys you can trust through DNS.</strong> Each server publishes its keys, so the other can find and check them.</p></li>
+<li><p><strong>B, the sealed envelope.</strong> The sender seals the whole mail so only the receiving AliasZero server can open it.</p></li>
+<li><p><strong>Line, QUIC without head-of-line blocking.</strong> Each message gets its own stream, so a lost packet holds up only its own message.</p></li>
+<li><p><strong>Sealed storage.</strong> Addresses, names and tokens are sealed in SQLite with AES-256-GCM. Backups are sealed to an offline key with ML-KEM-1024 and P-384 and signed with ML-DSA-87.</p></li>
+</ol>
+<p>The sections below explain 4, 5 and 6.</p>
+</section>
+<section id="a-keys-you-can-trust-through-dns">
+<h2>A, keys you can trust through DNS<a class="headerlink" href="#a-keys-you-can-trust-through-dns" title="Link to this heading">#</a></h2>
+<p>An encryption key is only worth something if you know whose it is. If someone in the middle can hand you their own key in place of the real one, they can open the mail, read it, seal it again and pass it on, and neither side notices.</p>
+<p>A gives each AliasZero server a public place to name its keys:</p>
+<ul class="simple">
+<li><p>a TXT record, <code class="docutils literal notranslate"><span class="pre">_aliaszero.&lt;domain&gt;</span></code>, that says the domain publishes a policy</p></li>
+<li><p>a policy file served over HTTPS at <code class="docutils literal notranslate"><span class="pre">https://aliaszero.&lt;domain&gt;/.well-known/aliaszero.txt</span></code>, which names the server’s Line key and its sealing keys</p></li>
+<li><p>a TLSA record (DANE), if the zone is signed with DNSSEC</p></li>
+</ul>
+<p>The sender trusts a key through one of three routes, in this order: a pin you set by hand, then DANE, then the policy file. A pin needs nobody else. DANE rests on DNSSEC signatures, and the policy file rests on the HTTPS certificate of its host, as MTA-STS does (RFC 8461).</p>
+</section>
+<section id="b-the-sealed-envelope">
+<h2>B, the sealed envelope<a class="headerlink" href="#b-the-sealed-envelope" title="Link to this heading">#</a></h2>
+<p>With a trusted key, the sender seals the whole mail with HPKE (RFC 9180), in four moves:</p>
+<ol class="arabic simple">
+<li><p>The sender takes the receiver’s public sealing key and runs a key agreement with it. Two run side by side, ML-KEM-768 and X25519, and both results go into one shared secret. Only the matching private key can work out the same secret, and an attacker has to break both to get it.</p></li>
+<li><p>That secret becomes a one-time key for this one mail.</p></li>
+<li><p>AES-256-GCM encrypts the mail with that key. GCM also adds a tag, so any change to the sealed bytes is caught when the mail is opened.</p></li>
+<li><p>Each sealing key is signed by the domain’s Line key, so a sealing key is trusted exactly as far as the Line key is.</p></li>
+</ol>
+<p>Relays and mail servers on the way carry an attachment they can’t read. If a mail falls back from Line to SMTP, it stays sealed.</p>
+<p>B protects the path between the two AliasZero servers. The receiving server opens the mail and hands it to its owner’s mailbox provider, which can read it. So B isn’t end-to-end encryption. The Ed25519 signatures on the sealing keys are not post-quantum.</p>
+<p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">pipe</span> <span class="pre">setup</span></code> makes the keys and prints what to publish. The steps are in <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-OWNER-PIPE.md">V2-OWNER-PIPE.md</a>.</p>
+</section>
+<section id="line-and-head-of-line-blocking">
+<h2>Line and head-of-line blocking<a class="headerlink" href="#line-and-head-of-line-blocking" title="Link to this heading">#</a></h2>
+<section id="the-problem">
+<h3>The problem<a class="headerlink" href="#the-problem" title="Link to this heading">#</a></h3>
+<p>TCP hands bytes to the receiving program strictly in order. If one packet is lost, every byte after it waits in the receiver’s buffer until the lost packet is sent again, even bytes that belong to a different message. That wait is head-of-line blocking.</p>
+<p>The wait grows fast when the same packet is lost more than once, because TCP doubles its retransmission timeout after each failed try (RFC 6298). The paper below writes the delivery time of a command as</p>
+<div class="math notranslate nohighlight">
+\[T_{\text{del}} = t_{\text{prop}} + \sum_{k=1}^{N_{\text{retx}}} t_{\text{RTO}} \cdot 2^{k-1}\]</div>
+<p>Here <span class="math notranslate nohighlight">\(t_{\text{prop}}\)</span> is the normal travel time, <span class="math notranslate nohighlight">\(t_{\text{RTO}}\)</span> is the retransmission timeout and <span class="math notranslate nohighlight">\(N_{\text{retx}}\)</span> is how many times the packet was lost. With a 1 s timeout and three losses in a row, the command waits 1 + 2 + 4 = 7 s longer.</p>
+<p>HTTP/1.1 adds a second line on top. On one connection, requests are answered in the order they were sent, so a heavy request holds up a small one behind it even when no packet is lost.</p>
+</section>
+<section id="what-the-paper-found">
+<h3>What the paper found<a class="headerlink" href="#what-the-paper-found" title="Link to this heading">#</a></h3>
+<p>Dr. Hee-Yong Kwon and his co-authors tested this on IEEE 2030.5, the standard a utility uses to control distributed energy resources such as solar inverters and battery storage. It runs HTTP/1.1 over TCP. On a commercial 3 kW solar inverter:</p>
+<ul class="simple">
+<li><p>Dropping packets delayed the inverter’s monitoring data more as the loss rate rose.</p></li>
+<li><p>A control command sent behind four heavy monitoring requests on one connection finished about 1.8 s after the first request. On separate connections it finished earlier, with more spread.</p></li>
+<li><p>Suricata, an intrusion detection system, ran with the open Emerging Threats rules and raised no alert specific to either attack. The traffic was encrypted and followed the protocol, so it looked normal.</p></li>
+</ul>
+<p>One fix the paper names is to give each message its own stream, as QUIC does, so a lost packet holds up only the stream it belongs to.</p>
+</section>
+<section id="how-line-uses-it">
+<h3>How Line uses it<a class="headerlink" href="#how-line-uses-it" title="Link to this heading">#</a></h3>
+<p>Line carries mail between two AliasZero servers over QUIC. QUIC runs many streams inside one connection, and each stream keeps its own order. Line puts each message on its own stream, so a lost packet holds up only its own message, and a large message doesn’t hold up a small one.</p>
+<p>Line requires TLS 1.3 with X25519MLKEM768 by default. It doesn’t open or change the message. Encrypted mail passes through byte for byte. When Line can’t reach a peer, it falls back to SMTP for the reasons listed in <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md">V2-LINE.md</a>, and with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE=require</span></code> it never falls back.</p>
+<p>Our own lab ran tests like the paper’s, with mail in place of inverter commands:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Test</p></th>
+<th class="head"><p>Line, median</p></th>
+<th class="head"><p>One TCP connection, median</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>A 16 KiB message behind four 1 MiB messages, 20 Mbit/s, no loss</p></td>
+<td><p>37 ms</p></td>
+<td><p>1,765 ms</p></td>
+</tr>
+<tr class="row-odd"><td><p>The same at 2% packet loss</p></td>
+<td><p>63 ms</p></td>
+<td><p>9,810 ms</p></td>
+</tr>
+<tr class="row-even"><td><p>A small message behind one the receiver takes 3 s to answer</p></td>
+<td><p>23 ms</p></td>
+<td><p>3,039 ms</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The TCP column uses CUBIC, the usual default. Every run, the BBR results and the fallback tests are in <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md">V2-LINE.md</a>. These numbers come from a cloud lab, not from the paper’s inverter setup.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Setting</p></th>
+<th class="head"><p>Values</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code> (default), <code class="docutils literal notranslate"><span class="pre">prefer</span></code>, <code class="docutils literal notranslate"><span class="pre">require</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE_PQ</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">require</span></code> (default), <code class="docutils literal notranslate"><span class="pre">prefer</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Mail to Gmail, Outlook and other big providers stays on SMTP over TCP. Line is only for mail between two AliasZero servers.</p>
+</section>
+</section>
+<section id="a-gift-to-his-big-brother">
+<h2>A gift to his big brother<a class="headerlink" href="#a-gift-to-his-big-brother" title="Link to this heading">#</a></h2>
+<p>AliasZero version 2 is a tribute from the future Pirate King to his big brother, Dr. Hee-Yong Kwon. The head-of-line blocking work and the QUIC integration in version 2 are Mr. Pirate’s gift to his big brother, Dr. Hee-Yong Kwon.</p>
+<blockquote>
+<div><p>H.-Y. Kwon, A. Kareti, K.-T. Kim, B. Ahn, A. R. Akash and T. Kim, “Disrupting IEEE 2030.5 Standard Distributed Energy Resources (DER) Networks: Head-of-Line Blocking,” in 2026 IEEE International Conference on Smart Grid Communications (SmartGridComm), 2026. DOI: <a class="reference external" href="https://doi.org/10.1109/SMARTGRIDCOMM69338.2026.11801632">10.1109/SMARTGRIDCOMM69338.2026.11801632</a></p>
+</div></blockquote>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="encryption.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Encryption</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="release-notes.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Release notes</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#two-kinds-of-encryption">Two kinds of encryption</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#encryption-step-by-step">Encryption, step by step</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#a-keys-you-can-trust-through-dns">A, keys you can trust through DNS</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#b-the-sealed-envelope">B, the sealed envelope</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#line-and-head-of-line-blocking">Line and head-of-line blocking</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-problem">The problem</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-paper-found">What the paper found</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#how-line-uses-it">How Line uses it</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#a-gift-to-his-big-brother">A gift to his big brother</a></li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/AlveeeRahman/AliasZero/edit/main/docs-src/version-2.md">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
+<script defer src="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026 Mr Pirate, MIT licence.
+      <br/>
+    
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+  </body>
+</html>
