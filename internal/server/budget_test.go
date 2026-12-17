@@ -50,7 +50,7 @@ func TestTricklingPostsCannotFillTheBudget(t *testing.T) {
 	if held > UnverifiedBytes/10 {
 		t.Fatalf("8000 trickled bytes hold %d of %d budget bytes", held, int64(UnverifiedBytes))
 	}
-	body := []byte(strings.Repeat("a", 16<<20))
+	body := []byte("Subject: big\r\n\r\n" + strings.Repeat("a", 16<<20))
 	when := strconv.FormatInt(time.Now().Unix(), 10)
 	req, _ := http.NewRequest("POST", ts.URL+"/inbound", bytes.NewReader(body))
 	req.Header.Set("X-AliasZero-Timestamp", when)

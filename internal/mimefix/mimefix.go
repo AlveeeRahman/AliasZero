@@ -22,6 +22,13 @@ const MaxLine = 998
 // maxDepth is how deep nested parts are followed.
 const maxDepth = 20
 
+// MaxParts bounds how many parts one message may have, at every depth
+// together. A 25 MiB message can hold hundreds of thousands of tiny parts,
+// and fixing each one costs buffers and a header map, gigabytes in all.
+// Past the bound the message is sent as it is: Fix only ever helps a
+// message along, and no real mail has that many parts.
+const MaxParts = 1000
+
 // Fix returns raw, which must use CRLF line ends, ready for a server.
 // eightBitOK says whether the server offered 8BITMIME. changed reports
 // whether anything was re-encoded. Signed and encrypted parts are never
@@ -36,7 +43,7 @@ func Fix(raw []byte, eightBitOK bool) (out []byte, changed bool) {
 	}
 	f := fixer{eightBitOK: eightBitOK}
 	newHead, newBody := f.part(head, body, 0)
-	if !f.changed {
+	if !f.changed || f.parts > MaxParts {
 		return raw, false
 	}
 	if headerValue(newHead, "Mime-Version") == "" {
@@ -48,6 +55,7 @@ func Fix(raw []byte, eightBitOK bool) (out []byte, changed bool) {
 type fixer struct {
 	eightBitOK bool
 	changed    bool
+	parts      int // parts seen, see MaxParts
 }
 
 // needs reports whether b has a line too long or, for a 7-bit server, a
@@ -85,7 +93,10 @@ func split(b []byte) (head, body []byte, ok bool) {
 }
 
 func headerValue(head []byte, name string) string {
-	r := textproto.NewReader(bufio.NewReader(bytes.NewReader(append(append([]byte(nil), head...), "\r\n"...))))
+	// A small buffer for a small header: the default 4 KiB for each of many
+	// tiny parts adds up.
+	size := min(max(len(head)+2, 16), 4096)
+	r := textproto.NewReader(bufio.NewReaderSize(bytes.NewReader(append(append([]byte(nil), head...), "\r\n"...)), size))
 	h, err := r.ReadMIMEHeader()
 	if err != nil && len(h) == 0 {
 		return ""
@@ -94,6 +105,9 @@ func headerValue(head []byte, name string) string {
 }
 
 func (f *fixer) part(head, body []byte, depth int) ([]byte, []byte) {
+	if f.parts++; f.parts > MaxParts {
+		return head, body
+	}
 	ct := headerValue(head, "Content-Type")
 	mt, params, err := mime.ParseMediaType(ct)
 	if ct == "" || err != nil {

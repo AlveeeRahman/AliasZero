@@ -341,7 +341,10 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), RelayTime)
 	defer cancel()
-	res, err := s.Relay.Handle(ctx, from, to, body)
+	var res relay.Result
+	if err = relay.CheckHeader(body); err == nil {
+		res, err = s.Relay.Handle(ctx, from, to, body)
+	}
 	var rej relay.Rejected
 	switch {
 	case errors.As(err, &rej):

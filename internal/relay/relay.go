@@ -1261,7 +1261,8 @@ func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr string) 
 	top, topBody, _ := unwrapSigned(msg.Header, msg.Body)
 	body, err := s.Scrub(top, topBody)
 	if errors.Is(err, errSignedLeak) || errors.Is(err, errSignedCert) || errors.Is(err, errPGPSigned) ||
-		errors.Is(err, errUncheckable) || errors.Is(err, errRightsProtected) || errors.Is(err, errUnreadable) {
+		errors.Is(err, errUncheckable) || errors.Is(err, errRightsProtected) || errors.Is(err, errUnreadable) ||
+		errors.Is(err, errTooManyParts) {
 		return nil, nil, Rejected{err.Error()}
 	}
 	if err != nil {

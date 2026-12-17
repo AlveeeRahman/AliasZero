@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -159,5 +160,15 @@ func TestHandshakesPerSourceAreLimitedOnlyForVerifiedAddresses(t *testing.T) {
 	}
 	if !retried {
 		t.Fatalf("no Retry after %d handshakes", RetryBurst+1)
+	}
+}
+
+func TestAHugeHeaderBlockIsRefusedBeforeTheRelay(t *testing.T) {
+	p := newPair(t, nil)
+	raw := []byte(strings.Repeat("X-Junk: a\r\n", 200000) + "\r\nbody\r\n")
+	err := p.sender.Send(context.Background(), "relay@"+sendDomain, "owner@"+recvDomain, raw)
+	var rej relay.Rejected
+	if !errors.As(err, &rej) || len(p.h.all()) != 0 {
+		t.Fatalf("%v", err)
 	}
 }

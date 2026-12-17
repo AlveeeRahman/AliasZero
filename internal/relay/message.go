@@ -29,11 +29,36 @@ type Message struct {
 // ErrNoHeader means the input had no header block.
 var ErrNoHeader = errors.New("message has no header")
 
+// MaxHeaderBlock bounds a message's header block. Reading a header costs
+// far more memory than its size (a 25 MiB header of short lines takes about
+// 400 MB as a map), and real headers, long ARC and DKIM chains included,
+// stay well under 100 KB.
+const MaxHeaderBlock = 1 << 20
+
+// ErrHeaderTooLarge means the header block is larger than MaxHeaderBlock.
+var ErrHeaderTooLarge = errors.New("message header is larger than 1 MiB")
+
+// CheckHeader refuses a message whose header block is larger than
+// MaxHeaderBlock, without reading the header. The HTTP hook and the Line
+// listener call it before anything parses the message.
+func CheckHeader(raw []byte) error {
+	if len(raw) <= MaxHeaderBlock {
+		return nil
+	}
+	if end, _ := headerEnd(raw[:MaxHeaderBlock+4]); end < 0 || end > MaxHeaderBlock {
+		return Rejected{ErrHeaderTooLarge.Error()}
+	}
+	return nil
+}
+
 // Parse splits a raw RFC 5322 message.
 func Parse(raw []byte) (*Message, error) {
 	end, sep := headerEnd(raw)
 	if end < 0 {
 		return nil, ErrNoHeader
+	}
+	if end > MaxHeaderBlock {
+		return nil, ErrHeaderTooLarge
 	}
 	r := textproto.NewReader(bufio.NewReader(bytes.NewReader(raw[:end+sep])))
 	h, err := r.ReadMIMEHeader()

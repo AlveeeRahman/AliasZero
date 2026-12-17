@@ -424,7 +424,10 @@ func (s *Server) serveStream(ctx context.Context, w who, c *conn, str *quic.Stre
 	// so a send that is under way finishes and is recorded.
 	hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RelayTime)
 	defer cancel()
-	res, err := s.Handler.Handle(hctx, from, rcpt, raw)
+	var res relay.Result
+	if err = relay.CheckHeader(raw); err == nil {
+		res, err = s.Handler.Handle(hctx, from, rcpt, raw)
+	}
 	var rej relay.Rejected
 	switch {
 	case err == nil:

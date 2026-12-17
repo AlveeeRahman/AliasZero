@@ -266,3 +266,16 @@ func TestTheHTTPServerHasEveryTimeoutAndAHeaderLimit(t *testing.T) {
 		t.Fatalf("huge header answered %q, want 431", line)
 	}
 }
+
+func TestAHugeHeaderBlockIsRefusedBeforeTheRelay(t *testing.T) {
+	secret := newTestSecret()
+	now := time.Unix(1_800_000_000, 0)
+	fr := &fakeRelay{}
+	s := &Server{Secret: secret, Relay: fr, Log: quietLog(), Now: func() time.Time { return now }}
+	body := strings.Repeat("X-Junk: a\r\n", 200000) + "\r\nbody\r\n"
+	w := httptest.NewRecorder()
+	s.Routes().ServeHTTP(w, signedPost(secret, now, "127.0.0.1:1", body, true))
+	if w.Code != http.StatusUnprocessableEntity || fr.calls != 0 || !strings.Contains(w.Body.String(), "header") {
+		t.Fatalf("status %d, calls %d, body %s", w.Code, fr.calls, w.Body.String())
+	}
+}
