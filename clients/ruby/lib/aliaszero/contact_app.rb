@@ -18,6 +18,9 @@ module AliasZero
   # Put a captcha and a rate limit (for example rack-attack) in front of it.
   class ContactApp
     UNAVAILABLE = "Your message could not be sent right now. Please try again later."
+    # The relay's reason can name a mail server or say why an address was
+    # stopped. It stays on the error that on_result gets.
+    REFUSED = "Your message was refused and was not sent. Please contact us another way."
 
     def initialize(client:, allowed_origins: [], max_body_bytes: 65_536, default_subject: "", on_result: nil)
       @client = client
@@ -88,7 +91,7 @@ module AliasZero
         rescue Error => e
           err = e
           # Auth and network problems are ours, not the visitor's.
-          e.rejected? ? [422, { ok: false, error: e.reason }] : [502, { ok: false, error: UNAVAILABLE }]
+          e.rejected? ? [422, { ok: false, error: REFUSED }] : [502, { ok: false, error: UNAVAILABLE }]
         rescue StandardError => e
           err = e
           [502, { ok: false, error: UNAVAILABLE }]

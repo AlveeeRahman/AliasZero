@@ -2,6 +2,13 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
+## 2.1.1 (2026-12-17)
+
+Version 2.1.1 fixes the contact form helpers. Nothing in the server changes.
+
+- When AliasZero refused a contact form mail with 413 or 422, all seven contact helpers (Go, JavaScript, PHP, Ruby, Django, Flask and the shared Python handler) passed the relay's reason to the visitor. Some reasons name the mail server that refused the message or say why an address was stopped. The visitor now gets one fixed sentence: "Your message was refused and was not sent. Please contact us another way." The reason stays on the error for your own code. Python logs it to the `aliaszero` logger, Go's `OnResult` and PHP's and Ruby's result hooks get it in the error, and the JavaScript `onResult` now gets the error as a third argument. The Django `ContactForm` shows the same sentence as its form error. Found by CodeQL (`py/stack-trace-exposure`).
+- Every helper has a test that a refusal reason naming a mail server never reaches the answer.
+
 ## 2.1.0 (2026-12-17)
 
 Version 2.1.0 turns Line and internal encryption on by default between AliasZero servers, adds ML-DSA-65 signatures to internal encryption and the Line handshake, makes every backend in `docs/V2-BACKEND-COMPAT.md` send through one layer, turns the Spamhaus blocklists on, adds limits against scanners and floods, and puts the JavaScript client on npm as `@aliaszero/client`. Mail to anyone who doesn't run AliasZero goes out the normal way, as in 2.0. EXTERNAL encryption, where a customer encrypts mail themselves in Outlook or Proton Mail, still passes through unchanged.

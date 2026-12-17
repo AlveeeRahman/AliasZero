@@ -7,6 +7,7 @@ from django.test import Client, override_settings
 from aliaszero import AliasZeroAuthError, AliasZeroRejected
 from aliaszero.django import get_client
 from aliaszero.django.forms import ContactForm
+from aliaszero.handler import REFUSED
 
 FORM = {"name": "Jane", "email": "jane@customer.example", "message": "Hello from Django"}
 
@@ -37,10 +38,21 @@ def test_server_side_failures_are_hidden():
     assert "signature" not in r.content.decode()
 
 
-def test_rejection_is_422():
-    with mock.patch("aliaszero.AliasZeroClient.send", side_effect=AliasZeroRejected("unknown recipient", 422)):
+def test_rejection_is_422_without_the_reason(caplog):
+    with mock.patch("aliaszero.AliasZeroClient.send", side_effect=AliasZeroRejected("private.example refused the message over Line: 550 5.1.1 owner@private.example unknown", 422)):
         r = post_json(FORM)
-    assert r.status_code == 422 and r.json() == {"ok": False, "error": "unknown recipient"}
+    assert r.status_code == 422 and r.json() == {"ok": False, "error": REFUSED}
+    assert "private.example" not in r.content.decode()
+    assert "private.example" in caplog.text
+
+
+def test_contact_form_shows_the_fixed_refusal():
+    f = ContactForm(data=FORM)
+    assert f.is_valid()
+    with mock.patch("aliaszero.AliasZeroClient.send", side_effect=AliasZeroRejected("private.example refused the message over Line: 550 5.1.1 owner@private.example unknown", 422)):
+        with pytest.raises(AliasZeroRejected):
+            f.send()
+    assert f.non_field_errors() == [REFUSED]
 
 
 def test_csrf_stays_on():

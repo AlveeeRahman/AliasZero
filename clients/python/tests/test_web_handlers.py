@@ -9,6 +9,7 @@ from unittest import mock
 import pytest
 
 from aliaszero import AliasZeroAuthError, AliasZeroClient, AliasZeroRejected
+from aliaszero.handler import REFUSED
 
 from .conftest import DEV_URL, SECRET
 
@@ -160,9 +161,10 @@ def test_server_side_failures_are_hidden(app):
     assert SECRET not in json.dumps(b)
 
 
-def test_rejection_is_422(app):
-    with mock.patch("aliaszero.AliasZeroClient.send", side_effect=AliasZeroRejected("unknown recipient", 422)):
-        assert post_json(app, FORM) == (422, {"ok": False, "error": "unknown recipient"})
+def test_rejection_is_422_without_the_reason(app, caplog):
+    with mock.patch("aliaszero.AliasZeroClient.send", side_effect=AliasZeroRejected("private.example refused the message over Line: 550 5.1.1 owner@private.example unknown", 422)):
+        assert post_json(app, FORM) == (422, {"ok": False, "error": REFUSED})
+    assert "private.example" in caplog.text
 
 
 def test_unexpected_errors_get_a_plain_500(app):

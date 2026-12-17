@@ -274,6 +274,20 @@ func TestContactHandlerAnswersLikeTheOtherClients(t *testing.T) {
 	}
 }
 
+func TestContactHandlerKeepsTheRefusalReasonOutOfTheAnswer(t *testing.T) {
+	srv := fakeRelay(t, 422, `{"reject":"private.example refused the message over Line: 550 5.1.1 owner@private.example unknown"}`)
+	defer srv.Close()
+	var logged error
+	h := newClient(t, srv.URL+"/inbound").ContactHandler(HandlerOptions{OnResult: func(_ *http.Request, _ Response, err error) { logged = err }})
+	code, out := post(t, h, "application/json", `{"name":"Jane","email":"jane@customer.example","message":"hi"}`, nil)
+	if code != http.StatusUnprocessableEntity || out.Error != refused || strings.Contains(out.Error, "private.example") {
+		t.Errorf("refusal: %d %+v", code, out)
+	}
+	if logged == nil || !strings.Contains(logged.Error(), "private.example") {
+		t.Errorf("the reason must reach OnResult, got %v", logged)
+	}
+}
+
 // Runs against the real server code when scripts/ci.sh starts cmd/aliaszero-devserver.
 func TestAgainstTheDevServer(t *testing.T) {
 	dev := os.Getenv("ALIASZERO_DEV_URL")

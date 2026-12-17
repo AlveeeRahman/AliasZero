@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
-import { AliasZeroClient, createContactHandler } from "../src/index.js";
+import { AliasZeroClient, AliasZeroRejected, createContactHandler } from "../src/index.js";
 import { createNodeContactHandler } from "../src/node.js";
 import { SECRET, fakeFetch } from "./helpers.js";
 
@@ -53,11 +53,16 @@ describe("createContactHandler (Fetch API)", () => {
     expect(JSON.stringify(await res.json())).not.toContain("signature");
   });
 
-  it("passes a relay rejection on as 422", async () => {
-    const h = createContactHandler({ client: client(422, { reject: "unknown recipient" }) });
+  it("answers a relay refusal with 422 and keeps the reason out of the answer", async () => {
+    const logged: unknown[] = [];
+    const h = createContactHandler({ client: client(422, { reject: "private.example refused the message over Line: 550 5.1.1 owner@private.example unknown" }), onResult: (_r, _req, err) => logged.push(err) });
     const res = await h(new Request("http://s.example/c", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) }));
     expect(res.status).toBe(422);
-    expect(await res.json()).toEqual({ ok: false, error: "unknown recipient" });
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ ok: false, error: "Your message was refused and was not sent. Please contact us another way." });
+    expect(text).not.toContain("private.example");
+    expect(logged[0]).toBeInstanceOf(AliasZeroRejected);
+    expect((logged[0] as Error).message).toContain("private.example");
   });
 
   it("enforces allowed origins and answers preflight", async () => {

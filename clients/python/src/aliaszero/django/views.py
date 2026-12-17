@@ -14,6 +14,7 @@ from django.http import HttpRequest, JsonResponse
 from django.views.decorators.http import require_POST
 
 from aliaszero import AliasZeroError, AliasZeroRejected, AliasZeroValidationError
+from aliaszero.handler import REFUSED
 
 from . import get_client
 
@@ -47,7 +48,8 @@ def contact(request: HttpRequest) -> JsonResponse:
     except AliasZeroValidationError as e:
         return JsonResponse({"ok": False, "errors": e.errors}, status=400)
     except AliasZeroRejected as e:
-        return JsonResponse({"ok": False, "error": str(e)}, status=422)
+        log.warning("aliaszero contact refused: %r", str(e))
+        return JsonResponse({"ok": False, "error": REFUSED}, status=422)
     except AliasZeroError as e:
         # Auth and network problems are ours, not the visitor's.
         log.warning("aliaszero contact failed: %s", type(e).__name__)

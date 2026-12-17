@@ -194,6 +194,15 @@ class TestContactApp < Minitest::Test
     assert_equal [502, AliasZero::ContactApp::UNAVAILABLE], [r[0], body(r)["error"]]
     assert_kind_of AliasZero::Error, logged.first
   end
+
+  def test_keeps_the_refusal_reason_out_of_the_answer
+    logged = []
+    app = AliasZero::ContactApp.new(client: fake(422, '{"reject":"private.example refused the message over Line: 550 5.1.1 owner@private.example unknown"}').first, on_result: ->(_b, e) { logged << e })
+    r = app.call(env("POST", JSON.generate(name: "Jane", email: "jane@customer.example", message: "hi")))
+    assert_equal [422, AliasZero::ContactApp::REFUSED], [r[0], body(r)["error"]]
+    refute_includes r[2].join, "private.example"
+    assert_includes logged.first.reason, "private.example"
+  end
 end
 
 unless DEV_URL.empty?

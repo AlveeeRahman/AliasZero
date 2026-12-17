@@ -19,6 +19,9 @@ namespace AliasZero;
 final class ContactEndpoint
 {
     public const UNAVAILABLE = 'Your message could not be sent right now. Please try again later.';
+    // The relay's reason can name a mail server or say why an address was
+    // stopped. It stays on the exception that onResult gets.
+    public const REFUSED = 'Your message was refused and was not sent. Please contact us another way.';
 
     /** @var ?callable(array<string,mixed>,?\Throwable):void */
     private $onResult;
@@ -108,7 +111,7 @@ final class ContactEndpoint
         } catch (AliasZeroException $e) {
             $err = $e;
             [$code, $body] = $e->isRejected()
-                ? [422, ['ok' => false, 'error' => $e->reason]]
+                ? [422, ['ok' => false, 'error' => self::REFUSED]]
                 // Auth and network problems are ours, not the visitor's.
                 : [502, ['ok' => false, 'error' => self::UNAVAILABLE]];
         } catch (\Throwable $e) {

@@ -6,6 +6,7 @@ from django import forms
 
 from aliaszero import AliasZeroRejected, AliasZeroValidationError, Contact
 from aliaszero.contact import LIMITS
+from aliaszero.handler import REFUSED
 
 from . import get_client
 
@@ -31,6 +32,7 @@ class ContactForm(forms.Form):
             for f, msg in e.errors.items():
                 self.add_error(f if f in self.fields else None, msg)
             raise
-        except AliasZeroRejected as e:
-            self.add_error(None, str(e))
+        except AliasZeroRejected:
+            # The reason stays on the raised error for your own code and log.
+            self.add_error(None, REFUSED)
             raise

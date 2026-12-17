@@ -35,6 +35,11 @@ type Response struct {
 
 const unavailable = "Your message could not be sent right now. Please try again later."
 
+// refused is what a visitor sees when the relay refuses the mail. The relay's
+// reason can name a mail server or say why an address was stopped, so it
+// stays in the error that OnResult gets.
+const refused = "Your message was refused and was not sent. Please contact us another way."
+
 func writeJSON(w http.ResponseWriter, code int, v Response) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
@@ -130,7 +135,7 @@ func (c *Client) ContactHandler(o HandlerOptions) http.Handler {
 		case errors.As(err, &ve):
 			out, code = Response{Errors: ve.Errors}, http.StatusBadRequest
 		case errors.As(err, &ae) && errors.Is(err, ErrRejected):
-			out, code = Response{Error: ae.Reason}, http.StatusUnprocessableEntity
+			out, code = Response{Error: refused}, http.StatusUnprocessableEntity
 		default:
 			// Auth and network problems are ours, not the visitor's.
 			out, code = Response{Error: unavailable}, http.StatusBadGateway
