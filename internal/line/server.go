@@ -255,7 +255,7 @@ func (s *Server) serveStream(ctx context.Context, w who, str *quic.Stream) {
 		fd := domainOf(from)
 		if fd == "" || !s.Discover(ctx, fd, w.pin) {
 			s.Log.Warn("line: key is not the one published for the sender's domain", "key", w.pin, "from_domain", fd)
-			answer(550, "this Line key is not published for the sender's domain")
+			answer(550, keyNotPublished)
 			return
 		}
 		peerDomain, published = fd, true
@@ -309,6 +309,13 @@ func (s *Server) serveStream(ctx context.Context, w who, str *quic.Stream) {
 		answer(451, "try again later")
 	}
 }
+
+// keyNotPublished is the answer to a message from a key found through
+// Discover that the sender's domain does not publish, as far as this server
+// can tell. The message was not handed to the relay, so the client takes it
+// as a reason to use the normal path, not as a bounce. 2.0 sends the same
+// text, so a newer client falls back against a 2.0 server too.
+const keyNotPublished = "this Line key is not published for the sender's domain"
 
 // authResults is the header put on top of mail from a peer. The relay reads
 // only the topmost Authentication-Results header and trusts it only when the
