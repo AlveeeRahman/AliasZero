@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
@@ -23,7 +24,12 @@ import (
 //	domain: example.net
 //	line-key: <base64 of the 32 byte Ed25519 public key>
 //	seal-key: 647a <base64 key> 2027-03-16T21:00:00Z <base64 signature>
+//	pq-key: mldsa65 <base64 key> <base64 Ed25519 signature> <base64 ML-DSA signature>
+//	seal-key-pq: <sealing key id> <base64 ML-DSA signature>
 //	max_age: 86400
+//
+// pq-key and seal-key-pq were added in 2.1.0 (see pq.go). Older readers skip
+// them.
 //
 // seal-key may appear twice, during a rotation. Each sealing key is signed by
 // the Line key over the domain, the KEM number, the key and its expiry, so a
@@ -33,7 +39,7 @@ const (
 	PolicyPath    = "/.well-known/aliaszero.txt"
 	MaxSealKeys   = 2
 	// MaxPolicySize bounds what a fetch reads. A policy with two sealing
-	// keys is about 3.5 KB.
+	// keys and the 2.1.0 ML-DSA lines is about 16 KB.
 	MaxPolicySize = 64 << 10
 	// DefaultMaxAge is how long others may cache the policy.
 	DefaultMaxAge = 24 * time.Hour
@@ -49,6 +55,8 @@ func SignalName(domain string) string { return "_aliaszero." + domain }
 type SignedKey struct {
 	Key *SealPublic
 	Sig []byte
+	// PQSig is the ML-DSA signature over the same message, since 2.1.0.
+	PQSig []byte
 }
 
 // Policy is a domain's published owner-pipe policy.
@@ -57,6 +65,12 @@ type Policy struct {
 	LineKey ed25519.PublicKey
 	Seal    []SignedKey
 	MaxAge  time.Duration
+	// PQKey is the domain's ML-DSA key, nil for a policy from before 2.1.0.
+	// When it is set, every sealing key and every sealed mail from the
+	// domain must carry a good ML-DSA signature too.
+	PQKey *mldsa.PublicKey
+	// pqSigs are the two signatures over pqKeyMessage: Ed25519, ML-DSA.
+	pqSigs [2][]byte
 }
 
 // sealKeyMessage is what the Line key signs for one sealing key.
@@ -68,8 +82,16 @@ func sealKeyMessage(domain string, k *SealPublic) []byte {
 // NewPolicy signs the sealing keys with the Line key.
 func NewPolicy(domain string, lineKey ed25519.PrivateKey, keys []*SealPublic, maxAge time.Duration) *Policy {
 	p := &Policy{Domain: strings.ToLower(domain), LineKey: lineKey.Public().(ed25519.PublicKey), MaxAge: maxAge}
+	pq, err := PQKey(lineKey)
+	if err != nil {
+		panic(err) // only for a Line key that is not a valid Ed25519 key
+	}
+	p.PQKey = pq.PublicKey()
+	bind := pqKeyMessage(p.Domain, p.LineKey, p.PQKey)
+	p.pqSigs = [2][]byte{ed25519.Sign(lineKey, bind), pqSign(pq, bind)}
 	for _, k := range keys {
-		p.Seal = append(p.Seal, SignedKey{Key: k, Sig: ed25519.Sign(lineKey, sealKeyMessage(p.Domain, k))})
+		m := sealKeyMessage(p.Domain, k)
+		p.Seal = append(p.Seal, SignedKey{Key: k, Sig: ed25519.Sign(lineKey, m), PQSig: pqSign(pq, m)})
 	}
 	return p
 }
@@ -97,6 +119,13 @@ func (p *Policy) Marshal() []byte {
 		fmt.Fprintf(&b, "seal-key: %04x %s %s %s\n", s.Key.KEM, base64.StdEncoding.EncodeToString(s.Key.Raw),
 			s.Key.Expires.UTC().Format(time.RFC3339), base64.StdEncoding.EncodeToString(s.Sig))
 	}
+	if p.PQKey != nil {
+		fmt.Fprintf(&b, "pq-key: %s %s %s %s\n", pqName, base64.StdEncoding.EncodeToString(p.PQKey.Bytes()),
+			base64.StdEncoding.EncodeToString(p.pqSigs[0]), base64.StdEncoding.EncodeToString(p.pqSigs[1]))
+		for _, s := range p.Seal {
+			fmt.Fprintf(&b, "seal-key-pq: %s %s\n", s.Key.ID(), base64.StdEncoding.EncodeToString(s.PQSig))
+		}
+	}
 	fmt.Fprintf(&b, "max_age: %d\n", int64(p.MaxAge/time.Second))
 	return b.Bytes()
 }
@@ -111,6 +140,7 @@ func ParsePolicy(data []byte) (*Policy, error) {
 	}
 	p := &Policy{}
 	seen := map[string]bool{}
+	sealPQ := map[string][]byte{}
 	version := ""
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	for sc.Scan() {
@@ -123,7 +153,7 @@ func ParsePolicy(data []byte) (*Policy, error) {
 			return nil, fmt.Errorf("pipe: policy line %q: want key: value", ln)
 		}
 		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-		if seen[k] && k != "seal-key" {
+		if seen[k] && k != "seal-key" && k != "seal-key-pq" {
 			return nil, fmt.Errorf("pipe: policy has %s twice", k)
 		}
 		seen[k] = true
@@ -164,6 +194,37 @@ func ParsePolicy(data []byte) (*Policy, error) {
 				return nil, err
 			}
 			p.Seal = append(p.Seal, SignedKey{Key: key, Sig: sig})
+		case "pq-key":
+			f := strings.Fields(v)
+			if len(f) != 4 || f[0] != pqName {
+				return nil, errors.New("pipe: policy pq-key must be: mldsa65 key ed25519-signature mldsa-signature")
+			}
+			var raw [3][]byte
+			for i := range raw {
+				b, err := base64.StdEncoding.DecodeString(f[i+1])
+				if err != nil {
+					return nil, errors.New("pipe: policy pq-key is not base64")
+				}
+				raw[i] = b
+			}
+			pk, err := mldsa.NewPublicKey(PQParams(), raw[0])
+			if err != nil {
+				return nil, errors.New("pipe: policy pq-key is not an ML-DSA-65 public key")
+			}
+			p.PQKey, p.pqSigs = pk, [2][]byte{raw[1], raw[2]}
+		case "seal-key-pq":
+			f := strings.Fields(v)
+			if len(f) != 2 {
+				return nil, errors.New("pipe: policy seal-key-pq must be: key-id signature")
+			}
+			sig, err := base64.StdEncoding.DecodeString(f[1])
+			if err != nil {
+				return nil, errors.New("pipe: policy seal-key-pq signature is not base64")
+			}
+			if _, dup := sealPQ[f[0]]; dup {
+				return nil, fmt.Errorf("pipe: policy has seal-key-pq for %s twice", f[0])
+			}
+			sealPQ[f[0]] = sig
 		case "max_age":
 			n, err := strconv.ParseInt(v, 10, 64)
 			if err != nil || n < 0 || n > 31557600 {
@@ -188,9 +249,24 @@ func ParsePolicy(data []byte) (*Policy, error) {
 	case len(p.Seal) > MaxSealKeys:
 		return nil, fmt.Errorf("pipe: policy has more than %d seal-key lines", MaxSealKeys)
 	}
-	for _, s := range p.Seal {
-		if !ed25519.Verify(p.LineKey, sealKeyMessage(p.Domain, s.Key), s.Sig) {
+	if p.PQKey != nil {
+		bind := pqKeyMessage(p.Domain, p.LineKey, p.PQKey)
+		if len(p.pqSigs[0]) != ed25519.SignatureSize || !ed25519.Verify(p.LineKey, bind, p.pqSigs[0]) || !pqVerify(p.PQKey, bind, p.pqSigs[1]) {
+			return nil, errors.New("pipe: policy pq-key is not signed by both the line-key and itself")
+		}
+	} else if len(sealPQ) > 0 {
+		return nil, errors.New("pipe: policy has seal-key-pq lines but no pq-key")
+	}
+	for i, s := range p.Seal {
+		m := sealKeyMessage(p.Domain, s.Key)
+		if !ed25519.Verify(p.LineKey, m, s.Sig) {
 			return nil, fmt.Errorf("pipe: sealing key %s is not signed by the policy's line-key", s.Key.ID())
+		}
+		if p.PQKey != nil {
+			if !pqVerify(p.PQKey, m, sealPQ[s.Key.ID()]) {
+				return nil, fmt.Errorf("pipe: sealing key %s has no good ML-DSA signature from the policy's pq-key", s.Key.ID())
+			}
+			p.Seal[i].PQSig = sealPQ[s.Key.ID()]
 		}
 	}
 	return p, nil

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -210,7 +211,7 @@ func (s *Server) tlsConfig() *tls.Config {
 	if groups == nil {
 		groups = curves(s.RequirePQ)
 	}
-	return &tls.Config{
+	base := &tls.Config{
 		MinVersion:       tls.VersionTLS13,
 		NextProtos:       []string{ALPN},
 		Certificates:     []tls.Certificate{s.Identity.Cert},
@@ -227,6 +228,21 @@ func (s *Server) tlsConfig() *tls.Config {
 			return nil
 		},
 	}
+	if s.Identity.PQ == nil {
+		return base
+	}
+	// A 2.1.0 client asks for ALPN2 and gets the ML-DSA-65 certificate. A
+	// 2.0 client asks for ALPN and gets the Ed25519 one it has pinned.
+	pq := base.Clone()
+	pq.NextProtos = []string{ALPN2}
+	pq.Certificates = []tls.Certificate{s.Identity.PQCert}
+	base.GetConfigForClient = func(h *tls.ClientHelloInfo) (*tls.Config, error) {
+		if slices.Contains(h.SupportedProtos, ALPN2) {
+			return pq, nil
+		}
+		return nil, nil
+	}
+	return base
 }
 
 func (s *Server) quicConfig() *quic.Config {

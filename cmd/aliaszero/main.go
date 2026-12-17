@@ -477,9 +477,15 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	cfg = autoLine(cfg, log)
 	pr, err := pipeStart(cfg, log)
 	if err != nil {
-		return err
+		if !cfg.LineAuto {
+			return err
+		}
+		log.Warn("line: automatic Line and owner pipe turned off, mail takes the normal path", "err", err)
+		cfg = lineOff(cfg)
+		pr = nil
 	}
 	var smtp relay.Sender
 	mode, why := pickSend(cfg, netLookup{net.DefaultResolver})

@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/line"
 	"github.com/AlveeeRahman/AliasZero/internal/pipe"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
@@ -110,6 +113,12 @@ func TestPeerFoundOnlyThroughDNSGoesOverLine(t *testing.T) {
 	}
 	if tr.Source != pipe.SourcePolicy || tr.Pin != b.pr.id.Pin || tr.Seal == nil {
 		t.Fatalf("A's trust for b.example: source %s, pin match %v, sealing key %v", tr.Source, tr.Pin == b.pr.id.Pin, tr.Seal != nil)
+	}
+
+	// The policy's pq-key pins B's Line handshake too, so A asks only for
+	// ALPN2 and B proves itself with its ML-DSA-65 certificate.
+	if peer, ok := a.pr.lineDiscover()(ctx, "b.example"); !ok || peer.PQPin == "" || peer.PQPin != b.pr.id.PQPin {
+		t.Fatalf("A's Line peer for b.example has ML-DSA pin %q, want %q", peer.PQPin, b.pr.id.PQPin)
 	}
 
 	const marker = "dns-found-peer-body-3318"
@@ -500,5 +509,34 @@ func TestLineRequireNeverFallsBack(t *testing.T) {
 	}
 	if !strings.Contains(string(firstTo(t, a.out.all(), "someone@c.example").raw), "c-body") {
 		t.Fatal("wrong mail")
+	}
+}
+
+// With Line on by default the key is made on first start, readable only by
+// its owner, and a key that can't be made turns Line off instead of
+// stopping serve.
+func TestDefaultLineMakesItsKeyOrTurnsOff(t *testing.T) {
+	dir := t.TempDir()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.Config{Line: "prefer", Pipe: true, LineAuto: true, LineKey: filepath.Join(dir, "line.key")}
+	got := autoLine(cfg, log)
+	if got.Line != "prefer" || !got.Pipe {
+		t.Fatalf("Line turned off: %+v", got.Line)
+	}
+	fi, err := os.Stat(cfg.LineKey)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("key not made with mode 600: %v %v", err, fi)
+	}
+	if _, err := line.LoadKeyFile(cfg.LineKey); err != nil {
+		t.Fatal(err)
+	}
+
+	blocked := filepath.Join(dir, "file")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg.LineKey = filepath.Join(blocked, "line.key")
+	if got := autoLine(cfg, log); got.Line != "off" || got.Pipe {
+		t.Fatalf("an unmakeable key must turn Line off, got %q %v", got.Line, got.Pipe)
 	}
 }

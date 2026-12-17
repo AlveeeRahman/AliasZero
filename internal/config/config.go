@@ -62,8 +62,9 @@ type Config struct {
 	// SpamSenderIP, from ALIASZERO_SPAM_SENDER_IP (off by default), gives
 	// rspamd the sending server's IP and HELO from Cloudflare's Received line.
 	SpamSenderIP bool
-	// SpamSpamhaus, from ALIASZERO_SPAM_SPAMHAUS (off by default), lets
-	// rspamd's Spamhaus rules run. Off, the relay asks rspamd to skip them.
+	// SpamSpamhaus, from ALIASZERO_SPAM_SPAMHAUS (on by default since
+	// 2.1.0), lets rspamd's Spamhaus rules run. Off, the relay asks rspamd to
+	// skip them. Spamhaus's free lists are for non-commercial, low-volume use.
 	SpamSpamhaus bool
 	// DMARCAction is what happens to customer mail whose From domain failed
 	// DMARC, from ALIASZERO_DMARC_ACTION: label, hold or reject.
@@ -192,6 +193,16 @@ type Config struct {
 	LinePeers map[string]line.Peer
 	// LineClients is ALIASZERO_LINE_CLIENTS, parsed: pin to client name.
 	LineClients map[string]string
+
+	// LineAuto is true when ALIASZERO_LINE and ALIASZERO_PIPE were both left
+	// unset. Since 2.1.0 that means Line prefer and the owner pipe on, so mail
+	// to a domain that publishes AliasZero records goes over Line, checked
+	// through DNS (part A) and sealed (part B), and all other mail takes the
+	// normal path. The Line key is made on first start if it is missing, and
+	// a setup problem turns both off with a warning instead of stopping serve.
+	LineAuto bool
+	// LineAutoOff says why the automatic Line stayed off, when it did.
+	LineAutoOff string
 
 	// Pipe is ALIASZERO_PIPE=on: the owner pipe (docs/V2-OWNER-PIPE.md).
 	// This instance publishes its Line key and sealing keys, seals mail to
@@ -443,7 +454,17 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.PGPReplyFallback != "plain" && c.PGPReplyFallback != "refuse" {
 		errs = append(errs, errors.New("ALIASZERO_PGP_REPLY_FALLBACK must be plain or refuse"))
 	}
-	c.Line = strings.ToLower(get("ALIASZERO_LINE", "off"))
+	lineDef, pipeDef, keyDef := "off", "off", ""
+	if strings.TrimSpace(getenv("ALIASZERO_LINE")) == "" && strings.TrimSpace(getenv("ALIASZERO_PIPE")) == "" {
+		if filepath.IsAbs(c.DBPath) {
+			lineDef, pipeDef = "prefer", "on"
+			keyDef = filepath.Join(filepath.Dir(c.DBPath), "line.key")
+			c.LineAuto = true
+		} else {
+			c.LineAutoOff = "ALIASZERO_DB_PATH is not a full path, so there is no folder for the Line key"
+		}
+	}
+	c.Line = strings.ToLower(get("ALIASZERO_LINE", lineDef))
 	if c.Line != "off" && c.Line != "prefer" && c.Line != "require" {
 		errs = append(errs, errors.New("ALIASZERO_LINE must be off, prefer or require"))
 	}
@@ -465,7 +486,7 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, errors.New("ALIASZERO_LINE_LISTEN must be a UDP address such as :7443"))
 		}
 	}
-	c.LineKey = get("ALIASZERO_LINE_KEY", "")
+	c.LineKey = get("ALIASZERO_LINE_KEY", keyDef)
 	var err error
 	if c.LinePeers, err = line.ParsePeers(get("ALIASZERO_LINE_PEERS", "")); err != nil {
 		errs = append(errs, fmt.Errorf("ALIASZERO_LINE_PEERS: %w", err))
@@ -485,7 +506,7 @@ func Load(getenv func(string) string) (Config, error) {
 	if lineUsed && c.LineKey != "" && !filepath.IsAbs(c.LineKey) {
 		errs = append(errs, errors.New("ALIASZERO_LINE_KEY must be a full path, for example /etc/aliaszero/line.key"))
 	}
-	switch v := strings.ToLower(get("ALIASZERO_PIPE", "off")); v {
+	switch v := strings.ToLower(get("ALIASZERO_PIPE", pipeDef)); v {
 	case "off", "on":
 		c.Pipe = v == "on"
 	default:
@@ -566,7 +587,7 @@ func Load(getenv func(string) string) (Config, error) {
 	default:
 		errs = append(errs, errors.New("ALIASZERO_SPAM_SENDER_IP must be on or off"))
 	}
-	switch v := strings.ToLower(get("ALIASZERO_SPAM_SPAMHAUS", "off")); v {
+	switch v := strings.ToLower(get("ALIASZERO_SPAM_SPAMHAUS", "on")); v {
 	case "on", "true", "1", "yes":
 		c.SpamSpamhaus = true
 	case "off", "false", "0", "no":

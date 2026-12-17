@@ -28,10 +28,10 @@ Version 2.0 is released from `main` with the tag `v2.0`, so every row below is o
 | 7 | Relay key and its rotation | Dropped with PGP. Code tested in CI only and off by default. | `zero_v2` 994374c and later |
 | 8 | Post-quantum protection for stored data and backups | Tested in CI only | `zero_v2` 48ae515 to 0870176 |
 | 9 | Works with any site backend | Go, Python and Django, TypeScript and Node, PHP and Laravel, WordPress and Ruby: tested in CI only. Shopify and other hosted shops by mail route, live test owed. | `zero_v2`, merged from `feat/v2-backend-compat` at fc508f7 |
-| 10 | AliasZero Line over QUIC | Built, off by default. Tested in CI and with two servers in a cloud lab. Not tested live. | `zero_v2`, merged from `feat/v2-line` |
+| 10 | AliasZero Line over QUIC | Built, on by default since 2.1.0 (`prefer`, used only for domains that publish AliasZero records). Tested in CI and with two servers in a cloud lab. Not tested live. | `zero_v2`, merged from `feat/v2-line` |
 | 11 | Tribute README | Written | `zero_v2`, merged from `docs/v2-docs` |
 | 12 | Gaps against paid mail services | Gap 2 (bounces and spam complaints): reworked for own delivery, refusals come back at send time, later bounces as bounce mail. Gap 1 (spam scoring with rspamd): tested in CI and against a local rspamd 3.8.1. Gap 3 (DMARC label, hold or reject): tested in CI only. Gap 5 (counts and failed sends): tested in CI only. Gap 8 (a forward goes out once): reworked, a temporary failure now waits in AliasZero's own queue, so the inbound side never sends it twice. Gap 7 (list headers): tested in CI only. Gap 9 (MIME edge cases): tested in CI only. Gap 10 (pause, disable and block): tested in CI only. Gap 6 (replies to everyone on the conversation): tested in CI only. Gap 4 (many domains on one install, also added without a restart): tested in CI only. | `zero_v2` 9c58754, 47ccf42, 1684497, a03abfa, [V2-PRO-GAP.md](V2-PRO-GAP.md) |
-| 13 | Internal encryption: sealed mail between AliasZero owners (A, trusted keys through DNS, and B, the sealed envelope) | Built, off by default. Tested in CI only. Not tested live or with real DNS. | `zero_v2`, merged from `feat/v2-owner-pipe` |
+| 13 | Internal encryption: sealed mail between AliasZero owners (A, trusted keys through DNS, and B, the sealed envelope) | Built. Tested in CI only. Not tested live between two real domains. On by default since 2.1.0. | `zero_v2`, merged from `feat/v2-owner-pipe` |
 
 ## 1. Subject start
 
@@ -142,7 +142,7 @@ A site's own form mailer often writes From the support domain with the visitor i
 
 What it is: a secure line between AliasZero servers that gives each message its own QUIC stream, so one lost packet holds up only its own message. It answers the head-of-line blocking attack in Dr. Hee-Yong Kwon's paper, which the version 2 README honours.
 
-Status: built and off by default (`ALIASZERO_LINE=off`). Tested in CI and with two real AliasZero servers side by side in a cloud lab. Not tested live. Full details, settings and numbers are in [V2-LINE.md](V2-LINE.md).
+Status: built, and since 2.1.0 on by default in `prefer` mode, used only for domains that publish AliasZero records. `ALIASZERO_LINE=off` turns it off. Tested in CI and with two real AliasZero servers side by side in a cloud lab. Not tested live. Full details, settings and numbers are in [V2-LINE.md](V2-LINE.md).
 
 - Each message gets its own QUIC stream. TLS 1.3 with the X25519MLKEM768 hybrid is required unless `ALIASZERO_LINE_PQ=prefer`.
 - Peers are listed with the pin of their key. A peer publishes an SRV record `_aliaszero-line._udp.<domain>`.
@@ -153,7 +153,7 @@ Status: built and off by default (`ALIASZERO_LINE=off`). Tested in CI and with t
 
 ## 11. Tribute README
 
-The README opens with the tribute to Dr. Hee-Yong Kwon, in the approved words, followed by the paper's citation. A short paragraph under it says AliasZero Line is built and off by default, with its lab numbers. The citation's DOI and author list still need a check against the published paper.
+The README opens with the tribute to Dr. Hee-Yong Kwon, in the approved words, followed by the paper's citation. A short paragraph under it says AliasZero Line is on by default since 2.1.0, with its lab numbers. The citation's DOI and author list still need a check against the published paper.
 
 ## 12. Gaps against paid mail services
 
@@ -180,9 +180,9 @@ Off by default. `ALIASZERO_SPAM_URL` turns it on. Free and self-hosted, no outsi
 - `add header`, `rewrite subject`, `soft reject` and `reject` count as spam. The forward gets `X-Spam: Yes`, `X-AliasZero-Spam` with the score, the required score, the action and up to 5 rules that added most, and `[Spam]` before the Subject once. Rule names are kept to letters, digits and `_`, so the scanner can't add text to a header.
 - `ALIASZERO_SPAM_ACTION=reject` refuses mail rspamd says to reject, and the sender gets a bounce. Everything milder is labelled. The default, `label`, refuses nothing.
 - An answer with `is_skipped` and an action, such as GTUBE or another pre-filter, keeps that action.
-- The relay never knows the sending host's name from reverse DNS, so it sends `Settings: {"groups_disabled":["hfilter","spamhaus"]}`, or only `hfilter` when `ALIASZERO_SPAM_SPAMHAUS=on`. Without `hfilter` off, every mail got 2.5 points for an unknown host.
+- The relay never knows the sending host's name from reverse DNS, so it sends `Settings: {"groups_disabled":["hfilter","spamhaus"]}`, or only `hfilter` while `ALIASZERO_SPAM_SPAMHAUS` is on, which is the default since 2.1.0. Without `hfilter` off, every mail got 2.5 points for an unknown host.
 - `ALIASZERO_SPAM_SENDER_IP=on` (off by default) sends rspamd the sending server's IP address and HELO name as the `IP` and `Helo` headers. They come from the first `Received` field only, and only when its `by` host is `mx.cloudflare.net` or a name under it, its address is in brackets, and the address is public. Cloudflare's Worker API has no sender IP, and Cloudflare doesn't document this line, so it is opt-in.
-- `ALIASZERO_SPAM_SPAMHAUS=on` (off by default) lets rspamd's `spamhaus` group run. Spamhaus's free public lists are for non-commercial, low-volume use through your own resolver, so other users opt in. When rspamd answers with a Spamhaus `BLOCKED` symbol, the relay logs one warning and counts `spam-list-refused`.
+- `ALIASZERO_SPAM_SPAMHAUS` (on by default since 2.1.0) lets rspamd's `spamhaus` group run. Spamhaus's free public lists are for non-commercial, low-volume use through your own resolver, so set it to `off` if your use doesn't fit. When rspamd answers with a Spamhaus `BLOCKED` symbol, the relay logs one warning and counts `spam-list-refused`.
 - A failed, slow or bad answer forwards the mail unlabelled and counts `spam-check-failed`. Labelled and refused mail is counted too.
 - Owner replies are not scored.
 - `ALIASZERO_SPAM_URL` takes plain `http` only to `localhost`, `127.0.0.1` or `::1`, and no user name, query or fragment.

@@ -84,6 +84,9 @@ func PostQuantum(g tls.CurveID) bool { return slices.Contains(hybridGroups, g) }
 // Target is one peer to deliver to.
 type Target struct {
 	Domain, Pin, Addr string
+	// PQPin is the pin of the peer's ML-DSA-65 key, from its owner pipe
+	// policy. Set, the client asks only for ALPN2 and checks this pin.
+	PQPin string
 }
 
 // Delivery describes one message sent over Line.
@@ -169,10 +172,14 @@ func (c *Client) tlsConfig(t Target) *tls.Config {
 	if groups == nil {
 		groups = curves(c.RequirePQ)
 	}
+	proto, want := ALPN, t.Pin
+	if t.PQPin != "" {
+		proto, want = ALPN2, t.PQPin
+	}
 	return &tls.Config{
 		MinVersion:       tls.VersionTLS13,
 		ServerName:       t.Domain,
-		NextProtos:       []string{ALPN},
+		NextProtos:       []string{proto},
 		Certificates:     []tls.Certificate{c.Identity.Cert},
 		CurvePreferences: groups,
 		// The peer is trusted by its pinned key, checked below, not by a
@@ -184,8 +191,14 @@ func (c *Client) tlsConfig(t Target) *tls.Config {
 			if err != nil {
 				return err
 			}
-			if pin != t.Pin {
-				return fmt.Errorf("line: %s presented key %s, its pin is %s", t.Domain, pin, t.Pin)
+			if pin != want {
+				return fmt.Errorf("line: %s presented key %s, its pin is %s", t.Domain, pin, want)
+			}
+			return nil
+		},
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if cs.NegotiatedProtocol != proto {
+				return fmt.Errorf("line: %s agreed to %q, not %q", t.Domain, cs.NegotiatedProtocol, proto)
 			}
 			return nil
 		},
@@ -208,7 +221,7 @@ func (c *Client) quicConfig() *quic.Config {
 
 // conn returns the open connection to t, or dials a new one.
 func (c *Client) conn(ctx context.Context, t Target) (*quic.Conn, error) {
-	key := t.Addr + " " + t.Pin
+	key := t.Addr + " " + t.Pin + " " + t.PQPin
 	c.mu.Lock()
 	if c.conns == nil {
 		c.conns = map[string]*quic.Conn{}
@@ -425,7 +438,7 @@ func replyError(rep Reply) error {
 const earlyReplyTime = 5 * time.Second
 
 func (c *Client) drop(t Target, qc *quic.Conn) {
-	key := t.Addr + " " + t.Pin
+	key := t.Addr + " " + t.Pin + " " + t.PQPin
 	c.mu.Lock()
 	if c.conns[key] == qc {
 		delete(c.conns, key)

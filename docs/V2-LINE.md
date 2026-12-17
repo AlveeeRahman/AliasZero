@@ -1,6 +1,6 @@
 # AliasZero Line
 
-Line is a secure line between two AliasZero servers. It carries each message on its own QUIC stream inside one QUIC connection, with TLS 1.3 and the X25519MLKEM768 post-quantum hybrid key exchange. It is part of version 2 and stays off unless you turn it on.
+Line is a secure line between two AliasZero servers. It carries each message on its own QUIC stream inside one QUIC connection, with TLS 1.3 and the X25519MLKEM768 post-quantum hybrid key exchange. It is part of version 2. Since 2.1.0 it sends in `prefer` mode by default, and it receives once you set `ALIASZERO_LINE_LISTEN` and publish your records.
 
 Line answers the head-of-line blocking problem in this paper:
 
@@ -20,23 +20,32 @@ Line moves the message from one AliasZero server to another. It does not open or
 
 | Setting | Values | What it does |
 |---|---|---|
-| `ALIASZERO_LINE` | `off` (default), `prefer`, `require` | `prefer` sends to Line peers over Line and falls back to SMTP for the reasons below. `require` never falls back: the message waits and is tried again. |
+| `ALIASZERO_LINE` | `off`, `prefer` (default since 2.1.0, see below the table), `require` | `prefer` sends to Line peers over Line and falls back to SMTP for the reasons below. `require` never falls back: the message waits and is tried again. |
 | `ALIASZERO_LINE_FALLBACK` | `protected` (default), `any` | Which peers `prefer` may fall back to SMTP for. `protected` falls back only when the peer's domain has an MTA-STS policy in `enforce` mode that covers its MX, or DANE (TLSA records, DNSSEC-validated, for every MX host). For any other peer the message waits and is tried again, as with `require`. `any` falls back for every peer, and `doctor` warns about it. |
 | `ALIASZERO_LINE_PQ` | `require` (default), `prefer` | `require` accepts only the X25519MLKEM768 hybrid. `prefer` also accepts plain X25519 from a peer that has no hybrid, and `doctor` warns about it. |
-| `ALIASZERO_LINE_KEY` | absolute path | This server's Line key. Make it with `aliaszero line keygen FILE`. The file must not be readable by group or others. |
+| `ALIASZERO_LINE_KEY` | absolute path, default `line.key` next to the database | This server's Line key. The service makes it on first start when Line is on by default, or make it with `aliaszero line keygen FILE`. The file must not be readable by group or others. |
 | `ALIASZERO_LINE_LISTEN` | `host:port`, often `0.0.0.0:7443` | The UDP address that takes Line mail from peers. Leave it empty to send only. |
 | `ALIASZERO_LINE_PEERS` | `domain=pin[@host:port],...` | The other AliasZero servers you trust, each with the pin of its key. `aliaszero line pin FILE` prints a pin. A server with several domains (`ALIASZERO_MORE_DOMAINS`) uses one key, so list each of its domains with the same pin. |
 | `ALIASZERO_LINE_CLIENTS` | `name=pin,...` | Mail programs that may hand mail to this server over Line. |
 
+Since 2.1.0, when neither `ALIASZERO_LINE` nor `ALIASZERO_PIPE` is set and `ALIASZERO_DB_PATH` is a full path, Line runs in `prefer` mode and the pipe is on: mail to a domain that publishes AliasZero records goes over Line, its keys checked through DNS (A) and sealed (B), and all other mail takes the normal path. The service makes the Line key next to the database on first start. If it can't, both turn off with a warning in the log and mail still goes out. Set `ALIASZERO_LINE=off` to turn this off. To receive over Line and get sealed mail yourself, publish your records with `sudo aliaszero pipe setup`.
+
 `aliaszero line status` prints delivery counts, fallback counts per reason and fallback rates per peer. `aliaszero doctor` checks the key, warns when `ALIASZERO_LINE_PQ=prefer`, and warns when more than 5% of mail to a peer fell back.
 
 ## How a peer is found and trusted
+
 
 A peer publishes one DNS record: `_aliaszero-line._udp.<domain>` of type SRV ([RFC 2782](https://www.rfc-editor.org/rfc/rfc2782)), pointing at its Line host and port. SRV was picked over SVCB because SVCB for a new protocol needs its own mapping document ([RFC 9460](https://www.rfc-editor.org/rfc/rfc9460), sections 2.4.3 and 9) and the Go standard library has no SVCB lookup. You can also skip DNS and write `@host:port` in `ALIASZERO_LINE_PEERS`.
 
 Trust never comes from DNS. Each side checks the other's key against the pin in its own settings, in both directions. There is no certificate authority. A changed DNS record can send Line to the wrong address, and the handshake then fails on the pin and the message falls back to SMTP. DNS is only asked about domains listed in `ALIASZERO_LINE_PEERS`, so mail to everyone else causes no extra lookups. Answers are kept for 10 minutes.
 
 With `ALIASZERO_PIPE=on`, a server can also find peers that publish their Line key, through DANE or an HTTPS policy, and then DNS is asked about every domain mail goes to. See [V2-OWNER-PIPE.md](V2-OWNER-PIPE.md). With the pipe off, everything above holds as written.
+
+### A post-quantum handshake (2.1.0)
+
+Each Line key also has an ML-DSA-65 key (FIPS 204), derived from the Line key's seed, so there is still one key file. A 2.1.0 listener holds two certificates. A client that asks for the protocol `aliaszero-line/2` gets the ML-DSA-65 one, so the handshake is signed with a post-quantum key as well as keyed with X25519MLKEM768. A 2.0 client asks for `aliaszero-line/1` and gets the Ed25519 certificate it has pinned, as before.
+
+The sender asks for `aliaszero-line/2` only when the receiver's owner pipe policy publishes a `pq-key`, and then asks for nothing else and checks the ML-DSA pin. A server or an attacker that answers with the older protocol makes the handshake fail, which is a fallback reason like a wrong pin, never a quiet step down to Ed25519. Peers listed only in `ALIASZERO_LINE_PEERS`, with an Ed25519 pin, use `aliaszero-line/1`. The tests are in `internal/line/pq_test.go`.
 
 ## When Line falls back to SMTP
 

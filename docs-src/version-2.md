@@ -1,6 +1,6 @@
 # Version 2: A, B and Line
 
-Version 2 adds AliasZero's own encryption between two AliasZero servers, and a new way to carry mail between them. All three parts stay off unless you turn them on. Mail to anyone who doesn't run AliasZero goes exactly as before.
+Version 2 adds AliasZero's own encryption between two AliasZero servers, and a new way to carry mail between them. Since 2.1.0 all three parts are on by default: when the receiving domain publishes AliasZero records, the mail goes over Line and is sealed. Mail to anyone who doesn't run AliasZero goes exactly as before.
 
 The head-of-line blocking work and the QUIC integration in version 2 are Mr. Pirate's gift to his big brother, Dr. Hee-Yong Kwon. The last section of this page says more.
 
@@ -14,7 +14,7 @@ A mail can carry both at once. An externally encrypted mail is sealed again by B
 
 ## Encryption, step by step
 
-Each step below protects the mail at a different place. Steps 1, 2 and 7 are on for everyone, and step 3 whenever AliasZero delivers mail itself. Steps 4 to 6 work only between two AliasZero servers that turned them on.
+Each step below protects the mail at a different place. Steps 1, 2 and 7 are on for everyone, and step 3 whenever AliasZero delivers mail itself. Steps 4 to 6 work only between two AliasZero servers. Since 2.1.0 a server uses them by default when the receiver publishes its records.
 
 1. **TLS on every hop.** Each time the mail moves between two machines, the link is wrapped in TLS 1.2 or later. The two sides first agree on a fresh secret key, then encrypt everything with it, so someone on the network sees only noise.
 2. **A post-quantum key exchange.** AliasZero offers the hybrid group X25519MLKEM768 when it opens TLS. It runs a classic exchange (X25519) and a post-quantum one (ML-KEM, NIST FIPS 203) at once and mixes both results into the key, so an attacker has to break both. That guards against traffic recorded today and decrypted by a quantum computer later. A server that doesn't support it gets the classic exchange.
@@ -45,11 +45,11 @@ With a trusted key, the sender seals the whole mail with HPKE (RFC 9180), in fou
 1. The sender takes the receiver's public sealing key and runs a key agreement with it. Two run side by side, ML-KEM-768 and X25519, and both results go into one shared secret. Only the matching private key can work out the same secret, and an attacker has to break both to get it.
 2. That secret becomes a one-time key for this one mail.
 3. AES-256-GCM encrypts the mail with that key. GCM also adds a tag, so any change to the sealed bytes is caught when the mail is opened.
-4. Each sealing key is signed by the domain's Line key, so a sealing key is trusted exactly as far as the Line key is.
+4. Each sealing key is signed twice, by the domain's Ed25519 Line key and by its ML-DSA-65 key (NIST FIPS 204), so a sealing key is trusted exactly as far as the Line key is, and a forger has to break both signatures.
 
 Relays and mail servers on the way carry an attachment they can't read. If a mail falls back from Line to SMTP, it stays sealed.
 
-B protects the path between the two AliasZero servers. The receiving server opens the mail and hands it to its owner's mailbox provider, which can read it. So B isn't end-to-end encryption. The Ed25519 signatures on the sealing keys are not post-quantum.
+B protects the path between the two AliasZero servers. The receiving server opens the mail and hands it to its owner's mailbox provider, which can read it. So B isn't end-to-end encryption. Since 2.1.0 the policy, every sealing key and every sealed mail carry an ML-DSA-65 signature beside the Ed25519 one. A 2.1.0 server refuses a sealed mail whose ML-DSA signature is missing or wrong when the sender's policy publishes an ML-DSA key. A 2.0 server ignores the new signatures and still opens the mail.
 
 `sudo aliaszero pipe setup` makes the keys and prints what to publish. The steps are in [V2-OWNER-PIPE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-OWNER-PIPE.md).
 
@@ -83,7 +83,7 @@ One fix the paper names is to give each message its own stream, as QUIC does, so
 
 Line carries mail between two AliasZero servers over QUIC. QUIC runs many streams inside one connection, and each stream keeps its own order. Line puts each message on its own stream, so a lost packet holds up only its own message, and a large message doesn't hold up a small one.
 
-Line requires TLS 1.3 with X25519MLKEM768 by default. It doesn't open or change the message. Encrypted mail passes through byte for byte. When Line can't reach a peer, it falls back to SMTP for the reasons listed in [V2-LINE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md), and with `ALIASZERO_LINE=require` it never falls back.
+Line requires TLS 1.3 with X25519MLKEM768 by default. Since 2.1.0 a server whose policy publishes an ML-DSA key also proves itself in the handshake with an ML-DSA-65 certificate, and a 2.1.0 sender accepts nothing less from it. It doesn't open or change the message. Encrypted mail passes through byte for byte. When Line can't reach a peer, it falls back to SMTP for the reasons listed in [V2-LINE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md), and with `ALIASZERO_LINE=require` it never falls back.
 
 Our own lab ran tests like the paper's, with mail in place of inverter commands:
 
@@ -97,7 +97,7 @@ The TCP column is one TCP connection with CUBIC, the usual default. With BBR at 
 
 | Setting | Values |
 | --- | --- |
-| `ALIASZERO_LINE` | `off` (default), `prefer`, `require` |
+| `ALIASZERO_LINE` | `off`, `prefer` (default since 2.1.0), `require` |
 | `ALIASZERO_LINE_PQ` | `require` (default), `prefer` |
 
 Mail to Gmail, Outlook and other big providers stays on SMTP over TCP. Line is only for mail between two AliasZero servers.

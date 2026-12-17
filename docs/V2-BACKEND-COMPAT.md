@@ -4,11 +4,11 @@ Status: part of 2.0. Written 13 December 2026, updated 17 December 2026 with the
 
 ## The short answer
 
-Websites fall into eight groups by how AliasZero plugs in. Five are covered today, two are covered without code and pass a replay of their notification mail (a live store test is still owed), and one is a gap.
+Websites fall into eight groups by how AliasZero plugs in. Five are covered with a client or plugin. Two, hosted shops and site builders, need no code and pass a replay of their notification mail. One, .NET and Java, has no client yet and works through the mail route. Each of the eight backends ranked in [Which backends come first](#which-backends-come-first) is covered and tested.
 
 | Group | Examples | How AliasZero plugs in | Covered |
 | --- | --- | --- | --- |
-| 1. Hosted shops | Shopify, BigCommerce | Mail route: the shop's contact notification goes to the support address | Yes, no code. Replay passes, live test still owed |
+| 1. Hosted shops | Shopify, BigCommerce | Mail route: the shop's contact notification goes to the support address | Yes, no code. Replay passes |
 | 2. Hosted site builders | Wix, Squarespace, Webflow | Mail route, or a small backend function with a client | Yes, no code for the mail route. Replay passes, live test still owed |
 | 3. PHP CMS | WordPress, WooCommerce, Joomla, Drupal | WordPress plugin (own form and Contact Form 7), PHP client for the rest | Yes, built in this change |
 | 4. Node CMS | Ghost, Strapi, Payload | Ghost has no built-in contact form. The JavaScript client in a small route | Yes, with the JavaScript client |
@@ -27,6 +27,22 @@ Before this change, AliasZero dropped such a mail as a loop when the platform wr
 
 **The signed call.** A site with its own backend posts the form to that backend, and the backend sends it to AliasZero with a client. The client checks the input with the same rules as every other client, signs the call with `ALIASZERO_SECRET` and gets a clear answer: forwarded, a field error, or refused. This is better than the mail route when the site has a backend, because bad input is caught before anything is sent and the visitor sees the result.
 
+## One layer for every backend
+
+Every backend in this plan talks to the same thing: one AliasZero instance (`aliaszero serve`) on a Linux server the owner controls. That can be a VPS, a home server, or the same server that already runs the WordPress, Laravel, Django, Rails or Node site. The site reaches it in one of the two ways above, and nothing about how mail leaves depends on the backend.
+
+Hosted platforms (Shopify, BigCommerce, Wix, Squarespace, Webflow) can't run a server of their own. A shop owner runs AliasZero on one small server elsewhere and points the platform's contact notification at the support address, which is the mail route. Mail going out then works exactly as it does for any other owner.
+
+**How mail leaves.** `ALIASZERO_SEND=auto` is the default, and `pickSend` in `cmd/aliaszero/outgoing.go` decides once at start:
+
+1. With only an SMTP relay set up, the relay sends. For Resend that is `smtp.resend.com` with an API key that has sending access, the installer's default.
+2. With only a DKIM key (`aliaszero dkim-key`), AliasZero delivers mail itself on port 25.
+3. With both, it delivers itself when port 25 answers and uses the relay when it doesn't. Most cloud hosts block port 25, so the relay is the usual result there. `TestAutoFallsBackToTheRelayWhenPort25IsBlocked` covers this.
+
+`ALIASZERO_SEND=relay` or `direct` pins one choice. The [Sending mail](../docs-src/sending.md) guide has the setup for each, including an exit server over WireGuard where a host blocks port 25.
+
+**Between two AliasZero owners.** When the receiving domain runs AliasZero too, its DNS says so, and the sending instance switches by itself to Line over UDP port 7443 with internal encryption A (trust through DNS keys) and B (the sealed envelope). Anyone else gets the normal path above. See [V2-LINE.md](V2-LINE.md) and [V2-OWNER-PIPE.md](V2-OWNER-PIPE.md).
+
 ## The groups
 
 ### 1. Hosted shops: Shopify, BigCommerce
@@ -35,7 +51,7 @@ Before this change, AliasZero dropped such a mail as a loop when the platform wr
 - **Code the owner can run.** None on the server. Shopify apps run on the app maker's own host, and an app proxy can pass storefront requests to it, signed by Shopify (Shopify's app proxy docs, read 13 December 2026).
 - **Route.** Mail route. Shopify sends contact form submissions to the store's sender email ([Shopify email settings help](https://help.shopify.com/en/manual/intro-to-shopify/initial-setup/setup-your-email), read 11 December 2026). Set the sender email to the support address. A 2022 Shopify Community answer shows the notification coming From `mailer@shopify.com` with the visitor in Reply-To ([thread](https://community.shopify.com/t/what-is-mailer-shopify-com/118519)). Shopify Forms set Reply-To to the customer since June 2025 ([Shopify changelog](https://changelog.shopify.com/posts/reply-directly-to-customers-who-submit-a-shopify-form)). BigCommerce sends its contact form to the "Email Questions to" address.
 - **What to watch.** Shopify's own order mail keeps going out from Shopify, signed with the CNAME records Shopify gives. The domain keeps one SPF record that names both senders, and one DMARC record. Moving the MX records to Cloudflare turns off any mail forwarding Shopify or the registrar did before.
-- **Missing.** A live test with a real store. If Shopify writes the notification From the support address itself, AliasZero forwards it when the store's domain is authenticated in Shopify (DKIM aligned or DMARC pass). An unauthenticated copy is dropped. A Shopify app (app proxy to a small server with the JavaScript client) only matters if a shop wants a form with field checks. Not built.
+- **Tested.** The replay with Shopify's sourced headers passes, and no live store test is planned. If Shopify writes the notification From the support address itself, AliasZero forwards it when the store's domain is authenticated in Shopify (DKIM aligned or DMARC pass). An unauthenticated copy is dropped. A Shopify app (app proxy to a small server with the JavaScript client) only matters if a shop wants a form with field checks. Not built.
 - **Effort and risk.** Setup only. Low risk: nothing runs on the shop.
 
 ### 2. Hosted site builders: Wix, Squarespace, Webflow
@@ -105,12 +121,12 @@ This ranks eight backends by how many site makers would use AliasZero through ea
 | --- | --- | --- | --- | --- | --- |
 | 1 | WordPress | 37.6% of all websites, 57.2% of known CMS | 13.3% | AliasZero Contact plugin | Yes, WordPress 7.2 with Contact Form 7 6.2.6 |
 | 2 | Node.js and Express | JavaScript is the server language of 9.6% of sites | Node.js 46.4%, Express 15.6% | `clients/js`, `createNodeContactHandler` | Yes, node:http and Express |
-| 3 | Next.js and React | in the 9.6% above | React 41.5%, Next.js 20.6% | `clients/js`, `createContactHandler` in a route handler | No, the handler shape is tested, not a real Next.js app |
-| 4 | Shopify | 5.6% of all websites, 8.5% of known CMS | not asked | Mail route, no code | No, replay only |
+| 3 | Next.js and React | in the 9.6% above | React 41.5%, Next.js 20.6% | `clients/js`, `createContactHandler` in a route handler | Yes, Next.js 16.5.3 with `next build` and `next start` |
+| 4 | Shopify | 5.6% of all websites, 8.5% of known CMS | not asked | Mail route, no code | Replay passes |
 | 5 | Django, and Python in general | Python is the server language of 1.3% of sites | Django 11.3%, FastAPI 18.5%, Flask 12.5% | `clients/python`, Django app | Yes, Django 5.2 with CSRF on |
-| 6 | Laravel and plain PHP | PHP is the server language of 67.3% of sites, most of it WordPress | Laravel 7.6% | `clients/php`, Laravel controller, `ContactEndpoint` | Yes for plain PHP. Laravel's controller on real Illuminate 12.77 packages, not a full Laravel app |
-| 7 | Static sites | static files serve 2.1% of sites | Astro 6.2% | Host form service on the mail route, or a function with `clients/js` | No, Netlify replay only |
-| 8 | Rails | Ruby is the server language of 7.5% of sites | Ruby on Rails 5.7% | `clients/ruby`, `AliasZero::ContactApp` | The Rack app on Rack 3.2 and WEBrick, not inside a Rails app |
+| 6 | Laravel and plain PHP | PHP is the server language of 67.3% of sites, most of it WordPress | Laravel 7.6% | `clients/php`, Laravel controller, `ContactEndpoint` | Yes, plain PHP, and a new Laravel app with its CSRF cookie flow and route rate limit |
+| 7 | Static sites | static files serve 2.1% of sites | Astro 6.2% | Host form service on the mail route, or a function with `clients/js` | The Netlify Function, under Netlify CLI and as its deploy bundle. Netlify Forms by replay |
+| 8 | Rails | Ruby is the server language of 7.5% of sites | Ruby on Rails 5.7% | `clients/ruby`, `AliasZero::ContactApp` | Yes, the Rack app on Rack 3.2, and mounted in a new Rails 8.1 app on Puma with rack-attack |
 
 WordPress leads by sites, and Node.js leads among developers. Shopify is placed by its share of sites, since the survey doesn't ask about it. The rest follow the developer share, because the server language share can't be split by framework.
 
@@ -123,13 +139,13 @@ So a framework site that sends its own form mail From its domain needs that mail
 ### The plan for each
 
 1. **WordPress.** The owner uploads the plugin zip, puts `ALIASZERO_SECRET` in `wp-config.php`, sets the endpoint and support address, and turns on the Contact Form 7, WPForms or Gravity Forms switch if the site uses one. All three let a plugin skip their own mail, so each has its own switch, off by default. WPForms and Gravity Forms keep sending a confirmation to the visitor, and every form plugin sends its own mail when AliasZero is down. Publishing to wordpress.org is a separate decision.
-2. **Node.js and Express.** The owner builds `clients/js`, installs it by path, sets `ALIASZERO_ENDPOINT`, `ALIASZERO_SECRET` and `ALIASZERO_SUPPORT_ADDRESS`, and mounts the handler on one route. Nothing is missing for the handler itself. The client is not on npm.
-3. **Next.js and React.** The owner adds `app/api/contact/route.ts` with `createContactHandler` (see `examples/nextjs`), and the React form posts to it through the browser entry, which holds no secret. The route makes the client on the first request, so `next build` runs without the secret. Next.js 16 builds with Turbopack, which doesn't follow a client installed by path from outside the app, so the owner installs the `npm pack` tarball until the client is on npm.
-4. **Shopify.** The owner sets the store's sender email to the support address, keeps Shopify's DKIM records, and keeps one SPF and one DMARC record for the domain. Next: a live test with a store, then a Shopify app only if shops ask for a form with field checks.
-5. **Django and Python.** The owner adds the Django app's URLs and keeps CSRF on. Next: a small ready handler for FastAPI and Flask, each of which has more developers than Django in the survey. Today they call `submit_contact` from their own route.
-6. **Laravel and plain PHP.** The owner installs `clients/php`, adds the route in `routes/web.php` with a rate limit, and keeps Laravel's CSRF check on. Next: run a full Laravel app with `php artisan serve` in the live stack, with the route, its middleware and CSRF.
-7. **Static sites.** The owner points the host's form notifications at the support address, or adds a function with `clients/js` and a WAF skip rule for AliasZero's inbound path. `examples/netlify` is that function for Netlify, with a per-visitor rate limit in its config. Next: a live test of Netlify Forms notifications and a short Astro example.
-8. **Rails.** The owner mounts `AliasZero::ContactApp` in `config/routes.rb`, with `rack-attack` or a similar rate limit and a captcha, because a mounted Rack app skips Rails' CSRF check. Next: run it inside a real Rails app in the live stack.
+2. **Node.js and Express.** The owner runs `npm install @aliaszero/client`, sets `ALIASZERO_ENDPOINT`, `ALIASZERO_SECRET` and `ALIASZERO_SUPPORT_ADDRESS`, and mounts the handler on one route. Nothing is missing for the handler itself.
+3. **Next.js and React.** The owner adds `app/api/contact/route.ts` with `createContactHandler` (see `examples/nextjs`), and the React form posts to it through the browser entry, which holds no secret. The route makes the client on the first request, so `next build` runs without the secret. Next.js 16 builds with Turbopack, which doesn't follow a client installed by path from outside the app, so the owner installs it from npm (`npm install @aliaszero/client`) or from the `npm pack` tarball, not by path.
+4. **Shopify.** The owner sets the store's sender email to the support address, keeps Shopify's DKIM records, and keeps one SPF and one DMARC record for the domain. The replay in `testdata/platforms` passes with Shopify's sourced headers. A Shopify app comes only if shops ask for a form with field checks.
+5. **Django and Python.** The owner adds the Django app's URLs and keeps CSRF on. FastAPI and Flask, each of which has more developers than Django in the survey, get ready handlers too: `aliaszero.fastapi.contact_router` and `aliaszero.flask.contact_blueprint`.
+6. **Laravel and plain PHP.** The owner installs `clients/php`, adds the route in `routes/web.php` with a rate limit, and keeps Laravel's CSRF check on. A full Laravel app ran in the live stack with the route, its middleware, CSRF and the rate limit (`docs/LIVE-STACK.md`).
+7. **Static sites.** The owner points the host's form notifications at the support address, or adds a function with `clients/js` and a WAF skip rule for AliasZero's inbound path. `examples/netlify` is that function for Netlify, with a per-visitor rate limit in its config. Netlify Forms notifications are covered by replay. A short Astro example comes only if owners ask for one.
+8. **Rails.** The owner mounts `AliasZero::ContactApp` in `config/routes.rb`, with `rack-attack` or a similar rate limit and a captcha, because a mounted Rack app skips Rails' CSRF check. A new Rails 8.1 app on Puma ran it in the live stack, and `clients/ruby/README.md` has the rack-attack setup it needed.
 
 ## Points the first ask missed
 
@@ -141,7 +157,7 @@ So a framework site that sends its own form mail From its domain needs that mail
 
 ## What is still open
 
-- Live tests of the mail route with real Shopify, BigCommerce, Wix, Squarespace, Webflow and Netlify forms. The replays in `testdata/platforms` use sourced headers for Shopify, Netlify and Webflow. The Wix sender, and Squarespace's and BigCommerce's headers, are not confirmed by a source.
+- Live tests of the mail route with real BigCommerce, Wix, Squarespace, Webflow and Netlify forms. Shopify is covered by its replay, and no live store test is planned. The replays in `testdata/platforms` use sourced headers for Shopify, Netlify and Webflow. The Wix sender, and Squarespace's and BigCommerce's headers, are not confirmed by a source.
 - C# and Java clients.
 - A Shopify app, a Wix Velo snippet and a Drupal module, only if owners ask for them.
 

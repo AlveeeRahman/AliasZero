@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=1fc8a8fd"></script>
+    <script src="_static/documentation_options.js?v=c95eb2c2"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -596,7 +596,7 @@
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&#64;aliaszero/client</span></code></p></td>
 <td><p>JavaScript and TypeScript</p></td>
 <td><p>Node 20.3 or newer, Bun, Deno or an edge runtime</p></td>
-<td><p>By path, not on npm</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">npm</span> <span class="pre">install</span> <span class="pre">&#64;aliaszero/client</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span></code></p></td>
 <td><p>Python, with optional Django support</p></td>
@@ -606,13 +606,13 @@
 </tbody>
 </table>
 </div>
-<p>All three packages are version 2.0. npm needs three numbers, so the JavaScript package reads <code class="docutils literal notranslate"><span class="pre">2.0.0</span></code>. The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the development server, but nobody has reported a run with real mail yet.</p>
+<p>All three packages are version 2.1.0. The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the development server, but nobody has reported a run with real mail yet.</p>
 <section id="go">
 <h2>Go<a class="headerlink" href="#go" title="Link to this heading">#</a></h2>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>go<span class="w"> </span>get<span class="w"> </span>github.com/AlveeeRahman/AliasZero/clients/go@main
 </pre></div>
 </div>
-<p>Version 2.0 has no Go module tag, because Go module tags need three numbers, so install it from <code class="docutils literal notranslate"><span class="pre">main</span></code>. The tags <code class="docutils literal notranslate"><span class="pre">clients/go/v1.6.0</span></code> and <code class="docutils literal notranslate"><span class="pre">clients/go/v1.5.0</span></code> hold older versions.</p>
+<p>Install it from <code class="docutils literal notranslate"><span class="pre">main</span></code>. A Go module tag from v2 on needs <code class="docutils literal notranslate"><span class="pre">/v2</span></code> at the end of the module path, which this client doesn’t have, so 2.1.0 has no Go module tag. The tags <code class="docutils literal notranslate"><span class="pre">clients/go/v1.6.0</span></code> and <code class="docutils literal notranslate"><span class="pre">clients/go/v1.5.0</span></code> hold older versions.</p>
 <p>A contact form in a few lines:</p>
 <div class="highlight-go notranslate"><div class="highlight"><pre><span></span><span class="kn">package</span><span class="w"> </span><span class="nx">main</span>
 
@@ -731,12 +731,11 @@
 </section>
 <section id="javascript-and-typescript">
 <h2>JavaScript and TypeScript<a class="headerlink" href="#javascript-and-typescript" title="Link to this heading">#</a></h2>
-<p>The package is not on npm. Build it once, then install it by path:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/AlveeeRahman/AliasZero.git
-<span class="nb">cd</span><span class="w"> </span>AliasZero/clients/js<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>ci<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>run<span class="w"> </span>build
-<span class="nb">cd</span><span class="w"> </span>/path/to/your-app<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>install<span class="w"> </span>/path/to/AliasZero/clients/js
+<p>Install it from npm:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>npm<span class="w"> </span>install<span class="w"> </span>@aliaszero/client
 </pre></div>
 </div>
+<p>To use a copy built from the repository instead, run <code class="docutils literal notranslate"><span class="pre">npm</span> <span class="pre">ci</span> <span class="pre">&amp;&amp;</span> <span class="pre">npm</span> <span class="pre">pack</span></code> in <code class="docutils literal notranslate"><span class="pre">clients/js</span></code> and install the <code class="docutils literal notranslate"><span class="pre">aliaszero-client-*.tgz</span></code> file it writes.</p>
 <p>Building and testing the package needs Node 22.22.2 or a later 22, 24.15 or newer, or 26 or newer, because its test tools do. The built package runs on Node 20.3 or newer.</p>
 <p>It has three entry points:</p>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -761,13 +760,20 @@
 <p>A Next.js route handler, <code class="docutils literal notranslate"><span class="pre">app/api/contact/route.ts</span></code>:</p>
 <div class="highlight-ts notranslate"><div class="highlight"><pre><span></span><span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">AliasZeroClient</span><span class="p">,</span><span class="w"> </span><span class="nx">createContactHandler</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s2">"@aliaszero/client"</span><span class="p">;</span>
 
-<span class="kd">const</span><span class="w"> </span><span class="nx">client</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">AliasZeroClient</span><span class="p">({</span>
-<span class="w">  </span><span class="nx">endpoint</span><span class="o">:</span><span class="w"> </span><span class="kt">process.env.ALIASZERO_ENDPOINT</span><span class="o">!</span><span class="p">,</span><span class="w"> </span><span class="c1">// http://127.0.0.1:8090/inbound on the same host</span>
-<span class="w">  </span><span class="nx">secret</span><span class="o">:</span><span class="w"> </span><span class="kt">process.env.ALIASZERO_SECRET</span><span class="o">!</span><span class="p">,</span>
-<span class="w">  </span><span class="nx">supportAddress</span><span class="o">:</span><span class="w"> </span><span class="s2">"support@example.com"</span><span class="p">,</span>
-<span class="p">});</span>
+<span class="kd">let</span><span class="w"> </span><span class="nx">handle</span><span class="o">:</span><span class="w"> </span><span class="p">((</span><span class="nx">req</span><span class="o">:</span><span class="w"> </span><span class="kt">Request</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nb">Promise</span><span class="o">&lt;</span><span class="nx">Response</span><span class="o">&gt;</span><span class="p">)</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="kc">undefined</span><span class="p">;</span>
 
-<span class="k">export</span><span class="w"> </span><span class="kd">const</span><span class="w"> </span><span class="nx">POST</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">createContactHandler</span><span class="p">({</span><span class="w"> </span><span class="nx">client</span><span class="w"> </span><span class="p">});</span>
+<span class="c1">// Made on the first request, not when the module loads, so `next build`</span>
+<span class="c1">// runs without the secret in its environment.</span>
+<span class="k">export</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">POST</span><span class="p">(</span><span class="nx">req</span><span class="o">:</span><span class="w"> </span><span class="kt">Request</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="nb">Promise</span><span class="o">&lt;</span><span class="nx">Response</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">handle</span><span class="w"> </span><span class="o">??=</span><span class="w"> </span><span class="nx">createContactHandler</span><span class="p">({</span>
+<span class="w">    </span><span class="nx">client</span><span class="o">:</span><span class="w"> </span><span class="kt">new</span><span class="w"> </span><span class="nx">AliasZeroClient</span><span class="p">({</span>
+<span class="w">      </span><span class="nx">endpoint</span><span class="o">:</span><span class="w"> </span><span class="kt">process.env.ALIASZERO_ENDPOINT</span><span class="o">!</span><span class="p">,</span><span class="w"> </span><span class="c1">// http://127.0.0.1:8090/inbound on the same host</span>
+<span class="w">      </span><span class="nx">secret</span><span class="o">:</span><span class="w"> </span><span class="kt">process.env.ALIASZERO_SECRET</span><span class="o">!</span><span class="p">,</span>
+<span class="w">      </span><span class="nx">supportAddress</span><span class="o">:</span><span class="w"> </span><span class="s2">"support@example.com"</span><span class="p">,</span>
+<span class="w">    </span><span class="p">}),</span>
+<span class="w">  </span><span class="p">});</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">handle</span><span class="p">(</span><span class="nx">req</span><span class="p">);</span>
+<span class="p">}</span>
 </pre></div>
 </div>
 <p>In the browser:</p>
@@ -780,7 +786,7 @@
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">AliasZeroClient</span></code> takes <code class="docutils literal notranslate"><span class="pre">endpoint</span></code>, <code class="docutils literal notranslate"><span class="pre">secret</span></code>, <code class="docutils literal notranslate"><span class="pre">supportAddress</span></code>, <code class="docutils literal notranslate"><span class="pre">timeoutMs</span></code> (30 seconds by default), <code class="docutils literal notranslate"><span class="pre">healthUrl</span></code>, <code class="docutils literal notranslate"><span class="pre">fetch</span></code> and <code class="docutils literal notranslate"><span class="pre">now</span></code>. Its methods are <code class="docutils literal notranslate"><span class="pre">send(raw,</span> <span class="pre">{</span> <span class="pre">to,</span> <span class="pre">from,</span> <span class="pre">signal</span> <span class="pre">})</span></code>, <code class="docutils literal notranslate"><span class="pre">submitContact(...)</span></code> and <code class="docutils literal notranslate"><span class="pre">health()</span></code>. The handler takes <code class="docutils literal notranslate"><span class="pre">client</span></code>, <code class="docutils literal notranslate"><span class="pre">allowedOrigins</span></code>, <code class="docutils literal notranslate"><span class="pre">maxBodyBytes</span></code> (64 KiB by default), <code class="docutils literal notranslate"><span class="pre">onResult</span></code> and <code class="docutils literal notranslate"><span class="pre">defaultSubject</span></code>.</p>
 <p>It also has the same helpers as the Go client: <code class="docutils literal notranslate"><span class="pre">LIMITS</span></code>, <code class="docutils literal notranslate"><span class="pre">cleanLine</span></code>, <code class="docutils literal notranslate"><span class="pre">normalizeContact</span></code>, <code class="docutils literal notranslate"><span class="pre">validateContact</span></code>, <code class="docutils literal notranslate"><span class="pre">startAddress</span></code>, <code class="docutils literal notranslate"><span class="pre">buildContactMessage</span></code>, <code class="docutils literal notranslate"><span class="pre">sign</span></code>, <code class="docutils literal notranslate"><span class="pre">verifySignature</span></code> and <code class="docutils literal notranslate"><span class="pre">plainHttpWarning</span></code>.</p>
-<p>The repository has two examples. <code class="docutils literal notranslate"><span class="pre">examples/node</span></code> uses Express and plain <code class="docutils literal notranslate"><span class="pre">node:http</span></code>. <code class="docutils literal notranslate"><span class="pre">examples/react-astryx</span></code> is a React contact page with a small <code class="docutils literal notranslate"><span class="pre">useAliasZeroContact</span></code> hook that needs only the browser entry.</p>
+<p>The repository has four examples. <code class="docutils literal notranslate"><span class="pre">examples/node</span></code> uses Express and plain <code class="docutils literal notranslate"><span class="pre">node:http</span></code>. <code class="docutils literal notranslate"><span class="pre">examples/nextjs</span></code> is the Next.js route above in a full app. <code class="docutils literal notranslate"><span class="pre">examples/netlify</span></code> is the same handler as a Netlify Function, with a per-visitor rate limit in its config. <code class="docutils literal notranslate"><span class="pre">examples/react-astryx</span></code> is a React contact page with a small <code class="docutils literal notranslate"><span class="pre">useAliasZeroContact</span></code> hook that needs only the browser entry.</p>
 </section>
 <section id="python-and-django">
 <h2>Python and Django<a class="headerlink" href="#python-and-django" title="Link to this heading">#</a></h2>

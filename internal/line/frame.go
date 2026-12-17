@@ -15,6 +15,13 @@ import (
 // anything else is not a Line peer.
 const ALPN = "aliaszero-line/1"
 
+// ALPN2 is Line with a post-quantum server identity, since 2.1.0. The frames
+// are the same as ALPN's. A server that agrees to ALPN2 proves itself with
+// its ML-DSA-65 certificate, so a client asks for it only when it knows the
+// server's ML-DSA pin, and then asks for nothing else, which stops an
+// attacker from steering it back to the Ed25519 certificate.
+const ALPN2 = "aliaszero-line/2"
+
 // MaxMessage is the largest message Line carries, the same 25 MiB limit as
 // the HTTP inbound hook and Cloudflare Email Routing.
 const MaxMessage = 25 << 20

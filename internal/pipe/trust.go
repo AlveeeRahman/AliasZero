@@ -3,6 +3,7 @@ package pipe
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"errors"
 	"fmt"
 	"io"
@@ -32,6 +33,10 @@ type Trust struct {
 	// LineKey is the Line public key when the policy file names one that
 	// has Pin. It checks the signatures on sealed mail from the domain.
 	LineKey ed25519.PublicKey
+	// PQKey is the domain's ML-DSA key from the same policy, nil for a
+	// policy from before 2.1.0. When set, sealed mail from the domain must
+	// carry a good ML-DSA signature as well as the Ed25519 one.
+	PQKey *mldsa.PublicKey
 	// Seal is the key to seal mail to the domain with, nil when it
 	// publishes none this instance trusts.
 	Seal *SealPublic
@@ -257,6 +262,7 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 	if pol != nil {
 		if pol.LinePin() == t.Pin {
 			t.LineKey = pol.LineKey
+			t.PQKey = pol.PQKey
 			t.Seal = pol.SealKeyAt(now)
 		} else {
 			t.Note = joinNote(t.Note, fmt.Sprintf("the policy's line-key (%s) is not the %s pin, its sealing keys are not used", pol.LinePin(), t.Source))

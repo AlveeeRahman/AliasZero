@@ -109,8 +109,15 @@ func (o *Opener) open(ctx context.Context, rcpt string, raw []byte) (*Inner, che
 			if !inner.VerifiedBy(t.LineKey) {
 				return nil, checked{}, fmt.Errorf("signature does not check with the %s key of %s", t.Source, sd)
 			}
-			h := fmt.Appendf(nil, "Authentication-Results: %s; none (AliasZero sealed mail, signed by the %s key of %s)\r\n",
-				o.Domain, t.Source, sd)
+			how := "Ed25519"
+			if t.PQKey != nil {
+				if !inner.VerifiedByPQ(t.PQKey) {
+					return nil, checked{}, fmt.Errorf("ML-DSA signature missing or wrong for the pq-key of %s", sd)
+				}
+				how = "Ed25519 and ML-DSA-65"
+			}
+			h := fmt.Appendf(nil, "Authentication-Results: %s; none (AliasZero sealed mail, signed %s by the %s key of %s)\r\n",
+				o.Domain, how, t.Source, sd)
 			return inner, checked{signed: true, header: h}, nil
 		}
 		// No key to check the signature with: fall through and rely on

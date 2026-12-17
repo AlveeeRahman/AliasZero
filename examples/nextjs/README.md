@@ -6,12 +6,13 @@ Tested with Next.js 16.5 (App Router, Turbopack) on Node 22: `next build` and `n
 
 ## In your own app
 
-1. Install the client. It is not on npm yet, so make the tarball npm would publish and install that:
+1. Install the client:
 
    ```
-   (cd AliasZero/clients/js && npm ci && npm pack)
-   npm install ../path/to/AliasZero/clients/js/aliaszero-client-2.0.0.tgz
+   npm install @aliaszero/client
    ```
+
+   To use a copy built from the repository instead, run `npm ci && npm pack` in `clients/js` and install the `aliaszero-client-*.tgz` file it writes.
 
 2. Copy `app/api/contact/route.ts` into your app.
 3. Set three environment variables on the server, never with a `NEXT_PUBLIC_` prefix, because that would put them in the browser bundle:

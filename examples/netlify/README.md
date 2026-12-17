@@ -8,13 +8,14 @@ Sources: [Get started with functions](https://docs.netlify.com/build/functions/g
 
 ## In your own site
 
-1. Install the client. It is not on npm yet, so make the tarball npm would publish and install that. Don't install it by path for a deploy: the function bundle would then hold a link to a folder that isn't there.
+1. Install the client and Netlify's function types:
 
    ```
-   (cd AliasZero/clients/js && npm ci && npm pack)
-   npm install ../path/to/AliasZero/clients/js/aliaszero-client-2.0.0.tgz
+   npm install @aliaszero/client
    npm install --save-dev @netlify/functions
    ```
+
+   To use a copy built from the repository instead, run `npm ci && npm pack` in `clients/js` and install the `aliaszero-client-*.tgz` file it writes. Don't install it by path for a deploy: the function bundle would then hold a link to a folder that isn't there.
 
 2. Copy `netlify/functions/contact.mts` into your site's `netlify/functions` folder.
 3. In the Netlify UI, set three environment variables. On plans that scope them, the scope must include Functions. Variables in `netlify.toml` don't reach functions. A change takes effect with the next deploy.

@@ -213,7 +213,15 @@ func (pr *pipeRun) lineDiscover() func(context.Context, string) (line.Peer, bool
 		if err != nil {
 			return line.Peer{}, false
 		}
-		return line.Peer{Domain: domain, Pin: t.Pin}, true
+		p := line.Peer{Domain: domain, Pin: t.Pin}
+		if t.PQKey != nil {
+			// The policy binds its pq-key to this Line key, so the
+			// handshake can be checked against it (ALPN2).
+			if pin, err := line.PQPinOf(t.PQKey); err == nil {
+				p.PQPin = pin
+			}
+		}
+		return p, true
 	}
 }
 
@@ -404,8 +412,10 @@ func pipeSetup(args []string, out io.Writer, now time.Time) error {
 		fmt.Fprintf(out, "   %s\n", pipePolicyFile(*dir, dd))
 	}
 	fmt.Fprintln(out, "   to any web host that answers for it. Redirects are not followed.")
-	fmt.Fprintln(out, "\n4. Optional, to also take mail over Line (QUIC): set ALIASZERO_LINE=prefer and")
-	fmt.Fprintf(out, "   ALIASZERO_LINE_LISTEN=:%d, open UDP port %d, and publish:\n\n", port, port)
+	fmt.Fprintln(out, "\n4. To also take mail over Line (QUIC): Line sends in prefer mode by default")
+	fmt.Fprintf(out, "   since 2.1.0. Set ALIASZERO_LINE_LISTEN=:%d, open UDP port %d in every\n", port, port)
+	fmt.Fprintln(out, "   firewall in front of this server, and publish:")
+	fmt.Fprintln(out)
 	fmt.Fprintf(out, "   _aliaszero-line._udp.%s.  SRV  0 0 %d %s.\n", d, port, host)
 	fmt.Fprintln(out, "\n   If the zone is signed with DNSSEC, also publish (DANE, the strongest proof):")
 	fmt.Fprintf(out, "\n   %s  TLSA  %s\n", pipe.TLSAName(host, port), pipe.TLSARecord(id.Pin))
@@ -438,6 +448,10 @@ func chownLike(path, ref string) {
 // pipeDoctor is doctor's owner pipe section.
 func pipeDoctor(cfg config.Config, say func(level, msg string, a ...any), lookup dnsLookup) {
 	if !cfg.Pipe {
+		return
+	}
+	if autoKeyMissing(cfg) {
+		say("ok", "owner pipe: on by default, serve makes the Line key and the sealing key on first start. To receive over Line and get sealed mail, publish the records: run aliaszero pipe setup")
 		return
 	}
 	id, err := line.LoadKeyFile(cfg.LineKey)
