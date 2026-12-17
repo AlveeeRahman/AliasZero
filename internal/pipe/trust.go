@@ -104,10 +104,44 @@ func (r *Resolver) log() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
+// MaxCacheEntries bounds the cache. A Line peer names the domain to look up
+// in its envelope sender, so without a bound a stream of made-up domains
+// would grow the cache, negative answers included, without end.
+const MaxCacheEntries = 10000
+
+// ErrBadDomain means the name is not a host name, so nothing is looked up.
+// Such a name can publish nothing, so it is also ErrNotPublished.
+var ErrBadDomain = fmt.Errorf("%w: not a domain name", ErrNotPublished)
+
+// hostName reports whether d is a DNS host name with at least two labels:
+// letters, digits, hyphens and underscores, labels of 1 to 63 octets, 253
+// at most in all (RFC 1035 section 2.3.4). Anything else could never have
+// an _aliaszero record and must not reach DNS or a URL.
+func hostName(d string) bool {
+	if len(d) == 0 || len(d) > 253 || !strings.Contains(d, ".") {
+		return false
+	}
+	for _, l := range strings.Split(d, ".") {
+		if len(l) == 0 || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(l); i++ {
+			c := l[i]
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Lookup returns the Trust for domain, ErrNotPublished, or a lookup error.
 // Lookup errors are not cached, so the next message asks again.
 func (r *Resolver) Lookup(ctx context.Context, domain string) (Trust, error) {
 	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
+	if !hostName(domain) {
+		return Trust{}, ErrBadDomain
+	}
 	now := r.now()
 	r.mu.Lock()
 	old, had := r.cache[domain]
@@ -123,9 +157,45 @@ func (r *Resolver) Lookup(ctx context.Context, domain string) (Trust, error) {
 	if r.cache == nil {
 		r.cache = map[string]entry{}
 	}
+	if _, ok := r.cache[domain]; !ok && len(r.cache) >= MaxCacheEntries {
+		r.evict(now)
+	}
 	r.cache[domain] = e
 	r.mu.Unlock()
 	return e.trust, e.err
+}
+
+// evict makes room in a full cache: expired entries go first, then "publishes
+// nothing" answers, then any. It holds r.mu. A dropped entry is only looked
+// up again, so this changes no answer. A pin set by hand in Pinned is
+// applied again on that lookup.
+func (r *Resolver) evict(now time.Time) {
+	for d, e := range r.cache {
+		if !now.Before(e.until) && !now.Before(e.stale) {
+			delete(r.cache, d)
+		}
+	}
+	for d, e := range r.cache {
+		if len(r.cache) < MaxCacheEntries*9/10 {
+			return
+		}
+		if e.err != nil {
+			delete(r.cache, d)
+		}
+	}
+	for d := range r.cache {
+		if len(r.cache) < MaxCacheEntries*9/10 {
+			return
+		}
+		delete(r.cache, d)
+	}
+}
+
+// cached is how many domains the cache holds (tests).
+func (r *Resolver) cached() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.cache)
 }
 
 // Forget drops what is cached for a domain, for aliaszero pipe check and

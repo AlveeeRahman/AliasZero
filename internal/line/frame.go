@@ -8,6 +8,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // ALPN is the TLS application protocol of Line. A server that answers with
@@ -78,10 +79,32 @@ func readHeader(r io.Reader) (from, rcpt string, size int, err error) {
 	if _, err = io.ReadFull(r, addr); err != nil {
 		return "", "", 0, err
 	}
-	return string(addr[:fl]), string(addr[fl:]), size, nil
+	from, rcpt = string(addr[:fl]), string(addr[fl:])
+	if !plainAddress(from) || !plainAddress(rcpt) {
+		return "", "", 0, errBadAddress
+	}
+	return from, rcpt, size, nil
 }
 
-var errTooLarge = errors.New("line: message too large")
+// plainAddress reports whether an envelope address is valid UTF-8 with no
+// spaces or control characters. The addresses go into logs, a header line
+// (authResults) and DNS names, where a CR, LF or NUL could do harm.
+func plainAddress(s string) bool {
+	if !utf8.ValidString(s) {
+		return false
+	}
+	for _, c := range s {
+		if c <= ' ' || c == 0x7f || (c >= 0x80 && c < 0xa0) {
+			return false
+		}
+	}
+	return true
+}
+
+var (
+	errTooLarge   = errors.New("line: message too large")
+	errBadAddress = errors.New("line: bad envelope address")
+)
 
 // Reply is the server's answer on a stream, with SMTP reply codes: 2xx
 // delivered, 4xx try again later, 5xx refused for good.
