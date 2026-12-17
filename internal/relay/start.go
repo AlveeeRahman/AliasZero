@@ -9,6 +9,7 @@ import (
 	"net/textproto"
 	"strings"
 
+	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
@@ -113,6 +114,10 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	if r.isOurs(customer) || r.isOwner(customer) {
 		return "", Rejected{"a start address can't name the support domain or your own mailbox"}
 	}
+	msg, wanted, err := r.openStart(msg)
+	if err != nil {
+		return "", err
+	}
 	// A start goes out as the support address the writing mailbox
 	// answers for, never as another one.
 	from, _ := mail.ParseAddress(msg.Header.Get("From")) // checked by checkOwnerMail
@@ -145,15 +150,25 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	if !chk.toSigned {
 		return r.holdStart(ctx, alias, rcpt, customer, owner, ownerID, msg, raw)
 	}
-	return r.sendStart(ctx, alias, customer, startName(msg, rcpt), nil, dedupe, msg)
+	return r.sendStart(ctx, alias, customer, startName(msg, rcpt), nil, dedupe, msg, wanted)
 }
 
 // sendStart sends an owner's start mail to customer from alias. name is the
 // customer's display name for a new conversation. subject, when not nil,
 // replaces the mail's Subject. dedupe is the mail's Message-ID, or the hash
-// of the whole mail when it has none.
-func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, name string, subject *string, dedupe string, msg *Message) (Result, error) {
+// of the whole mail when it has none. wanted says the owner's mail arrived
+// encrypted, so it goes on encrypted when the customer publishes a key.
+func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, name string, subject *string, dedupe string, msg *Message, wanted bool) (Result, error) {
 	perCustomer := dedupe + " " + customer
+	// Every way into sendStart opens the mail first. This check keeps
+	// encrypted mail from reaching the send step if one ever does not.
+	if pgp.Encrypted(content(msg.Header), msg.Body) {
+		opened, w, err := r.openStart(msg)
+		if err != nil {
+			return "", err
+		}
+		msg, wanted = opened, wanted || w
+	}
 	if err := r.underDailyLimit(ctx, eventOwnerSent); err != nil {
 		return "", err
 	}
@@ -253,7 +268,12 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 		r.log.Info("duplicate start ignored")
 		return Replied, nil
 	}
-	if err := r.send.Send(ctx, alias.Address, customer, out.Build(&Message{Header: head, Body: body})); err != nil {
+	start, err := r.forCustomer(ctx, alias, customer, &Message{Header: head, Body: body}, wanted, &out, redact.Token(token), "start mail")
+	if err != nil {
+		_ = r.store.Forget(ctx, reserve)
+		return "", err
+	}
+	if err := r.send.Send(ctx, alias.Address, customer, out.Build(start)); err != nil {
 		_ = r.store.Forget(ctx, reserve)
 		r.failed(ctx, FailedStart, customer, err)
 		return "", sendFailed("send start", err, true)
