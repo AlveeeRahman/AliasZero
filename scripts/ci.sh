@@ -194,6 +194,10 @@ step js "tests (node + jsdom + dev server)" in_dir clients/js npm test --silent
 step node-example "npm ci" in_dir examples/node npm ci --no-audit --no-fund --ignore-scripts
 step node-example "tests (node:http + Express + dev server)" in_dir examples/node npm test --silent
 
+# ---- Next.js route handler, built without the secret in its environment
+step nextjs-example "npm ci" in_dir examples/nextjs npm ci --no-audit --no-fund --ignore-scripts
+step nextjs-example "next build" in_dir examples/nextjs env -u ALIASZERO_SECRET NEXT_TELEMETRY_DISABLED=1 npm run -s build
+
 # ---- React form on Astryx
 step react "npm ci" in_dir examples/react-astryx npm ci --no-audit --no-fund --ignore-scripts
 step react "tests (jsdom)" in_dir examples/react-astryx npm test --silent
