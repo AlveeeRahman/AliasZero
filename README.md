@@ -53,6 +53,7 @@ A reply goes out only when its From address is one of your mailboxes and it carr
 <li><a href="#what-you-get">What you get</a></li>
 <li><a href="#things-people-ask">Things people ask</a></li>
 <li><a href="#how-it-works">How it works</a></li>
+<li><a href="#encryption-step-by-step">Encryption, step by step</a></li>
 <li><a href="#the-maths-behind-it">The maths behind it</a></li>
 <li><a href="#security-features">Security features</a>
 <ol type="A">
@@ -64,6 +65,7 @@ A reply goes out only when its From address is one of your mailboxes and it carr
 <li><a href="#how-every-language-gets-the-same-result">How every language gets the same result</a></li>
 </ol>
 </li>
+<li><a href="#sending-modes">Sending modes</a></li>
 <li><a href="#install">Install</a>
 <ol type="A">
 <li><a href="#first-run">First run</a></li>
@@ -278,6 +280,20 @@ sequenceDiagram
 ```
 
 </details>
+
+## Encryption, step by step
+
+AliasZero talks about two kinds of encryption. **External encryption** is done by the person writing: they encrypt the mail in Outlook, Proton, Apple Mail or a PGP tool. AliasZero never opens it and passes it on byte for byte. **Internal encryption** is AliasZero's own, parts A and B below. The other steps protect the mail while it travels and while it is stored.
+
+1. **TLS on every hop.** Each time the mail moves between two machines, the link is wrapped in TLS 1.2 or later. The two sides first agree on a fresh secret key, then encrypt everything with it, so someone on the network sees only noise.
+2. **A post-quantum key exchange.** AliasZero offers the hybrid group X25519MLKEM768 when it opens TLS. It runs a classic exchange (X25519) and a post-quantum one (ML-KEM, NIST FIPS 203) at once and mixes both results into the key, so an attacker has to break both. That guards against traffic recorded today and decrypted by a quantum computer later. A server that doesn't support it gets the classic exchange. `ALIASZERO_SMTP_PQ=require` refuses a relay without it.
+3. **STARTTLS that can't be stripped.** Mail servers meet on port 25 in plain text and switch to TLS with a STARTTLS command. Someone in the middle could delete that offer and read the mail. When AliasZero delivers mail itself, STARTTLS is required and the certificate is checked, with MTA-STS and DANE where the receiving domain publishes them. If TLS fails, the mail waits in the queue and is tried again. It is never sent in clear.
+4. **A, keys you can trust through DNS.** Between two AliasZero servers, each one publishes its keys: a TXT record, a policy file served over HTTPS and, if the zone is signed with DNSSEC, a TLSA record. The sender trusts a key only through a pin you set, DANE, or the HTTPS certificate, in that order, so nobody in between can slip in a key of their own.
+5. **B, the sealed envelope.** With a trusted key, the sender seals the whole mail with HPKE (RFC 9180): ML-KEM-768 with X25519 to agree on a one-time key, then AES-256-GCM, and signs it. Only the receiving AliasZero server can open it, so relays and mail servers on the way carry an attachment they can't read. That server opens it before it reaches the inbox, so B protects the path between the two servers. It isn't end-to-end encryption.
+6. **Line, QUIC without head-of-line blocking.** On one TCP connection a lost packet holds up every message behind it until it is sent again. That is head-of-line blocking, the problem in [Kwon et al., 2026](https://doi.org/10.1109/SMARTGRIDCOMM69338.2026.11801632). Line gives each message its own QUIC stream, with TLS 1.3 and X25519MLKEM768 required, so a lost packet holds up only its own message. In a lab, a small message behind four 1 MiB messages arrived in 37 ms over Line and in about 1.8 s over one TCP connection. Line is off unless you turn it on.
+7. **Sealed storage.** Addresses, names and tokens are sealed in SQLite with AES-256-GCM. Backups are sealed to an offline key with ML-KEM-1024 and P-384 and signed with ML-DSA-87.
+
+[docs/ENCRYPTION.md](docs/ENCRYPTION.md) has the full hop table, and [docs/V2-OWNER-PIPE.md](docs/V2-OWNER-PIPE.md) has the setup for A and B.
 
 ## The maths behind it
 
@@ -545,9 +561,23 @@ The Go client is the reference and the one tested with real mail. The TypeScript
 - **The same checks and answers.** Field limits, email checks, header cleaning and the honeypot match across Go, TypeScript and Python. The Go handler, the JavaScript handler and the Django view all answer with the same JSON: `ok`, `status`, and field `errors` when something is missing.
 - **Tested against a real server.** `scripts/ci.sh` starts the dev server with a fake mail sender and runs every client and example against it, then reads what arrived. That run includes the Go client and its example form, the TypeScript client, the Node and Express example, the React build, the Python client and the Django site.
 
+## Sending modes
+
+AliasZero sends your replies one of two ways, set with `ALIASZERO_SEND`.
+
+- **Through an SMTP relay.** AliasZero hands the mail to a relay such as Resend over TLS, and the relay delivers it. The relay can read the mail it sends. Set up only a relay and this is what AliasZero uses. It is the setup in the examples, and it works on hosts that block port 25.
+- **Direct.** AliasZero signs the mail with your own DKIM key and delivers it to the receiving server itself on port 25. No relay company handles the mail. Any VPS or cloud server works if its host allows outgoing port 25 and lets you set reverse DNS. If your main server can't send on port 25, a small VPS can carry port 25 for it over WireGuard or SOCKS5. The mail passes through that VPS inside TLS.
+
+With both set up, the default `auto` checks port 25 at each start. It delivers directly when port 25 answers and uses the relay when it doesn't. Two low-cost VPS hosts to look at:
+
+- **DartNode:** port 25 is off until you ask for it with an SMTP Request in its dashboard.
+- **RackNerd:** its offers page says "By default, we do not block any ports." It doesn't name port 25 or reverse DNS, so ask its support first.
+
+[Sending mail](docs-src/sending.md) has the steps.
+
 ## Install
 
-You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and outgoing port 25, on the host itself or through a small exit server over WireGuard ([Sending mail](docs-src/sending.md)).
+You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and a way to send: an SMTP relay account such as Resend, or outgoing port 25 ([Sending modes](#sending-modes)).
 
 <p align="center"><img src="docs/images/workflow/install-deploy.png" width="900" alt="Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply@ rule and point support@ at the Worker. To update later, pull the new code and run install.sh again."></p>
 
