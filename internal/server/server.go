@@ -95,7 +95,7 @@ type Server struct {
 	// names no other client are not limited.
 	TrustedProxies []netip.Prefix
 
-	limitOnce                   sync.Once
+	limitOnce                  sync.Once
 	fails, publicLimit, misses *ratelimit.Limiter
 
 	once sync.Once
