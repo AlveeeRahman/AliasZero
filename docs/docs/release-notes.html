@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=dd7c8171"></script>
+    <script src="_static/documentation_options.js?v=1fc8a8fd"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -555,8 +555,8 @@
   <section class="tex2jax_ignore mathjax_ignore" id="release-notes">
 <h1>Release notes<a class="headerlink" href="#release-notes" title="Link to this heading">#</a></h1>
 <p>These are the changes that matter to someone running AliasZero, newest first. Every release is built from <code class="docutils literal notranslate"><span class="pre">main</span></code>. The tagged ones are on the <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/releases">releases page</a>.</p>
-<section id="unreleased">
-<span id="200-unreleased"></span><h2>2.0.0 (unreleased)<a class="headerlink" href="#unreleased" title="Link to this heading">#</a></h2>
+<section id="id1">
+<span id="20"></span><h2>2.0<a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
 <p>Replies can now be encrypted through the alias, and the relay still removes your private address from them.</p>
 <ul class="simple">
 <li><p>Breaking: an encrypted reply the relay can’t open, such as S/MIME or PGP encrypted to the customer’s own key, is now refused and bounced back to you with the reason. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENCRYPTED_REPLIES=pass</span></code> sends it on unchanged, as 1.7.0 did. This applies with PGP on or off.</p></li>
@@ -644,13 +644,9 @@
 </ul>
 </section>
 </section>
-<section id="id1">
-<span id="170"></span><h2>1.7.0<a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
+<section id="id2">
+<span id="170"></span><h2>1.7.0<a class="headerlink" href="#id2" title="Link to this heading">#</a></h2>
 <p>Dated 2026-12-10 in the changelog. A copied Outlook mail can no longer start a conversation with someone you never wrote to.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>1.7.0 has no git tag and no download yet. The newest tag is <code class="docutils literal notranslate"><span class="pre">v1.6.0</span></code>. To run 1.7.0, install from <code class="docutils literal notranslate"><span class="pre">main</span></code> as <a class="reference internal" href="setup.html"><span class="std std-doc">Set up</span></a> shows. A build from <code class="docutils literal notranslate"><span class="pre">main</span></code> prints a version like <code class="docutils literal notranslate"><span class="pre">1.6.0-12-gabc1234</span></code>, because the installer names the build after the last tag. The changelog and the Go client README speak of 1.7.0 downloads and <code class="docutils literal notranslate"><span class="pre">&#64;v1.7.0</span></code>. Those don’t exist until the tag is made, so install the Go client with <code class="docutils literal notranslate"><span class="pre">&#64;main</span></code> for now.</p>
-</div>
 <section id="outlook-start-mail-waits-for-you">
 <h3>Outlook start mail waits for you<a class="headerlink" href="#outlook-start-mail-waits-for-you" title="Link to this heading">#</a></h3>
 <ul class="simple">
@@ -674,8 +670,8 @@
 <h3>Database, clients and builds<a class="headerlink" href="#database-clients-and-builds" title="Link to this heading">#</a></h3>
 <ul class="simple">
 <li><p>The database gets one new table for held mail. Its schema version stays 2, so 1.6.0 can still open it.</p></li>
-<li><p>The Go, TypeScript and Python clients move to 1.7.0. The Go client README installs <code class="docutils literal notranslate"><span class="pre">&#64;v1.7.0</span></code>, which needs the missing tag. See the note above.</p></li>
-<li><p>The changelog says the 1.7.0 downloads are built from the tagged commit with the same settings as <code class="docutils literal notranslate"><span class="pre">.goreleaser.yaml</span></code>, and carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> but no signed build provenance. No 1.7.0 downloads exist yet.</p></li>
+<li><p>The Go, TypeScript and Python clients move to 1.7.0. The Go client installs with <code class="docutils literal notranslate"><span class="pre">&#64;v1.7.0</span></code>.</p></li>
+<li><p>The 1.7.0 downloads are built from the tagged commit with the same settings as <code class="docutils literal notranslate"><span class="pre">.goreleaser.yaml</span></code>, and carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> but no signed build provenance.</p></li>
 </ul>
 </section>
 <section id="tests-and-docs">
@@ -686,8 +682,8 @@
 </ul>
 </section>
 </section>
-<section id="id2">
-<span id="160"></span><h2>1.6.0<a class="headerlink" href="#id2" title="Link to this heading">#</a></h2>
+<section id="id3">
+<span id="160"></span><h2>1.6.0<a class="headerlink" href="#id3" title="Link to this heading">#</a></h2>
 <p>Dated 2026-12-06. Tag <code class="docutils literal notranslate"><span class="pre">v1.6.0</span></code>.</p>
 <section id="your-mailbox-address-can-t-reach-a-customer-through-the-support-address">
 <span id="your-mailbox-address-cant-reach-a-customer-through-the-support-address"></span><h3>Your mailbox address can’t reach a customer through the support address<a class="headerlink" href="#your-mailbox-address-can-t-reach-a-customer-through-the-support-address" title="Link to this heading">#</a></h3>
@@ -760,8 +756,8 @@
 </ul>
 </section>
 </section>
-<section id="id3">
-<span id="150"></span><h2>1.5.0<a class="headerlink" href="#id3" title="Link to this heading">#</a></h2>
+<section id="id4">
+<span id="150"></span><h2>1.5.0<a class="headerlink" href="#id4" title="Link to this heading">#</a></h2>
 <p>Dated 2026-12-02. Tag <code class="docutils literal notranslate"><span class="pre">v1.5.0</span></code>.</p>
 <p>AliasZero is out of beta. The full loop was tested with real mail. A customer wrote to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>, and AliasZero forwarded it to the owner’s inbox with a <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address. The owner’s reply reached the customer from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> in the same thread. On a test thread, the headers of the relayed reply showed DKIM, SPF and DMARC passing for the domain and no owner address.</p>
 <ul class="simple">
@@ -774,15 +770,15 @@
 <li><p>The 1.5.0 downloads carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> and signed build provenance.</p></li>
 </ul>
 </section>
-<section id="id4">
-<span id="101"></span><h2>1.0.1<a class="headerlink" href="#id4" title="Link to this heading">#</a></h2>
+<section id="id5">
+<span id="101"></span><h2>1.0.1<a class="headerlink" href="#id5" title="Link to this heading">#</a></h2>
 <p>Dated 2026-11-30. Tag <code class="docutils literal notranslate"><span class="pre">v1.0.1</span></code>.</p>
 <ul class="simple">
 <li><p>Release binaries print their version with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">version</span></code>. The 1.0.0 binaries printed <code class="docutils literal notranslate"><span class="pre">dev</span></code>.</p></li>
 </ul>
 </section>
-<section id="id5">
-<span id="100"></span><h2>1.0.0<a class="headerlink" href="#id5" title="Link to this heading">#</a></h2>
+<section id="id6">
+<span id="100"></span><h2>1.0.0<a class="headerlink" href="#id6" title="Link to this heading">#</a></h2>
 <p>Dated 2026-11-30. Tag <code class="docutils literal notranslate"><span class="pre">v1.0.0</span></code>. The first tagged release, in beta.</p>
 <ul class="simple">
 <li><p>A signed owner reply is bound to its own conversation and must be recently dated. Each reply is sent once.</p></li>
@@ -839,7 +835,7 @@
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="pst-show_toc_level nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#unreleased">2.0.0 (unreleased)</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">2.0</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#sending">Sending</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#spam-scoring">Spam scoring</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pause-turn-off-or-block">Pause, turn off or block</a></li>
@@ -853,14 +849,14 @@
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#as-many-support-addresses-as-you-need">As many support addresses as you need</a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">1.7.0</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id2">1.7.0</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#outlook-start-mail-waits-for-you">Outlook start mail waits for you</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-mail-goes-out-once">A mail goes out once</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#database-clients-and-builds">Database, clients and builds</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#tests-and-docs">Tests and docs</a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id2">1.6.0</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id3">1.6.0</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#your-mailbox-address-can-t-reach-a-customer-through-the-support-address">Your mailbox address can’t reach a customer through the support address</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#hidden-copies-of-your-address-and-name-are-rewritten">Hidden copies of your address and name are rewritten</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-captured-mail-can-t-be-sent-on-and-no-customer-mail-is-lost">A captured mail can’t be sent on, and no customer mail is lost</a></li>
@@ -868,9 +864,9 @@
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#builds-and-tests">Builds and tests</a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id3">1.5.0</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id4">1.0.1</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id5">1.0.0</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id4">1.5.0</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id5">1.0.1</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id6">1.0.0</a></li>
 </ul>
   </nav></div>
 

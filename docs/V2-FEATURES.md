@@ -2,7 +2,7 @@
 
 This file lists every feature asked for in version 2, where each one stands, and the proof for that status. The user guide ([V2-GUIDE.md](V2-GUIDE.md)) says how each feature works. This file says what proves it, and it wins where the two differ.
 
-Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the row says so.
+Version 2.0 is released from `main` with the tag `v2.0`, so every row below is on `main`. The commits named in the last column are where each feature was built.
 
 ## Status words
 
@@ -19,8 +19,8 @@ Version 2 lives on the `zero_v2` branch. Nothing here is on `main` unless the ro
 
 | # | Feature | Status | Where |
 |---|---|---|---|
-| 1 | Subject start | Tested in CI only | `zero_v2` 3933268 |
-| 2 | Several support-style addresses per user | Tested in CI only | `zero_v2` b814672 |
+| 1 | Subject start | Tested live (from Outlook.com, Dec 17, 2026) | `zero_v2` 3933268 |
+| 2 | Several support-style addresses per user | Tested live (two support addresses, Dec 17, 2026) | `zero_v2` b814672 |
 | 3 | Each address lands in its own mailbox, and replies go out as that address | Tested live (return path, Dec 13, 2026) | `main` (PR 29), merged into `zero_v2` |
 | 4 | Pass-through of mail the sender encrypted | Inbound on by default, tested live with an Outlook Encrypt mail on Dec 13, 2026. Outbound off unless the owner opts in, tested in CI only. | `zero_v2` 60c72fd |
 | 5 | Post-quantum TLS that a man in the middle can't read | Own delivery on port 25 (STARTTLS required, MTA-STS and DANE checks, hybrid ML-KEM offered, queued instead of sent in clear): tested in CI only. MTA-STS and TLS-RPT for your own domain: tested live in testing mode. Other hops: out of AliasZero's hands or planned. | `zero_v2` 60c72fd, 9150717 and later |
@@ -41,7 +41,9 @@ Checks in the code (`internal/relay/subjectstart.go`): the sender must be an own
 
 Evidence: 14 tests in `internal/relay/subjectstart_test.go`, among them `TestASpoofedOwnerSubjectStartIsRefused`, `TestASubjectChangedOnACapturedCopyIsRefused`, `TestAReplayedSubjectStartGoesOutOnce` and `TestProtonSubjectStartGoesOutAsSupport`. `TestSubjectStartMatchesTheOtherClients` in `clients/go` checks the clients build the same Subject. `go test ./...` passed on 3933268 on Dec 13, 2026.
 
-Not yet done: a live send from Outlook, Proton, Gmail and Apple Mail.
+Tested live on Dec 17, 2026: a Subject start sent from Outlook.com reached a Gmail mailbox from the support address, with the prefix removed and no owner address in it.
+
+Not yet done: a live send from Proton, Gmail and Apple Mail.
 
 ## 2. Several support-style addresses per user
 
@@ -49,7 +51,7 @@ What it does: one server answers for as many addresses as the owner wants (`supp
 
 Evidence: commit b814672. `TestAStartCanPickWhichSupportAddressItComesFrom` and the other tests in `internal/relay/inbox_test.go` pass.
 
-Not yet done: a live run with more than two addresses.
+Tested live on Dec 17, 2026 with two support addresses, each with its own mailbox. Not yet done: a live run with more than two addresses.
 
 ## 3. Each address lands in its own mailbox
 
@@ -157,7 +159,7 @@ The README opens with the tribute to Dr. Hee-Yong Kwon, in the approved words, f
 
 ### Bounces and spam complaints (gap 2)
 
-Reworked for own delivery in 2.0.0. The provider event path (`POST /events`, `ALIASZERO_EVENTS_SECRET`) is gone, since a mail that fails now goes back to the Worker (relay) or waits in the queue (direct).
+Reworked for own delivery in 2.0. The provider event path (`POST /events`, `ALIASZERO_EVENTS_SECRET`) is gone, since a mail that fails now goes back to the Worker (relay) or waits in the queue (direct).
 
 - A 5xx refusal from the receiving server comes back at send time. It is not retried, and the owner's mail app gets the reason back, without the address.
 - A temporary failure waits in the queue (see the sending section of `docs-src/sending.md`).
@@ -218,7 +220,7 @@ Not yet done: DMARC aggregate reports (`rua`). Reading them needs a report addre
 
 ### A forward goes out once (gap 8)
 
-Reworked in 2.0.0. The idempotency key of the 1.x relay (`ALIASZERO_SMTP_IDEMPOTENCY`) is gone.
+Reworked in 2.0. The idempotency key of the 1.x relay (`ALIASZERO_SMTP_IDEMPOTENCY`) is gone.
 
 - A temporary failure no longer goes back to the inbound side as "try again later". The mail is sealed into AliasZero's own queue and the send counts as done, so the inbound side never hands the same mail over twice.
 - The queue tries each mail once at a time, in order, and removes it as soon as one MX host accepts it.

@@ -18,7 +18,7 @@ AliasZero lets you answer support mail from your personal mailbox while customer
 
 <p align="center"><img src="images/workflow/trust-boundaries.png" width="900" alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support@, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare&#x27;s addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support@. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each."></p>
 
-The picture still shows the SMTP provider of 1.x. From 2.0.0 that SMTP relay is still the default, and AliasZero can instead sign and deliver mail itself on port 25, over TLS, from your server or through your exit server.
+The picture still shows the SMTP provider of 1.x. From 2.0 that SMTP relay is still the default, and AliasZero can instead sign and deliver mail itself on port 25, over TLS, from your server or through your exit server.
 
 The server runs on any Linux host. DNS and the mail edge are on Cloudflare.
 
@@ -75,7 +75,7 @@ AliasZero blocks only what a real mail app would never send. Anything that depen
 | Worker fallback when the relay is down | tells the sender to retry (raw forward only with `forward-unsafe`) | `ALIASZERO_FALLBACK`, `ALIASES` |
 | Owner PGP key that expires later | forwards go out plain with a note, the doctor warns ahead | `ALIASZERO_PGP` |
 | Customer key lookup fails or finds nothing | the reply goes out plain | `ALIASZERO_PGP_WKD` |
-| Encrypted reply the relay can't open, so can't check for your address | blocks by default (since 2.0.0) | `ALIASZERO_ENCRYPTED_REPLIES` (refuse, pass) |
+| Encrypted reply the relay can't open, so can't check for your address | blocks by default (since 2.0) | `ALIASZERO_ENCRYPTED_REPLIES` (refuse, pass) |
 | Reply locked with Outlook's Encrypt or Do Not Forward (`message.rpmsg`) | blocks, the bounce says why | always on while `ALIASZERO_LEAK_POLICY` is not off |
 | Receiving server with no STARTTLS, or a certificate that fails MTA-STS or DANE | mail waits in the queue, tried again for 4 days, never sent in clear | `ALIASZERO_DIRECT_TLS`, `ALIASZERO_DANE_RESOLVER` |
 | Reply that reached the relay encrypted, for a customer with no known key | goes out plain, or blocks | `ALIASZERO_PGP_REPLY_FALLBACK` (plain, refuse) |

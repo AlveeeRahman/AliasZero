@@ -3,8 +3,10 @@
 Sign and send mail to an AliasZero relay from a Go program, most often the contact form on your own website. It uses only the standard library and needs Go 1.22 or newer.
 
 ```
-go get github.com/AlveeeRahman/AliasZero/clients/go@v1.7.0
+go get github.com/AlveeeRahman/AliasZero/clients/go@main
 ```
+
+Version 2.0 has no Go module tag, because Go module tags need three numbers, so install it from `main`.
 
 It does the same job as the JavaScript and Python clients next to it: the same HMAC signature, the same contact form checks and the same JSON answers, so one browser form can post to any of them. Keep it on the server, because it holds `ALIASZERO_SECRET`.
 

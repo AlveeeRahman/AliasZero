@@ -2,7 +2,7 @@
 
 These are the changes that matter to someone running AliasZero, newest first. Every release is built from `main`. The tagged ones are on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
-## 2.0.0 (unreleased)
+## 2.0
 
 Replies can now be encrypted through the alias, and the relay still removes your private address from them.
 
@@ -74,10 +74,6 @@ Replies can now be encrypted through the alias, and the relay still removes your
 
 Dated 2026-12-10 in the changelog. A copied Outlook mail can no longer start a conversation with someone you never wrote to.
 
-```{note}
-1.7.0 has no git tag and no download yet. The newest tag is `v1.6.0`. To run 1.7.0, install from `main` as [Set up](setup.md) shows. A build from `main` prints a version like `1.6.0-12-gabc1234`, because the installer names the build after the last tag. The changelog and the Go client README speak of 1.7.0 downloads and `@v1.7.0`. Those don't exist until the tag is made, so install the Go client with `@main` for now.
-```
-
 ### Outlook start mail waits for you
 
 - Outlook.com and Microsoft 365 sign From, Date, Subject and Message-ID, but never To. In 1.6.0, anyone holding a recent Outlook mail of yours could change its To to a start address of their choice. AliasZero then sent it from the support address.
@@ -96,8 +92,8 @@ Dated 2026-12-10 in the changelog. A copied Outlook mail can no longer start a c
 ### Database, clients and builds
 
 - The database gets one new table for held mail. Its schema version stays 2, so 1.6.0 can still open it.
-- The Go, TypeScript and Python clients move to 1.7.0. The Go client README installs `@v1.7.0`, which needs the missing tag. See the note above.
-- The changelog says the 1.7.0 downloads are built from the tagged commit with the same settings as `.goreleaser.yaml`, and carry `SHA256SUMS` but no signed build provenance. No 1.7.0 downloads exist yet.
+- The Go, TypeScript and Python clients move to 1.7.0. The Go client installs with `@v1.7.0`.
+- The 1.7.0 downloads are built from the tagged commit with the same settings as `.goreleaser.yaml`, and carry `SHA256SUMS` but no signed build provenance.
 
 ### Tests and docs
 

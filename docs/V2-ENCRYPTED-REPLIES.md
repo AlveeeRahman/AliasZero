@@ -1,5 +1,7 @@
 # Version 2: encrypted mail through the alias
 
+Status in 2.0: the relay key described here was built and then dropped from the 2.0 goals. Its code ships off by default (`ALIASZERO_PGP_RELAY_KEY=off`), and an encrypted reply the relay can't open is refused by default. [V2-FEATURES.md](V2-FEATURES.md) has the current status.
+
 This page is the research and the design behind AliasZero 2.0. It says what reaches the relay today, what other alias services do, what the standards require, and what version 2 builds. Facts were read on the sources listed at the end on 2026-12-10. Anything not confirmed there is marked "not checked".
 
 ## The short version

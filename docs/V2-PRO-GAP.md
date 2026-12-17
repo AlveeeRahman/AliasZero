@@ -1,6 +1,6 @@
 # AliasZero v2: gaps against paid mail services
 
-Note: written when 2.0 still sent through an SMTP relay. 2.0.0 now delivers mail itself on port 25, from your server or through an exit server. See `docs-src/sending.md` for what shipped.
+Note: written when 2.0 still sent through an SMTP relay. 2.0 now delivers mail itself on port 25, from your server or through an exit server. See `docs-src/sending.md` for what shipped.
 
 Status: outline for review. Nothing here is built yet. Code changes start only after the owner approves this outline.
 

@@ -2,10 +2,12 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
-## 2.0.0 (unreleased)
+## 2.0 (2026-12-17)
 
-Replies can now be encrypted through the alias, and the relay still removes your private address from them.
+Version 2.0 adds Subject start, several support addresses with their own mailboxes, a choice of sending through an SMTP relay or delivering mail yourself, post-quantum TLS, a sealed database key with post-quantum backups, and two optional features that are off by default: internal encryption between AliasZero servers and AliasZero Line over QUIC.
 
+- Tested live: mail from Gmail to a support address reached the owner's Outlook.com inbox, the owner's reply went back from the support address with no owner address in it, and a Subject start sent from Outlook went out with the prefix removed. Outlook.com put the first forward from the domain in Junk. The SMTP relay was the sending mode in this test.
+- The downloads are built from the tagged commit with the settings in `.goreleaser.yaml` and carry `SHA256SUMS`, with no signed build provenance. Go module tags need three numbers, so the Go client installs from `main`, and the JavaScript package reads `2.0.0` because npm needs three numbers too.
 - **Breaking:** an encrypted reply the relay can't open, such as S/MIME or PGP encrypted to the customer's own key, is now refused and bounced back to you with the reason, because the relay can't check it for your private address. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends such replies on unchanged, as 1.7.0 did. This applies with PGP on or off.
 - New `ALIASZERO_PGP_RELAY_KEY=on` gives the relay its own OpenPGP key. The server publishes it in a Web Key Directory for each support address and reply address, and adds it as an Autocrypt header to forwards and replies. Mail encrypted to it is opened, cleaned like any other mail, and passed on: to the customer encrypted to their key and signed by the relay when their key is known, to you encrypted to your key when `ALIASZERO_PGP_OWNER_KEY` is set. The relay can read this mail, so it is not end-to-end encryption. [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has a table of who can read what.
 - The relay key's encryption subkeys change every `ALIASZERO_PGP_ROTATE_DAYS` days (10 by default). Each secret part is deleted the same number of days after its subkey runs out, so a later copy of the database can't open older mail. Database backups made before a deletion still can.

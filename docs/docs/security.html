@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=dd7c8171"></script>
+    <script src="_static/documentation_options.js?v=1fc8a8fd"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -566,7 +566,7 @@
 <p>This page says how the code keeps each promise, and where it stops. The repository’s <code class="docutils literal notranslate"><span class="pre">SECURITY.md</span></code> says how to report a problem privately.</p>
 <a class="reference internal image-reference" href="_images/trust-boundaries.png"><img alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support&#64;, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare's addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support&#64;. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each." src="_images/trust-boundaries.png" style="width: 100%;" />
 </a>
-<p>The picture still shows the SMTP provider of 1.x. From 2.0.0, AliasZero signs and delivers mail itself on port 25, over TLS, from your server or through your exit server (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>).</p>
+<p>The picture still shows the SMTP provider of 1.x. From 2.0, AliasZero signs and delivers mail itself on port 25, over TLS, from your server or through your exit server (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>).</p>
 <section id="who-it-plans-for">
 <h2>Who it plans for<a class="headerlink" href="#who-it-plans-for" title="Link to this heading">#</a></h2>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -655,7 +655,7 @@
 <ul class="simple">
 <li><p>Every GitHub Action is pinned to a commit. Dependabot watches the Go modules, the client packages and the Actions. CodeQL and the OpenSSF Scorecard run on every push to <code class="docutils literal notranslate"><span class="pre">main</span></code>.</p></li>
 <li><p>gitleaks scans the whole git history. Go fuzz tests cover the relay, the PGP code and log masking.</p></li>
-<li><p>Releases carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code>. Releases 1.0.0 to 1.5.0 also carry signed build provenance. The 1.6.0 downloads have checksums only. See <a class="reference internal" href="release-notes.html"><span class="std std-doc">Release notes</span></a> for 1.7.0.</p></li>
+<li><p>Releases carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code>. Releases 1.0.0 to 1.5.0 also carry signed build provenance. The 1.6.0, 1.7.0 and 2.0 downloads were built from the tagged commit and have checksums only.</p></li>
 </ul>
 <p>The <a class="reference external" href="https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/AliasZero">OpenSSF Scorecard</a> grades how safely a project is built and kept. The repository README records a first public score of 6.7 out of 10 and a later one of 7.3. For today’s score, open the viewer. Checks that stay at 0 need project history rather than code: the repository’s age, reviewed pull requests, and an OpenSSF Best Practices badge.</p>
 </section>
