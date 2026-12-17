@@ -482,24 +482,68 @@ Remove the Caddy block and delete the Worker in the Cloudflare dashboard.
 
 ## Command line
 
+`aliaszero help` prints this list:
+
 ```
-aliaszero init ...                 print a starting settings file
-aliaszero doctor                   check settings, key, database and DNS records
-aliaszero mta-sts                  print the MTA-STS and TLS reporting setup for your domain
-aliaszero check                    show what the settings will do
-aliaszero threads                  list conversations, with customer addresses masked
-aliaszero revoke ID                close a conversation, so its reply address stops working
-aliaszero reopen ID                open it again
-aliaszero revoke-customer ADDRESS  close every open conversation with one customer
-aliaszero wkd ADDRESS              show the PGP key an address publishes, if any
-aliaszero domains [add|remove D]   list, add or remove domains without a restart (version 2)
-aliaszero addresses [add|remove]   list, add or remove support addresses without a restart (version 2)
-aliaszero relay-key [ADDRESS]      print the relay's public key for an address (version 2)
-aliaszero key COMMAND              move, rotate and recover the database key (version 2)
-aliaszero backup                   write one sealed, signed backup now (version 2)
-aliaszero restore ...              open a backup with your offline recovery key (version 2)
-aliaszero serve                    run the server (what systemd starts)
-aliaszero version                  print the version
+  init --domain D --alias A --owners O   print a starting settings file
+  doctor                                 check settings, key, database and DNS
+  line keygen FILE | pin FILE | status   Line keys and fallback counts
+  pipe setup | rotate | check DOMAIN     internal encryption between AliasZero
+                                         servers: make keys, print the records,
+                                         test a domain
+  mta-sts [--mode testing|enforce]       print the MTA-STS and TLS reporting
+                                         records and policy for your domain
+  dkim-key FILE                          make the DKIM key for direct delivery
+                                         and print its DNS record
+  check                                  show what the settings will do
+  threads                                list conversations
+  revoke ID                              close a conversation
+  reopen ID                              open a closed conversation again
+  revoke-customer ADDRESS                close every conversation with one customer
+  suppressed                             list customer addresses that bounced or
+                                         complained, which get no more replies
+  unsuppress ADDRESS                     allow replies to one of them again
+  held                                   list mail held because the sender's
+                                         domain failed DMARC
+  release ID                             forward a held mail (the service sends
+                                         it within a minute)
+  drop ID                                delete a held mail
+  failures                               list the last sends the receiving
+                                         server did not take
+  queue                                  list outgoing mail waiting for another
+                                         try (4 days for customers, owners'
+                                         mail until it goes out)
+  queue drop ID                          remove a queued mail, it is not sent
+  domains [add|remove DOMAIN]            list, add or remove your mail domains
+                                         without a restart
+  addresses                              list the support addresses and whether
+                                         each one is on, paused or disabled
+  addresses add "Name <ADDRESS>" [--owners a@x,b@y] | remove ADDRESS
+                                         add or remove a support address
+                                         without a restart
+  pause ADDRESS                          hold new mail to a support address for
+                                         you to release or drop
+  disable ADDRESS                        refuse new mail to a support address,
+                                         the sender gets a bounce
+  enable ADDRESS                         forward mail to the address again
+  block SENDER                           drop mail from an address, or from a
+                                         whole domain written as @domain
+  unblock SENDER                         lift a block
+  blocks                                 list blocked senders
+  wkd ADDRESS                            look up the PGP key an address publishes
+  relay-key [ADDRESS]                    print the relay key for an address (2.0
+                                         dropped the relay key, off by default)
+  key COMMAND                            move, rotate and recover the database key
+                                         (aliaszero key for the list)
+  backup                                 write one sealed, signed backup now
+  restore --recovery-key F --signer F BACKUP FOLDER
+                                         open a backup with your offline key
+  release-key-new --out FILE             make a release signing key (ML-DSA-87)
+  release-sign --key FILE SHA256SUMS     sign a release
+  verify-release --pub FILE SHA256SUMS   check a release signature
+  serve                                  run the relay
+  version                                print the version
+  help                                   print this list
 ```
 
 Run them with `sudo`, for example `sudo aliaszero threads`. They read the database key as root and open the database as its owner, so files stay owned by the service user. There's no web dashboard on purpose, because it would be one more login on the internet, next to every customer's mail. Over the network it answers only the Worker's signed post, plus a health check on localhost.

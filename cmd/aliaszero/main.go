@@ -99,8 +99,13 @@ const usage = `usage: aliaszero COMMAND
                                          try (4 days for customers, owners'
                                          mail until it goes out)
   queue drop ID                          remove a queued mail, it is not sent
+  domains [add|remove DOMAIN]            list, add or remove your mail domains
+                                         without a restart
   addresses                              list the support addresses and whether
                                          each one is on, paused or disabled
+  addresses add "Name <ADDRESS>" [--owners a@x,b@y] | remove ADDRESS
+                                         add or remove a support address
+                                         without a restart
   pause ADDRESS                          hold new mail to a support address for
                                          you to release or drop
   disable ADDRESS                        refuse new mail to a support address,
@@ -111,7 +116,8 @@ const usage = `usage: aliaszero COMMAND
   unblock SENDER                         lift a block
   blocks                                 list blocked senders
   wkd ADDRESS                            look up the PGP key an address publishes
-  relay-key [ADDRESS]                    print the relay's public key for an address
+  relay-key [ADDRESS]                    print the relay key for an address (2.0
+                                         dropped the relay key, off by default)
   key COMMAND                            move, rotate and recover the database key
                                          (aliaszero key for the list)
   backup                                 write one sealed, signed backup now
@@ -121,7 +127,8 @@ const usage = `usage: aliaszero COMMAND
   release-sign --key FILE SHA256SUMS     sign a release
   verify-release --pub FILE SHA256SUMS   check a release signature
   serve                                  run the relay
-  version
+  version                                print the version
+  help                                   print this list
 
 Commands that read settings take --env FILE (default /etc/aliaszero/env).
 Run them with sudo: they read the database key as root, then run as the
