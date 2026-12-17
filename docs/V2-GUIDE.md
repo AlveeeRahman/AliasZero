@@ -1,6 +1,6 @@
 # AliasZero version 2: how it works and how to use it
 
-This guide is for the person who runs AliasZero for their own domain. It covers what version 2 adds, how mail moves through it, what is encrypted at each step, and what you do day to day. Version 2 lives on the `zero_v2` branch and is not released yet.
+This guide is for the person who runs AliasZero for their own domain. It covers what version 2 adds, how mail moves through it, what is encrypted at each step, and what you do day to day. Version 2.0 is released from `main` with the tag `v2.0`.
 
 How far each feature has been tested is kept in one place, the feature register ([V2-FEATURES.md](V2-FEATURES.md)). This guide says how a feature works. The register says what proves it.
 
@@ -300,11 +300,11 @@ You need what 1.7 needs: a domain on Cloudflare with Email Routing, a Linux serv
 
    Keep `recovery.key` offline with a second copy. Only `recovery.key.pub` goes to the server.
 
-2. Get the version 2 code. Until it is released:
+2. Get the code:
 
    ```sh
    git clone https://github.com/AlveeeRahman/AliasZero.git && cd AliasZero
-   git checkout zero_v2
+   git checkout v2.0
    ```
 
 3. Run the installer with one `--alias` for each support address, and one `--inbox` for each address that gets its own mailbox:

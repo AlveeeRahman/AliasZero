@@ -21,7 +21,7 @@ There are three packages, and they behave the same way. They compute the same si
 | `@aliaszero/client` | JavaScript and TypeScript | Node 20.3 or newer, Bun, Deno or an edge runtime | By path, not on npm |
 | `aliaszero` | Python, with optional Django support | Python 3.10 or newer, standard library only | By path with `pip` |
 
-All three packages are version 1.7.0. The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the development server, but nobody has reported a run with real mail yet.
+All three packages are version 2.0. npm needs three numbers, so the JavaScript package reads `2.0.0`. The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the development server, but nobody has reported a run with real mail yet.
 
 ## Go
 
@@ -29,7 +29,7 @@ All three packages are version 1.7.0. The Go client is the one tested with real 
 go get github.com/AlveeeRahman/AliasZero/clients/go@main
 ```
 
-Version 1.7.0 has no Go module tag yet, so install it from `main`. The tags `clients/go/v1.6.0` and `clients/go/v1.5.0` hold the older versions.
+Version 2.0 has no Go module tag, because Go module tags need three numbers, so install it from `main`. The tags `clients/go/v1.6.0` and `clients/go/v1.5.0` hold older versions.
 
 A contact form in a few lines:
 

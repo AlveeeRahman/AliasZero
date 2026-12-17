@@ -13,7 +13,7 @@ This page says how the code keeps each promise, and where it stops. The reposito
 :width: 100%
 ```
 
-The picture still shows the SMTP provider of 1.x. From 2.0.0, AliasZero signs and delivers mail itself on port 25, over TLS, from your server or through your exit server ([Sending mail](sending.md)).
+The picture still shows the SMTP provider of 1.x. From 2.0, AliasZero signs and delivers mail itself on port 25, over TLS, from your server or through your exit server ([Sending mail](sending.md)).
 
 ## Who it plans for
 
@@ -83,7 +83,7 @@ In `.github/` and `scripts/ci.sh`:
 
 - Every GitHub Action is pinned to a commit. Dependabot watches the Go modules, the client packages and the Actions. CodeQL and the OpenSSF Scorecard run on every push to `main`.
 - gitleaks scans the whole git history. Go fuzz tests cover the relay, the PGP code and log masking.
-- Releases carry `SHA256SUMS`. Releases 1.0.0 to 1.5.0 also carry signed build provenance. The 1.6.0 downloads have checksums only. See [Release notes](release-notes.md) for 1.7.0.
+- Releases carry `SHA256SUMS`. Releases 1.0.0 to 1.5.0 also carry signed build provenance. The 1.6.0, 1.7.0 and 2.0 downloads were built from the tagged commit and have checksums only.
 
 The [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/AliasZero) grades how safely a project is built and kept. The repository README records a first public score of 6.7 out of 10 and a later one of 7.3. For today's score, open the viewer. Checks that stay at 0 need project history rather than code: the repository's age, reviewed pull requests, and an OpenSSF Best Practices badge.
 

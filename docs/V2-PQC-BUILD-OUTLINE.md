@@ -1,6 +1,6 @@
 # Post-quantum AliasZero: build outline
 
-Note: written when 2.0 still sent through an SMTP relay. 2.0.0 now delivers mail itself on port 25, from your server or through an exit server. See `docs-src/sending.md` for what shipped.
+Note: written when 2.0 still sent through an SMTP relay. 2.0 now delivers mail itself on port 25, from your server or through an exit server. See `docs-src/sending.md` for what shipped.
 
 Status: research note written on 2026-12-10, before the build. Version 2 builds the stored-data, backup and release-signing parts. The network items in section 5 (`doctor` key exchange report, `ALIASZERO_SMTP_REQUIRE_PQ`) are not built, and some command names changed in the build. For what shipped and how to use it, see [RECOVERY.md](RECOVERY.md).
 

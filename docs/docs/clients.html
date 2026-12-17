@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=dd7c8171"></script>
+    <script src="_static/documentation_options.js?v=1fc8a8fd"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -591,13 +591,13 @@
 </tbody>
 </table>
 </div>
-<p>All three packages are version 1.7.0. The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the development server, but nobody has reported a run with real mail yet.</p>
+<p>All three packages are version 2.0. npm needs three numbers, so the JavaScript package reads <code class="docutils literal notranslate"><span class="pre">2.0.0</span></code>. The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the development server, but nobody has reported a run with real mail yet.</p>
 <section id="go">
 <h2>Go<a class="headerlink" href="#go" title="Link to this heading">#</a></h2>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>go<span class="w"> </span>get<span class="w"> </span>github.com/AlveeeRahman/AliasZero/clients/go@main
 </pre></div>
 </div>
-<p>Version 1.7.0 has no Go module tag yet, so install it from <code class="docutils literal notranslate"><span class="pre">main</span></code>. The tags <code class="docutils literal notranslate"><span class="pre">clients/go/v1.6.0</span></code> and <code class="docutils literal notranslate"><span class="pre">clients/go/v1.5.0</span></code> hold the older versions.</p>
+<p>Version 2.0 has no Go module tag, because Go module tags need three numbers, so install it from <code class="docutils literal notranslate"><span class="pre">main</span></code>. The tags <code class="docutils literal notranslate"><span class="pre">clients/go/v1.6.0</span></code> and <code class="docutils literal notranslate"><span class="pre">clients/go/v1.5.0</span></code> hold older versions.</p>
 <p>A contact form in a few lines:</p>
 <div class="highlight-go notranslate"><div class="highlight"><pre><span></span><span class="kn">package</span><span class="w"> </span><span class="nx">main</span>
 

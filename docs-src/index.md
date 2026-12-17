@@ -2,7 +2,7 @@
 
 AliasZero lets you answer `support@yourdomain` from the mailbox you already use. A customer writes to support. The mail reaches your Outlook, Proton or iCloud inbox. You press Reply, and the customer gets your answer from `support@yourdomain`, in the same thread. Your own address never reaches them.
 
-It is a small Go server and a Cloudflare Email Worker that you run yourself. With Cloudflare Email Routing and a free SMTP plan, the server you run it on is the only cost. These pages cover release 1.7.0.
+It is a small Go server and a Cloudflare Email Worker that you run yourself. With Cloudflare Email Routing and a free SMTP plan, the server you run it on is the only cost. These pages cover release 2.0.
 
 ::::{grid} 1 2 2 3
 :gutter: 3
@@ -88,7 +88,7 @@ TLS on every hop, MTA-STS, and optional PGP for forwards and replies.
 :link: release-notes
 :link-type: doc
 
-What changed in 1.7.0, 1.6.0, 1.5.0 and 1.0.
+What changed in 2.0, 1.7.0, 1.6.0, 1.5.0 and 1.0.
 :::
 ::::
 
