@@ -19,7 +19,7 @@ Version 2.0 is released from `main` with the tag `v2.0`, so every row below is o
 
 | # | Feature | Status | Where |
 |---|---|---|---|
-| 1 | Subject start | Tested live (from Outlook.com, Dec 17, 2026) | `zero_v2` 3933268 |
+| 1 | Subject start | Tested live (from Outlook.com and Proton Mail, Dec 17, 2026) | `zero_v2` 3933268 |
 | 2 | Several support-style addresses per user | Tested live (two support addresses, Dec 17, 2026) | `zero_v2` b814672 |
 | 3 | Each address lands in its own mailbox, and replies go out as that address | Tested live (return path, Dec 13, 2026) | `main` (PR 29), merged into `zero_v2` |
 | 4 | Pass-through of mail the sender encrypted | Inbound on by default, tested live with an Outlook Encrypt mail on Dec 13, 2026. Outbound off unless the owner opts in, tested in CI only. | `zero_v2` 60c72fd |
@@ -43,7 +43,9 @@ Evidence: 14 tests in `internal/relay/subjectstart_test.go`, among them `TestASp
 
 Tested live on Dec 17, 2026: a Subject start sent from Outlook.com reached a Gmail mailbox from the support address, with the prefix removed and no owner address in it.
 
-Not yet done: a live send from Proton and Apple Mail.
+Tested live on Dec 17, 2026 on the rebuilt 2.0: a Subject start sent from Proton Mail, which Proton encrypted to the relay key, was opened and went out with no bounce.
+
+Not yet done: a live send from Apple Mail.
 
 ## 2. Several support-style addresses per user
 
