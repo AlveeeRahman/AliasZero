@@ -1,6 +1,6 @@
 # Get started
 
-This page gets your support addresses working end to end, as many as you need. The [setup guide](setup.md) has every step by hand, with the checks to run before real customers write in.
+This page gets your support addresses working from start to finish, as many as you need. The [setup guide](setup.md) has every step by hand, with the checks to run before real customers write in.
 
 ## What you need
 

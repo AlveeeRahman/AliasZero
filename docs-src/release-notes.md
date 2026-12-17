@@ -162,7 +162,7 @@ Dated 2026-12-06. Tag `v1.6.0`.
 ### Builds and tests
 
 - The 1.6.0 downloads were rebuilt from the tagged commit with the same build settings as `.goreleaser.yaml`. They carry `SHA256SUMS` but no signed build provenance.
-- Tested end to end with Proton Mail and iCloud Mail. A customer wrote to `support@`. The mail reached the owner's inbox with a `reply+` address. The owner's reply went back to the customer from `support@` in the same thread.
+- Tested on full round trips with Proton Mail and iCloud Mail. A customer wrote to `support@`. The mail reached the owner's inbox with a `reply+` address. The owner's reply went back to the customer from `support@` in the same thread.
 
 ## 1.5.0
 
