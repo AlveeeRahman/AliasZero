@@ -93,7 +93,7 @@ Our own lab ran tests like the paper's, with mail in place of inverter commands:
 | The same at 2% packet loss | 63 ms | 9,810 ms |
 | A small message behind one the receiver takes 3 s to answer | 23 ms | 3,039 ms |
 
-The TCP column uses CUBIC, the usual default. Every run, the BBR results and the fallback tests are in [V2-LINE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md). These numbers come from a cloud lab, not from the paper's inverter setup.
+The TCP column is one TCP connection with CUBIC, the usual default. With BBR at 2% loss it was 1,779 ms. Every run, the BBR results and the fallback tests are in [V2-LINE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md). These numbers come from a cloud lab, not from the paper's inverter setup.
 
 | Setting | Values |
 | --- | --- |

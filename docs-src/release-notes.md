@@ -4,17 +4,15 @@ These are the changes that matter to someone running AliasZero, newest first. Ev
 
 ## 2.0
 
-Replies can now be encrypted through the alias, and the relay still removes your private address from them.
+Version 2.0 adds Subject start, several support addresses with their own mailboxes, a choice of sending through an SMTP relay or delivering mail yourself, post-quantum TLS, a sealed database key with post-quantum backups, and two optional features that are off by default: internal encryption between AliasZero servers and AliasZero Line over QUIC. It is built with Go 1.27.5 and golang.org/x/net 0.64.0. The downloads carry `SHA256SUMS` and its ML-DSA-87 signature `SHA256SUMS.sig`.
 
 - Breaking: an encrypted reply the relay can't open, such as S/MIME or PGP encrypted to the customer's own key, is now refused and bounced back to you with the reason. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends it on unchanged, as 1.7.0 did. This applies with PGP on or off.
-- `ALIASZERO_PGP_RELAY_KEY=on` gives the relay its own OpenPGP key, published in a Web Key Directory for each support and reply address and sent as an Autocrypt header. Mail encrypted to it is opened, cleaned and passed on, encrypted again where a key is known. The relay can read this mail, so it is not end-to-end encryption. See [Encryption](encryption.md).
-- The relay key's subkeys change every `ALIASZERO_PGP_ROTATE_DAYS` days (10 by default), and each secret part is deleted the same number of days after its subkey runs out.
-- `ALIASZERO_PGP_REPLY_FALLBACK`, the `aliaszero relay-key` command, new doctor checks and the installer's `--relay-key` flag.
-- One new database table. The schema version stays 2. The Email Worker and `POST /inbound` are unchanged.
+- Dropped: the relay key. `ALIASZERO_PGP_RELAY_KEY` stays off by default. Its code, `ALIASZERO_PGP_REPLY_FALLBACK`, the `aliaszero relay-key` command, the doctor's checks and the installer's `--relay-key` flag stay for anyone who turns it on. With it on, the relay can read the mail, so it is not end-to-end encryption. See [Encryption](encryption.md).
+- One new database table, used only with the relay key on. The schema version stays 2. The Email Worker and `POST /inbound` are unchanged.
 
 ### Sending
 
-- New `ALIASZERO_SEND` picks how mail goes out. `auto`, the default, uses whichever way is set up: with both, it delivers itself when port 25 answers at start and falls back to the SMTP relay when it does not. `relay` sends through an SMTP relay such as Resend, exactly as 1.x did, so a 1.x settings file works unchanged. `direct` has AliasZero deliver each mail itself to the recipient's mail servers on port 25, signed with `ALIASZERO_DKIM_KEY`, with no outside sending service. `aliaszero dkim-key FILE` makes the key and prints the DNS record. [Sending mail](sending.md) has all three ways.
+- New `ALIASZERO_SEND` picks how mail goes out. `auto`, the default, uses whichever way is set up: with both, it delivers itself when port 25 answers at start and falls back to the SMTP relay when it does not. `relay` sends through an SMTP relay such as Resend, exactly as 1.x did, so a 1.x settings file works unchanged. `direct` has AliasZero deliver each mail itself to the recipient's mail servers on port 25, signed with `ALIASZERO_DKIM_KEY`, with no outside sending service. `aliaszero dkim-key FILE` makes the key and prints the DNS record. [Sending mail](sending.md) has both ways.
 - Two ways to run `direct`: on a host where port 25 is open (own server), or with port 25 sent through a small exit server over WireGuard or `ALIASZERO_SOCKS5`. The exit server only passes on TLS it can't read.
 - With `direct`, STARTTLS is always required, with TLS 1.2 or later and a checked certificate. MTA-STS is followed, and DANE TLSA records are checked when `ALIASZERO_DANE_RESOLVER` points to a validating resolver.
 - With `direct`, mail that can't go out yet waits in a sealed queue on disk and is tried again for 4 days, then given up with a notice. Mail to your own owner mailboxes is never given up. A 5xx refusal is not retried. New commands `aliaszero queue` and `aliaszero queue drop ID`.

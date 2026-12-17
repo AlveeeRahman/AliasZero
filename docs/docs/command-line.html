@@ -587,6 +587,12 @@
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">check</span></code></p></td>
 <td><p>Shows what the settings will do.</p></td>
 </tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mta-sts</span> <span class="pre">[--mode</span> <span class="pre">testing|enforce]</span></code></p></td>
+<td><p>Prints the MTA-STS and TLS reporting records and the policy file for your domain.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">dkim-key</span> <span class="pre">FILE</span></code></p></td>
+<td><p>Makes the DKIM key for direct delivery and prints its DNS record.</p></td>
+</tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">threads</span></code></p></td>
 <td><p>Lists conversations, with customer addresses masked.</p></td>
 </tr>
@@ -605,8 +611,56 @@
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">unsuppress</span> <span class="pre">ADDRESS</span></code></p></td>
 <td><p>Allows replies and starts to one of them again.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">wkd</span> <span class="pre">ADDRESS</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">held</span></code></p></td>
+<td><p>Lists mail held because the sender’s domain failed DMARC.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">release</span> <span class="pre">ID</span></code></p></td>
+<td><p>Forwards a held mail. The service sends it within a minute.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">drop</span> <span class="pre">ID</span></code></p></td>
+<td><p>Deletes a held mail.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">failures</span></code></p></td>
+<td><p>Lists the last sends the receiving server did not take.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">queue</span></code></p></td>
+<td><p>Lists outgoing mail waiting for another try. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">queue</span> <span class="pre">drop</span> <span class="pre">ID</span></code> removes one, and it is not sent.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">domains</span> <span class="pre">[add|remove</span> <span class="pre">DOMAIN]</span></code></p></td>
+<td><p>Lists, adds or removes your mail domains without a restart.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">addresses</span></code></p></td>
+<td><p>Lists the support addresses and whether each is on, paused or disabled. <code class="docutils literal notranslate"><span class="pre">addresses</span> <span class="pre">add</span> <span class="pre">&quot;Name</span> <span class="pre">&lt;ADDRESS&gt;&quot;</span> <span class="pre">[--owners</span> <span class="pre">a&#64;x,b&#64;y]</span></code> and <code class="docutils literal notranslate"><span class="pre">addresses</span> <span class="pre">remove</span> <span class="pre">ADDRESS</span></code> change them without a restart.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">pause</span> <span class="pre">ADDRESS</span></code></p></td>
+<td><p>Holds new mail to a support address for you to release or drop.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">disable</span> <span class="pre">ADDRESS</span></code></p></td>
+<td><p>Refuses new mail to a support address. The sender gets a bounce.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">enable</span> <span class="pre">ADDRESS</span></code></p></td>
+<td><p>Forwards mail to the address again.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">block</span> <span class="pre">SENDER</span></code></p></td>
+<td><p>Drops mail from an address, or from a whole domain written as <code class="docutils literal notranslate"><span class="pre">&#64;domain</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">unblock</span> <span class="pre">SENDER</span></code></p></td>
+<td><p>Lifts a block.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">blocks</span></code></p></td>
+<td><p>Lists blocked senders.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">wkd</span> <span class="pre">ADDRESS</span></code></p></td>
 <td><p>Shows the PGP key an address publishes through WKD, if any. Goes with the PGP code that version 2 dropped.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">relay-key</span> <span class="pre">[ADDRESS]</span></code></p></td>
+<td><p>Prints the relay key for a support or reply address. Version 2 dropped the relay key, and it stays off by default.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">pipe</span> <span class="pre">setup</span> <span class="pre">|</span> <span class="pre">rotate</span> <span class="pre">|</span> <span class="pre">check</span> <span class="pre">DOMAIN</span></code></p></td>
+<td><p>Internal encryption between AliasZero servers: makes the keys, prints the settings and DNS records, and tests a domain.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">line</span> <span class="pre">keygen</span> <span class="pre">FILE</span> <span class="pre">|</span> <span class="pre">pin</span> <span class="pre">FILE</span> <span class="pre">|</span> <span class="pre">status</span></code></p></td>
+<td><p>AliasZero Line keys and fallback counts.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">key</span> <span class="pre">...</span></code></p></td>
 <td><p>Makes, moves, rotates and recovers the database key. See <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md">Keys, backups and recovery</a>.</p></td>
@@ -617,7 +671,13 @@
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">restore</span></code></p></td>
 <td><p>Opens a backup with your offline recovery key.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">verify-release</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">release-key-new</span> <span class="pre">--out</span> <span class="pre">FILE</span></code></p></td>
+<td><p>Makes a release signing key (ML-DSA-87).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">release-sign</span> <span class="pre">--key</span> <span class="pre">FILE</span> <span class="pre">SHA256SUMS</span></code></p></td>
+<td><p>Signs a release’s <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> and writes <code class="docutils literal notranslate"><span class="pre">SHA256SUMS.sig</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">verify-release</span> <span class="pre">--pub</span> <span class="pre">FILE</span> <span class="pre">SHA256SUMS</span></code></p></td>
 <td><p>Checks a release’s <code class="docutils literal notranslate"><span class="pre">SHA256SUMS.sig</span></code>.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">serve</span></code></p></td>
@@ -625,6 +685,9 @@
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">version</span></code></p></td>
 <td><p>Prints the version.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">help</span></code></p></td>
+<td><p>Prints the list of commands.</p></td>
 </tr>
 </tbody>
 </table>

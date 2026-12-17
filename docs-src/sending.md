@@ -1,6 +1,6 @@
 # Sending mail
 
-AliasZero sends forwards and replies one of three ways. With `ALIASZERO_SEND=auto` (the default) it uses whichever way you set up. Set up both an SMTP relay and a DKIM key, and it delivers mail itself when port 25 answers at start, and falls back to the SMTP relay when it does not. The choice is made at each start, logged, and shown by `sudo aliaszero doctor`. A mail never changes route halfway, so the TLS rules of own delivery are never weakened by a fallback. `relay` or `direct` fixes one way.
+AliasZero sends forwards and replies one of two ways: through an SMTP relay, or directly on port 25 from your own server or through an exit server. With `ALIASZERO_SEND=auto` (the default) it uses whichever way you set up. Set up both an SMTP relay and a DKIM key, and it delivers mail itself when port 25 answers at start, and falls back to the SMTP relay when it does not. The choice is made at each start, logged, and shown by `sudo aliaszero doctor`. A mail never changes route halfway, so the TLS rules of own delivery are never weakened by a fallback. `relay` or `direct` fixes one way.
 
 | | SMTP relay (default) | Own server | Exit server |
 | --- | --- | --- | --- |

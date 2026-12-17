@@ -85,7 +85,7 @@ Where it stands, hop by hop:
 | Inbound mail service (Worker) to the relay | The relay listens on plain HTTP and expects TLS in front of it. Each post carries an HMAC-SHA256 signature (5 minute window, each signature used once), so a changed or replayed post is refused. Whether that TLS is post-quantum depends on what the operator puts in front. | Planned |
 | Relay to the person's mail server, port 25 | AliasZero delivers itself, through an exit server over WireGuard or SOCKS5 where the host blocks port 25. STARTTLS is required with TLS 1.2 or later. The certificate is checked: valid for the MX name by default, matched to MTA-STS where published, and to DANE TLSA where published and `ALIASZERO_DANE_RESOLVER` is set. The hybrid groups X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 are offered first. A failed check leaves the mail in the queue, tried for 4 days, never sent in clear. | Tested in CI only (`internal/directsend`, `internal/outqueue`) |
 
-ML-DSA: Go 1.27.4's TLS code lists no ML-DSA signature scheme, so no TLS hop uses ML-DSA today. AliasZero uses ML-DSA-87 only to sign backups (section 8).
+ML-DSA: Go 1.27.5's TLS code lists no ML-DSA signature scheme, so no TLS hop uses ML-DSA today. AliasZero uses ML-DSA-87 only to sign backups (section 8).
 
 Not yet done: a live MTA-STS policy in enforce mode on a test domain, with TLS reports read back, and post-quantum TLS checks for the Worker to relay hop. [ENCRYPTION.md](ENCRYPTION.md) has the full hop table and the setup steps.
 
@@ -103,7 +103,7 @@ What it does when turned on: with `ALIASZERO_PGP_RELAY_KEY=on` (which needs `ALI
 
 Evidence: commits 994374c, 48d1a6c, 7a067ed. Tests: `TestRelayKeyRotatesAndForgets`, `TestReplyEncryptedToTheRelayIsOpenedAndCleaned`, `TestReplyIsEncryptedAndSignedForAKnownCustomerKey`, `TestEncryptedReplyTheRelayCantOpenIsRefusedByDefault`.
 
-The user guide will drop the relay key along with PGP forwarding when it is rewritten.
+The user guide marks the relay key and PGP forwarding as dropped in 2.0. Both stay off by default.
 
 ## 8. Post-quantum protection for stored data and backups
 
@@ -146,7 +146,7 @@ Status: built and off by default (`ALIASZERO_LINE=off`). Tested in CI and with t
 - Peers are listed with the pin of their key. A peer publishes an SRV record `_aliaszero-line._udp.<domain>`.
 - Fallback to SMTP happens only for a named reason (UDP timeout or unreachable, handshake failure, no post-quantum key exchange, DNS error), is counted per peer and shows in `aliaszero line status` and `aliaszero doctor`. With `ALIASZERO_LINE=require` it never falls back. With `prefer` it falls back only to peers whose domain has MTA-STS in enforce mode or DANE (`ALIASZERO_LINE_FALLBACK=protected`, the default).
 - Two servers in the lab: plain, S/MIME and PGP bodies arrived byte for byte, and every fallback case behaved as designed.
-- The paper's second test (four 1 MiB messages ahead of a small one, 20 Mbit/s): the small one took 37 ms on Line and about 1.76 s on one TCP connection. The third test (a slow message ahead): 23 ms against about 3.0 s.
+- The paper's second test (four 1 MiB messages ahead of a small one, 20 Mbit/s): the small one took 37 ms on Line and about 1.76 s on one TCP connection. At 2% packet loss it took 63 ms on Line, 9.8 s on TCP CUBIC and 1.8 s on TCP BBR, each against one TCP connection. The third test (a slow message ahead): 23 ms against about 3.0 s.
 - Random loss with a steady flow of messages: Line had the lowest p99 at every loss level from 2% to 10%, for example 94 ms against 208 ms (TCP CUBIC) and 200 ms (TCP BBR) at 2%.
 
 ## 11. Tribute README

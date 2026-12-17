@@ -4,7 +4,7 @@ AliasZero version 2 is a tribute from the future Pirate King to his big brother,
 
 His paper looks at IEEE 2030.5, the standard a utility uses to control distributed energy resources such as solar inverters and battery storage. It runs HTTP/1.1 over TCP, so every message waits in one line. A lost packet holds up all the bytes behind it until it is sent again, and a few heavy requests hold up the control command queued after them. On a commercial 3 kW solar inverter, a control command sent behind four heavy monitoring requests on one connection finished about 1.8 s after the first request. Suricata, an intrusion detection system, ran with the open Emerging Threats rules and raised no alert specific to either attack. One fix the paper names is to carry each message on its own stream, as QUIC does, so a lost packet holds up only the stream it belongs to.
 
-AliasZero Line applies that fix to mail between two AliasZero servers. Each message gets its own QUIC stream, so a lost packet holds up only its own message. In our cloud lab, a small message sent behind four 1 MiB messages arrived in 37 ms over Line and in about 1.8 s over one TCP connection. Line is built and stays off unless you turn it on. [Version 2 on the docs site](https://alveeerahman.github.io/AliasZero/docs/version-2.html) explains it in plain words, and [docs/V2-LINE.md](docs/V2-LINE.md) has every measurement.
+AliasZero Line applies that fix to mail between two AliasZero servers. Each message gets its own QUIC stream, so a lost packet holds up only its own message. In our cloud lab, a small message sent behind four 1 MiB messages arrived in 37 ms over Line and in about 1.8 s over one TCP connection. At 2% packet loss it took 63 ms over Line and 9.8 s over TCP CUBIC (1.8 s over TCP BBR). Both comparisons used a single TCP connection. Line is built and stays off unless you turn it on. [Version 2 on the docs site](https://alveeerahman.github.io/AliasZero/docs/version-2.html) explains it in plain words, and [docs/V2-LINE.md](docs/V2-LINE.md) has every measurement.
 
 > H.-Y. Kwon, A. Kareti, K.-T. Kim, B. Ahn, A. R. Akash and T. Kim, "Disrupting IEEE 2030.5 Standard Distributed Energy Resources (DER) Networks: Head-of-Line Blocking," in 2026 IEEE International Conference on Smart Grid Communications (SmartGridComm), 2026. DOI: [10.1109/SMARTGRIDCOMM69338.2026.11801632](https://doi.org/10.1109/SMARTGRIDCOMM69338.2026.11801632)
 
@@ -35,7 +35,7 @@ Email-forwarding services forward mail for `support@yourdomain` to your inbox fo
 
 AliasZero gives you both halves for free, as open source you run yourself. Mail to `support@yourdomain` reaches your Gmail, Proton, Outlook or iCloud inbox. You press Reply as usual, and the customer gets the answer from `support@yourdomain` in the same thread, signed for your domain so it passes DMARC. Your personal address never reaches them.
 
-It is a small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and sends replies one of three ways: through an SMTP relay such as Resend (the default, as in 1.x), itself straight to the receiving servers with its own DKIM signature and no outside sending account, or itself through a small exit server you rent that carries port 25 over WireGuard and sees only TLS it can't read ([Sending mail](docs-src/sending.md)).
+It is a small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and sends replies one of two ways: through an SMTP relay such as Resend (the default, as in 1.x), or itself straight to the receiving servers with its own DKIM signature and no outside sending account. Direct delivery runs from your own server where port 25 is open, or through a small exit server you rent that carries port 25 over WireGuard and sees only TLS it can't read ([Sending mail](docs-src/sending.md)).
 
 Licence: MIT. It needs no account with us, no dashboard and no hosted service: you run it, and your mail stays between you, Cloudflare and your server.
 
@@ -151,7 +151,7 @@ No, and no relay that rewrites mail can be. AliasZero has to read each mail to t
 <details>
 <summary><b>"What does it cost?"</b></summary>
 
-Nothing from us. Cloudflare Email Routing and Email Workers have free plans. Direct delivery costs nothing. Cloudflare's free Workers plan sends only to addresses you have verified in Email Routing. Replies to customers go to addresses you have not verified, so they need the Workers Paid plan (3,000 mails a month included). You pay for the server you already run it on.
+Nothing from us. Cloudflare Email Routing and Email Workers have free plans, and the Worker only passes incoming mail on. It never sends your replies. Direct delivery costs nothing. An SMTP relay such as Resend has its own plans. You pay for the server you already run it on.
 
 </details>
 
@@ -289,7 +289,7 @@ AliasZero talks about two kinds of encryption. **External encryption** is done b
 3. **STARTTLS that can't be stripped.** Mail servers meet on port 25 in plain text and switch to TLS with a STARTTLS command. Someone in the middle could delete that offer and read the mail. When AliasZero delivers mail itself, STARTTLS is required and the certificate is checked, with MTA-STS and DANE where the receiving domain publishes them. If TLS fails, the mail waits in the queue and is tried again. It is never sent in clear.
 4. **A, keys you can trust through DNS.** Between two AliasZero servers, each one publishes its keys: a TXT record, a policy file served over HTTPS and, if the zone is signed with DNSSEC, a TLSA record. The sender trusts a key only through a pin you set, DANE, or the HTTPS certificate, in that order, so nobody in between can slip in a key of their own.
 5. **B, the sealed envelope.** With a trusted key, the sender seals the whole mail with HPKE (RFC 9180): ML-KEM-768 with X25519 to agree on a one-time key, then AES-256-GCM, and signs it. Only the receiving AliasZero server can open it, so relays and mail servers on the way carry an attachment they can't read. That server opens it before it reaches the inbox, so B protects the path between the two servers. It isn't end-to-end encryption.
-6. **Line, QUIC without head-of-line blocking.** On one TCP connection a lost packet holds up every message behind it until it is sent again. That is head-of-line blocking, the problem in [Kwon et al., 2026](https://doi.org/10.1109/SMARTGRIDCOMM69338.2026.11801632). Line gives each message its own QUIC stream, with TLS 1.3 and X25519MLKEM768 required, so a lost packet holds up only its own message. In a lab, a small message behind four 1 MiB messages arrived in 37 ms over Line and in about 1.8 s over one TCP connection. Line is off unless you turn it on.
+6. **Line, QUIC without head-of-line blocking.** On one TCP connection a lost packet holds up every message behind it until it is sent again. That is head-of-line blocking, the problem in [Kwon et al., 2026](https://doi.org/10.1109/SMARTGRIDCOMM69338.2026.11801632). Line gives each message its own QUIC stream, with TLS 1.3 and X25519MLKEM768 required, so a lost packet holds up only its own message. In a lab, a small message behind four 1 MiB messages arrived in 37 ms over Line and in about 1.8 s over one TCP connection. At 2% packet loss it took 63 ms over Line and 9.8 s over TCP CUBIC (1.8 s over TCP BBR), again against one TCP connection. Line is off unless you turn it on.
 7. **Sealed storage.** Addresses, names and tokens are sealed in SQLite with AES-256-GCM. Backups are sealed to an offline key with ML-KEM-1024 and P-384 and signed with ML-DSA-87.
 
 [Version 2 on the docs site](https://alveeerahman.github.io/AliasZero/docs/version-2.html) explains A, B and Line with the theory behind each. [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has the full hop table, and [docs/V2-OWNER-PIPE.md](docs/V2-OWNER-PIPE.md) has the setup for A and B.
@@ -304,7 +304,7 @@ The [Security page](https://alveeerahman.github.io/AliasZero/docs/security.html)
 
 The [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/AliasZero) grades how safely a project is built and kept. It runs on every push to `main`, and the badge at the top shows the latest score.
 
-The first public score was 6.7 out of 10, and it is 7.3 now. Dangerous workflows, token permissions, pinned dependencies, binary artifacts, fuzzing, vulnerabilities, dependency updates, licence, security policy and signed releases score 10. Branch protection scores 3 from the ruleset on `main`, which blocks force pushes and deleting the branch. The checks still at 0 need a project history rather than code:
+The badge shows today's score, and the viewer shows each check with its own score. The score moves as checks rerun, so this page names no number. Some checks need a project history rather than code:
 
 - **Maintained:** scored only after the repository is 90 days old.
 - **Code review** and **CI tests:** counted on reviewed pull requests, so they rise as changes go through pull requests.
@@ -370,11 +370,14 @@ sudo ./deploy/install.sh --domain example.com \
 
 Give `--alias` once for each support address, as many as you need. `--inbox` sends one address to a mailbox of its own. Addresses without one go to the first owner. It builds AliasZero, creates its own user, writes `/etc/aliaszero/env` with a new shared secret, asks for the SMTP password without showing it, starts the service and runs the doctor. Then it prints what is left for you: the Caddy block, the Worker secret and the Email Routing rules. It never changes Cloudflare, DNS or your web server. Run it again later to update. It keeps your settings and database.
 
-The installer builds from `main` and stamps the binary with the release it was built from, so `aliaszero version` tells you what you run. Every release on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases/latest) is built from `main` and carries Linux amd64 and arm64 binaries and `SHA256SUMS`. Releases 1.0.0 to 1.5.0 also carry signed build provenance, and the 1.6.0, 1.7.0 and 2.0 downloads don't. To check a download:
+The installer builds from `main` and stamps the binary with the release it was built from, so `aliaszero version` tells you what you run. Every release on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases/latest) is built from `main` and carries Linux amd64 and arm64 binaries and `SHA256SUMS`. From 2.0, `SHA256SUMS` is signed with ML-DSA-87, and the signature is `SHA256SUMS.sig`. The public key is [`release-signing.pub`](release-signing.pub) in this repository. Releases 1.0.0 to 1.5.0 carry signed build provenance instead, and 1.6.0 and 1.7.0 carry checksums only. To check a 2.0 download, use an `aliaszero` you built from source or already trust, then check the files against the signed list:
 
 ```
+aliaszero verify-release --pub release-signing.pub SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
 ```
+
+The first command fails if `SHA256SUMS` was changed after it was signed. Don't check a download with the binary inside that same download.
 
 For 1.5.0 and earlier, `gh attestation verify aliaszero_1.5.0_linux_amd64.tar.gz -R AlveeeRahman/AliasZero` also checks the build provenance.
 
