@@ -39,7 +39,11 @@ func (Systemd) Encrypt(name string, plain []byte, out string) error {
 }
 
 // Decrypt runs: systemd-creds decrypt --name=NAME IN -.
+// The host key is readable by root only, so anyone else gets ErrNeedRoot.
 func (Systemd) Decrypt(name, in string) ([]byte, error) {
+	if os.Geteuid() != 0 {
+		return nil, ErrNeedRoot
+	}
 	var out, errb bytes.Buffer
 	cmd := exec.Command("systemd-creds", "decrypt", "--name="+name, in, "-")
 	cmd.Stdout, cmd.Stderr = &out, &errb

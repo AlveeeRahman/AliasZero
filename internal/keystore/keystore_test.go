@@ -238,3 +238,19 @@ func TestRealSystemdCreds(t *testing.T) {
 		t.Fatal("a credential opened under another name")
 	}
 }
+
+// Only root can read the host key, so the real systemd-creds refuses anyone
+// else with ErrNeedRoot before it runs, and Locate passes that on unchanged.
+func TestRealSystemdCredsNeedsRoot(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("runs as a normal user only")
+	}
+	if _, err := (Systemd{}).Decrypt(CredName, "/nonexistent"); !errors.Is(err, ErrNeedRoot) {
+		t.Fatalf("want ErrNeedRoot, got %v", err)
+	}
+	o := Options{CredFile: filepath.Join(t.TempDir(), "data-key.cred"), Creds: Systemd{}}
+	os.WriteFile(o.CredFile, []byte("sealed"), 0o400)
+	if _, err := Locate(o); err != ErrNeedRoot {
+		t.Fatalf("want ErrNeedRoot from Locate, got %v", err)
+	}
+}
