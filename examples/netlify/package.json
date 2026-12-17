@@ -1,0 +1,15 @@
+{
+  "name": "aliaszero-netlify-example",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@aliaszero/client": "file:../../clients/js"
+  },
+  "devDependencies": {
+    "@netlify/functions": "7.0.0"
+  }
+}

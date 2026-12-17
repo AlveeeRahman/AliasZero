@@ -198,6 +198,10 @@ step node-example "tests (node:http + Express + dev server)" in_dir examples/nod
 step nextjs-example "npm ci" in_dir examples/nextjs npm ci --no-audit --no-fund --ignore-scripts
 step nextjs-example "next build" in_dir examples/nextjs env -u ALIASZERO_SECRET NEXT_TELEMETRY_DISABLED=1 npm run -s build
 
+# ---- Netlify Function (Request in, Response out), called the way Netlify calls it
+step netlify-example "npm ci" in_dir examples/netlify npm ci --no-audit --no-fund --ignore-scripts
+step netlify-example "tests (function + dev server)" in_dir examples/netlify npm test --silent
+
 # ---- React form on Astryx
 step react "npm ci" in_dir examples/react-astryx npm ci --no-audit --no-fund --ignore-scripts
 step react "tests (jsdom)" in_dir examples/react-astryx npm test --silent
