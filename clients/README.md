@@ -48,14 +48,23 @@ A Next.js route handler, `app/api/contact/route.ts`:
 ```ts
 import { AliasZeroClient, createContactHandler } from "@aliaszero/client";
 
-const client = new AliasZeroClient({
-  endpoint: process.env.ALIASZERO_ENDPOINT!, // http://127.0.0.1:8090/inbound on the same host
-  secret: process.env.ALIASZERO_SECRET!,
-  supportAddress: "support@example.com",
-});
+let handle: ((req: Request) => Promise<Response>) | undefined;
 
-export const POST = createContactHandler({ client });
+// Made on the first request, not when the module loads, so `next build`
+// runs without the secret in its environment.
+export function POST(req: Request): Promise<Response> {
+  handle ??= createContactHandler({
+    client: new AliasZeroClient({
+      endpoint: process.env.ALIASZERO_ENDPOINT!, // http://127.0.0.1:8090/inbound on the same host
+      secret: process.env.ALIASZERO_SECRET!,
+      supportAddress: "support@example.com",
+    }),
+  });
+  return handle(req);
+}
 ```
+
+The whole Next.js app is in [../examples/nextjs](../examples/nextjs), and the same handler as a Netlify Function is in [../examples/netlify](../examples/netlify). Next.js 16 builds with Turbopack, which doesn't follow a client installed by path from outside the app, so install the `npm pack` tarball there.
 
 Express or plain node:http: see [../examples/node](../examples/node). It uses `createNodeContactHandler` from `@aliaszero/client/node`.
 

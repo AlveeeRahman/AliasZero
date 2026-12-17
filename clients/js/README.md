@@ -19,13 +19,20 @@ Next.js, `app/api/contact/route.ts`:
 ```ts
 import { AliasZeroClient, createContactHandler } from "@aliaszero/client";
 
-const client = new AliasZeroClient({
-  endpoint: process.env.ALIASZERO_ENDPOINT!, // for example https://support.example.com/inbound
-  secret: process.env.ALIASZERO_SECRET!,
-  supportAddress: process.env.ALIASZERO_SUPPORT_ADDRESS!, // for example support@example.com
-});
+let handle: ((req: Request) => Promise<Response>) | undefined;
 
-export const POST = createContactHandler({ client });
+// Made on the first request, not when the module loads, so `next build`
+// runs without the secret in its environment.
+export function POST(req: Request): Promise<Response> {
+  handle ??= createContactHandler({
+    client: new AliasZeroClient({
+      endpoint: process.env.ALIASZERO_ENDPOINT!, // for example https://support.example.com/inbound
+      secret: process.env.ALIASZERO_SECRET!,
+      supportAddress: process.env.ALIASZERO_SUPPORT_ADDRESS!, // for example support@example.com
+    }),
+  });
+  return handle(req);
+}
 ```
 
 The endpoint takes `name`, `email`, `subject` and `message` as JSON or a URL-encoded form. JSON can add a `fields` object, for example an order number. It answers `{"ok":true,"status":"forwarded"}`, or `400` with `{"ok":false,"errors":{...}}` for bad input, so the page can show each error next to its field.

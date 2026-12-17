@@ -138,13 +138,20 @@ A Next.js route handler, `app/api/contact/route.ts`:
 ```ts
 import { AliasZeroClient, createContactHandler } from "@aliaszero/client";
 
-const client = new AliasZeroClient({
-  endpoint: process.env.ALIASZERO_ENDPOINT!, // http://127.0.0.1:8090/inbound on the same host
-  secret: process.env.ALIASZERO_SECRET!,
-  supportAddress: "support@example.com",
-});
+let handle: ((req: Request) => Promise<Response>) | undefined;
 
-export const POST = createContactHandler({ client });
+// Made on the first request, not when the module loads, so `next build`
+// runs without the secret in its environment.
+export function POST(req: Request): Promise<Response> {
+  handle ??= createContactHandler({
+    client: new AliasZeroClient({
+      endpoint: process.env.ALIASZERO_ENDPOINT!, // http://127.0.0.1:8090/inbound on the same host
+      secret: process.env.ALIASZERO_SECRET!,
+      supportAddress: "support@example.com",
+    }),
+  });
+  return handle(req);
+}
 ```
 
 In the browser:
@@ -161,7 +168,7 @@ else showErrors(result.errors ?? { form: result.error });
 
 It also has the same helpers as the Go client: `LIMITS`, `cleanLine`, `normalizeContact`, `validateContact`, `startAddress`, `buildContactMessage`, `sign`, `verifySignature` and `plainHttpWarning`.
 
-The repository has two examples. `examples/node` uses Express and plain `node:http`. `examples/react-astryx` is a React contact page with a small `useAliasZeroContact` hook that needs only the browser entry.
+The repository has four examples. `examples/node` uses Express and plain `node:http`. `examples/nextjs` is the Next.js route above in a full app. `examples/netlify` is the same handler as a Netlify Function, with a per-visitor rate limit in its config. `examples/react-astryx` is a React contact page with a small `useAliasZeroContact` hook that needs only the browser entry.
 
 ## Python and Django
 
