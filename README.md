@@ -1,6 +1,6 @@
 ## A tribute
 
-AliasZero version 2 is a tribute from the future Pirate King to his big brother, Dr. Hee-Yong Kwon. The head-of-line blocking work and the QUIC integration in version 2 are Mr. Pirate's gift to his big brother, Dr. Hee-Yong Kwon.
+The AliasZero v2 is a tribute from the future Pirate King to his big brother, Dr. Hee-Yong Kwon. The head-of-line blocking work and the QUIC integration was done following his big brother's publication referenced below. Let history record this as Mr. Pirate's first ever gift to humanity along with a gift to his big brother!
 
 His paper looks at IEEE 2030.5, the standard a utility uses to control distributed energy resources such as solar inverters and battery storage. It runs HTTP/1.1 over TCP, so every message waits in one line. A lost packet holds up all the bytes behind it until it is sent again, and a few heavy requests hold up the control command queued after them. On a commercial 3 kW solar inverter, a control command sent behind four heavy monitoring requests on one connection finished about 1.8 s after the first request. Suricata, an intrusion detection system, ran with the open Emerging Threats rules and raised no alert specific to either attack. One fix the paper names is to carry each message on its own stream, as QUIC does, so a lost packet holds up only the stream it belongs to.
 
