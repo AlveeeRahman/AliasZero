@@ -18,7 +18,8 @@ import (
 const eventLimitNote = "limit-note"
 
 // noteLimit tells the owner of a support address, once a day for each kind
-// of send, that the daily sending limit was reached. Without it the only
+// of send (forwards stop short of the shared cap, the owner's sends at it),
+// that the daily sending limit was reached. Without it the only
 // sign is a temporary error at the sender's mail server, which can look
 // like a delivery problem far from the relay. The note itself is outside
 // the cap, and at most two go out a day.
@@ -55,14 +56,15 @@ func (r *Relay) limitNote(alias *mail.Address, owner, kind string) []byte {
 	subject := "AliasZero reached its daily limit for your replies"
 	if kind == eventSent {
 		subject = "AliasZero reached its daily limit for forwarding mail to you"
-		b.WriteString("AliasZero has forwarded as many messages to you in the last 24 hours " +
-			"as its daily sending limit allows.\n\n" +
+		b.WriteString("AliasZero has sent as much mail in the last 24 hours as its daily " +
+			"sending limit allows for forwards. Part of the limit stays free for your own " +
+			"replies, so you can still answer the mail you already have.\n\n" +
 			"New mail to " + alias.Address + " is not lost. The relay asks the sender's mail " +
 			"server to try again later, and the mail reaches you once the count for the last " +
 			"24 hours drops below the limit.\n\n")
 	} else {
-		b.WriteString("AliasZero has sent as many of your replies and new mails in the last 24 hours " +
-			"as its daily sending limit allows.\n\n" +
+		b.WriteString("AliasZero has sent as much mail in the last 24 hours, forwards and " +
+			"your replies together, as its daily sending limit allows.\n\n" +
 			"Your new replies through " + alias.Address + " are not lost. The relay asks your mail " +
 			"provider to try again later, and each reply goes out once the count for the last " +
 			"24 hours drops below the limit. Until then your mail app or provider may show them " +

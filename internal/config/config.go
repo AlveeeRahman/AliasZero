@@ -105,8 +105,8 @@ type Config struct {
 	// RatePerHour caps new messages from one customer address per hour.
 	RatePerHour int
 	// DailySendLimit caps what the relay sends in 24 hours: forwards of
-	// customer mail and the owner's replies and starts each get a count of
-	// this size. 0 turns the cap off.
+	// customer mail and the owner's replies and starts share one total, with
+	// a small part kept for the owner's replies. 0 turns the cap off.
 	DailySendLimit int
 	// SenderNotice shows the customer's real address, and an Unverified
 	// label when Cloudflare's DMARC check failed, in the forward's From name.

@@ -131,9 +131,9 @@ type Config struct {
 	RatePerHour int
 	// DailySendLimit caps the messages the relay sends in 24 hours, as a
 	// brake on abuse and on provider bills. Forwards of customer mail and
-	// the owner's replies and starts each have their own count of this
-	// size, so strangers can't use up the owner's ability to answer. Zero
-	// means no cap.
+	// the owner's replies and starts share this one total, and forwards
+	// stop a little short of it (ownerReserve), so strangers can't use up
+	// the owner's ability to answer. Zero means no cap.
 	DailySendLimit int
 	// PlainSender turns off the sender notice: the forward's From then shows
 	// only the customer's name, as before. See senderName.
@@ -262,20 +262,39 @@ const (
 	eventConfirmNote = "confirm-note" // a note asking the owner to confirm a held start
 )
 
+// ownerReserve is the share of the daily cap kept for the owner's replies
+// and starts: forwards of customer mail stop that far below the cap, so a
+// flood of mail from strangers can't use up the owner's ability to answer.
+// A cap under 5 keeps no reserve.
+func ownerReserve(limit int) int { return limit / 5 }
+
 // underDailyLimit reports whether one more send of this kind (eventSent or
-// eventOwnerSent) fits in the daily cap. When it doesn't, the owner of the
-// support address gets one note saying so, so a held reply is never a
-// silent delay.
+// eventOwnerSent) fits in the daily cap. The cap is one total shared by
+// forwards and the owner's replies and starts, so the relay never sends
+// more in 24 hours than the cap, whatever the mix. Forwards stop at the cap
+// less ownerReserve. When a send doesn't fit, the owner of the support
+// address gets one note saying so, so a held message is never a silent
+// delay.
 func (r *Relay) underDailyLimit(ctx context.Context, kind string, alias *mail.Address) error {
-	if r.cfg.DailySendLimit <= 0 {
+	limit := r.cfg.DailySendLimit
+	if limit <= 0 {
 		return nil
 	}
-	n, err := r.store.CountEvents(ctx, kind, "", r.now().Add(-24*time.Hour))
-	if err != nil {
-		return err
+	since := r.now().Add(-24 * time.Hour)
+	total := 0
+	for _, k := range []string{eventSent, eventOwnerSent} {
+		n, err := r.store.CountEvents(ctx, k, "", since)
+		if err != nil {
+			return err
+		}
+		total += n
 	}
-	if n >= r.cfg.DailySendLimit {
-		r.log.Warn("daily sending limit reached", "kind", kind, "limit", r.cfg.DailySendLimit)
+	capFor := limit
+	if kind == eventSent {
+		capFor = limit - ownerReserve(limit)
+	}
+	if total >= capFor {
+		r.log.Warn("daily sending limit reached", "kind", kind, "limit", limit, "sent", total)
 		r.noteLimit(ctx, alias, kind)
 		return ErrQuota
 	}

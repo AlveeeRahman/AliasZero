@@ -207,7 +207,7 @@ func main() {
 		for _, k := range cfg.Retired {
 			fmt.Printf("%s is set but no longer used (it was for an earlier 2.0 build), you can remove it\n", k)
 		}
-		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d forwards and %d replies per day (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit, cfg.DailySendLimit)
+		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d sends per day in all, forwards and replies together (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit)
 		switch {
 		case cfg.DataKey != "":
 			fmt.Println("database key: from ALIASZERO_DATA_KEY")
