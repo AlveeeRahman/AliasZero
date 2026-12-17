@@ -204,13 +204,14 @@ step react "astryx doctor (source and build)" in_dir examples/react-astryx npx -
 step react "licence texts ship in the build" licences_in_bundle
 step react "no secret in browser bundle" no_secret_in_bundle
 
-# ---- Python client, Django app and Django example, each in its own clean venv.
+# ---- Python client with its Django, FastAPI and Flask handlers, and the Django
+# example, each in its own clean venv.
 # Every install is pinned by clients/python/requirements-dev.lock. PIP_CONSTRAINT
 # also reaches pip's isolated build of the package, so setuptools is pinned too.
 VENV="$WORK/venv"
 DJVENV="$WORK/django-venv"
 export PIP_CONSTRAINT="$ROOT/clients/python/requirements-dev.lock"
-step python "clean venv + install" bash -c "python3 -m venv '$VENV' && '$VENV/bin/pip' install -q --upgrade pip && '$VENV/bin/pip' install -q -e 'clients/python[django,test]' && '$VENV/bin/pip' check && '$VENV/bin/pip' list --format=freeze | grep -iE '^(pip|aliaszero|django|pytest|openapi-spec-validator)=='"
+step python "clean venv + install" bash -c "python3 -m venv '$VENV' && '$VENV/bin/pip' install -q --upgrade pip && '$VENV/bin/pip' install -q -e 'clients/python[django,fastapi,flask,test]' && '$VENV/bin/pip' check && '$VENV/bin/python' -c 'import django, fastapi, flask, python_multipart' && '$VENV/bin/pip' list --format=freeze | grep -iE '^(pip|aliaszero|django|fastapi|starlette|flask|werkzeug|pytest|openapi-spec-validator)=='"
 step python "pytest clients/python" in_dir clients/python "$VENV/bin/python" -m pytest -q -p no:cacheprovider
 # The Django example installs from its own requirements.txt, the way its README says,
 # so a package missing from that file fails here.
