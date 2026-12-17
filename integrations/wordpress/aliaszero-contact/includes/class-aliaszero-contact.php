@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
 
 /**
  * Settings, the [aliaszero_contact] shortcode, the REST route the form posts
- * to, and the optional Contact Form 7 hook.
+ * to, and the optional Contact Form 7, WPForms and Gravity Forms hooks.
  *
  * The secret: define ALIASZERO_SECRET in wp-config.php. The settings page
  * can hold it too, but wp-config.php keeps it out of the database and out of
@@ -28,6 +28,20 @@ final class AliasZero_Contact
 
     private static string $file = '';
 
+    /**
+     * For the plugin's own tests only: a transport the client uses instead of
+     * HTTP. Null on a real site.
+     *
+     * @var null|callable(string,string,array,string):array
+     */
+    public static $transport = null;
+
+    /** @var array<int,bool> WPForms form ids AliasZero took in this request. */
+    private static array $wpforms_taken = [];
+
+    /** @var array<string,bool> Gravity Forms entry ids AliasZero took in this request. */
+    private static array $gf_taken = [];
+
     public static function boot(string $file): void
     {
         self::$file = $file;
@@ -36,9 +50,15 @@ final class AliasZero_Contact
         add_action('admin_menu', [self::class, 'admin_menu']);
         add_action('admin_init', [self::class, 'register_settings']);
         add_filter('wpcf7_skip_mail', [self::class, 'cf7_skip_mail'], 10, 2);
+        // WPForms. Sources for each hook are next to the functions below.
+        add_action('wpforms_process_entry_save', [self::class, 'wpforms_entry_save'], 10, 4);
+        add_filter('wpforms_entry_email_process', [self::class, 'wpforms_email_process'], 10, 5);
+        // Gravity Forms.
+        add_action('gform_entry_created', [self::class, 'gf_entry_created'], 10, 2);
+        add_filter('gform_disable_notification', [self::class, 'gf_disable_notification'], 10, 4);
     }
 
-    /** @return array{endpoint:string,support_address:string,secret:string,default_subject:string,cf7:string} */
+    /** @return array{endpoint:string,support_address:string,secret:string,default_subject:string,cf7:string,wpforms:string,gravityforms:string} */
     public static function settings(): array
     {
         $o = get_option(self::OPTION, []);
@@ -51,6 +71,9 @@ final class AliasZero_Contact
             // off, or replace: send Contact Form 7 forms through AliasZero and
             // skip the form's own mail only when AliasZero took it.
             'cf7' => (string) ($o['cf7'] ?? 'off'),
+            // The same two values for WPForms and Gravity Forms.
+            'wpforms' => (string) ($o['wpforms'] ?? 'off'),
+            'gravityforms' => (string) ($o['gravityforms'] ?? 'off'),
         ];
     }
 
@@ -70,7 +93,7 @@ final class AliasZero_Contact
             return null;
         }
         try {
-            return new Client($s['endpoint'], self::secret(), $s['support_address']);
+            return new Client($s['endpoint'], self::secret(), $s['support_address'], self::$transport);
         } catch (\InvalidArgumentException) {
             return null;
         }
@@ -250,6 +273,280 @@ final class AliasZero_Contact
         return new Contact($take('name'), $take('email'), $subject, $take('message'), $extra);
     }
 
+    /**
+     * Submits one form plugin's message. True when AliasZero took it, false
+     * when it could not, so the form plugin's own mail goes out instead.
+     */
+    private static function submit_or_fall_back(Contact $contact, string $who): bool
+    {
+        $client = self::client();
+        if ($client === null) {
+            return false;
+        }
+        try {
+            $r = $client->submitContact($contact, '', self::settings()['default_subject']);
+            return $r['status'] !== 'ignored';
+        } catch (\AliasZero\ValidationException | AliasZeroException $e) {
+            error_log('AliasZero ' . $who . ': ' . $e->getMessage() . ', the form sends its own mail instead');
+            return false;
+        }
+    }
+
+    /**
+     * Builds a Contact from a list of [label, type, value] rows. The first
+     * field of each type fills name, email and message, a field labelled
+     * Subject fills the subject, and the rest go under the message.
+     *
+     * @param list<array{0:string,1:string,2:string}> $rows
+     * @param array{name?:string,email?:string,subject?:string,message?:string} $byLabel labels that override the type rule
+     */
+    private static function contact_from_rows(array $rows, string $title, array $byLabel): Contact
+    {
+        $pick = ['name' => null, 'email' => null, 'subject' => null, 'message' => null];
+        $norm = static fn (string $s): string => strtolower(trim($s));
+        foreach (['name', 'email', 'subject', 'message'] as $k) {
+            if (isset($byLabel[$k]) && $byLabel[$k] !== '') {
+                foreach ($rows as $i => $r) {
+                    if ($norm($r[0]) === $norm($byLabel[$k])) {
+                        $pick[$k] = $i;
+                        break;
+                    }
+                }
+            }
+        }
+        $byType = ['name' => 'name', 'email' => 'email', 'message' => 'textarea'];
+        foreach ($byType as $k => $type) {
+            if ($pick[$k] !== null) {
+                continue;
+            }
+            foreach ($rows as $i => $r) {
+                if ($r[1] === $type && !in_array($i, $pick, true)) {
+                    $pick[$k] = $i;
+                    break;
+                }
+            }
+        }
+        if ($pick['subject'] === null) {
+            foreach ($rows as $i => $r) {
+                if ($norm($r[0]) === 'subject' && !in_array($i, $pick, true)) {
+                    $pick['subject'] = $i;
+                    break;
+                }
+            }
+        }
+        $take = static fn (string $k): string => $pick[$k] === null ? '' : $rows[$pick[$k]][2];
+        $extra = [];
+        foreach ($rows as $i => $r) {
+            if (in_array($i, $pick, true) || $r[2] === '' || count($extra) >= Contact::LIMITS['fields']) {
+                continue;
+            }
+            $label = $r[0] !== '' ? $r[0] : 'Field ' . ($i + 1);
+            $n = 2;
+            $key = $label;
+            while (isset($extra[$key])) {
+                $key = $label . ' ' . $n++;
+            }
+            $extra[$key] = $r[2];
+        }
+        $subject = $take('subject');
+        return new Contact($take('name'), $take('email'), $subject !== '' ? $subject : $title, $take('message'), $extra);
+    }
+
+    // ---- WPForms ----------------------------------------------------------
+    //
+    // WPForms sends its notifications in a background task by default, so a
+    // flag set during the submission can't reach the send itself. Both hooks
+    // below run in the submission request, before any notification is queued:
+    //
+    // - wpforms_process_entry_save (action): fields, entry, form id, form
+    //   data. "The confirmation event and notification email are triggered
+    //   after this hook has run."
+    //   https://wpforms.com/developers/wpforms_process_entry_save/
+    // - wpforms_entry_email_process (filter): return false to skip one
+    //   notification. Applied once per notification in
+    //   WPForms_Process::entry_email() in includes/class-process.php, since
+    //   WPForms 1.0.0. It has no page on wpforms.com.
+    //
+    // Not used: wpforms_process_complete runs after the notifications
+    // (https://wpforms.com/developers/wpforms_process_complete/), and
+    // wpforms_disable_all_emails is read when the mail is sent, in the
+    // background task (https://wpforms.com/developers/wpforms_disable_all_emails/,
+    // https://wpforms.com/developers/wpforms_tasks_entry_emails_trigger_send_same_process/).
+
+    /**
+     * Sends a WPForms entry through AliasZero in replace mode.
+     *
+     * @param array<int|string,array<string,mixed>> $fields
+     * @param mixed $entry
+     * @param int|string $form_id
+     * @param array<string,mixed> $form_data
+     */
+    public static function wpforms_entry_save($fields, $entry = [], $form_id = 0, $form_data = []): void
+    {
+        if (self::settings()['wpforms'] !== 'replace' || !is_array($fields) || $fields === []) {
+            return;
+        }
+        $contact = self::wpforms_contact($fields, is_array($form_data) ? $form_data : []);
+        if (self::submit_or_fall_back($contact, 'WPForms')) {
+            self::$wpforms_taken[(int) $form_id] = true;
+        }
+    }
+
+    /**
+     * Skips WPForms' own notification to the site owner when AliasZero took
+     * the message. A notification sent to an address from the form itself,
+     * such as a confirmation to the visitor, still goes out.
+     *
+     * @param bool $send
+     * @param mixed $fields
+     * @param array<string,mixed> $form_data
+     * @param int|string $notification_id
+     * @param string $context
+     */
+    public static function wpforms_email_process($send, $fields = [], $form_data = [], $notification_id = 0, $context = '')
+    {
+        $form_id = is_array($form_data) && isset($form_data['id']) ? (int) $form_data['id'] : 0;
+        if (!$send || self::settings()['wpforms'] !== 'replace' || empty(self::$wpforms_taken[$form_id])) {
+            return $send;
+        }
+        $to = (string) ($form_data['settings']['notifications'][$notification_id]['email'] ?? '');
+        return str_contains($to, '{field_id=') ? $send : false;
+    }
+
+    /**
+     * Maps WPForms fields to a Contact. Each field has name (its label),
+     * value and type. Change the labels it looks for with the
+     * aliaszero_wpforms_fields filter, for example
+     * ['subject' => 'Topic', 'message' => 'Details'].
+     *
+     * @param array<int|string,array<string,mixed>> $fields
+     * @param array<string,mixed> $form_data
+     */
+    public static function wpforms_contact(array $fields, array $form_data = []): Contact
+    {
+        $rows = [];
+        foreach ($fields as $f) {
+            if (!is_array($f)) {
+                continue;
+            }
+            $v = $f['value'] ?? '';
+            $rows[] = [(string) ($f['name'] ?? ''), (string) ($f['type'] ?? ''), trim(is_array($v) ? implode(', ', array_map('strval', $v)) : (string) $v)];
+        }
+        $byLabel = (array) apply_filters('aliaszero_wpforms_fields', [], $form_data);
+        $title = (string) ($form_data['settings']['form_title'] ?? '');
+        return self::contact_from_rows($rows, $title, $byLabel);
+    }
+
+    // ---- Gravity Forms ----------------------------------------------------
+    //
+    // - gform_entry_created (action): entry and form. It "fires after the
+    //   lead has been created, but before the post has been created,
+    //   notifications have been sent".
+    //   https://docs.gravityforms.com/gform_entry_created/
+    // - gform_disable_notification (filter): return true to skip one
+    //   notification. Called in GFAPI::send_notifications().
+    //   https://docs.gravityforms.com/gform_disable_notification/
+    //
+    // Not used: gform_after_submission runs "after form validation,
+    // notification, and entry creation", too late to skip the mail.
+    // https://docs.gravityforms.com/gform_after_submission/
+    // Field values: https://docs.gravityforms.com/entry-object/ and
+    // GF_Field::get_value_export(), https://docs.gravityforms.com/gf_field/
+
+    /**
+     * Sends a Gravity Forms entry through AliasZero in replace mode. Entries
+     * Gravity Forms marked as spam are left alone.
+     *
+     * @param array<string,mixed> $entry
+     * @param array<string,mixed> $form
+     */
+    public static function gf_entry_created($entry, $form = []): void
+    {
+        if (self::settings()['gravityforms'] !== 'replace' || !is_array($entry) || !is_array($form)) {
+            return;
+        }
+        if (($entry['status'] ?? '') === 'spam') {
+            return;
+        }
+        if (self::submit_or_fall_back(self::gf_contact($entry, $form), 'Gravity Forms')) {
+            $id = (string) ($entry['id'] ?? '');
+            self::$gf_taken[$id] = true;
+            // Kept on the entry too, for notifications an add-on sends later.
+            if ($id !== '' && function_exists('gform_update_meta')) {
+                gform_update_meta((int) $id, 'aliaszero', 'sent');
+            }
+        }
+    }
+
+    /**
+     * Skips Gravity Forms' own submission notification to the site owner
+     * when AliasZero took the entry. A notification sent to a form field,
+     * such as a confirmation to the visitor, and notifications for other
+     * events, such as payments, still go out.
+     *
+     * @param bool $disabled
+     * @param array<string,mixed> $notification
+     * @param mixed $form
+     * @param array<string,mixed> $entry
+     */
+    public static function gf_disable_notification($disabled, $notification = [], $form = [], $entry = [])
+    {
+        if ($disabled || self::settings()['gravityforms'] !== 'replace' || !is_array($notification) || !is_array($entry)) {
+            return $disabled;
+        }
+        $id = (string) ($entry['id'] ?? '');
+        $taken = !empty(self::$gf_taken[$id])
+            || ($id !== '' && function_exists('gform_get_meta') && gform_get_meta((int) $id, 'aliaszero') === 'sent');
+        if (!$taken) {
+            return $disabled;
+        }
+        if (($notification['event'] ?? 'form_submission') !== 'form_submission' || ($notification['toType'] ?? 'email') === 'field') {
+            return $disabled;
+        }
+        return true;
+    }
+
+    /**
+     * Maps a Gravity Forms entry to a Contact. Values are keyed by field id,
+     * and a Name field keeps its parts under input ids such as 1.3 and 1.6.
+     * Change the labels it looks for with the aliaszero_gravityforms_fields
+     * filter, like aliaszero_wpforms_fields.
+     *
+     * @param array<string,mixed> $entry
+     * @param array<string,mixed> $form
+     */
+    public static function gf_contact(array $entry, array $form): Contact
+    {
+        $skip = ['html', 'section', 'page', 'captcha', 'honeypot'];
+        $rows = [];
+        foreach ((array) ($form['fields'] ?? []) as $field) {
+            $get = static fn (string $k) => is_object($field) ? ($field->$k ?? null) : (is_array($field) ? ($field[$k] ?? null) : null);
+            $type = (string) $get('type');
+            if (in_array($type, $skip, true)) {
+                continue;
+            }
+            $id = (string) $get('id');
+            $inputs = $get('inputs');
+            if (is_array($inputs) && $inputs !== [] && ($type === 'name' || !is_object($field) || !method_exists($field, 'get_value_export'))) {
+                $parts = [];
+                foreach ($inputs as $in) {
+                    $iv = trim((string) ($entry[(string) (is_array($in) ? ($in['id'] ?? '') : '')] ?? ''));
+                    if ($iv !== '') {
+                        $parts[] = $iv;
+                    }
+                }
+                $value = implode($type === 'name' ? ' ' : ', ', $parts);
+            } elseif (is_object($field) && method_exists($field, 'get_value_export')) {
+                $value = (string) $field->get_value_export($entry);
+            } else {
+                $value = (string) ($entry[$id] ?? '');
+            }
+            $rows[] = [(string) $get('label'), $type, trim($value)];
+        }
+        $byLabel = (array) apply_filters('aliaszero_gravityforms_fields', [], $form);
+        return self::contact_from_rows($rows, (string) ($form['title'] ?? ''), $byLabel);
+    }
+
     // ---- settings page ----------------------------------------------------
 
     public static function admin_menu(): void
@@ -286,6 +583,8 @@ final class AliasZero_Contact
             'secret' => $secret === '' ? $old['secret'] : $secret,
             'default_subject' => sanitize_text_field((string) ($in['default_subject'] ?? '')),
             'cf7' => ($in['cf7'] ?? '') === 'replace' ? 'replace' : 'off',
+            'wpforms' => ($in['wpforms'] ?? '') === 'replace' ? 'replace' : 'off',
+            'gravityforms' => ($in['gravityforms'] ?? '') === 'replace' ? 'replace' : 'off',
         ];
     }
 
@@ -321,6 +620,12 @@ final class AliasZero_Contact
         printf('<tr><th>%s</th><td><label><input type="checkbox" name="%s[cf7]" value="replace"%s> %s</label></td></tr>',
             esc_html__('Contact Form 7', 'aliaszero-contact'), $o, checked($s['cf7'], 'replace', false),
             esc_html__('Send Contact Form 7 forms through AliasZero. The form still sends its own mail when AliasZero is down.', 'aliaszero-contact'));
+        printf('<tr><th>%s</th><td><label><input type="checkbox" name="%s[wpforms]" value="replace"%s> %s</label></td></tr>',
+            esc_html__('WPForms', 'aliaszero-contact'), $o, checked($s['wpforms'], 'replace', false),
+            esc_html__('Send WPForms forms through AliasZero instead of the notification to you. A confirmation to the visitor still goes out, and the form sends its own mail when AliasZero is down.', 'aliaszero-contact'));
+        printf('<tr><th>%s</th><td><label><input type="checkbox" name="%s[gravityforms]" value="replace"%s> %s</label></td></tr>',
+            esc_html__('Gravity Forms', 'aliaszero-contact'), $o, checked($s['gravityforms'], 'replace', false),
+            esc_html__('Send Gravity Forms forms through AliasZero instead of the notification to you. A confirmation to the visitor still goes out, and the form sends its own mail when AliasZero is down.', 'aliaszero-contact'));
         echo '</table>';
         submit_button();
         echo '</form>';

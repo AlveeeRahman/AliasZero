@@ -231,6 +231,7 @@ step php "php tests (+ dev server)" php clients/php/tests/run.php
 step platforms "shop and site form mail replayed (+ dev server)" env ALIASZERO_SECRET="$DEV_SECRET" python3 -I scripts/platform_replay.py "$DEV_URL"
 step wordpress "plugin files parse" bash -c 'for f in $(find integrations/wordpress -name "*.php"); do php -l "$f" >/dev/null || { echo "$f"; exit 1; }; done; echo "plugin files parse"'
 step wordpress "plugin zip builds and loads its client" wp_zip_check
+step wordpress "Contact Form 7, WPForms and Gravity Forms hooks (fakes)" php integrations/wordpress/tests/hooks.php
 if command -v composer >/dev/null && php -r 'exit(PHP_VERSION_ID >= 80200 ? 0 : 1);'; then
   step laravel "composer install (lock file)" in_dir clients/php/tests/laravel composer install -q --no-interaction --no-progress
   step laravel "adapter on Illuminate (+ dev server)" in_dir clients/php/tests/laravel php smoke.php
