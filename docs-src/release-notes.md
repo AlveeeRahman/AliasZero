@@ -7,6 +7,7 @@ These are the changes that matter to someone running AliasZero, newest first. Ev
 Version 2.1.1 fixes the contact form helpers. Nothing in the server changes.
 
 - When AliasZero refused a contact form mail with 413 or 422, every contact helper passed the relay's reason to the visitor, and some reasons name the mail server that refused the message. The visitor now gets one fixed sentence, and the reason goes to your log or result hook. The JavaScript `onResult` gets the error as a third argument.
+- Tested live on 2.1.1: an EXTERNAL encrypted mail sent from Outlook to `support@` reached the owner, the owner's reply from Proton Mail went out from `support@` through its `reply+` address and reached an iCloud Mail inbox, and a Subject start from an owner's Outlook mailbox for a second support address (`founder@`) reached a Gmail inbox from that address.
 
 ## 2.1.0
 

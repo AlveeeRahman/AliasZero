@@ -24,6 +24,6 @@
 // What this does not do: it can't seal mail to a domain that does not run
 // AliasZero, and the receiving AliasZero still hands the opened message to
 // its own SMTP relay and on to the owner's mailbox provider, which read it.
-// The Ed25519 signatures are not post-quantum. The limits are listed in
+// Since 2.1.0 each signature is an Ed25519 and ML-DSA-65 pair. The limits are listed in
 // docs/V2-OWNER-PIPE.md.
 package pipe

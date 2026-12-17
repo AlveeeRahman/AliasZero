@@ -74,7 +74,7 @@ With the pipe on, the Line listener also takes keys that are not in `ALIASZERO_L
 
 - The outer From and To stay readable, because SMTP needs them to deliver the mail. The subject and body are sealed.
 - The receiving AliasZero opens the mail to remove the owner's address, as it does with all mail. It then passes it on to the owner's mailbox, and the owner's mailbox provider can read it, as it can today. If that server uses the optional Cloudflare relay, Cloudflare can read it on that last step too. Only the trip between the two AliasZero servers is sealed.
-- The signatures are Ed25519, which is not post-quantum. The sealing itself is post-quantum hybrid.
+- Since 2.1.0 every signature in the pipe is a pair: Ed25519 and ML-DSA-65 (NIST FIPS 204), so a forger has to break both. The sealing itself is post-quantum hybrid. The Line client certificate stays Ed25519.
 - Without DNSSEC, trust rests on the TLS certificate of `aliaszero.<domain>`. Someone who can get a certificate for that name can publish a fake policy.
 - The first time your server meets a domain, someone who blocks the policy fetch makes that mail go unsealed. The service logs a warning and counts it in the daily pipe line of its log. After that the kept policy protects you until it runs out.
 - Only owners who run AliasZero with the pipe on get sealed mail.

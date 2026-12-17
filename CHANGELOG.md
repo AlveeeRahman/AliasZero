@@ -8,6 +8,7 @@ Version 2.1.1 fixes the contact form helpers. Nothing in the server changes.
 
 - When AliasZero refused a contact form mail with 413 or 422, all seven contact helpers (Go, JavaScript, PHP, Ruby, the Django view, the Django `ContactForm` and the shared Python handler behind FastAPI and Flask) passed the relay's reason to the visitor. The PHP fix also covers the Laravel controller and the WordPress plugin, which answer through `ContactEndpoint`. Some reasons name the receiving domain and quote its mail server's reply, which can repeat the address the mail was sent to. The visitor now gets one fixed sentence: "Your message was refused and was not sent. Please contact us another way." The reason stays on the error for your own code. Python logs it to the `aliaszero` logger, Go's `OnResult` and PHP's and Ruby's result hooks get it in the error, and the JavaScript `onResult` now gets the error as a third argument. The Django `ContactForm` shows the same sentence as its form error. Found by CodeQL (`py/stack-trace-exposure`).
 - Every helper has a test that a refusal reason naming a mail server never reaches the answer.
+- Tested live on 2.1.1: an EXTERNAL encrypted mail sent from Outlook to `support@` reached the owner, the owner's reply from Proton Mail went out from `support@` through its `reply+` address and reached an iCloud Mail inbox, and a Subject start from an owner's Outlook mailbox for a second support address (`founder@`) reached a Gmail inbox from that address.
 
 ## 2.1.0 (2026-12-17)
 

@@ -575,6 +575,7 @@
 <p>Version 2.1.1 fixes the contact form helpers. Nothing in the server changes.</p>
 <ul class="simple">
 <li><p>When AliasZero refused a contact form mail with 413 or 422, every contact helper passed the relay’s reason to the visitor, and some reasons name the mail server that refused the message. The visitor now gets one fixed sentence, and the reason goes to your log or result hook. The JavaScript <code class="docutils literal notranslate"><span class="pre">onResult</span></code> gets the error as a third argument.</p></li>
+<li><p>Tested live on 2.1.1: an EXTERNAL encrypted mail sent from Outlook to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> reached the owner, the owner’s reply from Proton Mail went out from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> through its <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address and reached an iCloud Mail inbox, and a Subject start from an owner’s Outlook mailbox for a second support address (<code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code>) reached a Gmail inbox from that address.</p></li>
 </ul>
 </section>
 <section id="id2">
