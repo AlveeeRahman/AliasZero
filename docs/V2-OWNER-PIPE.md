@@ -9,7 +9,7 @@ Mail can carry both at once: an externally encrypted mail is sealed again by int
 
 When two people each run AliasZero on their own domain, mail between them can travel sealed. Only the receiving AliasZero server can open it, whether it leaves by AliasZero's own direct delivery or through the optional Cloudflare relay. The pipe works both ways: each server publishes its own keys, so neither owner has to add the other by hand.
 
-It is off unless you turn it on, and mail to anyone who does not run it goes exactly as before.
+Since 2.1.0 it is on by default (set `ALIASZERO_PIPE=off` to turn it off), and mail to anyone who does not run it goes exactly as before.
 
 ## Set it up
 
@@ -27,10 +27,10 @@ sudo aliaszero pipe setup --domain mail.example --line-key /etc/aliaszero/line.k
 
 Then do the steps it prints, in order:
 
-1. Add `ALIASZERO_PIPE=on` and `ALIASZERO_LINE_KEY=...` to the settings file and restart the service.
+1. Since 2.1.0 the pipe is on by default. If your settings file sets `ALIASZERO_PIPE` or `ALIASZERO_LINE`, add `ALIASZERO_PIPE=on` and `ALIASZERO_LINE_KEY=...` and restart the service.
 2. Publish one TXT record, `_aliaszero.<your domain>`, with the value printed. It tells other servers that you publish a policy.
 3. Make `https://aliaszero.<your domain>/.well-known/aliaszero.txt` reach this server, with a TLS certificate for that name. The service serves the file itself once the pipe is on. If you would rather host it elsewhere, copy the printed file there. Redirects are not followed.
-4. Optional: to also take mail over Line (QUIC), set `ALIASZERO_LINE=prefer` and `ALIASZERO_LINE_LISTEN=:7443`, open UDP port 7443 and publish the SRV record printed. If your zone is signed with DNSSEC, also publish the TLSA record printed.
+4. To also take mail over Line (QUIC): Line already sends in `prefer` mode by default since 2.1.0. Set `ALIASZERO_LINE_LISTEN=:7443`, open UDP port 7443 in every firewall in front of the server (the host's own and your cloud provider's), and publish the SRV record printed. If your zone is signed with DNSSEC, also publish the TLSA record printed.
 5. Check it from any AliasZero, yours included: `aliaszero pipe check <your domain>`. `aliaszero doctor` also checks the keys, the policy file and the TXT record.
 
 A web developer can do steps 2 and 3 from the printed output alone. An agent can run the same commands and read the same output.
@@ -44,8 +44,8 @@ Nothing. The service makes a new sealing key 30 days before the old one expires 
 When your server sends to another domain:
 
 1. It looks up `_aliaszero.<their domain>` and fetches their policy. No record means mail goes as before.
-2. If both servers have Line turned on and theirs publishes an SRV record, the message goes straight to their server over Line, checked against their published Line key.
-3. Otherwise, or when Line falls back to SMTP, the message is sealed in the envelope (part B) to their sealing key with HPKE (RFC 9180): ML-KEM-768 with X25519, HKDF-SHA256 and AES-256-GCM. It is signed with your Line key and sent as an ordinary mail with one attachment, by direct delivery or the optional Cloudflare relay.
+2. When their policy names a sealing key your server trusts, the message is sealed in the envelope (part B) to that key with HPKE (RFC 9180): ML-KEM-768 with X25519, HKDF-SHA256 and AES-256-GCM. It is signed with your Line key.
+3. If both servers have Line turned on and theirs publishes an SRV record, the sealed message goes straight to their server over Line, checked against their published Line key. Otherwise, or when Line falls back to SMTP, the same sealed message goes as an ordinary mail with one attachment, by direct delivery or the optional relay.
 
 When a sealed message reaches your server, it is opened before the relay sees it. The server checks that it was sealed for your domain, that it names the same sender inside and out, and that it is less than 7 days old. When the message is signed and the sender's domain publishes a Line key, the signature must match it. Otherwise the server keeps the Authentication-Results header that Cloudflare added to the outer mail, and the relay checks DMARC on it as it does for any other mail. A message without that header is refused. Then it goes through the relay like any other mail. If anything does not match, the message is refused with one short reason. The detail goes only to your own log, so the sender cannot use refusals to test guesses about the seal.
 
@@ -63,10 +63,10 @@ The sealing key is used only when the policy names the same Line key that won ab
 
 | Setting | Values | What it does |
 |---|---|---|
-| `ALIASZERO_PIPE` | `off` (default), `on` | Seals mail to servers that publish a policy, opens sealed mail sent to you, and serves your policy file. |
+| `ALIASZERO_PIPE` | `off`, `on` (default since 2.1.0 when `ALIASZERO_LINE` is unset too) | Seals mail to servers that publish a policy, opens sealed mail sent to you, and serves your policy file. |
 | `ALIASZERO_PIPE_DIR` | absolute path, default `pipe` next to the database | Where sealing keys (`seal-*.key`, mode 600) and policy files are kept. |
 | `ALIASZERO_PIPE_RESOLVER` | `host:port` | A DNSSEC validating resolver for DANE. When empty, the first loopback resolver in `/etc/resolv.conf` (such as 127.0.0.1) is used if there is one. Without one, DANE is skipped and the HTTPS policy still works. |
-| `ALIASZERO_LINE_KEY` | absolute path | Needed with the pipe on, even when Line itself is off, because it signs your policy and your sealed mail. |
+| `ALIASZERO_LINE_KEY` | absolute path, default `line.key` next to the database | Needed with the pipe on, even when Line itself is off, because it signs your policy and your sealed mail. |
 
 With the pipe on, the Line listener also takes keys that are not in `ALIASZERO_LINE_PEERS`. It then accepts each message only when the sender's domain publishes that key, and refuses it otherwise. With `ALIASZERO_LINE=require`, mail to servers found this way also never falls back to SMTP. With `ALIASZERO_LINE_FALLBACK=protected` (the default), Line falls back to SMTP only for peers whose mail stays protected: MTA-STS in enforce mode, DANE, or, with the pipe on, a sealing key this server trusts. A fallback of that last kind always goes sealed. If sealing fails, the message waits and is tried again, and it is never sent plain.
 

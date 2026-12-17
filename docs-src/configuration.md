@@ -70,7 +70,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_SPAM_URL` | empty | A self-hosted rspamd, for example `http://127.0.0.1:11333`. When set, customer mail is scored before it is forwarded. Plain `http` only to this machine. Empty turns this off. See the setup guide. |
 | `ALIASZERO_SPAM_ACTION` | `label` | `label` forwards spam with `X-Spam: Yes` and `[Spam]` before the Subject. `reject` refuses mail rspamd would reject, so the sender gets a bounce, and labels the rest. |
 | `ALIASZERO_SPAM_SENDER_IP` | `off` | `on` passes the sending server's IP address and HELO name to rspamd, read from the `Received` line Cloudflare's mail server adds, so SPF and IP blocklist rules run. Check one real mail's top `Received` line first. |
-| `ALIASZERO_SPAM_SPAMHAUS` | `off` | `on` lets rspamd's Spamhaus rules run (ZEN for the addresses in `Received` lines, DBL for the domains in the mail). Off, the relay asks rspamd to skip them. Spamhaus's free lists are for non-commercial, low-volume use through your own DNS resolver. See the setup guide. |
+| `ALIASZERO_SPAM_SPAMHAUS` | `on` | Lets rspamd's Spamhaus rules run (ZEN for the addresses in `Received` lines, DBL for the domains in the mail). On by default since 2.1.0. `off` makes the relay ask rspamd to skip them. Spamhaus's free lists are for non-commercial, low-volume use through your own DNS resolver, so turn it off if your use doesn't fit. See the setup guide. |
 
 ## Mail that fails DMARC
 
@@ -85,6 +85,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_METRICS_TOKEN` | empty | Turns on `GET /metrics`, in the Prometheus text format, for requests with `Authorization: Bearer` and this token. At least 32 characters. Counts only, no addresses. Empty turns it off. `aliaszero failures` works without it. |
+| `ALIASZERO_TRUSTED_PROXIES` | empty | Proxies whose `X-Forwarded-For` header names the client, separated by commas, such as `127.0.0.1,::1` for Caddy on the same host. The limits per client in [HARDENING.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/HARDENING.md) need it behind a proxy. Empty means no forwarded header is read. |
 
 ## Sending a forward once
 
@@ -112,12 +113,12 @@ The risk behind the two "allow" settings: anyone holding a recent signed mail of
 
 ## Version 2: A, B and Line
 
-All three are off by default. [Version 2: A, B and Line](version-2.md) explains them, and [V2-LINE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md) and [V2-OWNER-PIPE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-OWNER-PIPE.md) list every Line and pipe setting.
+Since 2.1.0, when neither `ALIASZERO_LINE` nor `ALIASZERO_PIPE` is set and `ALIASZERO_DB_PATH` is a full path, Line runs in `prefer` mode and the pipe is on: mail to a domain that publishes AliasZero records goes over Line, its keys checked through DNS (A) and sealed (B), and all other mail takes the normal path. The service makes the Line key next to the database on first start. If it can't, both turn off with a warning in the log and mail still goes out. Set `ALIASZERO_LINE=off` to turn this off. To receive over Line and get sealed mail yourself, publish your records with `sudo aliaszero pipe setup`. [Version 2: A, B and Line](version-2.md) explains them, and [V2-LINE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md) and [V2-OWNER-PIPE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-OWNER-PIPE.md) list every Line and pipe setting.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ALIASZERO_PIPE` | `off` | `on` turns on internal encryption, A and B. `sudo aliaszero pipe setup` makes the keys and prints what to publish. |
-| `ALIASZERO_LINE` | `off` | `prefer` sends to Line peers over QUIC and falls back to SMTP when it has to. `require` never falls back: the mail waits and is tried again. |
+| `ALIASZERO_PIPE` | `on` (see above) | `on` turns on internal encryption, A and B. `sudo aliaszero pipe setup` makes the keys and prints what to publish. |
+| `ALIASZERO_LINE` | `prefer` (see above) | `prefer` sends to Line peers over QUIC and falls back to SMTP when it has to. `require` never falls back: the mail waits and is tried again. |
 | `ALIASZERO_LINE_PQ` | `require` | `require` accepts only the X25519MLKEM768 hybrid. `prefer` also accepts plain X25519 from a peer that has no hybrid. |
 
 ## PGP

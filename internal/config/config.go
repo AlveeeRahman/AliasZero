@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/mail"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -61,8 +62,9 @@ type Config struct {
 	// SpamSenderIP, from ALIASZERO_SPAM_SENDER_IP (off by default), gives
 	// rspamd the sending server's IP and HELO from Cloudflare's Received line.
 	SpamSenderIP bool
-	// SpamSpamhaus, from ALIASZERO_SPAM_SPAMHAUS (off by default), lets
-	// rspamd's Spamhaus rules run. Off, the relay asks rspamd to skip them.
+	// SpamSpamhaus, from ALIASZERO_SPAM_SPAMHAUS (on by default since
+	// 2.1.0), lets rspamd's Spamhaus rules run. Off, the relay asks rspamd to
+	// skip them. Spamhaus's free lists are for non-commercial, low-volume use.
 	SpamSpamhaus bool
 	// DMARCAction is what happens to customer mail whose From domain failed
 	// DMARC, from ALIASZERO_DMARC_ACTION: label, hold or reject.
@@ -70,6 +72,12 @@ type Config struct {
 	// MetricsToken turns on GET /metrics for requests that send it as a
 	// bearer token, from ALIASZERO_METRICS_TOKEN. Empty turns it off.
 	MetricsToken string
+	// TrustedProxies, from ALIASZERO_TRUSTED_PROXIES, are the proxies
+	// whose X-Forwarded-For header names the client for the limits per
+	// source on the HTTP side, such as 127.0.0.1 for Caddy on this host.
+	// Empty by default: then no forwarded header is read, and requests
+	// from this host are not limited.
+	TrustedProxies []netip.Prefix
 	// ReplyCc keeps the other people a customer wrote to with the
 	// conversation, so the owner's replies reach them too, from
 	// ALIASZERO_REPLY_CC (on or off, default off).
@@ -185,6 +193,16 @@ type Config struct {
 	LinePeers map[string]line.Peer
 	// LineClients is ALIASZERO_LINE_CLIENTS, parsed: pin to client name.
 	LineClients map[string]string
+
+	// LineAuto is true when ALIASZERO_LINE and ALIASZERO_PIPE were both left
+	// unset. Since 2.1.0 that means Line prefer and the owner pipe on, so mail
+	// to a domain that publishes AliasZero records goes over Line, checked
+	// through DNS (part A) and sealed (part B), and all other mail takes the
+	// normal path. The Line key is made on first start if it is missing, and
+	// a setup problem turns both off with a warning instead of stopping serve.
+	LineAuto bool
+	// LineAutoOff says why the automatic Line stayed off, when it did.
+	LineAutoOff string
 
 	// Pipe is ALIASZERO_PIPE=on: the owner pipe (docs/V2-OWNER-PIPE.md).
 	// This instance publishes its Line key and sealing keys, seals mail to
@@ -436,7 +454,17 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.PGPReplyFallback != "plain" && c.PGPReplyFallback != "refuse" {
 		errs = append(errs, errors.New("ALIASZERO_PGP_REPLY_FALLBACK must be plain or refuse"))
 	}
-	c.Line = strings.ToLower(get("ALIASZERO_LINE", "off"))
+	lineDef, pipeDef, keyDef := "off", "off", ""
+	if strings.TrimSpace(getenv("ALIASZERO_LINE")) == "" && strings.TrimSpace(getenv("ALIASZERO_PIPE")) == "" {
+		if filepath.IsAbs(c.DBPath) {
+			lineDef, pipeDef = "prefer", "on"
+			keyDef = filepath.Join(filepath.Dir(c.DBPath), "line.key")
+			c.LineAuto = true
+		} else {
+			c.LineAutoOff = "ALIASZERO_DB_PATH is not a full path, so there is no folder for the Line key"
+		}
+	}
+	c.Line = strings.ToLower(get("ALIASZERO_LINE", lineDef))
 	if c.Line != "off" && c.Line != "prefer" && c.Line != "require" {
 		errs = append(errs, errors.New("ALIASZERO_LINE must be off, prefer or require"))
 	}
@@ -458,7 +486,7 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, errors.New("ALIASZERO_LINE_LISTEN must be a UDP address such as :7443"))
 		}
 	}
-	c.LineKey = get("ALIASZERO_LINE_KEY", "")
+	c.LineKey = get("ALIASZERO_LINE_KEY", keyDef)
 	var err error
 	if c.LinePeers, err = line.ParsePeers(get("ALIASZERO_LINE_PEERS", "")); err != nil {
 		errs = append(errs, fmt.Errorf("ALIASZERO_LINE_PEERS: %w", err))
@@ -478,7 +506,7 @@ func Load(getenv func(string) string) (Config, error) {
 	if lineUsed && c.LineKey != "" && !filepath.IsAbs(c.LineKey) {
 		errs = append(errs, errors.New("ALIASZERO_LINE_KEY must be a full path, for example /etc/aliaszero/line.key"))
 	}
-	switch v := strings.ToLower(get("ALIASZERO_PIPE", "off")); v {
+	switch v := strings.ToLower(get("ALIASZERO_PIPE", pipeDef)); v {
 	case "off", "on":
 		c.Pipe = v == "on"
 	default:
@@ -559,7 +587,7 @@ func Load(getenv func(string) string) (Config, error) {
 	default:
 		errs = append(errs, errors.New("ALIASZERO_SPAM_SENDER_IP must be on or off"))
 	}
-	switch v := strings.ToLower(get("ALIASZERO_SPAM_SPAMHAUS", "off")); v {
+	switch v := strings.ToLower(get("ALIASZERO_SPAM_SPAMHAUS", "on")); v {
 	case "on", "true", "1", "yes":
 		c.SpamSpamhaus = true
 	case "off", "false", "0", "no":
@@ -578,12 +606,41 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.MetricsToken != "" && (len(c.MetricsToken) < 32 || strings.ContainsAny(c.MetricsToken, " \t\r\n")) {
 		errs = append(errs, errors.New("ALIASZERO_METRICS_TOKEN must be at least 32 characters with no spaces, for example from openssl rand -hex 32"))
 	}
+	c.TrustedProxies, errs = loadTrustedProxies(get("ALIASZERO_TRUSTED_PROXIES", ""), errs)
 	days, err := strconv.Atoi(get("ALIASZERO_KEEP_DAYS", "180"))
 	if err != nil || days < 1 {
 		errs = append(errs, errors.New("ALIASZERO_KEEP_DAYS must be a whole number of days"))
 	}
 	c.Keep = time.Duration(days) * 24 * time.Hour
 	return c, errors.Join(errs...)
+}
+
+// loadTrustedProxies reads ALIASZERO_TRUSTED_PROXIES, addresses or ranges
+// separated by commas, such as 127.0.0.1,::1. A range that holds every
+// address is refused: every client could then name its own address.
+func loadTrustedProxies(v string, errs []error) ([]netip.Prefix, []error) {
+	var out []netip.Prefix
+	for _, f := range strings.Split(v, ",") {
+		if f = strings.TrimSpace(f); f == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(f)
+		if err != nil {
+			a, aerr := netip.ParseAddr(f)
+			if aerr != nil {
+				errs = append(errs, fmt.Errorf("ALIASZERO_TRUSTED_PROXIES entry %q is not an address or range such as 127.0.0.1 or 10.0.0.0/8", f))
+				continue
+			}
+			a = a.Unmap()
+			p = netip.PrefixFrom(a, a.BitLen())
+		}
+		if p.Bits() == 0 {
+			errs = append(errs, fmt.Errorf("ALIASZERO_TRUSTED_PROXIES entry %q trusts every address, list only your proxies", f))
+			continue
+		}
+		out = append(out, p.Masked())
+	}
+	return out, errs
 }
 
 // loadInboxKeys reads ALIASZERO_PGP_INBOX_KEYS, entries separated by ";",

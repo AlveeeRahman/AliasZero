@@ -16,6 +16,7 @@ import (
 type Peer struct {
 	Domain string // its mail domain, lower case
 	Pin    string // the pin of its Line key
+	PQPin  string // the pin of its ML-DSA-65 key, when its policy publishes one
 	Addr   string // host:port of its listener; empty means look it up in DNS
 }
 

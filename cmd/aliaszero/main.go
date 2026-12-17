@@ -477,9 +477,15 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	cfg = autoLine(cfg, log)
 	pr, err := pipeStart(cfg, log)
 	if err != nil {
-		return err
+		if !cfg.LineAuto {
+			return err
+		}
+		log.Warn("line: automatic Line and owner pipe turned off, mail takes the normal path", "err", err)
+		cfg = lineOff(cfg)
+		pr = nil
 	}
 	var smtp relay.Sender
 	mode, why := pickSend(cfg, netLookup{net.DefaultResolver})
@@ -508,13 +514,10 @@ func serve(log *slog.Logger) error {
 	pr.maintain(ctx, cfg, log)
 	lineErr := lr.start(ctx, cfg, inbound, pr.lineAccept(), log)
 
-	srv := &http.Server{
-		Addr:              cfg.Listen,
-		Handler:           (&server.Server{Secret: []byte(cfg.Secret), Relay: inbound, PipePolicies: pr.policies(cfg), Log: log, WKD: wkdFor(cfg, rk, rl), MetricsToken: cfg.MetricsToken, Metrics: rl}).Routes(),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       2 * time.Minute,
-		WriteTimeout:      2 * time.Minute,
-	}
+	srv := server.NewHTTPServer(cfg.Listen, (&server.Server{
+		Secret: []byte(cfg.Secret), Relay: inbound, PipePolicies: pr.policies(cfg), Log: log, WKD: wkdFor(cfg, rk, rl),
+		MetricsToken: cfg.MetricsToken, Metrics: rl, TrustedProxies: cfg.TrustedProxies,
+	}).Routes(), log)
 	if rk != nil {
 		go func() {
 			t := time.NewTicker(time.Hour)
@@ -599,18 +602,19 @@ func relayInboxes(in []config.Inbox) []relay.Inbox {
 // connection's TLS version and key exchange go to the debug log, and a
 // classical key exchange to the warning log once.
 // wireMail builds the mail path that serve runs around base, the sender that
-// hands mail to the SMTP relay or delivers it directly. Outgoing mail tries
-// Line first when it is on, then goes out sealed (internal encryption, part B)
-// to a domain whose sealing key is trusted through DNS (part A), then plain
-// through base. Incoming mail is opened when sealed, then goes to the relay.
+// hands mail to the SMTP relay or delivers it directly. Outgoing mail to a
+// domain whose sealing key is trusted through DNS (internal encryption, part
+// A) is sealed first (part B). It then tries Line when Line is on and the
+// domain is a peer, and otherwise goes out through base. Incoming mail is opened when sealed, then goes to the relay.
 func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipeRun, base relay.Sender, log *slog.Logger) (*mailWiring, error) {
-	smtp := base
-	if pr != nil {
-		smtp = &pipe.Sealer{Next: smtp, Resolver: pr.res, Signer: pr.id.Key, Log: log, Stats: pr.stats}
-	}
-	sender, lr, err := lineSender(cfg, smtp, pr, log)
+	// The Sealer sits outside Line, so mail to a peer with a trusted sealing
+	// key is sealed (part B) both over Line and on every fallback.
+	sender, lr, err := lineSender(cfg, base, pr, log)
 	if err != nil {
 		return nil, err
+	}
+	if pr != nil {
+		sender = &pipe.Sealer{Next: sender, Resolver: pr.res, Signer: pr.id.Key, Log: log, Stats: pr.stats}
 	}
 	rl := relay.New(relay.Config{
 		Domain: cfg.Domain, MoreDomains: cfg.MoreDomains, Aliases: cfg.Aliases, Owners: cfg.Owners, OwnerNames: cfg.OwnerNames, ForwardTo: cfg.ForwardTo,

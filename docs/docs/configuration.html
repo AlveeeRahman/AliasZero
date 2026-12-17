@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=1fc8a8fd"></script>
+    <script src="_static/documentation_options.js?v=c95eb2c2"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -769,8 +769,8 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> passes the sending server’s IP address and HELO name to rspamd, read from the <code class="docutils literal notranslate"><span class="pre">Received</span></code> line Cloudflare’s mail server adds, so SPF and IP blocklist rules run. Check one real mail’s top <code class="docutils literal notranslate"><span class="pre">Received</span></code> line first.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SPAM_SPAMHAUS</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> lets rspamd’s Spamhaus rules run (ZEN for the addresses in <code class="docutils literal notranslate"><span class="pre">Received</span></code> lines, DBL for the domains in the mail). Off, the relay asks rspamd to skip them. Spamhaus’s free lists are for non-commercial, low-volume use through your own DNS resolver. See the setup guide.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">on</span></code></p></td>
+<td><p>Lets rspamd’s Spamhaus rules run (ZEN for the addresses in <code class="docutils literal notranslate"><span class="pre">Received</span></code> lines, DBL for the domains in the mail). On by default since 2.1.0. <code class="docutils literal notranslate"><span class="pre">off</span></code> makes the relay ask rspamd to skip them. Spamhaus’s free lists are for non-commercial, low-volume use through your own DNS resolver, so turn it off if your use doesn’t fit. See the setup guide.</p></td>
 </tr>
 </tbody>
 </table>
@@ -815,6 +815,10 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_METRICS_TOKEN</span></code></p></td>
 <td><p>empty</p></td>
 <td><p>Turns on <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/metrics</span></code>, in the Prometheus text format, for requests with <code class="docutils literal notranslate"><span class="pre">Authorization:</span> <span class="pre">Bearer</span></code> and this token. At least 32 characters. Counts only, no addresses. Empty turns it off. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">failures</span></code> works without it.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_TRUSTED_PROXIES</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>Proxies whose <code class="docutils literal notranslate"><span class="pre">X-Forwarded-For</span></code> header names the client, separated by commas, such as <code class="docutils literal notranslate"><span class="pre">127.0.0.1,::1</span></code> for Caddy on the same host. The limits per client in <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/HARDENING.md">HARDENING.md</a> need it behind a proxy. Empty means no forwarded header is read.</p></td>
 </tr>
 </tbody>
 </table>
@@ -899,7 +903,7 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </section>
 <section id="version-2-a-b-and-line">
 <h2>Version 2: A, B and Line<a class="headerlink" href="#version-2-a-b-and-line" title="Link to this heading">#</a></h2>
-<p>All three are off by default. <a class="reference internal" href="version-2.html"><span class="std std-doc">Version 2: A, B and Line</span></a> explains them, and <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md">V2-LINE.md</a> and <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-OWNER-PIPE.md">V2-OWNER-PIPE.md</a> list every Line and pipe setting.</p>
+<p>Since 2.1.0, when neither <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE</span></code> nor <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE</span></code> is set and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DB_PATH</span></code> is a full path, Line runs in <code class="docutils literal notranslate"><span class="pre">prefer</span></code> mode and the pipe is on: mail to a domain that publishes AliasZero records goes over Line, its keys checked through DNS (A) and sealed (B), and all other mail takes the normal path. The service makes the Line key next to the database on first start. If it can’t, both turn off with a warning in the log and mail still goes out. Set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE=off</span></code> to turn this off. To receive over Line and get sealed mail yourself, publish your records with <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">pipe</span> <span class="pre">setup</span></code>. <a class="reference internal" href="version-2.html"><span class="std std-doc">Version 2: A, B and Line</span></a> explains them, and <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md">V2-LINE.md</a> and <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-OWNER-PIPE.md">V2-OWNER-PIPE.md</a> list every Line and pipe setting.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
 <tr class="row-odd"><th class="head"><p>Setting</p></th>
@@ -909,11 +913,11 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> (see above)</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> turns on internal encryption, A and B. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">pipe</span> <span class="pre">setup</span></code> makes the keys and prints what to publish.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">prefer</span></code> (see above)</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">prefer</span></code> sends to Line peers over QUIC and falls back to SMTP when it has to. <code class="docutils literal notranslate"><span class="pre">require</span></code> never falls back: the mail waits and is tried again.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE_PQ</span></code></p></td>

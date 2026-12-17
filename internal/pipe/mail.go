@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/hpke"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -73,6 +74,7 @@ type Inner struct {
 	Raw        []byte
 	KeyID      string
 	sig        []byte
+	pqsig      []byte
 }
 
 // Signed reports whether the sender signed the message.
@@ -82,6 +84,12 @@ func (in *Inner) Signed() bool { return len(in.sig) > 0 }
 func (in *Inner) VerifiedBy(k ed25519.PublicKey) bool {
 	return len(in.sig) == ed25519.SignatureSize && len(k) == ed25519.PublicKeySize &&
 		ed25519.Verify(k, signedMessage(in.From, in.Rcpt, in.Sent, in.Raw), in.sig)
+}
+
+// VerifiedByPQ reports whether the sender's ML-DSA signature (since 2.1.0)
+// checks with pk.
+func (in *Inner) VerifiedByPQ(pk *mldsa.PublicKey) bool {
+	return pqVerify(pk, signedMessage(in.From, in.Rcpt, in.Sent, in.Raw), in.pqsig)
 }
 
 // signedMessage is what the sender's Line key signs. It names both ends, so
@@ -111,7 +119,13 @@ func Seal(to *SealPublic, from, rcpt string, raw []byte, signer ed25519.PrivateK
 	var pt bytes.Buffer
 	fmt.Fprintf(&pt, "from: %s\nrcpt: %s\nsent: %d\n", from, rcpt, sent.Unix())
 	if signer != nil {
-		fmt.Fprintf(&pt, "sig: %s\n", base64.StdEncoding.EncodeToString(ed25519.Sign(signer, signedMessage(from, rcpt, sent, raw))))
+		msg := signedMessage(from, rcpt, sent, raw)
+		pq, err := PQKey(signer)
+		if err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(&pt, "sig: %s\n", base64.StdEncoding.EncodeToString(ed25519.Sign(signer, msg)))
+		fmt.Fprintf(&pt, "pqsig: %s\n", base64.StdEncoding.EncodeToString(pqSign(pq, msg)))
 	}
 	pt.WriteString("\n")
 	pt.Write(raw)
@@ -307,6 +321,12 @@ func parseInner(pt []byte) (*Inner, error) {
 				return nil, fmt.Errorf("%w: bad signature encoding", ErrOpen)
 			}
 			in.sig = s
+		case "pqsig":
+			s, err := base64.StdEncoding.DecodeString(v)
+			if err != nil {
+				return nil, fmt.Errorf("%w: bad signature encoding", ErrOpen)
+			}
+			in.pqsig = s
 		}
 	}
 	if in.From == "" || in.Rcpt == "" || in.Sent.IsZero() {

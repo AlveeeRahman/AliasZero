@@ -32,12 +32,13 @@ Or call `client.SubmitContact(ctx, aliaszero.Contact{...}, aliaszero.SubmitOptio
 
 ## JavaScript and TypeScript
 
-`clients/js` is `@aliaszero/client`, for Node 20.3 or newer, Bun, Deno and edge runtimes. It is not on npm. Build it once, then install it by path:
+`clients/js` is `@aliaszero/client`, for Node 20.3 or newer, Bun, Deno and edge runtimes. Install it from npm:
 
 ```
-cd AliasZero/clients/js && npm ci && npm run build
-cd your-app && npm install ../path/to/AliasZero/clients/js
+npm install @aliaszero/client
 ```
+
+To use a copy built from the repository instead, run `npm ci && npm pack` in `clients/js`, then `npm install ../path/to/aliaszero-client-*.tgz` with the file it wrote.
 
 Building and testing the client need Node 22.22.2 or newer, because its test tools (jsdom 31, vitest 5) do. The built client runs on Node 20.3 or newer.
 
@@ -46,14 +47,23 @@ A Next.js route handler, `app/api/contact/route.ts`:
 ```ts
 import { AliasZeroClient, createContactHandler } from "@aliaszero/client";
 
-const client = new AliasZeroClient({
-  endpoint: process.env.ALIASZERO_ENDPOINT!, // http://127.0.0.1:8090/inbound on the same host
-  secret: process.env.ALIASZERO_SECRET!,
-  supportAddress: "support@example.com",
-});
+let handle: ((req: Request) => Promise<Response>) | undefined;
 
-export const POST = createContactHandler({ client });
+// Made on the first request, not when the module loads, so `next build`
+// runs without the secret in its environment.
+export function POST(req: Request): Promise<Response> {
+  handle ??= createContactHandler({
+    client: new AliasZeroClient({
+      endpoint: process.env.ALIASZERO_ENDPOINT!, // http://127.0.0.1:8090/inbound on the same host
+      secret: process.env.ALIASZERO_SECRET!,
+      supportAddress: "support@example.com",
+    }),
+  });
+  return handle(req);
+}
 ```
+
+The whole Next.js app is in [../examples/nextjs](../examples/nextjs), and the same handler as a Netlify Function is in [../examples/netlify](../examples/netlify). Next.js 16 builds with Turbopack, which doesn't follow a client installed by path from outside the app, so install the `npm pack` tarball there.
 
 Express or plain node:http: see [../examples/node](../examples/node). It uses `createNodeContactHandler` from `@aliaszero/client/node`.
 
@@ -71,13 +81,13 @@ else showErrors(result.errors ?? { form: result.error });
 
 [../examples/react-astryx](../examples/react-astryx) is a contact page built on Meta's Astryx design system with a small `useAliasZeroContact` hook. Copy the hook into any React app. It needs only `@aliaszero/client/browser`.
 
-## Python and Django
+## Python, Django, FastAPI and Flask
 
-`clients/python` is the `aliaszero` package, standard library only, for Python 3.10 or newer. Install it by path: `pip install "./clients/python[django]"`. To run its tests with the same versions CI uses:
+`clients/python` is the `aliaszero` package, standard library only, for Python 3.10 or newer. Install it by path: `pip install "./clients/python[django]"`. The ready FastAPI and Flask handlers are in the `[fastapi]` and `[flask]` extras, and [python/README.md](python/README.md) shows both. To run its tests with the same versions CI uses:
 
 ```
 python3 -m venv .venv
-.venv/bin/pip install -c clients/python/requirements-dev.lock -e "clients/python[django,test]"
+.venv/bin/pip install -c clients/python/requirements-dev.lock -e "clients/python[django,fastapi,flask,test]"
 cd clients/python && ../../.venv/bin/python -m pytest -q
 ```
 

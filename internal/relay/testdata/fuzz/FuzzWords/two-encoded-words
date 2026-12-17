@@ -1,0 +1,2 @@
+go test fuzz v1
+string("J\xc3\xb6ran \xc3\x9cnal <a@b.example>")

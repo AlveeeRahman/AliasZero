@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -56,6 +57,17 @@ var errRightsProtected = errors.New("the reply is locked with Outlook's Encrypt 
 // checked for the owner's address, and it is not sent unchecked.
 var errUnreadable = errors.New("part of the reply could not be read, so it can't be checked for your private address, send it again as plain mail or without that attachment")
 
+// errTooManyParts means the reply has more than MaxParts parts. Walking
+// that many costs far more memory than the message is long, and no mail app
+// makes such a reply.
+var errTooManyParts = fmt.Errorf("the reply has more than %d parts, so it can't be checked for your private address, send it again with fewer attachments", MaxParts)
+
+// MaxParts bounds how many MIME parts are read in one message, at every
+// depth together. A 25 MiB message can hold millions of empty parts, and
+// each costs a header map and buffers, so without a bound one message could
+// use gigabytes. Real mail has a few dozen at most.
+const MaxParts = 1000
+
 // maxDepth is how deep parts may nest. An attached message costs two levels,
 // one for the message and one for its body, so about nine forwards fit.
 const maxDepth = 20
@@ -72,6 +84,7 @@ type scrubber struct {
 	replace     string
 	replaceName string
 	found       bool
+	parts       int // parts read so far, see MaxParts
 }
 
 // nameRule rewrites the owner's name in one context. Every pattern has five
@@ -593,7 +606,9 @@ func stripClearsign(text []byte) ([]byte, bool) {
 // an S/MIME signature whose certificate names an owner address.
 func (s *scrubber) certLeak(body []byte, boundary string) bool {
 	r := multipart.NewReader(bytes.NewReader(body), boundary)
-	for {
+	// A signed body has two parts. Past MaxParts, flattenAll finds the body
+	// unreadable and the reply is refused.
+	for range MaxParts {
 		p, err := r.NextRawPart()
 		if err != nil {
 			return false
@@ -604,6 +619,7 @@ func (s *scrubber) certLeak(body []byte, boundary string) bool {
 			return s.signedRe != nil && s.signedRe.Match(dec)
 		}
 	}
+	return false
 }
 
 // leaf decodes a text part, replaces, and encodes it the same way again.
@@ -713,6 +729,9 @@ func (s *scrubber) multipart(body []byte, boundary string, depth int) ([]byte, e
 		}
 		if err != nil {
 			return nil, errUnreadable
+		}
+		if s.parts++; s.parts > MaxParts {
+			return nil, errTooManyParts
 		}
 		raw, err := io.ReadAll(p)
 		if err != nil {
@@ -857,7 +876,13 @@ func flatten(h textproto.MIMEHeader, body []byte, depth int) []byte {
 }
 
 // flattenAll is flatten that also reports whether every part could be read.
+// More than MaxParts parts count as unreadable.
 func flattenAll(h textproto.MIMEHeader, body []byte, depth int) ([]byte, bool) {
+	n := 0
+	return flattenParts(h, body, depth, &n)
+}
+
+func flattenParts(h textproto.MIMEHeader, body []byte, depth int, parts *int) ([]byte, bool) {
 	if depth > maxDepth {
 		return body, false
 	}
@@ -895,11 +920,15 @@ func flattenAll(h textproto.MIMEHeader, body []byte, depth int) ([]byte, bool) {
 				}
 				break
 			}
+			if *parts++; *parts > MaxParts {
+				ok = false
+				break
+			}
 			raw, err := io.ReadAll(p)
 			if err != nil {
 				ok = false
 			}
-			sub, subOK := flattenAll(p.Header, raw, depth+1)
+			sub, subOK := flattenParts(p.Header, raw, depth+1, parts)
 			out.Write(sub)
 			ok = ok && subOK
 		}
@@ -909,7 +938,7 @@ func flattenAll(h textproto.MIMEHeader, body []byte, depth int) ([]byte, bool) {
 		if m, err := Parse(dec); err == nil {
 			end, sep := headerEnd(dec)
 			out.WriteString(decodeWords(string(unfoldHeader(dec[:end+sep]))))
-			sub, subOK := flattenAll(m.Header, m.Body, depth+1)
+			sub, subOK := flattenParts(m.Header, m.Body, depth+1, parts)
 			out.Write(sub)
 			ok = ok && subOK
 		} else {

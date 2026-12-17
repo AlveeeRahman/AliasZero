@@ -120,7 +120,8 @@ func (r *Relay) confirmNote(alias *mail.Address, token, owner, customer, rcpt st
 	b.WriteString("AliasZero got a mail from you at the start address\n" + rcpt + "\n\n")
 	b.WriteString("To: " + customer + "\n")
 	b.WriteString("Subject: " + subject + "\n")
-	if p := textPreview(msg.Header, msg.Body, 0); p != "" {
+	parts := 0
+	if p := textPreview(msg.Header, msg.Body, 0, &parts); p != "" {
 		b.WriteString("\n" + p + "\n")
 	}
 	b.WriteString("\nIt is held, not sent. Your mail provider does not sign the To header, " +
@@ -158,8 +159,9 @@ func (r *Relay) confirmNote(alias *mail.Address, token, owner, customer, rcpt st
 const maxPreview = 400
 
 // textPreview is the start of the first plain text part of a mail, for the
-// note. It is "" when there is no plain text part in UTF-8 or ASCII.
-func textPreview(h textproto.MIMEHeader, body []byte, depth int) string {
+// note. It is "" when there is no plain text part in UTF-8 or ASCII among
+// the first MaxParts parts. parts counts the parts read.
+func textPreview(h textproto.MIMEHeader, body []byte, depth int, parts *int) string {
 	ct := h.Get("Content-Type")
 	if ct == "" {
 		ct = "text/plain"
@@ -176,11 +178,14 @@ func textPreview(h textproto.MIMEHeader, body []byte, depth int) string {
 			if err != nil {
 				return ""
 			}
+			if *parts++; *parts > MaxParts {
+				return ""
+			}
 			b, err := io.ReadAll(io.LimitReader(p, 1<<20))
 			if err != nil {
 				return ""
 			}
-			if s := textPreview(textproto.MIMEHeader(p.Header), b, depth+1); s != "" {
+			if s := textPreview(textproto.MIMEHeader(p.Header), b, depth+1, parts); s != "" {
 				return s
 			}
 		}

@@ -9,11 +9,15 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/quic-go/quic-go"
 
+	"github.com/AlveeeRahman/AliasZero/internal/ratelimit"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 )
 
@@ -39,7 +43,28 @@ const (
 	// RelayTime bounds how long the relay may take with one message, as
 	// for the HTTP inbound hook.
 	RelayTime = 10 * time.Minute
+	// MaxConnsPerSource is how many connections one address (one /64 for
+	// IPv6) may have open or in its handshake at once. A peer keeps one.
+	MaxConnsPerSource = 16
+	// HandshakeBurst new connections from one address are taken at once,
+	// then one every two seconds. Past RetryBurst, then one a second, the
+	// address must first prove it can receive packets (a QUIC Retry, RFC
+	// 9000 section 8.1.2), so a spoofed address can't use up its limits.
+	HandshakeBurst = 30
+	handshakeRate  = 0.5
+	RetryBurst     = 10
+	retryRate      = 1.0
+	// MaxRefusalsPerConn is how many messages one connection may have
+	// refused (5xx) before it is closed. A peer that sends to an address
+	// that does not exist now and then stays far below it, and a scanner
+	// trying keys, domains or addresses has to start over with a new
+	// handshake, which the limits above count.
+	MaxRefusalsPerConn = 16
 )
+
+// codeTooManyRefused closes a connection that had MaxRefusalsPerConn
+// messages refused.
+const codeTooManyRefused quic.ApplicationErrorCode = 0x12
 
 // Server receives mail from Line peers and clients and hands it to Handler.
 type Server struct {
@@ -67,9 +92,102 @@ type Server struct {
 	// groups replaces the offered key exchange groups (tests only).
 	groups []tls.CurveID
 
-	mu   sync.Mutex
-	held int64
-	bulk map[string]int
+	mu    sync.Mutex
+	held  int64
+	bulk  map[string]int
+	conns map[string]int // open connections per source, under mu
+
+	limitOnce         sync.Once
+	handshakes, retry *ratelimit.Limiter
+}
+
+func (s *Server) initLimits() {
+	s.limitOnce.Do(func() {
+		s.handshakes = &ratelimit.Limiter{Rate: handshakeRate, Burst: HandshakeBurst}
+		s.retry = &ratelimit.Limiter{Rate: retryRate, Burst: RetryBurst}
+	})
+}
+
+// sourceKey is the key the limits use for a remote address.
+func sourceKey(a net.Addr) string {
+	if u, ok := a.(*net.UDPAddr); ok {
+		if ip, ok := netip.AddrFromSlice(u.IP); ok {
+			return ratelimit.Key(ip)
+		}
+	}
+	if ap, err := netip.ParseAddrPort(a.String()); err == nil {
+		return ratelimit.Key(ap.Addr())
+	}
+	return a.String()
+}
+
+// verifySource is quic-go's Transport.VerifySourceAddress: a source that
+// connects often, or already holds many connections, must answer a Retry
+// before its handshake counts.
+func (s *Server) verifySource(a net.Addr) bool {
+	s.initLimits()
+	key := sourceKey(a)
+	s.mu.Lock()
+	n := s.conns[key]
+	s.mu.Unlock()
+	return n >= MaxConnsPerSource/2 || !s.retry.Allow(key)
+}
+
+// connContext is quic-go's Transport.ConnContext. It refuses a connection
+// from a source over its limits and counts the connection until it ends,
+// handshake failures included.
+func (s *Server) connContext(ctx context.Context, info *quic.ClientInfo) (context.Context, error) {
+	s.initLimits()
+	key := sourceKey(info.RemoteAddr)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conns == nil {
+		s.conns = map[string]int{}
+	}
+	if s.conns[key] >= MaxConnsPerSource {
+		return nil, errors.New("line: too many connections from this address")
+	}
+	// An address that is not verified may be spoofed, so it is not charged
+	// for handshakes: verifySource sends it a Retry once it is busy.
+	if info.AddrVerified && !s.handshakes.Allow(key) {
+		return nil, errors.New("line: too many new connections from this address")
+	}
+	s.conns[key]++
+	context.AfterFunc(ctx, func() {
+		s.mu.Lock()
+		if s.conns[key]--; s.conns[key] <= 0 {
+			delete(s.conns, key)
+		}
+		s.mu.Unlock()
+	})
+	return ctx, nil
+}
+
+// openConns is how many connections a source holds (tests).
+func (s *Server) openConns(a net.Addr) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.conns[sourceKey(a)]
+}
+
+// conn is one accepted connection, shared by its streams.
+type conn struct {
+	qc       *quic.Conn
+	refusals atomic.Int32
+}
+
+// refusalGrace lets the answer that reached the limit reach the peer before
+// the connection is closed.
+const refusalGrace = time.Second
+
+// refusal counts a refused message, after its answer was written, and
+// closes the connection at MaxRefusalsPerConn.
+func (c *conn) refusal() {
+	if c.refusals.Add(1) == MaxRefusalsPerConn {
+		time.AfterFunc(refusalGrace, func() {
+			c.qc.CloseWithError(codeTooManyRefused, "too many refused messages")
+		})
+	}
 }
 
 type who struct {
@@ -93,7 +211,7 @@ func (s *Server) tlsConfig() *tls.Config {
 	if groups == nil {
 		groups = curves(s.RequirePQ)
 	}
-	return &tls.Config{
+	base := &tls.Config{
 		MinVersion:       tls.VersionTLS13,
 		NextProtos:       []string{ALPN},
 		Certificates:     []tls.Certificate{s.Identity.Cert},
@@ -110,6 +228,21 @@ func (s *Server) tlsConfig() *tls.Config {
 			return nil
 		},
 	}
+	if s.Identity.PQ == nil {
+		return base
+	}
+	// A 2.1.0 client asks for ALPN2 and gets the ML-DSA-65 certificate. A
+	// 2.0 client asks for ALPN and gets the Ed25519 one it has pinned.
+	pq := base.Clone()
+	pq.NextProtos = []string{ALPN2}
+	pq.Certificates = []tls.Certificate{s.Identity.PQCert}
+	base.GetConfigForClient = func(h *tls.ClientHelloInfo) (*tls.Config, error) {
+		if slices.Contains(h.SupportedProtos, ALPN2) {
+			return pq, nil
+		}
+		return nil, nil
+	}
+	return base
 }
 
 func (s *Server) quicConfig() *quic.Config {
@@ -127,7 +260,9 @@ func (s *Server) quicConfig() *quic.Config {
 
 // Serve accepts connections on pc until ctx ends.
 func (s *Server) Serve(ctx context.Context, pc net.PacketConn) error {
-	ln, err := quic.Listen(pc, s.tlsConfig(), s.quicConfig())
+	tr := &quic.Transport{Conn: pc, VerifySourceAddress: s.verifySource, ConnContext: s.connContext}
+	defer tr.Close()
+	ln, err := tr.Listen(s.tlsConfig(), s.quicConfig())
 	if err != nil {
 		return err
 	}
@@ -173,12 +308,13 @@ func (s *Server) serveConn(ctx context.Context, qc *quic.Conn) {
 		qc.CloseWithError(codeUnknownKey, "unknown key")
 		return
 	}
+	c := &conn{qc: qc}
 	for {
 		str, err := qc.AcceptStream(ctx)
 		if err != nil {
 			return
 		}
-		go s.serveStream(ctx, w, str)
+		go s.serveStream(ctx, w, c, str)
 	}
 }
 
@@ -225,7 +361,7 @@ func (s *Server) giveBulk(peer string) {
 	s.mu.Unlock()
 }
 
-func (s *Server) serveStream(ctx context.Context, w who, str *quic.Stream) {
+func (s *Server) serveStream(ctx context.Context, w who, c *conn, str *quic.Stream) {
 	defer str.Close()
 	answer := func(code int, text string) {
 		_ = str.SetWriteDeadline(time.Now().Add(headerTime))
@@ -236,6 +372,11 @@ func (s *Server) serveStream(ctx context.Context, w who, str *quic.Stream) {
 	from, rcpt, size, err := readHeader(str)
 	if errors.Is(err, errTooLarge) {
 		answer(552, "message larger than 25 MiB")
+		return
+	}
+	if errors.Is(err, errBadAddress) {
+		answer(553, "envelope address has spaces or control characters")
+		c.refusal()
 		return
 	}
 	if err != nil {
@@ -255,7 +396,8 @@ func (s *Server) serveStream(ctx context.Context, w who, str *quic.Stream) {
 		fd := domainOf(from)
 		if fd == "" || !s.Discover(ctx, fd, w.pin) {
 			s.Log.Warn("line: key is not the one published for the sender's domain", "key", w.pin, "from_domain", fd)
-			answer(550, "this Line key is not published for the sender's domain")
+			answer(550, keyNotPublished)
+			c.refusal()
 			return
 		}
 		peerDomain, published = fd, true
@@ -263,6 +405,7 @@ func (s *Server) serveStream(ctx context.Context, w who, str *quic.Stream) {
 	if len(w.domains) > 0 && peerDomain == "" {
 		s.Log.Warn("line: peer sent mail from another domain", "peer", w.name, "from_domain", domainOf(from))
 		answer(550, "envelope sender is not in this peer's domain")
+		c.refusal()
 		return
 	}
 	if size > BulkSize {
@@ -297,18 +440,29 @@ func (s *Server) serveStream(ctx context.Context, w who, str *quic.Stream) {
 	// so a send that is under way finishes and is recorded.
 	hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RelayTime)
 	defer cancel()
-	res, err := s.Handler.Handle(hctx, from, rcpt, raw)
+	var res relay.Result
+	if err = relay.CheckHeader(raw); err == nil {
+		res, err = s.Handler.Handle(hctx, from, rcpt, raw)
+	}
 	var rej relay.Rejected
 	switch {
 	case err == nil:
 		answer(250, string(res))
 	case errors.As(err, &rej):
 		answer(550, rej.Reason)
+		c.refusal()
 	default:
 		s.Log.Warn("line: relay could not take the message now", "from", w.name, "err", err)
 		answer(451, "try again later")
 	}
 }
+
+// keyNotPublished is the answer to a message from a key found through
+// Discover that the sender's domain does not publish, as far as this server
+// can tell. The message was not handed to the relay, so the client takes it
+// as a reason to use the normal path, not as a bounce. 2.0 sends the same
+// text, so a newer client falls back against a 2.0 server too.
+const keyNotPublished = "this Line key is not published for the sender's domain"
 
 // authResults is the header put on top of mail from a peer. The relay reads
 // only the topmost Authentication-Results header and trusts it only when the

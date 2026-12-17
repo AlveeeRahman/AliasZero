@@ -1,7 +1,10 @@
 package line
 
 import (
+	"crypto"
 	"crypto/ed25519"
+	"crypto/hkdf"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -19,10 +22,39 @@ import (
 
 // Identity is this instance's Line key and the self-signed certificate made
 // from it. Peers trust the key by its pin, not by the certificate's names.
+//
+// Since 2.1.0 an identity also has an ML-DSA-65 key (FIPS 204), derived from
+// the Line key's seed, and a second certificate made from it. A server shows
+// that certificate to a 2.1.0 client that asks for ALPN2, so the handshake is
+// signed with a post-quantum key as well as keyed with ML-KEM. 2.0 clients
+// ask for ALPN and get the Ed25519 certificate, as before.
 type Identity struct {
 	Key  ed25519.PrivateKey
 	Cert tls.Certificate
 	Pin  string
+
+	PQ     *mldsa.PrivateKey
+	PQCert tls.Certificate
+	PQPin  string
+}
+
+// PQKey is the ML-DSA-65 key that belongs to a Line key. The owner pipe's
+// pq-key line publishes its public half.
+func PQKey(lineKey ed25519.PrivateKey) (*mldsa.PrivateKey, error) {
+	seed, err := hkdf.Key(sha256.New, lineKey.Seed(), nil, "aliaszero line ml-dsa-65 v1", mldsa.PrivateKeySize)
+	if err != nil {
+		return nil, err
+	}
+	return mldsa.NewPrivateKey(mldsa.MLDSA65(), seed)
+}
+
+// PQPinOf is the pin of an ML-DSA public key, in the same form as Pin.
+func PQPinOf(pk *mldsa.PublicKey) (string, error) {
+	spki, err := x509.MarshalPKIXPublicKey(pk)
+	if err != nil {
+		return "", err
+	}
+	return Pin(spki), nil
 }
 
 // Pin is the SHA-256 of a public key's SubjectPublicKeyInfo, written as
@@ -46,6 +78,37 @@ func ValidPin(s string) bool {
 // ten years: it carries no names anyone relies on, and the key, not the
 // certificate, is what peers pin.
 func NewIdentity(key ed25519.PrivateKey) (*Identity, error) {
+	der, err := selfSigned(key.Public(), key)
+	if err != nil {
+		return nil, err
+	}
+	spki, err := x509.MarshalPKIXPublicKey(key.Public())
+	if err != nil {
+		return nil, err
+	}
+	pq, err := PQKey(key)
+	if err != nil {
+		return nil, err
+	}
+	pqDER, err := selfSigned(pq.Public(), pq)
+	if err != nil {
+		return nil, err
+	}
+	pqPin, err := PQPinOf(pq.PublicKey())
+	if err != nil {
+		return nil, err
+	}
+	return &Identity{
+		Key:    key,
+		Cert:   tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key},
+		Pin:    Pin(spki),
+		PQ:     pq,
+		PQCert: tls.Certificate{Certificate: [][]byte{pqDER}, PrivateKey: pq},
+		PQPin:  pqPin,
+	}, nil
+}
+
+func selfSigned(pub any, signer crypto.Signer) ([]byte, error) {
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject:      pkix.Name{CommonName: "aliaszero-line"},
@@ -54,19 +117,7 @@ func NewIdentity(key ed25519.PrivateKey) (*Identity, error) {
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
-	if err != nil {
-		return nil, err
-	}
-	spki, err := x509.MarshalPKIXPublicKey(key.Public())
-	if err != nil {
-		return nil, err
-	}
-	return &Identity{
-		Key:  key,
-		Cert: tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key},
-		Pin:  Pin(spki),
-	}, nil
+	return x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, signer)
 }
 
 // GenerateKeyFile writes a new Ed25519 key to path, readable only by its

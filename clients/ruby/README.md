@@ -28,6 +28,32 @@ The form posts JSON or a normal URL-encoded form with `name`, `email`, `subject`
 
 A Rack app mounted in routes skips Rails' CSRF check, so put a rate limit in front of it, for example with `rack-attack`, and a captcha on the form.
 
+`ENV.fetch("ALIASZERO_SECRET")` runs whenever Rails loads its routes, so set the secret for every `bin/rails` command on that machine, `bin/rails routes` and asset builds included.
+
+### Rate limit with rack-attack
+
+Add `gem "rack-attack", "~> 6.8"` to the `Gemfile`. In a Rails app its middleware is added by itself. Then `config/initializers/rack_attack.rb`:
+
+```ruby
+# Five contact posts per visitor IP in ten minutes.
+Rack::Attack.throttle("contact/ip", limit: 5, period: 10.minutes) do |req|
+  req.ip if req.post? && req.path == "/contact"
+end
+
+# Answer in the same JSON as the contact app. Other throttles keep a plain answer.
+Rack::Attack.throttled_responder = lambda do |request|
+  if request.env["rack.attack.matched"] == "contact/ip"
+    [429, { "content-type" => "application/json" }, [%({"ok":false,"error":"Too many messages. Please try again later."})]]
+  else
+    [429, { "content-type" => "text/plain" }, ["Retry later\n"]]
+  end
+end
+```
+
+Rack::Attack keeps its counts in `Rails.cache`, so the cache store must not be `:null_store`. A new Rails 8 app uses `:memory_store` in development. In production use a store shared by every server process, such as Solid Cache or Redis, or each process counts on its own. Behind a proxy, set it up so `req.ip` is the visitor's address and not the proxy's.
+
+This setup was run in a new Rails 8.1 app on Puma with `scripts/live_stack.py` (see [../../docs/LIVE-STACK.md](../../docs/LIVE-STACK.md)): the sixth post in the window got the 429.
+
 To send from your own controller:
 
 ```ruby

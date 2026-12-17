@@ -18,10 +18,10 @@ There are three packages, and they behave the same way. They compute the same si
 | Package | Language | Needs | Install |
 | --- | --- | --- | --- |
 | `github.com/AlveeeRahman/AliasZero/clients/go` | Go | Go 1.22 or newer, standard library only | `go get` |
-| `@aliaszero/client` | JavaScript and TypeScript | Node 20.3 or newer, Bun, Deno or an edge runtime | By path, not on npm |
+| `@aliaszero/client` | JavaScript and TypeScript | Node 20.3 or newer, Bun, Deno or an edge runtime | `npm install @aliaszero/client` |
 | `aliaszero` | Python, with optional Django support | Python 3.10 or newer, standard library only | By path with `pip` |
 
-All three packages are version 2.0. npm needs three numbers, so the JavaScript package reads `2.0.0`. The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the development server, but nobody has reported a run with real mail yet.
+All three packages are version 2.1.0. The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the development server, but nobody has reported a run with real mail yet.
 
 ## Go
 
@@ -29,7 +29,7 @@ All three packages are version 2.0. npm needs three numbers, so the JavaScript p
 go get github.com/AlveeeRahman/AliasZero/clients/go@main
 ```
 
-Version 2.0 has no Go module tag, because Go module tags need three numbers, so install it from `main`. The tags `clients/go/v1.6.0` and `clients/go/v1.5.0` hold older versions.
+Install it from `main`. A Go module tag from v2 on needs `/v2` at the end of the module path, which this client doesn't have, so 2.1.0 has no Go module tag. The tags `clients/go/v1.6.0` and `clients/go/v1.5.0` hold older versions.
 
 A contact form in a few lines:
 
@@ -115,13 +115,13 @@ Other parts of the package:
 
 ## JavaScript and TypeScript
 
-The package is not on npm. Build it once, then install it by path:
+Install it from npm:
 
 ```bash
-git clone https://github.com/AlveeeRahman/AliasZero.git
-cd AliasZero/clients/js && npm ci && npm run build
-cd /path/to/your-app && npm install /path/to/AliasZero/clients/js
+npm install @aliaszero/client
 ```
+
+To use a copy built from the repository instead, run `npm ci && npm pack` in `clients/js` and install the `aliaszero-client-*.tgz` file it writes.
 
 Building and testing the package needs Node 22.22.2 or a later 22, 24.15 or newer, or 26 or newer, because its test tools do. The built package runs on Node 20.3 or newer.
 
@@ -138,13 +138,20 @@ A Next.js route handler, `app/api/contact/route.ts`:
 ```ts
 import { AliasZeroClient, createContactHandler } from "@aliaszero/client";
 
-const client = new AliasZeroClient({
-  endpoint: process.env.ALIASZERO_ENDPOINT!, // http://127.0.0.1:8090/inbound on the same host
-  secret: process.env.ALIASZERO_SECRET!,
-  supportAddress: "support@example.com",
-});
+let handle: ((req: Request) => Promise<Response>) | undefined;
 
-export const POST = createContactHandler({ client });
+// Made on the first request, not when the module loads, so `next build`
+// runs without the secret in its environment.
+export function POST(req: Request): Promise<Response> {
+  handle ??= createContactHandler({
+    client: new AliasZeroClient({
+      endpoint: process.env.ALIASZERO_ENDPOINT!, // http://127.0.0.1:8090/inbound on the same host
+      secret: process.env.ALIASZERO_SECRET!,
+      supportAddress: "support@example.com",
+    }),
+  });
+  return handle(req);
+}
 ```
 
 In the browser:
@@ -161,7 +168,7 @@ else showErrors(result.errors ?? { form: result.error });
 
 It also has the same helpers as the Go client: `LIMITS`, `cleanLine`, `normalizeContact`, `validateContact`, `startAddress`, `buildContactMessage`, `sign`, `verifySignature` and `plainHttpWarning`.
 
-The repository has two examples. `examples/node` uses Express and plain `node:http`. `examples/react-astryx` is a React contact page with a small `useAliasZeroContact` hook that needs only the browser entry.
+The repository has four examples. `examples/node` uses Express and plain `node:http`. `examples/nextjs` is the Next.js route above in a full app. `examples/netlify` is the same handler as a Netlify Function, with a per-visitor rate limit in its config. `examples/react-astryx` is a React contact page with a small `useAliasZeroContact` hook that needs only the browser entry.
 
 ## Python and Django
 

@@ -152,7 +152,9 @@ func TestEncryptionDefaults(t *testing.T) {
 
 const testPin = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
-func TestLineIsOffByDefaultAndRequiresPQWhenOn(t *testing.T) {
+func TestLineIsOffWithoutAnAbsoluteDBAndRequiresPQWhenOn(t *testing.T) {
+	// Line and the pipe turn on by default only with an absolute ALIASZERO_DB_PATH,
+	// see TestLineAndPipeAreOnByDefault. base() uses a relative one.
 	c, err := Load(env(base()))
 	if err != nil || c.Line != "off" || !c.LineRequirePQ || len(c.LinePeers) != 0 {
 		t.Fatalf("default: %v %+v", err, c.Line)
@@ -327,7 +329,7 @@ func TestSOCKS5Parts(t *testing.T) {
 
 func TestSpamScoringIsOffUnlessAURLIsSet(t *testing.T) {
 	c, err := Load(env(base()))
-	if err != nil || c.SpamURL != "" || c.SpamAction != "label" || c.SpamSenderIP || c.SpamSpamhaus {
+	if err != nil || c.SpamURL != "" || c.SpamAction != "label" || c.SpamSenderIP || !c.SpamSpamhaus {
 		t.Fatalf("default: %q %q %v %v", c.SpamURL, c.SpamAction, c.SpamSenderIP, err)
 	}
 	m := base()
@@ -337,6 +339,19 @@ func TestSpamScoringIsOffUnlessAURLIsSet(t *testing.T) {
 	m["ALIASZERO_SPAM_SPAMHAUS"] = "yes"
 	if c, err := Load(env(m)); err != nil || c.SpamURL != "http://127.0.0.1:11333" || c.SpamAction != "reject" || !c.SpamSenderIP || !c.SpamSpamhaus {
 		t.Fatalf("set: %q %q %v", c.SpamURL, c.SpamAction, err)
+	}
+	m["ALIASZERO_SPAM_SPAMHAUS"] = "off"
+	if c, err := Load(env(m)); err != nil || c.SpamSpamhaus {
+		t.Fatalf("off: %v %v", c.SpamSpamhaus, err)
+	}
+}
+
+func TestSpamhausIsOnByDefault(t *testing.T) {
+	m := base()
+	m["ALIASZERO_SPAM_URL"] = "http://127.0.0.1:11333"
+	c, err := Load(env(m))
+	if err != nil || !c.SpamSpamhaus {
+		t.Fatalf("Spamhaus should be on by default: %v %v", c.SpamSpamhaus, err)
 	}
 }
 
@@ -433,5 +448,84 @@ func TestPipe(t *testing.T) {
 		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), kv[0]) {
 			t.Errorf("%s: error %v should name %s", name, err, kv[0])
 		}
+	}
+}
+
+func TestTrustedProxiesAreOffByDefaultAndChecked(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || len(c.TrustedProxies) != 0 {
+		t.Fatalf("default: %v %v", c.TrustedProxies, err)
+	}
+	m := base()
+	m["ALIASZERO_TRUSTED_PROXIES"] = "127.0.0.1, ::1, 10.0.0.0/8"
+	c, err = Load(env(m))
+	if err != nil || len(c.TrustedProxies) != 3 || c.TrustedProxies[0].String() != "127.0.0.1/32" || c.TrustedProxies[1].String() != "::1/128" {
+		t.Fatalf("list: %v %v", c.TrustedProxies, err)
+	}
+	for _, bad := range []string{"0.0.0.0/0", "::/0", "localhost", "10.0.0.0/99"} {
+		m["ALIASZERO_TRUSTED_PROXIES"] = bad
+		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "ALIASZERO_TRUSTED_PROXIES") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
+
+// Everything that opens a listener, trusts more, or lets mail through with
+// fewer checks must stay off unless the operator sets it. This guards the
+// defaults against a later change.
+func TestRiskySettingsAreOffByDefault(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := map[string]bool{
+		"HTTP listens on loopback":           strings.HasPrefix(c.Listen, "127.0.0.1:"),
+		"no Line listener":                   c.LineListen == "",
+		"Line off":                           c.Line == "off",
+		"owner pipe off":                     !c.Pipe,
+		"no metrics":                         c.MetricsToken == "",
+		"no trusted proxies":                 len(c.TrustedProxies) == 0,
+		"owner replies need DKIM":            c.RequireDKIM,
+		"unsigned To not allowed":            !c.AllowUnsignedTo,
+		"certificates checked":               c.DirectTLS == "verify",
+		"Line needs post-quantum":            c.LineRequirePQ,
+		"Line falls back only to protected":  !c.LineFallbackAny,
+		"encrypted replies refused":          c.EncryptedReplies == "refuse",
+		"private addresses rewritten":        c.LeakPolicy == "rewrite",
+		"sender IP not sent to a spam check": !c.SpamSenderIP,
+	}
+	for name, ok := range checks {
+		if !ok {
+			t.Errorf("default changed: %s", name)
+		}
+	}
+}
+
+// Since 2.1.0 Line and the owner pipe are on unless set: mail to a domain
+// that runs AliasZero goes over Line with parts A and B, all other mail
+// takes the normal path.
+func TestLineAndPipeAreOnByDefault(t *testing.T) {
+	m := base()
+	m["ALIASZERO_DB_PATH"] = "/var/lib/aliaszero/aliaszero.db"
+	c, err := Load(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Line != "prefer" || !c.Pipe || !c.LineAuto || c.LineKey != "/var/lib/aliaszero/line.key" {
+		t.Fatalf("Line %q Pipe %v auto %v key %q", c.Line, c.Pipe, c.LineAuto, c.LineKey)
+	}
+	if c.LineListen != "" {
+		t.Fatalf("listening must stay a choice, got %q", c.LineListen)
+	}
+
+	m["ALIASZERO_LINE"] = "off"
+	if c, err = Load(env(m)); err != nil || c.Line != "off" || c.Pipe || c.LineAuto {
+		t.Fatalf("ALIASZERO_LINE=off must turn the default off: %v %+v", err, c.Line)
+	}
+
+	m = base()
+	m["ALIASZERO_DB_PATH"] = "aliaszero.db"
+	if c, err = Load(env(m)); err != nil || c.Line != "off" || c.Pipe || c.LineAutoOff == "" {
+		t.Fatalf("a relative database path must leave Line off with a reason: %v %q %q", err, c.Line, c.LineAutoOff)
 	}
 }

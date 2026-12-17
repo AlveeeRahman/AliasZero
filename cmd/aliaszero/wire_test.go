@@ -179,7 +179,7 @@ func startNode(ctx context.Context, t *testing.T, w *world, domain, lineMode str
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ls, ok := wm.out.(*line.Sender); ok {
+	if ls := unwrapLine(wm.out); ls != nil {
 		ls.Discovery.Resolver = w
 	}
 	wm.line.start(ctx, cfg, wm.inbound, pr.lineAccept(), log)
@@ -196,6 +196,14 @@ func mailFor(subject, body string) []byte {
 
 func twoNodes(ctx context.Context, t *testing.T, lineMode string) (*node, *node) {
 	t.Helper()
+	a, b, _ := twoNodesWorld(ctx, t, lineMode)
+	return a, b
+}
+
+// twoNodesWorld is twoNodes that also returns the made-up DNS and HTTPS
+// both servers see, so a test can change what one of them publishes.
+func twoNodesWorld(ctx context.Context, t *testing.T, lineMode string) (*node, *node, *world) {
+	t.Helper()
 	w := &world{dirs: map[string]string{}, line: map[string]string{}}
 	a := startNode(ctx, t, w, "a.example", lineMode,
 		`ALIASZERO_ALIASES=support@a.example;team@a.example`,
@@ -203,7 +211,7 @@ func twoNodes(ctx context.Context, t *testing.T, lineMode string) (*node, *node)
 	b := startNode(ctx, t, w, "b.example", lineMode,
 		`ALIASZERO_ALIASES=desk@b.example;help@b.example`,
 		`ALIASZERO_ALIAS_INBOXES=desk@b.example=desk-staff@inbox.example; help@b.example=help-staff@inbox.example`)
-	return a, b
+	return a, b, w
 }
 
 func firstTo(t *testing.T, ms []outMail, rcpt string) outMail {
@@ -294,7 +302,7 @@ func TestLineCarriesMailBetweenTwoServers(t *testing.T) {
 	if !bytes.Contains(got.raw, []byte(marker)) {
 		t.Fatal("B passed on the wrong mail")
 	}
-	st := a.sender.(*line.Sender).Stats.Snapshot().Peers["b.example"]
+	st := unwrapLine(a.sender).Stats.Snapshot().Peers["b.example"]
 	if st.Delivered != 1 || len(st.Fallbacks) != 0 {
 		t.Fatalf("Line counts for b.example: %+v", st)
 	}

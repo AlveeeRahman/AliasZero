@@ -475,7 +475,7 @@ func TestSealerOpener(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.from != "sam@a.example" || !bytes.HasSuffix(got.raw, []byte(innerMsg)) ||
-		!bytes.HasPrefix(got.raw, []byte("Authentication-Results: b.example; none (AliasZero sealed mail, signed by the policy key of a.example)\r\n")) {
+		!bytes.HasPrefix(got.raw, []byte("Authentication-Results: b.example; none (AliasZero sealed mail, signed Ed25519 and ML-DSA-65 by the policy key of a.example)\r\n")) {
 		t.Fatalf("signed open: from %q\n%s", got.from, got.raw)
 	}
 

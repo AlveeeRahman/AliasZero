@@ -43,7 +43,7 @@ All addresses here are placeholders. `example.com` is your domain, `support@exam
 | A forward goes out once | A retried forward is sent once, for providers that take an idempotency key. | In CI |
 | Newsletters keep their unsubscribe link | Signed `List-Id` and `https` unsubscribe headers are kept on forwards. | In CI |
 | Mail that fits every SMTP server | Long lines and 8-bit parts are re-encoded where the next server needs it. | In CI |
-| AliasZero Line | A post-quantum QUIC line between two AliasZero servers, off by default. | In CI and a two-server lab |
+| AliasZero Line | A post-quantum QUIC line between two AliasZero servers, on by default since 2.1.0. | In CI and a two-server lab |
 
 "In CI" means the code is in and its automated tests pass, but no real mail has been through it yet. Everything from 1.7 still works: reply addresses, start addresses and the Outlook confirmation note behave as before.
 
@@ -452,10 +452,10 @@ Line is a secure line between two AliasZero servers. Each message gets its own Q
 
 - It only runs between AliasZero servers that list each other with the pin of each other's key. Mail to Gmail, Outlook and everyone else still goes by SMTP.
 - TLS 1.3 with the X25519MLKEM768 hybrid is required unless you set `ALIASZERO_LINE_PQ=prefer`.
-- With `ALIASZERO_LINE=prefer`, mail falls back to SMTP only for a named reason, such as a UDP timeout or a failed handshake, and only to a peer whose domain has MTA-STS in enforce mode or DANE. Mail to any other peer waits and is tried again. `aliaszero line status` counts each reason per peer. With `require` it never falls back.
+- With `ALIASZERO_LINE=prefer`, mail falls back to SMTP only for a named reason, such as a UDP timeout or a failed handshake, and only to a peer whose domain has MTA-STS in enforce mode or DANE, or a sealing key the server trusts, so the fallback goes out sealed with internal encryption. Mail to any other peer waits and is tried again. `aliaszero line status` counts each reason per peer. With `require` it never falls back.
 - In the lab, a small message queued behind four 1 MiB messages took 37 ms on Line and about 1.76 s on one TCP connection. At 2% packet loss: 63 ms on Line, 9.8 s on TCP CUBIC and 1.8 s on TCP BBR, each against one TCP connection.
 
-Line is off by default and has not been tested on live mail. [V2-LINE.md](V2-LINE.md) has the settings, the fallback rules and the lab numbers.
+Since 2.1.0 Line sends by default (`prefer`) to any AliasZero server that publishes its records, and falls back to the normal path for anyone else. It has not been tested on live mail between two separate owners. [V2-LINE.md](V2-LINE.md) has the settings, the fallback rules and the lab numbers.
 
 ## Going back to 1.7
 

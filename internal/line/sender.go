@@ -101,7 +101,7 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		return s.fallback(ctx, domain, &FallbackError{Reason: ReasonUDPCooldown,
 			Err: fmt.Errorf("UDP to %s timed out, Line is tried again after %s", addr, until.Format(time.RFC3339))}, from, rcpt, raw)
 	}
-	d, err := s.Client.Deliver(ctx, Target{Domain: domain, Pin: peer.Pin, Addr: addr}, Envelope{From: from, Rcpt: rcpt, Raw: raw})
+	d, err := s.Client.Deliver(ctx, Target{Domain: domain, Pin: peer.Pin, PQPin: peer.PQPin, Addr: addr}, Envelope{From: from, Rcpt: rcpt, Raw: raw})
 	var fe *FallbackError
 	var rep Reply
 	switch {

@@ -24,7 +24,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
@@ -131,7 +130,7 @@ func run(listen, secret, domain, aliasStr, owner string) error {
 		return err
 	}
 	log.Info("aliaszero devserver listening", "addr", ln.Addr().String(), "dkim_check", false)
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	srv := server.NewHTTPServer("", mux, log)
 	return srv.Serve(ln)
 }
 

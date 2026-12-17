@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -201,6 +202,10 @@ func lineDoctor(cfg config.Config, say func(level, msg string, a ...any)) {
 	if cfg.Line == "off" && cfg.LineListen == "" {
 		return
 	}
+	if autoKeyMissing(cfg) {
+		say("ok", "Line is on by default (prefer) and serve makes its key at %s on first start. Mail to a domain that publishes AliasZero records goes over Line, all other mail takes the normal path", cfg.LineKey)
+		return
+	}
 	id, err := line.LoadKeyFile(cfg.LineKey)
 	if err != nil {
 		say("FAIL", "Line key: %v", err)
@@ -238,4 +243,50 @@ func lineDoctor(cfg config.Config, say func(level, msg string, a ...any)) {
 		}
 		say(level, "Line peer %s: fallback rate %.1f%% (%v), delivered %d", d, 100*rate, p.Fallbacks, p.Delivered)
 	}
+}
+
+// autoLine makes the Line key on first start when Line and the owner pipe
+// are on by default (cfg.LineAuto). If the key can't be made, both turn off
+// and mail takes the normal path, so a default never stops serve.
+func autoLine(cfg config.Config, log *slog.Logger) config.Config {
+	if !cfg.LineAuto {
+		if cfg.LineAutoOff != "" {
+			log.Info("line: automatic Line and owner pipe off", "why", cfg.LineAutoOff)
+		}
+		return cfg
+	}
+	if _, err := os.Stat(cfg.LineKey); errors.Is(err, fs.ErrNotExist) {
+		if err := os.MkdirAll(filepath.Dir(cfg.LineKey), 0o700); err != nil {
+			log.Warn("line: could not make the folder for the Line key, automatic Line off", "err", err)
+			return lineOff(cfg)
+		}
+		id, err := line.GenerateKeyFile(cfg.LineKey)
+		if err != nil {
+			log.Warn("line: could not make the Line key, automatic Line off", "err", err)
+			return lineOff(cfg)
+		}
+		log.Info("line: made a Line key on first start", "path", cfg.LineKey, "pin", id.Pin)
+		return cfg
+	}
+	if _, err := line.LoadKeyFile(cfg.LineKey); err != nil {
+		log.Warn("line: could not read the Line key, automatic Line off", "err", err)
+		return lineOff(cfg)
+	}
+	return cfg
+}
+
+// lineOff turns Line and the owner pipe off.
+func lineOff(cfg config.Config) config.Config {
+	cfg.Line, cfg.Pipe, cfg.LineListen = "off", false, ""
+	return cfg
+}
+
+// autoKeyMissing is true when Line is on by default and its key has not been
+// made yet, which serve does on first start.
+func autoKeyMissing(cfg config.Config) bool {
+	if !cfg.LineAuto {
+		return false
+	}
+	_, err := os.Stat(cfg.LineKey)
+	return errors.Is(err, fs.ErrNotExist)
 }

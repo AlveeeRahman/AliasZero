@@ -40,13 +40,21 @@ func TestDiscoveredKey(t *testing.T) {
 		t.Fatalf("got %d messages: %q", len(msgs), msgs)
 	}
 
-	// The same key sending for a domain that did not publish it.
-	err := p.sender.Send(ctx, "a@other.example", "b@"+recvDomain, pgpMail)
-	if err == nil || !strings.Contains(err.Error(), "not published") {
+	// The same key sending for a domain that did not publish it is refused
+	// before the receiving relay sees the message. That is a fallback to
+	// SMTP, not a bounce: the receiver may just have failed to look the
+	// key up, and a bounce would lose the mail.
+	if err := p.sender.Send(ctx, "a@other.example", "b@"+recvDomain, pgpMail); err != nil {
 		t.Fatalf("other sender domain: %v", err)
 	}
+	if p.smtp.n() != 1 || len(p.h.all()) != 1 {
+		t.Fatalf("other sender domain: smtp %d, delivered over Line %d", p.smtp.n(), len(p.h.all()))
+	}
+	if st := p.sender.Stats.Snapshot().Peers[recvDomain]; st.Fallbacks[ReasonHandshake] != 1 || st.Failed != 0 {
+		t.Fatalf("other sender domain: %+v", st)
+	}
 	// Mail to a domain Discover knows nothing about goes by SMTP.
-	if err := p.sender.Send(ctx, "a@"+sendDomain, "x@nowhere.example", pgpMail); err != nil || p.smtp.n() != 1 {
+	if err := p.sender.Send(ctx, "a@"+sendDomain, "x@nowhere.example", pgpMail); err != nil || p.smtp.n() != 2 {
 		t.Fatalf("unknown domain: %v, smtp %d", err, p.smtp.n())
 	}
 }
