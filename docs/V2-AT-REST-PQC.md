@@ -6,7 +6,7 @@ Facts were read on the sources listed at the end on 2026-12-10, or checked in th
 
 ## Two different things
 
-1. **Encrypted mail.** The sender encrypts the message before it leaves their app (OpenPGP, S/MIME). Version 2 handles this with the relay key, as described in `V2-ENCRYPTED-REPLIES.md`.
+1. **Encrypted mail.** The sender encrypts the message before it leaves their app (OpenPGP, S/MIME). `V2-ENCRYPTED-REPLIES.md` describes a relay key for this. Version 2.0 dropped it, and it stays off by default.
 2. **Encryption by AliasZero.** AliasZero encrypts mail and data itself, whatever the sender did. That is the subject of this note.
 
 ## Three corrections to the idea as first described
@@ -17,7 +17,7 @@ Facts were read on the sources listed at the end on 2026-12-10, or checked in th
 
 ## What AliasZero already does at rest
 
-`internal/seal/seal.go` (`seal.New`, `Sealer.Seal`, `Sealer.Open`, `Sealer.Index`), added in commit `d04519c` and shipped in 1.0.0, encrypts sensitive SQLite columns with AES-256-GCM. The key comes from one 32-byte master key through HKDF-SHA256, every value gets a random nonce, and each value is bound to its row and column. `internal/store/store.go` calls it for every sensitive column.
+`internal/seal/seal.go` (`seal.New`, `Sealer.Seal`, `Sealer.Open`, `Sealer.Index`), added in commit `d04519c` and shipped in 1.0, encrypts sensitive SQLite columns with AES-256-GCM. The key comes from one 32-byte master key through HKDF-SHA256, every value gets a random nonce, and each value is bound to its row and column. `internal/store/store.go` calls it for every sensitive column.
 
 | Stored data | How it is kept |
 | --- | --- |

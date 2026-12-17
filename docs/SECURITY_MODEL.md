@@ -48,7 +48,7 @@ The server runs on any Linux host. DNS and the mail edge are on Cloudflare.
 | T1528 Steal Application Access Token | logs mask tokens, keys and addresses | D3-CRO | in place |
 | T1552.001 Unsecured Credentials: Credentials In Files | settings and key files private to the service user, secret scanning of the whole history | D3-LFP | in place |
 | T1059.004 Command and Scripting Interpreter: Unix Shell | the installer reads settings as plain text, never as shell | D3-ACH | in place |
-| T1195.001 Supply Chain Compromise: Software Dependencies | pinned dependencies and Actions, clean pinned builds, release checksums, release provenance up to 1.5.0 | D3-SU | in place |
+| T1195.001 Supply Chain Compromise: Software Dependencies | pinned dependencies and Actions, clean pinned builds, release checksums, release provenance up to 1.5 | D3-SU | in place |
 | T1583.001 Acquire Infrastructure: Domains | the real sender address is shown. No look-alike domain check | D3-HD | partly |
 | T1586.002 Compromise Accounts: Email Accounts | out of scope: a taken-over mailbox passes every check | D3-CH | your setting, two-step sign-in |
 | T1078 Valid Accounts | out of scope: Cloudflare, host and exit server logins | D3-CH | your setting |
@@ -65,7 +65,7 @@ AliasZero blocks only what a real mail app would never send. Anything that depen
 |---|---|---|
 | One From and aligned DKIM on your reply | blocks | `ALIASZERO_REQUIRE_DKIM` (for testing only) |
 | Repeated signed headers, broken header lines | blocks | always on |
-| Date, Message-ID and To covered by the signature, the reply or start address in the signed To or a signed Cc, and recently dated | blocks | Outlook.com and Microsoft 365 don't sign To: their replies only need the address in To or Cc, on by default, `ALIASZERO_ALLOW_OUTLOOK=0` turns it off. `ALIASZERO_ALLOW_UNSIGNED_TO` does the same for other providers. Their mail to a start address is held until the owner answers a note sent to the mailbox that wrote it (since 1.7.0), or refused with `ALIASZERO_OUTLOOK_START=refuse` |
+| Date, Message-ID and To covered by the signature, the reply or start address in the signed To or a signed Cc, and recently dated | blocks | Outlook.com and Microsoft 365 don't sign To: their replies only need the address in To or Cc, on by default, `ALIASZERO_ALLOW_OUTLOOK=0` turns it off. `ALIASZERO_ALLOW_UNSIGNED_TO` does the same for other providers. Their mail to a start address is held until the owner answers a note sent to the mailbox that wrote it (since 1.7), or refused with `ALIASZERO_OUTLOOK_START=refuse` |
 | Worker signature and clock window | blocks | always on |
 | Your address in your reply text | rewrites by default | `ALIASZERO_LEAK_POLICY` (rewrite, block, off) |
 | Your name in quote lines, contact cards and calendar files | rewrites by default | `ALIASZERO_LEAK_POLICY`, `ALIASZERO_OWNER_NAMES` |

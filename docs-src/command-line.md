@@ -7,19 +7,40 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 | `aliaszero init --domain D --alias A [--alias A2 ...] --owners O [--inbox A2=M ...]` | Prints a starting settings file with a fresh secret. |
 | `aliaszero doctor` | Checks settings, file permissions, the database key, the database and your DNS records. |
 | `aliaszero check` | Shows what the settings will do. |
+| `aliaszero mta-sts [--mode testing\|enforce]` | Prints the MTA-STS and TLS reporting records and the policy file for your domain. |
+| `aliaszero dkim-key FILE` | Makes the DKIM key for direct delivery and prints its DNS record. |
 | `aliaszero threads` | Lists conversations, with customer addresses masked. |
 | `aliaszero revoke ID` | Closes a conversation, so its reply address stops working. |
 | `aliaszero reopen ID` | Opens a closed conversation again. |
 | `aliaszero revoke-customer ADDRESS` | Closes every open conversation with one customer. |
 | `aliaszero suppressed` | Lists customer addresses that bounced or complained, which get no more replies. |
 | `aliaszero unsuppress ADDRESS` | Allows replies and starts to one of them again. |
+| `aliaszero held` | Lists mail held because the sender's domain failed DMARC. |
+| `aliaszero release ID` | Forwards a held mail. The service sends it within a minute. |
+| `aliaszero drop ID` | Deletes a held mail. |
+| `aliaszero failures` | Lists the last sends the receiving server did not take. |
+| `aliaszero queue` | Lists outgoing mail waiting for another try. `aliaszero queue drop ID` removes one, and it is not sent. |
+| `aliaszero domains [add\|remove DOMAIN]` | Lists, adds or removes your mail domains without a restart. |
+| `aliaszero addresses` | Lists the support addresses and whether each is on, paused or disabled. `addresses add "Name <ADDRESS>" [--owners a@x,b@y]` and `addresses remove ADDRESS` change them without a restart. |
+| `aliaszero pause ADDRESS` | Holds new mail to a support address for you to release or drop. |
+| `aliaszero disable ADDRESS` | Refuses new mail to a support address. The sender gets a bounce. |
+| `aliaszero enable ADDRESS` | Forwards mail to the address again. |
+| `aliaszero block SENDER` | Drops mail from an address, or from a whole domain written as `@domain`. |
+| `aliaszero unblock SENDER` | Lifts a block. |
+| `aliaszero blocks` | Lists blocked senders. |
 | `aliaszero wkd ADDRESS` | Shows the PGP key an address publishes through WKD, if any. Goes with the PGP code that version 2 dropped. |
+| `aliaszero relay-key [ADDRESS]` | Prints the relay key for a support or reply address. Version 2 dropped the relay key, and it stays off by default. |
+| `aliaszero pipe setup \| rotate \| check DOMAIN` | Internal encryption between AliasZero servers: makes the keys, prints the settings and DNS records, and tests a domain. |
+| `aliaszero line keygen FILE \| pin FILE \| status` | AliasZero Line keys and fallback counts. |
 | `aliaszero key ...` | Makes, moves, rotates and recovers the database key. See [Keys, backups and recovery](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md). |
 | `aliaszero backup` | Makes a signed, sealed backup now. |
 | `aliaszero restore` | Opens a backup with your offline recovery key. |
-| `aliaszero verify-release` | Checks a release's `SHA256SUMS.sig`. |
+| `aliaszero release-key-new --out FILE` | Makes a release signing key (ML-DSA-87). |
+| `aliaszero release-sign --key FILE SHA256SUMS` | Signs a release's `SHA256SUMS` and writes `SHA256SUMS.sig`. |
+| `aliaszero verify-release --pub FILE SHA256SUMS` | Checks a release's `SHA256SUMS.sig`. |
 | `aliaszero serve` | Runs the server. This is what systemd starts. |
 | `aliaszero version` | Prints the version. |
+| `aliaszero help` | Prints the list of commands. |
 
 Commands that read settings take `--env FILE`. The default is `/etc/aliaszero/env`.
 

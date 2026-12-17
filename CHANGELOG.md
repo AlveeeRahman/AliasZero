@@ -7,11 +7,11 @@ Changes that matter to someone running AliasZero. Every release is built from `m
 Version 2.0 adds Subject start, several support addresses with their own mailboxes, a choice of sending through an SMTP relay or delivering mail yourself, post-quantum TLS, a sealed database key with post-quantum backups, and two optional features that are off by default: internal encryption between AliasZero servers and AliasZero Line over QUIC.
 
 - Tested live: mail from Gmail to a support address reached the owner's Outlook.com inbox, the owner's reply went back from the support address with no owner address in it, and a Subject start sent from Outlook went out with the prefix removed. Outlook.com put the first forward from the domain in Junk. The SMTP relay was the sending mode in this test.
-- The downloads are built from the tagged commit with the settings in `.goreleaser.yaml` and carry `SHA256SUMS`, with no signed build provenance. Go module tags need three numbers, so the Go client installs from `main`, and the JavaScript package reads `2.0.0` because npm needs three numbers too.
-- **Breaking:** an encrypted reply the relay can't open, such as S/MIME or PGP encrypted to the customer's own key, is now refused and bounced back to you with the reason, because the relay can't check it for your private address. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends such replies on unchanged, as 1.7.0 did. This applies with PGP on or off.
-- New `ALIASZERO_PGP_RELAY_KEY=on` gives the relay its own OpenPGP key. The server publishes it in a Web Key Directory for each support address and reply address, and adds it as an Autocrypt header to forwards and replies. Mail encrypted to it is opened, cleaned like any other mail, and passed on: to the customer encrypted to their key and signed by the relay when their key is known, to you encrypted to your key when `ALIASZERO_PGP_OWNER_KEY` is set. The relay can read this mail, so it is not end-to-end encryption. [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has a table of who can read what.
-- The relay key's encryption subkeys change every `ALIASZERO_PGP_ROTATE_DAYS` days (10 by default). Each secret part is deleted the same number of days after its subkey runs out, so a later copy of the database can't open older mail. Database backups made before a deletion still can.
-- New `ALIASZERO_SEND` picks how mail goes out. `auto`, the default, uses whichever way is set up: with both, it delivers itself when port 25 answers at start and falls back to the SMTP relay when it does not. `relay` sends through an SMTP relay such as Resend, exactly as 1.x did, so a 1.x settings file works unchanged. `direct` has AliasZero deliver each mail itself to the recipient's mail servers on port 25, signed with `ALIASZERO_DKIM_KEY`, with no outside sending service. `aliaszero dkim-key FILE` makes the key and prints the DNS record. `docs-src/sending.md` has all three ways.
+- The downloads are built from the tagged commit with the settings in `.goreleaser.yaml` and carry `SHA256SUMS` and its ML-DSA-87 signature `SHA256SUMS.sig`, checked with `aliaszero verify-release --pub release-signing.pub SHA256SUMS`. There is no signed build provenance. Go module tags need three numbers, so the Go client installs from `main`, and the JavaScript package reads `2.0.0` because npm needs three numbers too.
+- **Breaking:** an encrypted reply the relay can't open, such as S/MIME or PGP encrypted to the customer's own key, is now refused and bounced back to you with the reason, because the relay can't check it for your private address. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends such replies on unchanged, as 1.7 did. This applies with PGP on or off.
+- Dropped: the relay key. `ALIASZERO_PGP_RELAY_KEY` stays off by default, and the code, `aliaszero relay-key`, the installer's `--relay-key` flag and the doctor's checks stay for anyone who turns it on. With `ALIASZERO_PGP_RELAY_KEY=on` the relay has its own OpenPGP key. The server publishes it in a Web Key Directory for each support address and reply address, and adds it as an Autocrypt header to forwards and replies. Mail encrypted to it is opened, cleaned like any other mail, and passed on: to the customer encrypted to their key and signed by the relay when their key is known, to you encrypted to your key when `ALIASZERO_PGP_OWNER_KEY` is set. The relay can read this mail, so it is not end-to-end encryption. [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has a table of who can read what.
+- With the relay key on, its encryption subkeys change every `ALIASZERO_PGP_ROTATE_DAYS` days (10 by default). Each secret part is deleted the same number of days after its subkey runs out, so a later copy of the database can't open older mail. Database backups made before a deletion still can.
+- New `ALIASZERO_SEND` picks how mail goes out. `auto`, the default, uses whichever way is set up: with both, it delivers itself when port 25 answers at start and falls back to the SMTP relay when it does not. `relay` sends through an SMTP relay such as Resend, exactly as 1.x did, so a 1.x settings file works unchanged. `direct` has AliasZero deliver each mail itself to the recipient's mail servers on port 25, signed with `ALIASZERO_DKIM_KEY`, with no outside sending service. `aliaszero dkim-key FILE` makes the key and prints the DNS record. `docs-src/sending.md` has both ways.
 - Two ways to run `direct`: on a host where port 25 is open (own server), or with port 25 sent through a small exit server over WireGuard or `ALIASZERO_SOCKS5`. The exit server only passes on TLS it can't read.
 - With `direct`, STARTTLS is always required, with TLS 1.2 or later and a checked certificate. MTA-STS is followed, and DANE TLSA records are checked when `ALIASZERO_DANE_RESOLVER` points to a validating resolver. The hybrid post-quantum key exchange is offered on every connection.
 - With `direct`, mail that can't go out yet waits in a sealed queue on disk and is tried again for 4 days (5 minutes, then doubling up to 4 hours), then given up with a notice to you. Mail to your own owner mailboxes is never given up. A 5xx refusal is not retried. New commands `aliaszero queue` and `aliaszero queue drop ID`.
@@ -21,12 +21,12 @@ Version 2.0 adds Subject start, several support addresses with their own mailbox
 - Every forward carries a Message-ID. A customer's id too long to write is replaced with a fresh one.
 
 - A customer's Autocrypt key is kept only when Cloudflare reports that their mail passed DMARC and the header names their own From address.
-- `ALIASZERO_PGP_REPLY_FALLBACK=refuse` bounces a reply that reached the relay encrypted when the customer has no known key. The default, `plain`, sends it unencrypted.
-- New command `aliaszero relay-key [ADDRESS]` prints the relay's public key for a support or reply address. `aliaszero doctor` shows the relay key's state and warns when mail encrypted to the relay would reach you as plain text. The installer has a `--relay-key` flag, and `deploy/Caddyfile.snippet` has the block that sends `/.well-known/openpgpkey/` to the server.
+- With the relay key on, `ALIASZERO_PGP_REPLY_FALLBACK=refuse` bounces a reply that reached the relay encrypted when the customer has no known key. The default, `plain`, sends it unencrypted.
+- With the relay key on, `aliaszero relay-key [ADDRESS]` prints the relay's public key for a support or reply address. `aliaszero doctor` shows the relay key's state and warns when mail encrypted to the relay would reach you as plain text. The installer has a `--relay-key` flag, and `deploy/Caddyfile.snippet` has the block that sends `/.well-known/openpgpkey/` to the server.
 - The database key moves away from the database. `sudo aliaszero key migrate` (the installer runs it) puts it in an encrypted system credential, `/etc/aliaszero/data-key.cred`, which systemd seals to the TPM where one is found outside a container, and to a root-only host key otherwise. Without `systemd-creds` it goes to `/etc/aliaszero/data.key`, readable by root only. `key migrate --remove-old` deletes the old `aliaszero.key` once the service runs on the new place. The service never makes a new key for a database that already exists.
 - Commands that open the database now run with `sudo`. They read the key as root, then switch to the owner of the database.
 - New offline recovery key, made on your own computer with `aliaszero key recovery-new`. With `ALIASZERO_RECOVERY_PUBLIC_KEY` set, the service keeps a recovery copy of the key next to the database and makes backups (`ALIASZERO_BACKUP_DIR`, `ALIASZERO_BACKUP_EVERY`, `ALIASZERO_BACKUP_KEEP`). Both are sealed to the recovery key with ML-KEM-1024 + P-384 and signed with ML-DSA-87. `aliaszero restore` and `aliaszero key recover` check the signature before they open anything. The signing key is held by the server, so a signature shows the file was made by your server and not changed since, not that the server was never broken into.
-- New `aliaszero key rotate` makes a new database key and re-seals every stored value in one transaction, and `key rotate-signing` makes a new signing key. After `key rotate`, 1.7.0 can no longer read the database.
+- New `aliaszero key rotate` makes a new database key and re-seals every stored value in one transaction, and `key rotate-signing` makes a new signing key. After `key rotate`, 1.7 can no longer read the database.
 - New `aliaszero release-sign` and `aliaszero verify-release` sign and check a release's `SHA256SUMS` with ML-DSA-87.
 - `aliaszero doctor` shows where the key is, its key ids, the recovery copy and the age of the newest backup, and warns about a key still in the 1.x place.
 - New command `aliaszero mta-sts` writes the MTA-STS and TLS reporting setup for your own domain: the `_mta-sts` and `_smtp._tls` TXT records, the policy file, and the variables for a new Worker template in `workers/mta-sts/` that serves the policy. It starts in `testing` mode, and `--mode enforce` switches. `aliaszero doctor` now fetches the policy the way a sender does (HTTPS, no redirect, `text/plain`), checks that it names every MX host (a missing host is a `FAIL` in enforce mode), and shows where TLS reports go.
@@ -34,9 +34,9 @@ Version 2.0 adds Subject start, several support addresses with their own mailbox
 - `aliaszero mta-sts` writes one `*.` pattern, such as `*.mx.cloudflare.net`, when every MX host sits one level under the same provider name, so the policy keeps holding when the provider adds a route host. `--exact-mx` lists each host by name.
 - With `ALIASZERO_LINE=prefer`, Line now falls back to SMTP only for a peer whose domain has an MTA-STS policy in `enforce` mode or DANE for every MX host. For other peers the message waits and is tried again. `ALIASZERO_LINE_FALLBACK=any` brings back the old behaviour, and `doctor` warns about it.
 - [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has a table of every hop: whether it is encrypted, safe from someone in the middle, and post-quantum, and who sets it.
-- Built with Go 1.27.4. Still only the Go standard library.
+- Built with Go 1.27.5 and golang.org/x/net 0.64.0, which fix GO-2026-7038, GO-2026-7049, GO-2026-7051 and GO-2026-7052. `govulncheck` finds no known vulnerability.
 - [docs/RECOVERY.md](docs/RECOVERY.md) has the steps for keys, backups and recovery.
-- The database gets one new table for the relay key. Its schema version stays 2, so 1.7.0 can still open it.
+- The database gets one new table for the dropped relay key, used only when it is turned on. Its schema version stays 2, so 1.7 can still open it.
 - The Email Worker and `POST /inbound` are unchanged. The clients gain helpers for start addresses and Subject starts (below).
 - [docs/V2-ENCRYPTED-REPLIES.md](docs/V2-ENCRYPTED-REPLIES.md) has the research and the design.
 
@@ -116,21 +116,21 @@ Internal encryption is AliasZero's own encryption between servers, in two parts:
 - Contact form notifications from Shopify, BigCommerce, Wix, Squarespace, Webflow and Netlify are replayed through the dev server in CI.
 - [docs/V2-BACKEND-COMPAT.md](docs/V2-BACKEND-COMPAT.md) sorts websites into eight groups by how AliasZero fits, from Shopify to Rails.
 
-## 1.7.0 (2026-12-10)
+## 1.7 (2026-12-10)
 
 A copied Outlook mail can no longer start a conversation with someone you never wrote to.
 
-- Outlook.com and Microsoft 365 sign From, Date, Subject and Message-ID but never To. In 1.6.0 anyone holding a recent Outlook mail of yours could change its To to a start address of their choice, and AliasZero sent it from the support address. Now such a mail is held and you get a note naming the person and the subject, and the first lines when the mail has a plain text part in UTF-8 or ASCII. A reply to the note sends your mail as written. The note's address (`reply+ok.<code>@`) holds 128 random bits, works once, for 24 hours, and only from the mailbox that wrote the held mail. An out-of-office reply doesn't count.
+- Outlook.com and Microsoft 365 sign From, Date, Subject and Message-ID but never To. In 1.6 anyone holding a recent Outlook mail of yours could change its To to a start address of their choice, and AliasZero sent it from the support address. Now such a mail is held and you get a note naming the person and the subject, and the first lines when the mail has a plain text part in UTF-8 or ASCII. A reply to the note sends your mail as written. The note's address (`reply+ok.<code>@`) holds 128 random bits, works once, for 24 hours, and only from the mailbox that wrote the held mail. An out-of-office reply doesn't count.
 - One Outlook mail can be held for one start address only, and at most 20 notes go out a day (`ALIASZERO_CONFIRM_DAILY_LIMIT`). `ALIASZERO_OUTLOOK_START=refuse` refuses such mail instead of holding it. Gmail, Proton, iCloud and Apple Mail start mail goes out at once, as before, and so do replies from every provider.
 - One owner mail delivered to two `reply+` addresses at the same moment could go out in both conversations. Its Message-ID is now reserved right before the send, so only one delivery sends it.
 - The record that a reply or start was sent now lasts 30 days, longer than the 7 day Date window, even when `ALIASZERO_KEEP_DAYS` deletes the conversation sooner. Before, a copy of a start mail could go out again once its conversation was pruned.
-- The database gets one new table for held mail. Its schema version stays 2, so 1.6.0 can still open it.
-- The Go, TypeScript and Python clients move to 1.7.0, and the Go client README installs `@v1.7.0`.
-- The 1.7.0 downloads are built from the tagged commit with the same settings as `.goreleaser.yaml` and carry `SHA256SUMS` but no signed build provenance.
+- The database gets one new table for held mail. Its schema version stays 2, so 1.6 can still open it.
+- The Go, TypeScript and Python clients move to 1.7, and the Go client README installs `@v1.7.0`.
+- The 1.7 downloads are built from the tagged commit with the same settings as `.goreleaser.yaml` and carry `SHA256SUMS` but no signed build provenance.
 - Tested live with Proton Mail and Outlook.com: mail from Outlook reached the owner, the owner's reply and a new conversation reached Outlook from `support@` with no owner address in the headers, and a start mail from an Outlook mailbox that isn't the owner's was refused.
 - SECURITY.md, the README, docs/REPLY-ROUTING.md and docs/SECURITY_MODEL.md no longer say that each Outlook mail can be sent only once (copies arriving together could both go out) or that a start address only reaches someone you wrote to (anyone can type one).
 
-## 1.6.0 (2026-12-06)
+## 1.6 (2026-12-06)
 
 Your own mailbox address can no longer reach a customer by way of the support address.
 
@@ -187,16 +187,16 @@ Hidden copies of your address and name are caught in more places, and a reply th
 - A start address no longer tells a stranger whether a guessed address is yours. The sender is checked first, and a stranger and a failed signature get the same bounce, "this address only accepts replies from the mailbox owner".
 - Log lines now mask addresses with a Unicode or quoted local part and Unicode domains too.
 
-The 1.6.0 downloads were rebuilt from the tagged commit with the same build settings as `.goreleaser.yaml`. They carry `SHA256SUMS` but no signed build provenance.
+The 1.6 downloads were rebuilt from the tagged commit with the same build settings as `.goreleaser.yaml`. They carry `SHA256SUMS` but no signed build provenance.
 
 Tested end to end with Proton Mail and iCloud Mail: a customer wrote to `support@`, the mail reached the owner's inbox with a `reply+` address, and the owner's reply went back to the customer from `support@` in the same thread.
 
-## 1.5.0 (2026-12-02)
+## 1.5 (2026-12-02)
 
 AliasZero is out of beta. The full loop was tested with real mail: a customer wrote to `support@`, AliasZero forwarded it to the owner's inbox with a `reply+` address, and the owner's reply reached the customer from `support@` in the same thread. On a test thread, the relayed reply's headers showed DKIM, SPF and DMARC passing for the domain and no owner address.
 
 - Out of beta. The README, the Pages site and the status badge say live, and the beta section is now "Status and limits".
-- The Go, TypeScript and Python clients move from 0.1.0 to 1.5.0 with the server, so every part of a release carries the same number.
+- The Go, TypeScript and Python clients move from 0.1 to 1.5 with the server, so every part of a release carries the same number.
 - The installer stamps the binary with the release it was built from, so `aliaszero version` shows it.
 - The README and CONTRIBUTING say which client paths are tested with real mail, and how a client change is carried to the others.
 - Fixes found during setup testing: the installer's closing notes name the Worker setting `ALIASZERO_URL` (they said `ALIASZERO_ENDPOINT`), and say that reply addresses reach the Worker through Subaddressing and a `reply@` rule (they said `reply+*`, while the setup guide uses Subaddressing with a `reply@` rule). The README and setup guide quote the real refusal a stranger's reply gets, "this address only accepts replies from the mailbox owner".
@@ -204,9 +204,9 @@ AliasZero is out of beta. The full loop was tested with real mail: a customer wr
 
 ## 1.0.1 (2026-11-30)
 
-- Release binaries print their version with `aliaszero version`. The 1.0.0 binaries printed `dev`.
+- Release binaries print their version with `aliaszero version`. The 1.0 binaries printed `dev`.
 
-## 1.0.0 (2026-11-30)
+## 1.0 (2026-11-30)
 
 First tagged release, in beta.
 

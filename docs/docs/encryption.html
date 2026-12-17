@@ -616,7 +616,7 @@
 <td><p>Refused by default, because the relay can’t check it for your address. With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENCRYPTED_REPLIES=pass</span></code>, passed through unchanged</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">TestEncryptedReplyTheRelayCantOpenIsRefusedByDefault</span></code>, <code class="docutils literal notranslate"><span class="pre">TestEncryptedRepliesPassThroughUnchanged</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>You send a reply encrypted to the relay key (Level 4)</p></td>
+<tr class="row-odd"><td><p>You send a reply encrypted to the relay key (Level 4, dropped in 2.0, off by default)</p></td>
 <td><p>Opened and cleaned, then encrypted and signed for the customer when their key is known, plain otherwise</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">TestReplyEncryptedToTheRelayIsOpenedAndCleaned</span></code>, <code class="docutils literal notranslate"><span class="pre">TestReplyIsEncryptedAndSignedForAKnownCustomerKey</span></code></p></td>
 </tr>
@@ -624,7 +624,7 @@
 <td><p>Forwarded to you unchanged. Your mail app needs the private half of the support key to open it</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">TestEncryptedCustomerMailIsForwardedUnchanged</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>A customer sends mail encrypted to the relay key (Level 4)</p></td>
+<tr class="row-odd"><td><p>A customer sends mail encrypted to the relay key (Level 4, dropped in 2.0, off by default)</p></td>
 <td><p>Opened and forwarded to you, encrypted to your key when <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PGP_OWNER_KEY</span></code> is set</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">TestCustomerMailEncryptedToTheRelayReachesTheOwnerReadable</span></code></p></td>
 </tr>
