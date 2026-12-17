@@ -77,6 +77,17 @@ func TestMain(m *testing.M) {
 
 // withCreds makes the key commands see systemd-creds for one test, and
 // clears the system key places afterwards.
+// needRoot skips a test that opens the encrypted key credential. On a real
+// server only root can open it, and keystore.Locate refuses everyone else,
+// so these tests cannot pass under a normal user such as GitHub's runner.
+// They still run in full wherever the suite runs as root.
+func needRoot(t *testing.T) {
+	t.Helper()
+	if os.Geteuid() != 0 {
+		t.Skip("opens the encrypted key credential, which only root can do")
+	}
+}
+
 func withCreds(t *testing.T) {
 	t.Helper()
 	places.Detect = func() (keystore.Creds, string) { return fakeCreds{}, "" }
@@ -107,6 +118,7 @@ var jane = store.Thread{ID: "t1", Token: "tok1", Alias: "Example Support <suppor
 // The whole upgrade of a 1.x install: move the key, keep the 1.x binary able
 // to start, rotate, then drop the old key.
 func TestUpgradeFrom1x(t *testing.T) {
+	needRoot(t)
 	withCreds(t)
 	dir := t.TempDir()
 	makeDB(t, dir, jane)
@@ -245,6 +257,7 @@ func TestInitRefusesWhenADatabaseHasNoKey(t *testing.T) {
 }
 
 func TestInitThenAKeyAlreadyExists(t *testing.T) {
+	needRoot(t)
 	withCreds(t)
 	dir := t.TempDir()
 	env := writeEnv(t, dir)
@@ -261,6 +274,7 @@ func TestInitThenAKeyAlreadyExists(t *testing.T) {
 }
 
 func TestMigrateNeverReplacesADifferentKey(t *testing.T) {
+	needRoot(t)
 	withCreds(t)
 	dir := t.TempDir()
 	env := writeEnv(t, dir)
@@ -280,6 +294,7 @@ func TestMigrateNeverReplacesADifferentKey(t *testing.T) {
 // Backups, the recovery copy and restore, through the commands an operator
 // runs.
 func TestBackupRecoverAndRestoreDrill(t *testing.T) {
+	needRoot(t)
 	withCreds(t)
 	dir := t.TempDir()
 	off := t.TempDir() // the operator's own computer
@@ -483,6 +498,7 @@ func TestMigrateNeverReplacesAKeyItCannotRead(t *testing.T) {
 // Going back to 1.x removes the drop-in but leaves the credential. Upgrading
 // again must put the drop-in back, or the service can't open the key.
 func TestMigrateAgainAfterGoingBackRewritesDropIn(t *testing.T) {
+	needRoot(t)
 	withCreds(t)
 	dir := t.TempDir()
 	makeDB(t, dir, jane)
