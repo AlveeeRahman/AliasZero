@@ -43,7 +43,7 @@ Evidence: 14 tests in `internal/relay/subjectstart_test.go`, among them `TestASp
 
 Tested live on Dec 17, 2026: a Subject start sent from Outlook.com reached a Gmail mailbox from the support address, with the prefix removed and no owner address in it.
 
-Not yet done: a live send from Proton, Gmail and Apple Mail.
+Not yet done: a live send from Proton and Apple Mail.
 
 ## 2. Several support-style addresses per user
 
