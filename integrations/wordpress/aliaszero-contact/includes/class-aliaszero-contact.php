@@ -354,7 +354,7 @@ final class AliasZero_Contact
 
     // ---- WPForms ----------------------------------------------------------
     //
-    // WPForms sends its notifications in a background task by default, so a
+    // WPForms can send its notifications from a background task, so a
     // flag set during the submission can't reach the send itself. Both hooks
     // below run in the submission request, before any notification is queued:
     //
@@ -369,7 +369,7 @@ final class AliasZero_Contact
     //
     // Not used: wpforms_process_complete runs after the notifications
     // (https://wpforms.com/developers/wpforms_process_complete/), and
-    // wpforms_disable_all_emails is read when the mail is sent, in the
+    // wpforms_disable_all_emails is read when the mail is sent, which can be the
     // background task (https://wpforms.com/developers/wpforms_disable_all_emails/,
     // https://wpforms.com/developers/wpforms_tasks_entry_emails_trigger_send_same_process/).
 

@@ -46,7 +46,7 @@ add_filter( 'aliaszero_gravityforms_fields', function ( $map, $form ) {
 
 What it skips:
 
-- **WPForms:** every notification whose Send To Email Address has no field smart tag (such as `{admin_email}` or a typed address). WPForms queues its mail in a background task by default, so the plugin decides in the submission itself, through `wpforms_process_entry_save` and `wpforms_entry_email_process`. The form still needs notifications turned on for its confirmation to the visitor. AliasZero gets the message either way.
+- **WPForms:** every notification whose Send To Email Address has no field smart tag (such as `{admin_email}` or a typed address). WPForms can send its mail from a background task, so the plugin decides in the submission itself, through `wpforms_process_entry_save` and `wpforms_entry_email_process`. The form still needs notifications turned on for its confirmation to the visitor. AliasZero gets the message either way.
 - **Gravity Forms:** every Form is submitted notification whose Send To is an email address or routing, not a field. Notifications for other events, such as a payment, still go out. Entries Gravity Forms marked as spam are not sent to AliasZero. The plugin writes `aliaszero` = `sent` on the entry's meta, so a notification an add-on sends later for that entry is skipped too.
 
 ## Spam

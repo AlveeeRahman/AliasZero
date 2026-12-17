@@ -43,7 +43,7 @@ ALIASZERO_SECRET=... python3 -I scripts/live_stack.py \
     wordpress --wp http://127.0.0.1:8280 --page <page id> --cf7 <form id> --wp-cli "<command that runs wp-cli>"
 ```
 
-WPForms Lite, with a page holding its form. The form's fields 1 to 5 are Name, Email, Subject, Paragraph Text and one more text field, with one notification to `{admin_email}` and one to the Email field's smart tag. WPForms queues mail in Action Scheduler, so define `DISABLE_WP_CRON` in the site's `wp-config.php` and the script runs the queue through wp-cli.
+WPForms Lite, with a page holding its form. The form's fields 1 to 5 are Name, Email, Subject, Paragraph Text and one more text field, with one notification to `{admin_email}` and one to the Email field's smart tag. WPForms can queue its mail in Action Scheduler instead of sending it during the submission. Define `DISABLE_WP_CRON` in the site's `wp-config.php` and the script runs the queue itself through wp-cli, so the check works either way. WPForms Lite 1.9.8.4 sent its mail during the submission in our run.
 
 ```sh
 ALIASZERO_SECRET=... python3 -I scripts/live_stack.py ... \

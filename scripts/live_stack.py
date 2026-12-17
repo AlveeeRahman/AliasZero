@@ -230,8 +230,9 @@ def wordpress(a):
 def wpforms(a):
     """WPForms Lite with the plugin's WPForms switch. The form needs a
     notification to the site's admin address and one to the visitor's Email
-    field. WPForms queues its mail in Action Scheduler, so the site runs with
-    DISABLE_WP_CRON and this runs the queue through wp-cli."""
+    field. WPForms can queue its mail in Action Scheduler, so the site runs
+    with DISABLE_WP_CRON and this runs the queue through wp-cli after each
+    submission."""
     wp = shlex.split(a.wp_cli)
 
     def wpcli(*args):
