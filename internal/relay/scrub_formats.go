@@ -27,16 +27,30 @@ func decodeWords(v string) string {
 	return v
 }
 
-// encodeWords writes a header value back for a header: every word with a
-// character beyond ASCII becomes an encoded word of its own.
+// encodeWords writes a header value back for a header: every run of words
+// with a character beyond ASCII becomes one encoded word. A run is encoded
+// together, its spaces inside, because RFC 2047 section 6.2 drops the space
+// between two encoded words: encoded one by one, "Jöran Ünal" would read
+// "JöranÜnal".
 func encodeWords(v string) string {
-	words := strings.Split(v, " ")
-	for i, w := range words {
-		if strings.ContainsFunc(w, func(r rune) bool { return r >= utf8.RuneSelf || (r < ' ' && r != '\t') }) {
-			words[i] = mime.QEncoding.Encode("utf-8", w)
-		}
+	needs := func(w string) bool {
+		return strings.ContainsFunc(w, func(r rune) bool { return r >= utf8.RuneSelf || (r < ' ' && r != '\t') })
 	}
-	return strings.Join(words, " ")
+	words := strings.Split(v, " ")
+	out := make([]string, 0, len(words))
+	for i := 0; i < len(words); i++ {
+		if !needs(words[i]) {
+			out = append(out, words[i])
+			continue
+		}
+		j := i + 1
+		for j < len(words) && needs(words[j]) {
+			j++
+		}
+		out = append(out, mime.QEncoding.Encode("utf-8", strings.Join(words[i:j], " ")))
+		i = j - 1
+	}
+	return strings.Join(out, " ")
 }
 
 // entityNames are the HTML entity names of the letters a name can hold, such
