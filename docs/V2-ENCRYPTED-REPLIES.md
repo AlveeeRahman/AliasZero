@@ -6,7 +6,7 @@ This page is the research and the design behind AliasZero 2.0. It says what reac
 
 ## The short version
 
-- **Today (1.7.0)** an encrypted reply from you goes to the customer unchanged. The relay can't read it, so it can't remove your address from it, and the encrypted message itself can name your key.
+- **Today (1.7)** an encrypted reply from you goes to the customer unchanged. The relay can't read it, so it can't remove your address from it, and the encrypted message itself can name your key.
 - **Version 2 gives the relay a key of its own.** Your mail app finds it for `support@` and for each `reply+` address, encrypts to it, and the relay opens the message, cleans it like any plain reply, and encrypts it again for the customer when the customer has a published key.
 - **The relay's encryption keys rotate.** A new one comes every few days and the old private key is wiped after a grace period. After that, a copy of mail encrypted to it can't be opened, even by someone who takes the server, unless an older database backup still holds the key.
 - **This is not end-to-end encryption.** The relay you run reads each message for a moment, because cleaning your address out of it is its job. Whoever runs the relay can read the mail that passes through it.
@@ -16,14 +16,14 @@ This page is the research and the design behind AliasZero 2.0. It says what reac
 
 AliasZero receives mail as a normal outside address. So for every provider below, `support@` and the `reply+` addresses are just another external recipient.
 
-| Sender and kind | What arrives at the relay in 1.7.0 | What the owner sees | Version 2 |
+| Sender and kind | What arrives at the relay in 1.7 | What the owner sees | Version 2 |
 | --- | --- | --- | --- |
 | Plain mail from anyone | Plain MIME, over TLS on each hop | The forward | Unchanged |
 | Microsoft Purview Message Encryption | A notice that the message waits in Microsoft's web portal. Microsoft's FAQ says outside recipients read and reply on the web, after a one-time passcode | The notice. The passcode mail goes to `support@` and is forwarded too, so the portal opens | Unchanged. Whether a reply sent from the portal shows only `support@` was not checked |
 | Outlook S/MIME | `application/pkcs7-mime`, only if the sender holds a certificate for `support@`. AliasZero never publishes one | Encrypted mail it can't open | Forwarded unchanged, as today |
 | Gmail client-side encryption | Built on S/MIME 3.2. Without a certificate exchange, Google sends a notice and the reader signs in to read | The notice | Unchanged |
 | Apple Mail and iCloud S/MIME | Needs the recipient's certificate, learned from a signed message or a directory. AliasZero has none to give | Plain mail | Unchanged |
-| Proton Mail | Proton looks up keys for outside domains with WKD and encrypts when it finds one. 1.7.0 publishes no key, so Proton sends plain mail | Plain mail | Proton finds the relay key and encrypts to it |
+| Proton Mail | Proton looks up keys for outside domains with WKD and encrypts when it finds one. 1.7 publishes no key, so Proton sends plain mail | Plain mail | Proton finds the relay key and encrypts to it |
 | PGP/MIME or inline PGP to `support@` | Only if the sender has a key for `support@` | Encrypted mail it can't open | Encrypted to the relay key: opened, then sent to you encrypted to your key, or plain if you set none |
 | Your encrypted reply to a customer | Passed through unchanged (`TestEncryptedRepliesPassThroughUnchanged`) | | Opened and cleaned if it is for the relay key. Refused otherwise, unless you set `pass` |
 
@@ -101,7 +101,7 @@ AliasZero is self-hosted. Each operator runs their own relay and holds their own
 | `ALIASZERO_PGP_RELAY_KEY=on` | The relay makes and keeps its own key, publishes it by WKD and Autocrypt, opens mail encrypted to it, and wipes old encryption keys on schedule |
 | `ALIASZERO_PGP_ROTATE_DAYS=10` | How long each encryption key is offered. A new one starts when half that time is left, and the private part is wiped the same number of days after it runs out |
 | `ALIASZERO_ENCRYPTED_REPLIES=refuse` (default) | An encrypted reply the relay can't open is refused with a note to send it plain, or, with the relay key on, to encrypt it only to the key published for the reply address |
-| `ALIASZERO_ENCRYPTED_REPLIES=pass` | The 1.7.0 behaviour: such a reply goes out unchanged |
+| `ALIASZERO_ENCRYPTED_REPLIES=pass` | The 1.7 behaviour: such a reply goes out unchanged |
 | `ALIASZERO_PGP_REPLY_FALLBACK=plain` (default) | An opened reply to a customer with no published key goes out plain |
 | `ALIASZERO_PGP_REPLY_FALLBACK=refuse` | The same reply is refused, so nothing you encrypted ever leaves as plain mail |
 

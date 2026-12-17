@@ -6,7 +6,7 @@ These are the changes that matter to someone running AliasZero, newest first. Ev
 
 Version 2.0 adds Subject start, several support addresses with their own mailboxes, a choice of sending through an SMTP relay or delivering mail yourself, post-quantum TLS, a sealed database key with post-quantum backups, and two optional features that are off by default: internal encryption between AliasZero servers and AliasZero Line over QUIC. It is built with Go 1.27.5 and golang.org/x/net 0.64.0. The downloads carry `SHA256SUMS` and its ML-DSA-87 signature `SHA256SUMS.sig`.
 
-- Breaking: an encrypted reply the relay can't open, such as S/MIME or PGP encrypted to the customer's own key, is now refused and bounced back to you with the reason. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends it on unchanged, as 1.7.0 did. This applies with PGP on or off.
+- Breaking: an encrypted reply the relay can't open, such as S/MIME or PGP encrypted to the customer's own key, is now refused and bounced back to you with the reason. `ALIASZERO_ENCRYPTED_REPLIES=pass` sends it on unchanged, as 1.7 did. This applies with PGP on or off.
 - Dropped: the relay key. `ALIASZERO_PGP_RELAY_KEY` stays off by default. Its code, `ALIASZERO_PGP_REPLY_FALLBACK`, the `aliaszero relay-key` command, the doctor's checks and the installer's `--relay-key` flag stay for anyone who turns it on. With it on, the relay can read the mail, so it is not end-to-end encryption. See [Encryption](encryption.md).
 - One new database table, used only with the relay key on. The schema version stays 2. The Email Worker and `POST /inbound` are unchanged.
 
@@ -68,13 +68,13 @@ Version 2.0 adds Subject start, several support addresses with their own mailbox
 - `ALIASZERO_PGP_INBOX_KEYS` gives each inbox its own PGP key. A forward is only ever encrypted to the key of the mailbox it goes to.
 - A start address can choose which support address it writes as: `reply+new.jane=customer.example=sales@example.com`. The clients have a helper for it.
 
-## 1.7.0
+## 1.7
 
 Dated 2026-12-10 in the changelog. A copied Outlook mail can no longer start a conversation with someone you never wrote to.
 
 ### Outlook start mail waits for you
 
-- Outlook.com and Microsoft 365 sign From, Date, Subject and Message-ID, but never To. In 1.6.0, anyone holding a recent Outlook mail of yours could change its To to a start address of their choice. AliasZero then sent it from the support address.
+- Outlook.com and Microsoft 365 sign From, Date, Subject and Message-ID, but never To. In 1.6, anyone holding a recent Outlook mail of yours could change its To to a start address of their choice. AliasZero then sent it from the support address.
 - Now such a mail is held, and you get a note. The note names the person and the subject. It also shows the first lines when the mail has a plain text part in UTF-8 or ASCII.
 - When you reply to the note, your mail goes out as you wrote it.
 - The note's address is `reply+ok.<code>@`. The code holds 128 random bits. It works once, for 24 hours, and only from the mailbox that wrote the held mail. An out-of-office reply doesn't count.
@@ -89,16 +89,16 @@ Dated 2026-12-10 in the changelog. A copied Outlook mail can no longer start a c
 
 ### Database, clients and builds
 
-- The database gets one new table for held mail. Its schema version stays 2, so 1.6.0 can still open it.
+- The database gets one new table for held mail. Its schema version stays 2, so 1.6 can still open it.
 - The Go, TypeScript and Python clients move to 1.7.0. The Go client installs with `@v1.7.0`.
-- The 1.7.0 downloads are built from the tagged commit with the same settings as `.goreleaser.yaml`, and carry `SHA256SUMS` but no signed build provenance.
+- The 1.7 downloads are built from the tagged commit with the same settings as `.goreleaser.yaml`, and carry `SHA256SUMS` but no signed build provenance.
 
 ### Tests and docs
 
 - Tested live with Proton Mail and Outlook.com. Mail from Outlook reached the owner. The owner's reply and a new conversation reached Outlook from `support@` with no owner address in the headers. A start mail from an Outlook mailbox that isn't the owner's was refused.
 - `SECURITY.md`, the README, `docs/REPLY-ROUTING.md` and `docs/SECURITY_MODEL.md` no longer say that each Outlook mail can be sent only once. Copies arriving together could both go out. They also no longer say that a start address only reaches someone you wrote to, because anyone can type one.
 
-## 1.6.0
+## 1.6
 
 Dated 2026-12-06. Tag `v1.6.0`.
 
@@ -159,30 +159,30 @@ Dated 2026-12-06. Tag `v1.6.0`.
 
 ### Builds and tests
 
-- The 1.6.0 downloads were rebuilt from the tagged commit with the same build settings as `.goreleaser.yaml`. They carry `SHA256SUMS` but no signed build provenance.
+- The 1.6 downloads were rebuilt from the tagged commit with the same build settings as `.goreleaser.yaml`. They carry `SHA256SUMS` but no signed build provenance.
 - Tested on full round trips with Proton Mail and iCloud Mail. A customer wrote to `support@`. The mail reached the owner's inbox with a `reply+` address. The owner's reply went back to the customer from `support@` in the same thread.
 
-## 1.5.0
+## 1.5
 
 Dated 2026-12-02. Tag `v1.5.0`.
 
 AliasZero is out of beta. The full loop was tested with real mail. A customer wrote to `support@`, and AliasZero forwarded it to the owner's inbox with a `reply+` address. The owner's reply reached the customer from `support@` in the same thread. On a test thread, the headers of the relayed reply showed DKIM, SPF and DMARC passing for the domain and no owner address.
 
 - The README, the Pages site and the status badge say live. The beta section is now "Status and limits".
-- The Go, TypeScript and Python clients move from 0.1.0 to 1.5.0 with the server, so every part of a release carries the same number.
+- The Go, TypeScript and Python clients move from 0.1 to 1.5 with the server, so every part of a release carries the same number.
 - The installer stamps the binary with the release it was built from, so `aliaszero version` shows it.
 - The README and CONTRIBUTING say which client paths are tested with real mail, and how a client change is carried to the others.
 - Fixes found during setup testing. The installer's closing notes now name the Worker setting `ALIASZERO_URL`. They said `ALIASZERO_ENDPOINT`. They now say that reply addresses reach the Worker through Subaddressing and a `reply@` rule. They said `reply+*`, while the setup guide uses Subaddressing with a `reply@` rule. The README and setup guide quote the real refusal a stranger's reply gets: "this address only accepts replies from the mailbox owner".
 - New troubleshooting notes. A Cloudflare rate-limit rule on every POST also counts the Worker's posts. Some SMTP relays replace the Message-ID, and threading still works through `In-Reply-To` and `References`. The doctor's DMARC, MTA-STS and TLS-RPT warnings on a new install are expected. Provider footers, Proton's among them, stay in the body until you turn them off at the provider.
-- The 1.5.0 downloads carry `SHA256SUMS` and signed build provenance.
+- The 1.5 downloads carry `SHA256SUMS` and signed build provenance.
 
 ## 1.0.1
 
 Dated 2026-11-30. Tag `v1.0.1`.
 
-- Release binaries print their version with `aliaszero version`. The 1.0.0 binaries printed `dev`.
+- Release binaries print their version with `aliaszero version`. The 1.0 binaries printed `dev`.
 
-## 1.0.0
+## 1.0
 
 Dated 2026-11-30. Tag `v1.0.0`. The first tagged release, in beta.
 

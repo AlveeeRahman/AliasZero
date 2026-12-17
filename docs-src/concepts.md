@@ -77,7 +77,7 @@ If someone wrote to your personal address before you set up AliasZero, that conv
 
 ## Outlook and start addresses
 
-Outlook.com and Microsoft 365 sign From, Date, Subject and Message-ID, but never To. So their signature can't show that you sent a mail to a given start address. Someone holding a recent Outlook mail of yours could change its To to any start address. Since 1.7.0, AliasZero holds such a mail and asks you first.
+Outlook.com and Microsoft 365 sign From, Date, Subject and Message-ID, but never To. So their signature can't show that you sent a mail to a given start address. Someone holding a recent Outlook mail of yours could change its To to any start address. Since 1.7, AliasZero holds such a mail and asks you first.
 
 ```{image} ../docs/images/workflow/start-confirm.png
 :alt: How an Outlook start mail is confirmed. You write from Outlook to a start address. AliasZero sees that Microsoft's signature does not cover To, so it holds the mail and sends you a note from the support name with confirmation after it. You reply to the note within 24 hours, and AliasZero sends your held mail to the customer from support@. If you did not write that mail, you ignore the note and nothing is sent.

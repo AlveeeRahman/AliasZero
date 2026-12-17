@@ -83,7 +83,7 @@ In `.github/` and `scripts/ci.sh`:
 
 - Every GitHub Action is pinned to a commit. Dependabot watches the Go modules, the client packages and the Actions. CodeQL and the OpenSSF Scorecard run on every push to `main`.
 - gitleaks scans the whole git history. Go fuzz tests cover the relay, the PGP code and log masking.
-- Releases carry `SHA256SUMS`. From 2.0 that file is signed with ML-DSA-87 (`SHA256SUMS.sig`), and `aliaszero verify-release --pub release-signing.pub SHA256SUMS` checks it against the public key in the repository. Releases 1.0.0 to 1.5.0 carry signed build provenance instead. The 1.6.0 and 1.7.0 downloads have checksums only.
+- Releases carry `SHA256SUMS`. From 2.0 that file is signed with ML-DSA-87 (`SHA256SUMS.sig`), and `aliaszero verify-release --pub release-signing.pub SHA256SUMS` checks it against the public key in the repository. Releases 1.0 to 1.5 carry signed build provenance instead. The 1.6 and 1.7 downloads have checksums only.
 
 The [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/AliasZero) grades how safely a project is built and kept. For today's score and each check, open the viewer. Checks that stay at 0 need project history rather than code: the repository's age, reviewed pull requests, and an OpenSSF Best Practices badge.
 
@@ -274,7 +274,7 @@ Technique ids follow ATT&CK Enterprise v20 and D3FEND 1.6.0.
 | T1528 Steal Application Access Token | Logs mask tokens, keys and addresses | D3-CRO | In place |
 | T1552.001 Unsecured Credentials: Credentials In Files | Settings and key files private to the service user, secret scanning of the whole history | D3-LFP | In place |
 | T1059.004 Command and Scripting Interpreter: Unix Shell | The installer reads settings as plain text, never as shell | D3-ACH | In place |
-| T1195.001 Supply Chain Compromise: Software Dependencies | Pinned dependencies and Actions, clean pinned builds, release checksums, release provenance up to 1.5.0 | D3-SU | In place |
+| T1195.001 Supply Chain Compromise: Software Dependencies | Pinned dependencies and Actions, clean pinned builds, release checksums, release provenance up to 1.5 | D3-SU | In place |
 | T1583.001 Acquire Infrastructure: Domains | The real sender address is shown. No look-alike domain check | D3-HD | Partly |
 | T1586.002 Compromise Accounts: Email Accounts | Out of scope: a taken-over mailbox passes every check | D3-CH | Your setting, two-step sign-in |
 | T1078 Valid Accounts | Out of scope: Cloudflare, host and exit server logins | D3-CH | Your setting |

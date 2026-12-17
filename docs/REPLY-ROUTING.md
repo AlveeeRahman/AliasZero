@@ -20,7 +20,7 @@ If a person wrote to your personal address before you set up AliasZero, the whol
 
 Answers to mail that came in through `support@` go through `reply+` addresses and reach people from `support@`, as designed.
 
-A review found three places where the owner's address could still slip out, and 1.6.0 closes them:
+A review found three places where the owner's address could still slip out, and 1.6 closes them:
 
 1. **The forward's From.** A forward came From `support@` with `Reply-To: reply+<token>@`. A mail app that answers to From rather than Reply-To would have sent the answer to `support@` from the owner's address. The forward's From is now the same `reply+` address as its Reply-To, the way reverse-alias services work.
 2. **No way to start from `support@`.** Someone who wrote to the owner's own address could only be answered from that address. The start address fixes this. After one mail from a start address, their answers come to `support@` and plain Reply works from then on.
@@ -63,7 +63,7 @@ You write a new mail in your own mailbox, To `reply+new.jane=customer.example@ex
 1. Cloudflare hands it to the Worker like any `reply+` mail. The `reply@` rule with Subaddressing already matches it, so nothing changes in Cloudflare or DNS.
 2. AliasZero reads the customer's address from the part after `new.`. The last `=` stands for the `@`, because a domain never contains one.
 3. It runs the same owner checks as a reply: the mail must come from one of your mailboxes, carry a valid DKIM signature from that mailbox's domain that covers Date, Message-ID, To and every Cc, name the start address in To or Cc, and be recently dated. It counts toward the daily limit for your replies and starts, which is kept apart from the count of forwards.
-   Outlook.com and Microsoft 365 sign neither To nor Cc, so their signature can't show that you sent the mail to this start address. Since 1.7.0 such a mail is held, and you get a note from `reply+ok.<code>@example.com` naming the person and the subject, and the first lines when the mail has a plain text part in UTF-8 or ASCII. Reply to the note within 24 hours and your held mail goes out as it is. What you write in that reply is not sent. If you didn't just write to that person, ignore the note. One Outlook mail can start one conversation, so write a separate mail for each person. `ALIASZERO_OUTLOOK_START=refuse` refuses such mail instead of holding it.
+   Outlook.com and Microsoft 365 sign neither To nor Cc, so their signature can't show that you sent the mail to this start address. Since 1.7 such a mail is held, and you get a note from `reply+ok.<code>@example.com` naming the person and the subject, and the first lines when the mail has a plain text part in UTF-8 or ASCII. Reply to the note within 24 hours and your held mail goes out as it is. What you write in that reply is not sent. If you didn't just write to that person, ignore the note. One Outlook mail can start one conversation, so write a separate mail for each person. `ALIASZERO_OUTLOOK_START=refuse` refuses such mail instead of holding it.
 4. It joins the customer's open conversation, or opens one, and sends your mail to the customer from `support@example.com`. Your addresses are removed from the body. The threading headers keep only ids this conversation already has, as the customer saw them, and ids made under the customer's own domain. Ids made by your mail provider are dropped.
 5. The customer's answer comes back to `support@` and reaches you with a `reply+` address, so from then on you press Reply.
 
