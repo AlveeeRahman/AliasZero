@@ -194,6 +194,14 @@ step js "tests (node + jsdom + dev server)" in_dir clients/js npm test --silent
 step node-example "npm ci" in_dir examples/node npm ci --no-audit --no-fund --ignore-scripts
 step node-example "tests (node:http + Express + dev server)" in_dir examples/node npm test --silent
 
+# ---- Next.js route handler, built without the secret in its environment
+step nextjs-example "npm ci" in_dir examples/nextjs npm ci --no-audit --no-fund --ignore-scripts
+step nextjs-example "next build" in_dir examples/nextjs env -u ALIASZERO_SECRET NEXT_TELEMETRY_DISABLED=1 npm run -s build
+
+# ---- Netlify Function (Request in, Response out), called the way Netlify calls it
+step netlify-example "npm ci" in_dir examples/netlify npm ci --no-audit --no-fund --ignore-scripts
+step netlify-example "tests (function + dev server)" in_dir examples/netlify npm test --silent
+
 # ---- React form on Astryx
 step react "npm ci" in_dir examples/react-astryx npm ci --no-audit --no-fund --ignore-scripts
 step react "tests (jsdom)" in_dir examples/react-astryx npm test --silent
@@ -232,6 +240,7 @@ step php "php tests (+ dev server)" php clients/php/tests/run.php
 step platforms "shop and site form mail replayed (+ dev server)" env ALIASZERO_SECRET="$DEV_SECRET" python3 -I scripts/platform_replay.py "$DEV_URL"
 step wordpress "plugin files parse" bash -c 'for f in $(find integrations/wordpress -name "*.php"); do php -l "$f" >/dev/null || { echo "$f"; exit 1; }; done; echo "plugin files parse"'
 step wordpress "plugin zip builds and loads its client" wp_zip_check
+step wordpress "Contact Form 7, WPForms and Gravity Forms hooks (fakes)" php integrations/wordpress/tests/hooks.php
 if command -v composer >/dev/null && php -r 'exit(PHP_VERSION_ID >= 80200 ? 0 : 1);'; then
   step laravel "composer install (lock file)" in_dir clients/php/tests/laravel composer install -q --no-interaction --no-progress
   step laravel "adapter on Illuminate (+ dev server)" in_dir clients/php/tests/laravel php smoke.php

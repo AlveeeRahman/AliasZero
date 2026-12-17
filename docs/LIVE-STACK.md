@@ -43,7 +43,14 @@ ALIASZERO_SECRET=... python3 -I scripts/live_stack.py \
     wordpress --wp http://127.0.0.1:8280 --page <page id> --cf7 <form id> --wp-cli "<command that runs wp-cli>"
 ```
 
-Any ready contact handler (the Node, Express, Go, plain PHP, Laravel, Django, FastAPI, Flask and Ruby Rack examples):
+WPForms Lite, with a page holding its form. The form's fields 1 to 5 are Name, Email, Subject, Paragraph Text and one more text field, with one notification to `{admin_email}` and one to the Email field's smart tag. WPForms can queue its mail in Action Scheduler instead of sending it during the submission. Define `DISABLE_WP_CRON` in the site's `wp-config.php` and the script runs the queue itself through wp-cli, so the check works either way. WPForms Lite 1.9.8.4 sent its mail during the submission in our run.
+
+```sh
+ALIASZERO_SECRET=... python3 -I scripts/live_stack.py ... \
+    wpforms --wp http://127.0.0.1:8280 --page <page id> --form <form id> --wp-cli "<command that runs wp-cli>"
+```
+
+Any ready contact handler (the Node, Express, Next.js, Netlify function, Go, plain PHP, Laravel, Django, FastAPI, Flask and Ruby Rack examples):
 
 ```sh
 ALIASZERO_SECRET=... python3 -I scripts/live_stack.py ... \
@@ -96,6 +103,8 @@ Rack::Attack counts every post to `/contact`. Its counts live in `Rails.cache`, 
 For every site: the form forwards to the owner only, the forward names the visitor and carries a reply address, the owner's answer is accepted, and it reaches only the visitor, from the support address, with the owner's mailbox nowhere in it. Bad input gets field errors and sends nothing.
 
 For WordPress it also checks the nonce, the honeypot, Contact Form 7 through AliasZero, Contact Form 7 falling back to its own mail when AliasZero is down, and that WordPress's own unsigned mail sent From its own domain is dropped.
+
+For WPForms it checks the switch on, off, and with AliasZero down. On, the owner gets only the AliasZero forward and the visitor still gets WPForms' confirmation. Off, or with AliasZero down, WPForms sends both of its own notifications and AliasZero gets nothing.
 
 For Django it also checks that a post without the CSRF token is refused. For Laravel it checks that a post without the token and a post with a wrong token both get 419. With `--throttle` it checks that the post after the limit gets 429, that a good post is refused too while the limit holds, and that nothing is sent meanwhile.
 

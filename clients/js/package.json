@@ -3,21 +3,64 @@
   "version": "2.0.0",
   "description": "Client for the AliasZero inbound API, for Node.js, Bun, Deno, edge runtimes and the browser",
   "license": "MIT",
-  "private": true,
+  "keywords": [
+    "aliaszero",
+    "email",
+    "contact-form",
+    "support",
+    "nextjs",
+    "netlify",
+    "edge"
+  ],
+  "homepage": "https://github.com/AlveeeRahman/AliasZero/tree/main/clients/js#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AlveeeRahman/AliasZero.git",
+    "directory": "clients/js"
+  },
+  "bugs": {
+    "url": "https://github.com/AlveeeRahman/AliasZero/issues"
+  },
   "type": "module",
-  "engines": { "node": ">=20.3" },
-  "devEngines": { "runtime": { "name": "node", "version": "^22.22.2 || ^24.15.0 || >=26.0.0", "onFail": "error" } },
+  "engines": {
+    "node": ">=20.3"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "^22.22.2 || ^24.15.0 || >=26.0.0",
+      "onFail": "error"
+    }
+  },
   "sideEffects": false,
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./browser": { "types": "./dist/browser.d.ts", "default": "./dist/browser.js" },
-    "./node": { "types": "./dist/node.d.ts", "default": "./dist/node.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./package.json": "./package.json"
   },
-  "files": ["dist"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "prepack": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && npm run -s build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

@@ -17,6 +17,9 @@ in DNS. Standard library only.
         wordpress --wp http://127.0.0.1:8280 --page 5 --cf7 4 --wp-cli bin/wpc
 
     ALIASZERO_SECRET=... python3 -I scripts/live_stack.py ... \\
+        wpforms --wp http://127.0.0.1:8280 --page 9 --form 7 --wp-cli bin/wpc
+
+    ALIASZERO_SECRET=... python3 -I scripts/live_stack.py ... \\
         endpoint --name Django --url http://127.0.0.1:8315/api/contact \\
         --csrf-page http://127.0.0.1:8315/
 
@@ -228,6 +231,79 @@ def wordpress(a):
         check("unsigned WordPress mail From its own domain is dropped, nothing sent",
               s == 200 and "dropped" in b and a.mail.messages() == [], f"HTTP {s} {b}")
 
+def wpforms(a):
+    """WPForms Lite with the plugin's WPForms switch. The form needs a
+    notification to the site's admin address and one to the visitor's Email
+    field. WPForms can queue its mail in Action Scheduler, so the site runs
+    with DISABLE_WP_CRON and this runs the queue through wp-cli after each
+    submission."""
+    wp = shlex.split(a.wp_cli)
+
+    def wpcli(*args):
+        return subprocess.run(wp + list(args), capture_output=True, text=True, timeout=120)
+
+    def run_queue():
+        return wpcli("action-scheduler", "run", "--group=wpforms")
+
+    def submit(subject, visitor):
+        _, page = http("GET", f"{a.wp}/?page_id={a.page}")
+        fields = {"wpforms[id]": a.form, "wpforms[post_id]": a.page, "wpforms[submit]": "wpforms-submit",
+                  "wpforms[fields][1]": "WPForms Visitor", "wpforms[fields][2]": visitor,
+                  "wpforms[fields][3]": subject, "wpforms[fields][4]": "Sent through WPForms",
+                  "wpforms[fields][5]": "A-1001"}
+        tok = re.search(r'data-token="([0-9a-f]+)"', page)
+        if tok:
+            fields["wpforms[token]"] = tok.group(1)
+        body = urllib.parse.urlencode(fields).encode()
+        return http("POST", f"{a.wp}/?page_id={a.page}", body,
+                    {"Content-Type": "application/x-www-form-urlencoded"})
+
+    opts = json.loads(wpcli("option", "get", "aliaszero_contact", "--format=json").stdout)
+    run_queue()
+    try:
+        # Replace mode: AliasZero takes the message, WPForms skips its own
+        # notification to the owner and still confirms to the visitor.
+        wpcli("option", "update", "aliaszero_contact", json.dumps(dict(opts, wpforms="replace")), "--format=json")
+        a.mail.clear()
+        visitor = "wpforms@customer.example"
+        s, page = submit("Hello from WPForms", visitor)
+        check("WPForms: shows its confirmation", s == 200 and "wpforms-confirmation-container" in page, f"HTTP {s}")
+        run_queue()
+        msgs = a.mail.wait(2)
+        conf = [m for m in msgs if rcpts(m) == [visitor]]
+        check("WPForms: the forward to the owner and the visitor's confirmation, and no other mail",
+              len(msgs) == 2 and len(conf) == 1 and any(rcpts(m) == [OWNER] for m in msgs),
+              json.dumps([(m.get("Subject"), rcpts(m)) for m in msgs]))
+        if conf:
+            http("DELETE", f"{a.mail.base}/api/v1/messages", json.dumps({"IDs": [conf[0]["ID"]]}).encode(),
+                 {"Content-Type": "application/json"})
+        check_forward_and_answer(a, "WPForms", visitor, "Hello from WPForms")
+
+        # Switch off: WPForms sends both notifications itself, AliasZero gets nothing.
+        wpcli("option", "update", "aliaszero_contact", json.dumps(dict(opts, wpforms="off")), "--format=json")
+        a.mail.clear()
+        submit("WPForms with the switch off", "off@customer.example")
+        run_queue()
+        msgs = a.mail.wait(2)
+        got = sorted(r for m in msgs for r in rcpts(m))
+        check("WPForms switch off: its own two notifications went out, nothing through AliasZero",
+              len(msgs) == 2 and OWNER not in got and "off@customer.example" in got,
+              json.dumps([(m.get("Subject"), rcpts(m)) for m in msgs]))
+
+        # AliasZero unreachable: WPForms must send its own mail instead.
+        wpcli("option", "update", "aliaszero_contact",
+              json.dumps(dict(opts, wpforms="replace", endpoint="http://127.0.0.1:9/inbound")), "--format=json")
+        a.mail.clear()
+        submit("WPForms while AliasZero is down", "down@customer.example")
+        run_queue()
+        msgs = a.mail.wait(2)
+        got = sorted(r for m in msgs for r in rcpts(m))
+        check("WPForms with AliasZero down: its own two notifications went out instead",
+              len(msgs) == 2 and OWNER not in got and "down@customer.example" in got,
+              json.dumps([(m.get("Subject"), rcpts(m)) for m in msgs]))
+    finally:
+        wpcli("option", "update", "aliaszero_contact", json.dumps(opts), "--format=json")
+
 
 def endpoint(a):
     """A framework's ready contact handler: JSON in, the clients' shared JSON out."""
@@ -314,6 +390,11 @@ def main():
     w.add_argument("--page", required=True)
     w.add_argument("--cf7", required=True)
     w.add_argument("--wp-cli", help="command that runs wp-cli for this site, for the fallback and mail route checks")
+    f = sub.add_parser("wpforms")
+    f.add_argument("--wp", required=True)
+    f.add_argument("--page", required=True, help="page with the WPForms form")
+    f.add_argument("--form", required=True, help="WPForms form id: Name, Email, Subject, Message, Order number as fields 1 to 5")
+    f.add_argument("--wp-cli", required=True, help="command that runs wp-cli for this site")
     e = sub.add_parser("endpoint")
     e.add_argument("--name", required=True)
     e.add_argument("--url", required=True)
@@ -326,7 +407,7 @@ def main():
     if not a.secret:
         sys.exit("set ALIASZERO_SECRET to the server's secret")
     a.mail = Mailpit(a.mailpit)
-    {"wordpress": wordpress, "endpoint": endpoint}[a.cmd](a)
+    {"wordpress": wordpress, "wpforms": wpforms, "endpoint": endpoint}[a.cmd](a)
     print("\nall passed" if not FAILS else f"\n{len(FAILS)} failed")
     sys.exit(1 if FAILS else 0)
 
