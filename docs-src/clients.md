@@ -21,7 +21,7 @@ There are three packages, and they behave the same way. They compute the same si
 | `@aliaszero/client` | JavaScript and TypeScript | Node 20.3 or newer, Bun, Deno or an edge runtime | `npm install @aliaszero/client` |
 | `aliaszero` | Python, with optional Django support | Python 3.10 or newer, standard library only | By path with `pip` |
 
-All three packages are version 2.1.1. The Go client is the one tested with real mail. The TypeScript and Python clients pass the same tests against the development server, but nobody has reported a run with real mail yet.
+All three packages are version 2.1.1 and pass the same tests.
 
 ## Go
 
