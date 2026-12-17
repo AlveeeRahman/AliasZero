@@ -570,6 +570,14 @@
   <section class="tex2jax_ignore mathjax_ignore" id="release-notes">
 <h1>Release notes<a class="headerlink" href="#release-notes" title="Link to this heading">#</a></h1>
 <p>These are the changes that matter to someone running AliasZero, newest first. Every release is built from <code class="docutils literal notranslate"><span class="pre">main</span></code>. The tagged ones are on the <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/releases">releases page</a>.</p>
+<section id="next-release">
+<h2>Next release<a class="headerlink" href="#next-release" title="Link to this heading">#</a></h2>
+<ul class="simple">
+<li><p>When the daily sending limit holds back your replies or forwards, AliasZero now sends you one note about it, at most once a day for each, instead of leaving only a temporary error at your mail provider. The held mail still goes out on its own once the count drops.</p></li>
+<li><p>The Email Worker now logs the relay’s own reason with the status, for example <code class="docutils literal notranslate"><span class="pre">503:</span> <span class="pre">sending</span> <span class="pre">limit</span> <span class="pre">reached</span></code>, so a held message can be told apart from an outage. Only the relay’s short JSON reason is read, never a proxy’s page.</p></li>
+<li><p>Troubleshooting covers <code class="docutils literal notranslate"><span class="pre">421</span> <span class="pre">4.3.0</span> <span class="pre">Upstream</span> <span class="pre">error</span></code> from Cloudflare, and the configuration page says to keep <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code> within your sending service’s daily allowance.</p></li>
+</ul>
+</section>
 <section id="id1">
 <span id="211"></span><h2>2.1.1<a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
 <p>Version 2.1.1 fixes the contact form helpers. Nothing in the server changes.</p>
@@ -879,6 +887,7 @@
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#next-release">Next release</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">2.1.1</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id2">2.1.0</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id3">2.0</a><ul class="pst-show_toc_level nav section-nav flex-column">

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import worker, { sign, isReplyAddress, configProblem, fallbackAllowed, fallbackMode, RetryLater } from "./worker.js";
+import worker, { sign, isReplyAddress, configProblem, fallbackAllowed, fallbackMode, relayReason, RetryLater } from "./worker.js";
 import * as workerModule from "./worker.js";
 
 const vector = JSON.parse(readFileSync(new URL("../../internal/server/testdata/signature.json", import.meta.url)));
@@ -201,4 +201,18 @@ test("the answer timeout is 90 seconds unless ALIASZERO_TIMEOUT_MS sets another"
   assert.equal(timeoutMs({ ALIASZERO_TIMEOUT_MS: "abc" }), 90000);
   assert.equal(timeoutMs({ ALIASZERO_TIMEOUT_MS: "-5" }), 90000);
   assert.equal(timeoutMs({ ALIASZERO_TIMEOUT_MS: "30000" }), 30000);
+});
+
+test("the relay's daily limit shows in the retry reason, not as an outage", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: "sending limit reached" }), { status: 503 });
+  const m = fakeMessage("reply+abcdefghijklmnopqrst@example.com");
+  await assert.rejects(worker.email(m, base), (err) => err instanceof RetryLater && /503: sending limit reached/.test(err.message));
+  assert.equal(m.rejected, null);
+});
+
+test("only the relay's short reason is read, never a proxy's page", async () => {
+  assert.equal(await relayReason(new Response(JSON.stringify({ error: "busy" }), { status: 503 })), "busy");
+  assert.equal(await relayReason(new Response("<html>Bad gateway</html>", { status: 502 })), "");
+  assert.equal(await relayReason(new Response(JSON.stringify({ error: "see https://evil.example now" }), { status: 503 })), "");
+  assert.equal(await relayReason(new Response(JSON.stringify({ error: 42 }), { status: 503 })), "");
 });

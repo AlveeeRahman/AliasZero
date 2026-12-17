@@ -2,6 +2,12 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
+## Next release
+
+- When the daily sending limit holds back your replies or forwards, AliasZero now sends you one note about it, at most once a day for each, instead of leaving only a temporary error at your mail provider. The held mail still goes out on its own once the count drops.
+- The Email Worker now logs the relay's own reason with the status, for example `503: sending limit reached`, so a held message can be told apart from an outage. Only the relay's short JSON reason is read, never a proxy's page.
+- Troubleshooting covers `421 4.3.0 Upstream error` from Cloudflare, and the configuration page says to keep `ALIASZERO_DAILY_SEND_LIMIT` within your sending service's daily allowance.
+
 ## 2.1.1 (2026-12-17)
 
 Version 2.1.1 fixes the contact form helpers. Nothing in the server changes.

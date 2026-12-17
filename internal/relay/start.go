@@ -169,7 +169,7 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 		}
 		msg, wanted = opened, wanted || w
 	}
-	if err := r.underDailyLimit(ctx, eventOwnerSent); err != nil {
+	if err := r.underDailyLimit(ctx, eventOwnerSent, alias); err != nil {
 		return "", err
 	}
 	if err := r.refuseSuppressed(ctx, customer); err != nil {

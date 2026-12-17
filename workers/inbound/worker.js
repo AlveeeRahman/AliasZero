@@ -122,6 +122,18 @@ async function fallback(message, env, why) {
   message.setReject("The support relay could not take this message, it was not delivered");
 }
 
+// relayReason is the short "error" text the relay puts in a JSON answer.
+// Anything else, such as a proxy's error page, gives "", so no outside text
+// lands in a log line or a fallback header.
+export async function relayReason(res) {
+  try {
+    const why = (await res.json()).error;
+    return typeof why === "string" && /^[a-z ]{1,60}$/.test(why) ? why : "";
+  } catch {
+    return "";
+  }
+}
+
 // timeoutMs reads ALIASZERO_TIMEOUT_MS, or 90 seconds when it is unset or
 // not a positive number.
 export function timeoutMs(env) {
@@ -191,6 +203,9 @@ export default {
     // The server is down, busy, timed out or answered with another status.
     // fallback() decides by ALIASZERO_FALLBACK:
     // retry later (default), a marked raw copy (forward-unsafe), or a bounce (off).
-    return fallback(message, env, "the relay is unreachable or busy (" + (res ? res.status : "no response") + ")");
+    // The relay's own reason, such as its daily sending limit, goes into the
+    // log so a delay can be told apart from an outage.
+    const said = res ? await relayReason(res) : "";
+    return fallback(message, env, "the relay is unreachable or busy (" + (res ? res.status : "no response") + (said ? ": " + said : "") + ")");
   },
 };

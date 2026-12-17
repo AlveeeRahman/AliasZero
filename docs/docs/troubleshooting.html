@@ -633,6 +633,12 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 <p>The reply address doesn’t match a conversation the server knows. The conversation may have been quiet for longer than <code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code> and been deleted. Ask the customer to write to the support address again.</p>
 </section>
 </section>
+<section id="your-reply-is-late-or-your-mail-app-shows-421-4-3-0-upstream-error">
+<span id="your-reply-is-late-or-your-mail-app-shows-421-430-upstream-error"></span><h2>Your reply is late, or your mail app shows “421 4.3.0 Upstream error”<a class="headerlink" href="#your-reply-is-late-or-your-mail-app-shows-421-4-3-0-upstream-error" title="Link to this heading">#</a></h2>
+<p>Your reply is not lost. The relay asked your mail provider to try again later, so the provider is holding it and sends it again on its own. With the Email Worker, Cloudflare reports this to your provider as <code class="docutils literal notranslate"><span class="pre">421</span> <span class="pre">4.3.0</span> <span class="pre">Upstream</span> <span class="pre">error</span></code>. Don’t send the reply a second time.</p>
+<p>The usual cause is the daily sending limit. The log shows <code class="docutils literal notranslate"><span class="pre">daily</span> <span class="pre">sending</span> <span class="pre">limit</span> <span class="pre">reached</span></code>, with <code class="docutils literal notranslate"><span class="pre">kind=owner-sent</span></code> for your replies and starts or <code class="docutils literal notranslate"><span class="pre">kind=sent</span></code> for forwards to you, and AliasZero sends you one note about it, at most once a day. Held mail goes out once the count for the last 24 hours drops below the limit. If you often need more, raise <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code> and restart. Keep it within the daily allowance of the service that sends your mail, such as your SMTP relay’s plan, or that service starts refusing mail instead.</p>
+<p>If the log has no such line, open the Worker’s logs in the Cloudflare dashboard. The <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">fallback</span></code> line names the relay’s answer after the status, for example <code class="docutils literal notranslate"><span class="pre">503:</span> <span class="pre">busy</span></code>. <code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">response</span></code> means the Worker couldn’t reach the relay at all, so run <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span></code>.</p>
+</section>
 <section id="problems-with-start-addresses">
 <h2>Problems with start addresses<a class="headerlink" href="#problems-with-start-addresses" title="Link to this heading">#</a></h2>
 <section id="this-start-address-does-not-name-a-valid-address">
@@ -789,6 +795,7 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#unknown-or-expired-conversation">“unknown or expired conversation”</a></li>
 </ul>
 </li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#your-reply-is-late-or-your-mail-app-shows-421-4-3-0-upstream-error">Your reply is late, or your mail app shows “421 4.3.0 Upstream error”</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#problems-with-start-addresses">Problems with start addresses</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#this-start-address-does-not-name-a-valid-address">“this start address does not name a valid address”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-subject-start-came-back-to-you-as-support-mail">A Subject start came back to you as support mail</a></li>

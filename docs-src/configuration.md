@@ -55,7 +55,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_RATE_PER_HOUR` | `20` | New messages one customer can send in an hour. Only forwarded messages count. Over the limit, the sender's server is asked to try again later. `0` turns it off. |
-| `ALIASZERO_DAILY_SEND_LIMIT` | `500` | Sends in 24 hours. Forwards to you and your own replies and starts are counted apart, each up to this number. `0` turns it off. |
+| `ALIASZERO_DAILY_SEND_LIMIT` | `500` | Sends in 24 hours. Forwards to you and your own replies and starts are counted apart, each up to this number. Over the limit, mail waits at the sender's server and you get one note a day saying so. Keep it within your sending service's daily allowance. `0` turns it off. |
 | `ALIASZERO_CONFIRM_DAILY_LIMIT` | `20` | Confirmation notes for held Outlook start mail in 24 hours. `0` turns the cap off. |
 
 ## Delivery events

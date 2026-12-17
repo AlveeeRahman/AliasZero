@@ -51,7 +51,7 @@ func (r *Relay) failed(ctx context.Context, kind, rcpt string, err error) {
 // metricKinds always show in /metrics, at zero when nothing happened, so
 // a dashboard sees every series from the start.
 var metricKinds = []string{
-	eventSent, eventOwnerSent, eventSendFailed, eventConfirmNote, eventBounceNote,
+	eventSent, eventOwnerSent, eventSendFailed, eventConfirmNote, eventBounceNote, eventLimitNote,
 	"spam-labelled", "spam-refused", eventSpamFailed, "spam-list-refused",
 	eventDMARCHeld, eventDMARCRefused, eventDMARCNote,
 	eventAliasDisabled, eventAliasPaused, eventBlocked,

@@ -263,8 +263,10 @@ const (
 )
 
 // underDailyLimit reports whether one more send of this kind (eventSent or
-// eventOwnerSent) fits in the daily cap.
-func (r *Relay) underDailyLimit(ctx context.Context, kind string) error {
+// eventOwnerSent) fits in the daily cap. When it doesn't, the owner of the
+// support address gets one note saying so, so a held reply is never a
+// silent delay.
+func (r *Relay) underDailyLimit(ctx context.Context, kind string, alias *mail.Address) error {
 	if r.cfg.DailySendLimit <= 0 {
 		return nil
 	}
@@ -274,6 +276,7 @@ func (r *Relay) underDailyLimit(ctx context.Context, kind string) error {
 	}
 	if n >= r.cfg.DailySendLimit {
 		r.log.Warn("daily sending limit reached", "kind", kind, "limit", r.cfg.DailySendLimit)
+		r.noteLimit(ctx, alias, kind)
 		return ErrQuota
 	}
 	return nil
@@ -527,7 +530,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			return "", ErrBusy
 		}
 	}
-	if err := r.underDailyLimit(ctx, eventSent); err != nil {
+	if err := r.underDailyLimit(ctx, eventSent, alias); err != nil {
 		return "", err
 	}
 	verdict, err := r.checkSpam(ctx, msg, envFrom, alias.Address, raw)
@@ -880,7 +883,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return "", err
 	}
-	if err := r.underDailyLimit(ctx, eventOwnerSent); err != nil {
+	if err := r.underDailyLimit(ctx, eventOwnerSent, alias); err != nil {
 		return "", err
 	}
 	if err := r.refuseSuppressed(ctx, t.CustomerAddr); err != nil {

@@ -68,6 +68,14 @@ Someone ran `aliaszero revoke` on this conversation. Open it again with `aliasze
 
 The reply address doesn't match a conversation the server knows. The conversation may have been quiet for longer than `ALIASZERO_KEEP_DAYS` and been deleted. Ask the customer to write to the support address again.
 
+## Your reply is late, or your mail app shows "421 4.3.0 Upstream error"
+
+Your reply is not lost. The relay asked your mail provider to try again later, so the provider is holding it and sends it again on its own. With the Email Worker, Cloudflare reports this to your provider as `421 4.3.0 Upstream error`. Don't send the reply a second time.
+
+The usual cause is the daily sending limit. The log shows `daily sending limit reached`, with `kind=owner-sent` for your replies and starts or `kind=sent` for forwards to you, and AliasZero sends you one note about it, at most once a day. Held mail goes out once the count for the last 24 hours drops below the limit. If you often need more, raise `ALIASZERO_DAILY_SEND_LIMIT` and restart. Keep it within the daily allowance of the service that sends your mail, such as your SMTP relay's plan, or that service starts refusing mail instead.
+
+If the log has no such line, open the Worker's logs in the Cloudflare dashboard. The `aliaszero fallback` line names the relay's answer after the status, for example `503: busy`. `no response` means the Worker couldn't reach the relay at all, so run `aliaszero doctor`.
+
 ## Problems with start addresses
 
 ### "this start address does not name a valid address"
