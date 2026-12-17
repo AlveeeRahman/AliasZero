@@ -124,13 +124,10 @@ func Locate(o Options) (Found, error) {
 		return readFile(o.KeyFile, KindFile)
 	}
 	if exists(o.CredFile) {
-		if o.Creds == nil {
+		if o.Creds == nil || os.Geteuid() != 0 {
 			return Found{}, ErrNeedRoot
 		}
 		data, err := o.Creds.Decrypt(CredName, o.CredFile)
-		if errors.Is(err, ErrNeedRoot) {
-			return Found{}, ErrNeedRoot
-		}
 		if err != nil {
 			return Found{}, fmt.Errorf("decrypt %s: %w", o.CredFile, err)
 		}
