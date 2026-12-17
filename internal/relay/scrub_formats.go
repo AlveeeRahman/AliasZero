@@ -43,9 +43,18 @@ func encodeWords(v string) string {
 			out = append(out, words[i])
 			continue
 		}
+		// The run goes on over empty words (two spaces in a row) when an
+		// encoded word follows them, since that whitespace is dropped too.
 		j := i + 1
-		for j < len(words) && needs(words[j]) {
-			j++
+		for j < len(words) {
+			k := j
+			for k < len(words) && words[k] == "" {
+				k++
+			}
+			if k == len(words) || !needs(words[k]) {
+				break
+			}
+			j = k + 1
 		}
 		out = append(out, mime.QEncoding.Encode("utf-8", strings.Join(words[i:j], " ")))
 		i = j - 1

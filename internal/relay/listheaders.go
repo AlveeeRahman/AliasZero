@@ -58,6 +58,12 @@ func (r *Relay) listHeaders(msg *Message, raw []byte, from *mail.Address) [][2]s
 	return out
 }
 
+// badURLRune is a character a kept link may not hold: a space, a quote, an
+// angle bracket or any control character.
+func badURLRune(r rune) bool {
+	return r <= ' ' || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == '<' || r == '>' || r == '"'
+}
+
 // httpsLinks keeps the <https:...> entries of a List-Unsubscribe value
 // (RFC 2369: a comma separated list of URLs in angle brackets).
 func httpsLinks(v string) string {
@@ -70,7 +76,7 @@ func httpsLinks(v string) string {
 		u := part[1 : len(part)-1]
 		// A link longer than maxWord could not be folded under the 998
 		// character line limit.
-		if len(u) > len("https://") && len(u) <= maxWord && strings.EqualFold(u[:len("https://")], "https://") && !strings.ContainsAny(u, " <>\"") {
+		if len(u) > len("https://") && len(u) <= maxWord && strings.EqualFold(u[:len("https://")], "https://") && !strings.ContainsFunc(u, badURLRune) {
 			keep = append(keep, "<"+u+">")
 		}
 	}
