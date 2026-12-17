@@ -7,9 +7,11 @@ It is not on Packagist. Install it by path:
 ```json
 {
   "repositories": [{ "type": "path", "url": "../AliasZero/clients/php" }],
-  "require": { "aliaszero/client": "*" }
+  "require": { "aliaszero/client": "@dev" }
 }
 ```
+
+The path package has no release tag, so Composer sees it as a dev version. `"*"` fails under the default `"minimum-stability": "stable"`, and `"@dev"` allows it. `composer require aliaszero/client:@dev` writes the same line.
 
 Without Composer, `require 'AliasZero/clients/php/src/autoload.php';`.
 

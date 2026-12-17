@@ -19,6 +19,10 @@ in DNS. Standard library only.
     ALIASZERO_SECRET=... python3 -I scripts/live_stack.py ... \\
         endpoint --name Django --url http://127.0.0.1:8315/api/contact \\
         --csrf-page http://127.0.0.1:8315/
+
+    ALIASZERO_SECRET=... python3 -I scripts/live_stack.py ... \\
+        endpoint --name Laravel --url http://127.0.0.1:8320/contact \\
+        --xsrf-page http://127.0.0.1:8320/ --throttle 5
 """
 
 import argparse
@@ -231,11 +235,20 @@ def endpoint(a):
     visitor = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-") + "@customer.example"
     subject = f"Hello from {label}"
     hdrs = {"Content-Type": "application/json", "Accept": "application/json"}
+    statuses = []  # every post to the handler, for the rate limit check
+    refused = 0  # posts refused for a missing CSRF token
+
+    def post(data, headers):
+        s, b = http("POST", a.url, json.dumps(data).encode(), headers)
+        statuses.append(s)
+        return s, b
+
     a.mail.clear()
     if a.csrf_page:
         # Django keeps CSRF on: a page it served hands out the csrftoken
         # cookie, and the page's script sends it back in X-CSRFToken.
-        s, _ = http("POST", a.url, json.dumps({"name": "No Token", "email": visitor, "message": "x"}).encode(), hdrs)
+        s, _ = post({"name": "No Token", "email": visitor, "message": "x"}, hdrs)
+        refused += 1
         check(f"{label}: post without the CSRF token refused", s == 403, f"HTTP {s}")
         with urllib.request.urlopen(a.csrf_page, timeout=30) as r:
             cookies = r.headers.get_all("Set-Cookie") or []
@@ -243,18 +256,52 @@ def endpoint(a):
         check(f"{label}: page hands out the CSRF cookie", m is not None, f"{cookies}")
         if m:
             hdrs.update({"Cookie": f"csrftoken={m.group(1)}", "X-CSRFToken": m.group(1)})
-    s, b = http("POST", a.url, json.dumps({"name": f"{label} Visitor", "email": visitor, "subject": subject,
-                                           "message": f"Sent through the {label} handler"}).encode(), hdrs)
+    if a.xsrf_page:
+        # Laravel keeps CSRF on: a page in the web group sets the encrypted
+        # XSRF-TOKEN cookie and the session cookie. A script sends every cookie
+        # back and the URL-decoded XSRF-TOKEN value in X-XSRF-TOKEN, as Axios does.
+        s, _ = post({"name": "No Token", "email": visitor, "message": "x"}, hdrs)
+        refused += 1
+        check(f"{label}: post without the XSRF token refused with 419", s == 419, f"HTTP {s}")
+        with urllib.request.urlopen(a.xsrf_page, timeout=30) as r:
+            cookies = r.headers.get_all("Set-Cookie") or []
+        jar = dict(c.split(";", 1)[0].split("=", 1) for c in cookies if "=" in c.split(";", 1)[0])
+        token = jar.get("XSRF-TOKEN")
+        check(f"{label}: page hands out the XSRF-TOKEN and session cookies", token is not None and len(jar) >= 2,
+              f"{sorted(jar)}")
+        if token:
+            s, _ = post({"name": "Bad Token", "email": visitor, "message": "x"},
+                        {**hdrs, "Cookie": "; ".join(f"{k}={v}" for k, v in jar.items()), "X-XSRF-TOKEN": "x" + token[1:]})
+            refused += 1
+            check(f"{label}: post with a wrong XSRF token refused with 419", s == 419, f"HTTP {s}")
+            hdrs.update({"Cookie": "; ".join(f"{k}={v}" for k, v in jar.items()),
+                         "X-XSRF-TOKEN": urllib.parse.unquote(token)})
+    s, b = post({"name": f"{label} Visitor", "email": visitor, "subject": subject,
+                 "message": f"Sent through the {label} handler"}, hdrs)
     ok = s == 200 and b.startswith("{") and json.loads(b).get("status") == "forwarded"
     check(f"{label}: handler says forwarded", ok, f"HTTP {s} {b[:300]}")
     if ok:
         check_forward_and_answer(a, label, visitor, subject)
     a.mail.clear()
-    s, b = http("POST", a.url, json.dumps({"name": "", "email": "not-an-address", "message": ""}).encode(), hdrs)
+    bad = {"name": "", "email": "not-an-address", "message": ""}
+    s, b = post(bad, hdrs)
     errs = json.loads(b).get("errors", {}) if b.startswith("{") else {}
     check(f"{label}: bad input gets field errors", s == 400 and "email" in errs, f"HTTP {s} {b[:300]}")
     time.sleep(1.5)
     check(f"{label}: nothing sent for bad input", a.mail.messages() == [])
+    if a.throttle:
+        # Keep posting until the limit answers. A framework may refuse a post
+        # without a CSRF token before its rate limit counts it, so both counts pass.
+        while 429 not in statuses and len(statuses) <= a.throttle + refused:
+            post(bad, hdrs)
+        before = statuses.index(429) if 429 in statuses else -1
+        counted = "every post" if before == a.throttle else "posts with a valid token"
+        check(f"{label}: rate limit answers 429 after {a.throttle} posts ({counted} counted)",
+              before in (a.throttle, a.throttle + refused), f"statuses {statuses}")
+        s, _ = post({"name": f"{label} Visitor", "email": visitor, "message": "over the limit"}, hdrs)
+        check(f"{label}: a good post over the limit is refused too", s == 429, f"HTTP {s}")
+        time.sleep(1.5)
+        check(f"{label}: nothing sent while limited", a.mail.messages() == [])
 
 
 def main():
@@ -271,6 +318,9 @@ def main():
     e.add_argument("--name", required=True)
     e.add_argument("--url", required=True)
     e.add_argument("--csrf-page", help="page that sets the csrftoken cookie, for handlers that keep CSRF on (Django)")
+    e.add_argument("--xsrf-page", help="page that sets the XSRF-TOKEN and session cookies, for handlers that keep CSRF on (Laravel)")
+    e.add_argument("--throttle", type=int, metavar="N",
+                   help="the route allows N posts per window: check that post N+1 gets 429 (start with a fresh window)")
     a = p.parse_args()
     a.secret = os.environ.get("ALIASZERO_SECRET", "")
     if not a.secret:
