@@ -32,12 +32,14 @@ Or call `client.SubmitContact(ctx, aliaszero.Contact{...}, aliaszero.SubmitOptio
 
 ## JavaScript and TypeScript
 
-`clients/js` is `@aliaszero/client`, for Node 20.3 or newer, Bun, Deno and edge runtimes. It is not on npm. Build it once, then install it by path:
+`clients/js` is `@aliaszero/client`, for Node 20.3 or newer, Bun, Deno and edge runtimes. It is not on npm yet. Build it once, then install it by path:
 
 ```
 cd AliasZero/clients/js && npm ci && npm run build
 cd your-app && npm install ../path/to/AliasZero/clients/js
 ```
+
+Or make the same tarball npm would publish and install that, which copies the client into your app instead of linking it: `npm pack` in `clients/js` writes `aliaszero-client-2.0.0.tgz`, then `npm install ../path/to/aliaszero-client-2.0.0.tgz`.
 
 Building and testing the client need Node 22.22.2 or newer, because its test tools (jsdom 31, vitest 5) do. The built client runs on Node 20.3 or newer.
 
