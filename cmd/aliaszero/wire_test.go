@@ -179,7 +179,7 @@ func startNode(ctx context.Context, t *testing.T, w *world, domain, lineMode str
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ls, ok := wm.out.(*line.Sender); ok {
+	if ls := unwrapLine(wm.out); ls != nil {
 		ls.Discovery.Resolver = w
 	}
 	wm.line.start(ctx, cfg, wm.inbound, pr.lineAccept(), log)
@@ -302,7 +302,7 @@ func TestLineCarriesMailBetweenTwoServers(t *testing.T) {
 	if !bytes.Contains(got.raw, []byte(marker)) {
 		t.Fatal("B passed on the wrong mail")
 	}
-	st := a.sender.(*line.Sender).Stats.Snapshot().Peers["b.example"]
+	st := unwrapLine(a.sender).Stats.Snapshot().Peers["b.example"]
 	if st.Delivered != 1 || len(st.Fallbacks) != 0 {
 		t.Fatalf("Line counts for b.example: %+v", st)
 	}

@@ -25,7 +25,16 @@ import (
 // the normal mail path (relay or direct delivery): what reaches it is what
 // would leave the server by SMTP.
 
-func lineOf(n *node) *line.Sender { return n.sender.(*line.Sender) }
+// lineOf finds the Line sender inside the Sealer that wraps it.
+func lineOf(n *node) *line.Sender { return unwrapLine(n.sender) }
+
+func unwrapLine(s relay.Sender) *line.Sender {
+	if sl, ok := s.(*pipe.Sealer); ok {
+		s = sl.Next
+	}
+	ls, _ := s.(*line.Sender)
+	return ls
+}
 
 // quickHandshake makes a node give up on a silent peer in 300 ms instead
 // of the 3 s it waits in production.
@@ -84,10 +93,9 @@ func openAtB(ctx context.Context, t *testing.T, b *node, sent []outMail) {
 // listener. The mail goes over Line, the outbox sees nothing, and B takes it
 // only because a.example publishes the key A connected with.
 //
-// Over Line the mail is not put in the sealed envelope: Line itself is TLS
-// 1.3 with a post-quantum key exchange to the key the policy names, end to
-// end between the two servers. The envelope (part B) is for mail that leaves
-// by the normal path, which TestLineUnreachablePeerFallsBackSealed covers.
+// The mail is sealed (part B) to the sealing key b.example publishes, then
+// carried over Line, which is TLS 1.3 with a post-quantum key exchange to
+// the key the policy names (part A). B opens the envelope before its relay.
 func TestPeerFoundOnlyThroughDNSGoesOverLine(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -122,8 +130,11 @@ func TestPeerFoundOnlyThroughDNSGoesOverLine(t *testing.T) {
 	if n := lineReceived(b, a.pr.id.Pin); n != 1 {
 		t.Fatalf("B took %d messages from the key a.example publishes, want 1", n)
 	}
-	if c := a.pr.stats.Snapshot(); c["sealed"] != 0 || c["plain_no_key"] != 0 {
-		t.Fatalf("the normal path was used for a Line delivery: %v", c)
+	if c := a.pr.stats.Snapshot(); c["sealed"] != 1 || c["plain_no_key"] != 0 {
+		t.Fatalf("A did not seal the Line delivery: %v", c)
+	}
+	if c := b.pr.stats.Snapshot(); c["opened"] != 1 {
+		t.Fatalf("B did not open a sealed envelope: %v", c)
 	}
 }
 
@@ -315,7 +326,7 @@ func TestWrongLineKeyNeverLeaksPlaintext(t *testing.T) {
 		addr, rec := impostor(ctx, t)
 		w.line["b.example"] = addr
 
-		if _, err := a.inbound.Handle(ctx, "casey@customer.example", "support@a.example", mailFor("Wrong key", "wrong-key-body-8812")); err != nil {
+		if _, err := a.inbound.Handle(ctx, "casey@customer.example", "support@a.example", mailFor("Wrong key", "mismatch-body-one")); err != nil {
 			t.Fatal(err)
 		}
 		if rec.n() != 0 {
@@ -328,7 +339,7 @@ func TestWrongLineKeyNeverLeaksPlaintext(t *testing.T) {
 		if len(sent) != 1 {
 			t.Fatalf("A sent %d", len(sent))
 		}
-		mustBeSealed(t, sent[0], "wrong-key-body-8812", "Wrong key", "casey@customer.example")
+		mustBeSealed(t, sent[0], "mismatch-body-one", "Wrong key", "casey@customer.example")
 		openAtB(ctx, t, b, sent)
 	})
 
@@ -373,7 +384,10 @@ func TestWrongLineKeyNeverLeaksPlaintext(t *testing.T) {
 		if len(b.out.all()) != 0 || lineReceived(b, a.pr.id.Pin) != 0 {
 			t.Fatal("B got the mail over Line with the wrong pin")
 		}
-		if c := a.pr.stats.Snapshot(); c["plain_no_key"] != 0 {
+		// With no trusted sealing key the Sealer hands the mail on as it is
+		// (plain_no_key), and Line's guard holds it. The outbox check above
+		// is what proves nothing left in clear.
+		if c := a.pr.stats.Snapshot(); c["sealed"] != 0 || c["plain_no_key"] != 1 {
 			t.Fatalf("pipe counts %v", c)
 		}
 	})

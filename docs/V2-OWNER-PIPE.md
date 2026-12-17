@@ -44,8 +44,8 @@ Nothing. The service makes a new sealing key 30 days before the old one expires 
 When your server sends to another domain:
 
 1. It looks up `_aliaszero.<their domain>` and fetches their policy. No record means mail goes as before.
-2. If both servers have Line turned on and theirs publishes an SRV record, the message goes straight to their server over Line, checked against their published Line key.
-3. Otherwise, or when Line falls back to SMTP, the message is sealed in the envelope (part B) to their sealing key with HPKE (RFC 9180): ML-KEM-768 with X25519, HKDF-SHA256 and AES-256-GCM. It is signed with your Line key and sent as an ordinary mail with one attachment, by direct delivery or the optional Cloudflare relay.
+2. When their policy names a sealing key your server trusts, the message is sealed in the envelope (part B) to that key with HPKE (RFC 9180): ML-KEM-768 with X25519, HKDF-SHA256 and AES-256-GCM. It is signed with your Line key.
+3. If both servers have Line turned on and theirs publishes an SRV record, the sealed message goes straight to their server over Line, checked against their published Line key. Otherwise, or when Line falls back to SMTP, the same sealed message goes as an ordinary mail with one attachment, by direct delivery or the optional relay.
 
 When a sealed message reaches your server, it is opened before the relay sees it. The server checks that it was sealed for your domain, that it names the same sender inside and out, and that it is less than 7 days old. When the message is signed and the sender's domain publishes a Line key, the signature must match it. Otherwise the server keeps the Authentication-Results header that Cloudflare added to the outer mail, and the relay checks DMARC on it as it does for any other mail. A message without that header is refused. Then it goes through the relay like any other mail. If anything does not match, the message is refused with one short reason. The detail goes only to your own log, so the sender cannot use refusals to test guesses about the seal.
 
