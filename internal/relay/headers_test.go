@@ -76,3 +76,19 @@ func TestASCIIHeaderTextIsUnchanged(t *testing.T) {
 		}
 	}
 }
+
+// RFC 2045 section 4: a message with MIME content fields carries
+// MIME-Version, also when the source left it out. Exactly one is written.
+func TestMIMEVersionComesWithCopiedContentHeaders(t *testing.T) {
+	for name, src := range map[string]textproto.MIMEHeader{
+		"no MIME-Version": {"Content-Type": {"multipart/alternative; boundary=XX"}},
+		"only CTE":        {"Content-Transfer-Encoding": {"8bit"}},
+		"has it":          {"Mime-Version": {"1.0"}, "Content-Type": {"multipart/alternative; boundary=XX"}},
+	} {
+		out := Outgoing{To: &mail.Address{Address: "you@mail.example"}}.Build(&Message{Header: src, Body: []byte("b\r\n")})
+		head := strings.ToLower(string(headerBlock(t, out)))
+		if n := strings.Count(head, "mime-version: 1.0\r\n"); n != 1 {
+			t.Fatalf("%s: %d MIME-Version fields in:\n%s", name, n, head)
+		}
+	}
+}

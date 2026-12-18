@@ -185,6 +185,16 @@ func (o Outgoing) Build(src *Message) []byte {
 		put(kv[0], kv[1])
 	}
 	copied := false
+	// RFC 2045 section 4: MIME content fields come with MIME-Version, also
+	// when the source left it out.
+	if len(src.Header.Values("Mime-Version")) == 0 {
+		for _, k := range contentHeaders {
+			if k != "Mime-Version" && len(src.Header.Values(k)) > 0 {
+				put("MIME-Version", "1.0")
+				break
+			}
+		}
+	}
 	for _, k := range contentHeaders {
 		for _, v := range src.Header.Values(k) {
 			put(k, v)
