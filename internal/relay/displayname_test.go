@@ -21,6 +21,12 @@ func TestDisplayNameDropsFormatCharactersAndIsCapped(t *testing.T) {
 		"emoji zwj kept":         {"Ana \U0001F469\u200d\U0001F4BB", "Ana \U0001F469\u200d\U0001F4BB"},
 		"zwj at an edge dropped": {"\u200dAna\u200d", "Ana"},
 		"zwj beside a space":     {"Ana \u200d Bo", "Ana Bo"},
+		"two joiners dropped":    {"A\u200d\u200dB", "AB"},
+		"zwnj after a space":     {"A \u200cB", "A B"},
+		"zwj after a space":      {"A \u200dB", "A B"},
+		"zwj before a space":     {"A\u200d B", "A B"},
+		"emoji family kept":      {"\U0001F468\u200d\U0001F469\u200d\U0001F467", "\U0001F468\u200d\U0001F469\u200d\U0001F467"},
+		"devanagari zwj kept":    {"\u0915\u094d\u200d\u0937", "\u0915\u094d\u200d\u0937"},
 		"encoded override":       {"=?utf-8?q?Jane_=E2=80=AEeod?=", "Jane eod"},
 		"plain":                  {"Jane Doe", "Jane Doe"},
 		"only format characters": {"\u202e\u200b", "jane@customer.example"},
@@ -34,6 +40,12 @@ func TestDisplayNameDropsFormatCharactersAndIsCapped(t *testing.T) {
 	long := strings.Repeat("é", 200)
 	if got := DisplayName(&mail.Address{Name: long, Address: "jane@customer.example"}); utf8.RuneCountInString(got) != 64 {
 		t.Errorf("long name kept %d runes", utf8.RuneCountInString(got))
+	}
+	// The cut can land right after a joiner. A joiner left at the end of the
+	// name joins nothing, so it is dropped.
+	cut := strings.Repeat("a", 62) + "\U0001F468\u200d\U0001F469"
+	if got := DisplayName(&mail.Address{Name: cut, Address: "jane@customer.example"}); strings.ContainsAny(got, "\u200c\u200d") {
+		t.Errorf("cut name ends with a joiner: %q", got)
 	}
 }
 

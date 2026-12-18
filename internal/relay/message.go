@@ -379,11 +379,10 @@ const maxNameRunes = 64
 // DisplayName decodes an RFC 2047 name for showing in another header. Format
 // characters (bidi overrides and isolates, zero width spaces) are dropped,
 // because they can make the name read as something else beside the real
-// address (Unicode TR #36 section 2.1). ZWJ and ZWNJ stay between two
-// letters or symbols, where Persian, Indic and emoji text need them
-// (RFC 5892 appendix A.1 and A.2, UTS #39). Line and paragraph separators
-// and controls become a space. The name is cut to maxNameRunes runes. A name
-// with nothing left shows the address.
+// address (Unicode TR #36 section 2.1). ZWJ and ZWNJ are the exception,
+// see cleanName. Line and paragraph separators and controls become a space.
+// The name is cut to maxNameRunes runes, and a joiner the cut leaves at the
+// end is dropped. A name with nothing left shows the address.
 func DisplayName(a *mail.Address) string {
 	name := a.Name
 	if dec, err := new(mime.WordDecoder).DecodeHeader(name); err == nil {
@@ -391,7 +390,7 @@ func DisplayName(a *mail.Address) string {
 	}
 	name = cleanName(name)
 	if utf8.RuneCountInString(name) > maxNameRunes {
-		name = string([]rune(name)[:maxNameRunes])
+		name = strings.TrimRight(string([]rune(name)[:maxNameRunes]), "\u200c\u200d")
 	}
 	if name = strings.TrimSpace(name); name == "" {
 		return a.Address
@@ -399,8 +398,20 @@ func DisplayName(a *mail.Address) string {
 	return name
 }
 
-// cleanName drops format characters, keeps a joiner between two visible
-// runes, turns separators and controls into a space and squeezes spaces.
+// cleanName drops format characters, turns separators and controls into a
+// space and squeezes spaces. A joiner (ZWJ U+200D or ZWNJ U+200C) is the one
+// format character kept, and only when the runes right before and after it
+// in the input are both visible: not a space, separator, control or format
+// character. So a joiner next to another joiner, next to a space or at
+// either end is dropped, and two joiners in a row both go.
+//
+// This is looser than the CONTEXTJ rules for domains (RFC 5892 appendix A.1
+// and A.2) on purpose. A display name is not a domain, and Unicode uses ZWJ
+// between emoji in ZWJ sequences such as the family emoji (UTS #51),
+// which those rules would refuse. The cost is that a joiner between
+// two Latin letters is kept too, where it does nothing. Keeping a joiner
+// only inside emoji sequences and joining scripts would need the Unicode
+// emoji and joining type tables, so the rule stays this simple one.
 func cleanName(name string) string {
 	rs := []rune(name)
 	visible := func(i int) bool {
