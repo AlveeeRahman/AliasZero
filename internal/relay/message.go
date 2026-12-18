@@ -273,27 +273,51 @@ func encodeText(v string) string {
 	// An encoded word in a charset Go does not know stays as it is, so the
 	// owner's mail program can still decode it (RFC 2047 section 6). Only the
 	// runs of words with raw 8-bit bytes are encoded, each run as one word so
-	// the spaces inside it survive (RFC 2047 section 6.2 drops the space
-	// between two encoded words). A run after an encoded word carries its
-	// leading space inside, for the same reason.
+	// the spaces inside it survive. RFC 2047 section 6.2 drops the whitespace
+	// between two adjacent encoded words, so the spaces between a run and a
+	// kept encoded word before or after it go inside the run's encoded word,
+	// where section 5 lets a Q word carry them. Empty words, from two spaces
+	// in a row, are whitespace and not words.
 	words := strings.Split(v, " ")
 	var out []string
 	for i := 0; i < len(words); {
-		if isASCII(words[i]) {
+		if words[i] == "" || isASCII(words[i]) {
 			out = append(out, words[i])
 			i++
 			continue
 		}
-		j := i
-		for j < len(words) && !isASCII(words[j]) {
-			j++
+		// The run takes the next raw words, with any empty words between them.
+		j := i + 1
+		for {
+			k := j
+			for k < len(words) && words[k] == "" {
+				k++
+			}
+			if k == len(words) || isASCII(words[k]) {
+				break
+			}
+			j = k + 1
 		}
-		run := strings.ToValidUTF8(strings.Join(words[i:j], " "), "\uFFFD")
-		if len(out) > 0 && isEncodedWord(out[len(out)-1]) {
-			out[len(out)-1] += " " + mime.QEncoding.Encode("utf-8", " "+run)
-		} else {
-			out = append(out, mime.QEncoding.Encode("utf-8", run))
+		run := strings.Join(words[i:j], " ")
+		// Spaces before the run, when a kept encoded word comes before them.
+		n := 0
+		for n < len(out) && out[len(out)-1-n] == "" {
+			n++
 		}
+		if n < len(out) && isEncodedWord(out[len(out)-1-n]) {
+			out = out[:len(out)-n]
+			run = strings.Repeat(" ", n+1) + run
+		}
+		// Spaces after the run, when a kept encoded word comes after them.
+		k := j
+		for k < len(words) && words[k] == "" {
+			k++
+		}
+		if k < len(words) && isEncodedWord(words[k]) {
+			run += strings.Repeat(" ", k-j+1)
+			j = k
+		}
+		out = append(out, mime.QEncoding.Encode("utf-8", strings.ToValidUTF8(run, "\uFFFD")))
 		i = j
 	}
 	return strings.Join(out, " ")
