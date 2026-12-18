@@ -52,7 +52,7 @@ It goes out only when all of these hold:
 2. Its provider's DKIM signature is valid and covers Subject, Date and Message-ID, and it is recently dated. Gmail, Proton, iCloud and Outlook all sign Subject. The signed Subject is what ties the mail to the person, so a copy of it can't be sent to someone else.
 3. The Subject starts with an address and a colon. `Jane Doe <jane@customer.example>: Hi` works too.
 
-Put the support address alone in To. If the person is also in To or Cc, the mail is refused: they already got a copy straight from your mailbox. A copy that arrives again is sent once. Outlook needs no confirmation note here, except for a mailbox that answers for more than one support address: Outlook does not sign To, so the note asks which mail you meant, and it then goes out as the address you wrote to.
+Put the support address alone in To. If the person is also in To or Cc, the mail is refused: they already got a copy straight from your mailbox. A copy that arrives again is sent once. Outlook.com and Microsoft 365 don't sign To, so their signature can't show that you sent the mail to the support address. Since 2.2.0 every Subject start whose To is not signed is held, as a start address mail is (below): you get a confirmation note, and your reply to it within 24 hours sends the mail as the address you wrote to. `ALIASZERO_OUTLOOK_START=refuse` refuses such mail instead of holding it.
 
 Mail to the support address with any other Subject, or from anyone who is not an owner, is ordinary support mail and is forwarded as usual. A Subject start that fails a check is refused and bounced back to you with the reason. `reply+new.founder@example.com` (a start address with no `=`) works the same way.
 

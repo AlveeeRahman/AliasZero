@@ -22,7 +22,8 @@ import (
 // AliasZero sends it to jane@customer.example from founder@example.com with
 // the Subject "Your listing is live". Every provider's DKIM signature covers
 // Subject, Outlook's included, so a captured copy can't be aimed at another
-// person, and an Outlook Subject start needs no confirm mail.
+// person. Outlook does not sign To, so its Subject start waits for the
+// owner's confirm (holdStart).
 
 // maxSubjectAddress bounds the part of a Subject read as an address.
 const maxSubjectAddress = 320
