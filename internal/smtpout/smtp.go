@@ -421,7 +421,7 @@ func (r Relay) open(ctx context.Context, from string) (*client, func(time.Durati
 		return nil, nil, fmt.Errorf("smtp greeting: %w", err)
 	}
 	c := &client{Client: sc}
-	kw := c.upperKeywords()
+	c.upperKeywords()
 	fail := func(err error) (*client, func(time.Duration), error) {
 		c.Close()
 		return nil, nil, err
@@ -450,23 +450,21 @@ func (r Relay) open(ctx context.Context, from string) (*client, func(time.Durati
 		if ok, _ := c.Extension("STARTTLS"); !ok {
 			return fail(ErrNoSTARTTLS)
 		}
-		if err := c.StartTLS(tlsCfg); err != nil {
+		if err := c.startTLS(ctx, conn, tlsCfg); err != nil {
 			if r.RequirePQ {
 				return fail(TLSError{fmt.Errorf("smtp starttls, post-quantum key exchange required: %w", err)})
 			}
 			return fail(TLSError{fmt.Errorf("smtp starttls: %w", err)})
 		}
-		// net/smtp read the EHLO answer inside TLS itself, keywords as the
-		// server wrote them. A server that wrote them in another case
-		// before TLS is asked again, and its answer is read here.
-		if kw.changed {
-			if name == "" {
-				name = "localhost" // what net/smtp said
-			}
-			deadline(commandTimeout)
-			if err := c.ehlo(name); err != nil {
-				return fail(fmt.Errorf("smtp hello: %w", err))
-			}
+		// RFC 3207 section 4.2: what the server said before TLS is
+		// forgotten, and EHLO is sent again inside TLS. Its answer is read
+		// here, keywords in any case, whatever case the server used before.
+		deadline(commandTimeout)
+		if name == "" {
+			name = "localhost" // what net/smtp says
+		}
+		if err := c.ehlo(name); err != nil {
+			return fail(fmt.Errorf("smtp hello: %w", err))
 		}
 	}
 	st, ok := c.TLSConnectionState()
@@ -601,6 +599,64 @@ func mailFrom(c *client, from string, size int, sized, utf8 bool) error {
 type client struct {
 	*smtp.Client
 	ext map[string]string // from ehlo, keywords upper-cased; nil uses net/smtp's
+	// tls is the connection startTLS set up. net/smtp does not know of it,
+	// since its own StartTLS reads the EHLO answer inside TLS itself, with
+	// no way to read the keywords in any case or take a reply line that
+	// is only a code.
+	tls *tls.Conn
+}
+
+// startTLS sends STARTTLS and has TLS up over conn (RFC 3207). The commands
+// that follow go through the TLS connection, read as upperKeywords reads.
+// The caller sends EHLO again.
+func (c *client) startTLS(ctx context.Context, conn net.Conn, cfg *tls.Config) error {
+	id, err := c.Text.Cmd("STARTTLS")
+	if err != nil {
+		return err
+	}
+	c.Text.StartResponse(id)
+	_, _, err = c.Text.ReadResponse(220)
+	c.Text.EndResponse(id)
+	if err != nil {
+		return err
+	}
+	tc := tls.Client(conn, cfg)
+	if err := tc.HandshakeContext(ctx); err != nil {
+		return err
+	}
+	c.tls = tc
+	c.Text = textproto.NewConn(tc)
+	c.ext = map[string]string{} // nothing from before TLS counts
+	c.upperKeywords()
+	return nil
+}
+
+// TLSConnectionState returns the state of the TLS connection, made by
+// startTLS or, on port 465, before net/smtp saw it.
+func (c *client) TLSConnectionState() (tls.ConnectionState, bool) {
+	if c.tls != nil {
+		return c.tls.ConnectionState(), true
+	}
+	return c.Client.TLSConnectionState()
+}
+
+// Auth logs in. net/smtp lets PLAIN go only over a connection it knows to
+// be TLS. After startTLS it does not know, so it is told.
+func (c *client) Auth(a smtp.Auth) error {
+	if c.tls != nil {
+		a = tlsAuth{a}
+	}
+	return c.Client.Auth(a)
+}
+
+// tlsAuth tells the mechanism the connection is TLS. Only client.Auth uses
+// it, once startTLS has TLS up.
+type tlsAuth struct{ smtp.Auth }
+
+func (a tlsAuth) Start(s *smtp.ServerInfo) (string, []byte, error) {
+	si := *s
+	si.TLS = true
+	return a.Auth.Start(&si)
 }
 
 // Extension reports whether the server offers the EHLO keyword name, in
@@ -646,13 +702,14 @@ func (c *client) ehlo(name string) error {
 
 // upperKeywords upper-cases the first word of each line after the first in
 // a multi-line 250 answer: in an EHLO answer, the extension keyword.
-// Parameters and every other line pass unchanged.
+// Parameters and every other line pass unchanged. A reply line that is only
+// its code, such as "250", is allowed by RFC 5321 section 4.2 and ends the
+// answer. net/textproto refuses such a line, so a space is added to it.
 type upperKeywords struct {
 	r       *bufio.Reader
 	pending []byte
 	start   bool // the next line starts an answer
 	mid     bool // the last read ended inside a line
-	changed bool // a keyword was not in upper case
 }
 
 func newUpperKeywords(r io.Reader) *upperKeywords {
@@ -675,12 +732,14 @@ func (u *upperKeywords) Read(p []byte) (int, error) {
 				for i := 4; i < len(line) && line[i] != ' ' && line[i] != '\r' && line[i] != '\n'; i++ {
 					if 'a' <= line[i] && line[i] <= 'z' {
 						line[i] -= 'a' - 'A'
-						u.changed = true
 					}
 				}
 			}
-			// "250-" goes on, "250 " ends the answer.
-			u.start = len(line) >= 4 && line[3] == ' '
+			if codeOnly(line) {
+				line = slices.Insert(line, 3, ' ')
+			}
+			// "250-" goes on. "250 " or a bare "250" ends the answer.
+			u.start = len(line) < 4 || line[3] != '-'
 		}
 		u.mid = line[len(line)-1] != '\n'
 		u.pending = line
@@ -696,4 +755,19 @@ func (u *upperKeywords) Read(p []byte) (int, error) {
 	n := copy(p, u.pending)
 	u.pending = u.pending[n:]
 	return n, nil
+}
+
+// codeOnly reports whether line is a whole reply line with a three-digit
+// code and nothing else.
+func codeOnly(line []byte) bool {
+	rest := bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
+	if len(rest) != 3 || len(rest) == len(line) {
+		return false
+	}
+	for _, b := range rest {
+		if b < '0' || b > '9' {
+			return false
+		}
+	}
+	return true
 }

@@ -2,6 +2,7 @@ package smtpout
 
 import (
 	"context"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +46,58 @@ func TestUpperKeywordsChangesOnlyKeywords(t *testing.T) {
 	if b.String() != want {
 		t.Fatalf("got\n%q\nwant\n%q", b.String(), want)
 	}
-	if !u.changed {
-		t.Fatal("changed not set")
+}
+
+// RFC 3207 section 4.2: the EHLO answer before TLS is forgotten and the one
+// inside TLS is used. A server that writes keywords in upper case before
+// TLS and in lower case after it still gets SIZE and BODY=8BITMIME.
+func TestTheEHLOAnswerInsideTLSIsReadInAnyCase(t *testing.T) {
+	cert, pool := testCert(t)
+	srv := startTLSServer(t, serverConfig(cert, 0))
+	srv.preEHLO = "250-test\r\n250-SIZE 10\r\n250 STARTTLS\r\n"
+	srv.tlsEHLO = "250-test\r\n250-8bitmime\r\n250-size 1000000\r\n250 auth PLAIN\r\n"
+	r := Relay{Host: "localhost", Port: srv.port, HelloName: "example.com", Username: "u", Password: "p", roots: pool}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := r.Send(ctx, "reply+t@example.com", "c@mail.example", []byte(sizedMail)); err != nil {
+		t.Fatal(err)
+	}
+	line := mailLine(srv)
+	if !strings.Contains(line, " BODY=8BITMIME") || !strings.Contains(line, " SIZE=") {
+		t.Fatalf("keywords inside TLS not recognised: %q", line)
+	}
+	if got := srv.after(); len(got) < 2 || got[0] != "EHLO" || got[1] != "AUTH" {
+		t.Fatalf("want one EHLO then AUTH inside TLS, got %q", got)
+	}
+}
+
+// RFC 5321 section 4.2: the last line of a reply may be only its code. A
+// bare "250" ends an EHLO answer, before and inside TLS.
+func TestABare250EndsTheEHLOAnswer(t *testing.T) {
+	cert, pool := testCert(t)
+	srv := startTLSServer(t, serverConfig(cert, 0))
+	srv.preEHLO = "250-test\r\n250-STARTTLS\r\n250\r\n"
+	srv.tlsEHLO = "250-test\r\n250-8BITMIME\r\n250-SIZE 1000000\r\n250\r\n"
+	r := Relay{Host: "localhost", Port: srv.port, HelloName: "example.com", roots: pool}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := r.Send(ctx, "reply+t@example.com", "c@mail.example", []byte(sizedMail)); err != nil {
+		t.Fatal(err)
+	}
+	line := mailLine(srv)
+	if !strings.Contains(line, " BODY=8BITMIME") || !strings.Contains(line, " SIZE=") {
+		t.Fatalf("keywords before a bare 250 not recognised: %q", line)
+	}
+}
+
+// After a bare "250" the next line starts a new answer, so its first word
+// is left as the server wrote it.
+func TestUpperKeywordsEndsAnAnswerAtABareCode(t *testing.T) {
+	in := "250-mx.example\r\n250-size 100\r\n250\r\n250 ok sender\r\n"
+	want := "250-mx.example\r\n250-SIZE 100\r\n250 \r\n250 ok sender\r\n"
+	u := newUpperKeywords(strings.NewReader(in))
+	b, _ := io.ReadAll(u)
+	if string(b) != want {
+		t.Fatalf("got\n%q\nwant\n%q", b, want)
 	}
 }
