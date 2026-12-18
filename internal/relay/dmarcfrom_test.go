@@ -1,6 +1,9 @@
 package relay
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 // A DMARC pass counts only for the domain it checked. Cloudflare's result
 // names that domain in header.from (RFC 8601 section 2.7.2, RFC 9989 section
@@ -29,5 +32,29 @@ func TestDMARCPassCountsOnlyForTheFromDomain(t *testing.T) {
 		if got := dmarcFailed(m); got != c.failed {
 			t.Errorf("%s: dmarcFailed %v, want %v", name, got, c.failed)
 		}
+	}
+}
+
+// Under hold and refuse, a pass for another domain is no pass for this From,
+// so it is held or refused like a fail. A pass that names no domain proves
+// nothing either way and is only labelled.
+func TestDMARCPolicyTreatsAPassForAnotherDomainAsAFail(t *testing.T) {
+	other := "Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=attacker.example\n"
+	f := newFixture(t)
+	f.relay.cfg.DMARCPolicy = DMARCRefuse
+	var rej Rejected
+	if _, err := handleMail(t, f, other+customerMail); !errors.As(err, &rej) || len(f.sender.out) != 0 {
+		t.Fatalf("refuse: got %v, sent %d", err, len(f.sender.out))
+	}
+	f = newFixture(t)
+	f.relay.cfg.DMARCPolicy = DMARCHold
+	if res, err := handleMail(t, f, other+customerMail); err != nil || res == Forwarded {
+		t.Fatalf("hold: got %v %v", res, err)
+	}
+	f = newFixture(t)
+	f.relay.cfg.DMARCPolicy = DMARCRefuse
+	same := "Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=customer.example\n"
+	if res, err := handleMail(t, f, same+customerMail); err != nil || res != Forwarded {
+		t.Fatalf("own domain: got %v %v", res, err)
 	}
 }
