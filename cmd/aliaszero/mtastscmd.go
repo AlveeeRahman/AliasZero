@@ -35,7 +35,10 @@ func mtaSTS(args []string, out io.Writer, lookup dnsLookup, now time.Time) error
 		}
 		*domain = cfg.Domain
 	}
-	d := strings.ToLower(strings.TrimSuffix(*domain, "."))
+	d, err := mtasts.Host(*domain)
+	if err != nil {
+		return fmt.Errorf("%q is not a domain name", *domain)
+	}
 	if *mode != mtasts.ModeTesting && *mode != mtasts.ModeEnforce {
 		return fmt.Errorf("--mode must be testing or enforce, not %q", *mode)
 	}
@@ -69,6 +72,11 @@ func mtaSTS(args []string, out io.Writer, lookup dnsLookup, now time.Time) error
 	p := mtasts.Policy{Mode: *mode, MX: mx, MaxAge: maxAge.Round(time.Second)}
 	if err := p.Validate(); err != nil {
 		return err
+	}
+	if p.MaxAge == 0 {
+		// Valid for a received policy, but a policy of our own that senders
+		// keep for no time protects nothing.
+		return errors.New("--max-age must be more than 0, or senders keep the policy for no time at all")
 	}
 	if *id == "" {
 		*id = mtasts.NewID(now)

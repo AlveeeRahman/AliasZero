@@ -228,3 +228,129 @@ func TestHeldStartIsClaimedOnceAndDropsTheMailWhenSent(t *testing.T) {
 		t.Fatal("Forget did not free the key")
 	}
 }
+
+// A 2.1 database has no owner_sent or state column. Opening it adds both,
+// and marks the rows whose two ids differ, which were always mail sent for
+// an owner, so bounces of those still find their conversation.
+func TestMessagesColumnsAreAddedToAnOlderDatabase(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v21.db")
+	s := sealer(t)
+	st, err := Open(path, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	th := Thread{Token: "abcdefghijklmnopqrst", Alias: "Support <support@example.com>", CustomerName: "Jane", CustomerAddr: "jane@customer.example"}
+	if err := st.CreateThread(ctx, th); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddMessage(ctx, th.Token, "<c1@customer.example>", "<c1@customer.example>"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddMessage(ctx, th.Token, "<owner1@gmail.example>", "<out1@example.com>"); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`ALTER TABLE messages DROP COLUMN owner_sent`, `ALTER TABLE messages DROP COLUMN state`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	db.Close()
+	st, err = Open(path, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if tok, err := st.OwnerSentThread(ctx, "<out1@example.com>"); err != nil || tok != th.Token {
+		t.Fatalf("owner reply after the upgrade: %q %v", tok, err)
+	}
+	if _, err := st.OwnerSentThread(ctx, "<c1@customer.example>"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("customer mail taken as owner-sent: %v", err)
+	}
+	if tok, _, err := st.Lookup(ctx, "<c1@customer.example>"); err != nil || tok != th.Token {
+		t.Fatalf("old rows count as sent: %q %v", tok, err)
+	}
+}
+
+// A forward is pending until it is sent: Lookup does not see it, a second
+// reservation of a sent id is a duplicate, and a release drops the empty
+// conversation.
+func TestForwardReservation(t *testing.T) {
+	ctx := context.Background()
+	st := open(t, filepath.Join(t.TempDir(), "f.db"))
+	th := Thread{Token: "abcdefghijklmnopqrst", Alias: "Support <support@example.com>", CustomerName: "Jane", CustomerAddr: "jane@customer.example"}
+	ids := []ForwardID{{Key: "support@example.com <c1@x>", Outward: "<c1@x>"}, {Key: "<fwd1@example.com>", Outward: "<c1@x>"}}
+	if err := st.ReserveForward(ctx, &th, th.Token, ids); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Lookup(ctx, "<fwd1@example.com>"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("pending row seen: %v", err)
+	}
+	if err := st.ReleaseForward(ctx, th.Token, ids, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Thread(ctx, th.Token); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("released conversation kept: %v", err)
+	}
+	if err := st.ReserveForward(ctx, &th, th.Token, ids); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ForwardSent(ctx, ids); err != nil {
+		t.Fatal(err)
+	}
+	if tok, out, err := st.Lookup(ctx, "<fwd1@example.com>"); err != nil || tok != th.Token || out != "<c1@x>" {
+		t.Fatalf("sent forward: %q %q %v", tok, out, err)
+	}
+	if err := st.ReserveForward(ctx, nil, th.Token, ids); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("second reservation of a sent forward: %v", err)
+	}
+}
+
+func TestBounceTokenIsStableAndFindsItsConversation(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "a.db"))
+	if err := s.CreateThread(ctx, Thread{Token: "abcdefghijklmnopqrst", Alias: "support@example.com", CustomerAddr: "jane@customer.example"}); err != nil {
+		t.Fatal(err)
+	}
+	b1, err := s.BounceToken(ctx, "abcdefghijklmnopqrst")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b2, err := s.BounceToken(ctx, "abcdefghijklmnopqrst")
+	if err != nil || b1 != b2 || len(b1) != 20 || b1 == "abcdefghijklmnopqrst" {
+		t.Fatalf("bounce tokens %q %q: %v", b1, b2, err)
+	}
+	th, err := s.BounceThread(ctx, b1)
+	if err != nil || th.Token != "abcdefghijklmnopqrst" {
+		t.Fatalf("thread %+v: %v", th, err)
+	}
+	if _, err := s.BounceThread(ctx, "abcdefghijklmnopqrst"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the reply token found a conversation as a bounce token: %v", err)
+	}
+	if _, err := s.BounceToken(ctx, "nosuchtokennosuchtok"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bounce token for an unknown conversation: %v", err)
+	}
+}
+
+func TestMarkAtReplacesAndMarkedAtReads(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "m.db"))
+	ctx := context.Background()
+	if _, err := s.MarkedAt(ctx, "k"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unmarked key: %v", err)
+	}
+	t1 := time.Date(2026, 12, 18, 3, 0, 0, 0, time.UTC)
+	for _, at := range []time.Time{t1, t1.Add(time.Hour)} {
+		if err := s.MarkAt(ctx, "k", at); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.MarkedAt(ctx, "k")
+		if err != nil || !got.Equal(at) {
+			t.Fatalf("MarkedAt %v %v, want %v", got, err, at)
+		}
+	}
+}

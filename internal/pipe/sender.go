@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 )
 
@@ -63,7 +64,10 @@ func (s *Sealer) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	if s.Now != nil {
 		now = s.Now()
 	}
-	sealed, err := Seal(t.Seal, from, rcpt, raw, s.Signer, now)
+	// The relay's private result field is for our own SMTP sender only, so
+	// it never goes inside a sealed envelope.
+	_, plain := authctx.Take(raw)
+	sealed, err := Seal(t.Seal, from, rcpt, plain, s.Signer, now)
 	if err != nil {
 		// The domain publishes a sealing key this server trusts, so the
 		// message is never sent plain instead. It waits and is tried again.

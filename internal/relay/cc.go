@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/mail"
 	"strings"
 
@@ -94,6 +95,35 @@ func (r *Relay) sendAll(ctx context.Context, from string, rcpts []string, raw []
 	return refused, nil
 }
 
+// sendTagged sends raw to each recipient in a transaction of its own, with
+// that recipient's own bounce address as the envelope sender, so a later
+// delivery report names the one recipient it is about. The first recipient
+// is the customer and must be taken. A later one that is refused is returned
+// in the map and does not stop the others.
+func (r *Relay) sendTagged(ctx context.Context, token, alias string, rcpts []string, raw []byte) (map[string]error, error) {
+	if len(rcpts) == 0 {
+		return nil, errors.New("no recipient")
+	}
+	var refused map[string]error
+	for i, rc := range rcpts {
+		from, err := r.envelopeFrom(ctx, token, alias, rc)
+		if err == nil {
+			err = r.send.Send(ctx, from, rc, raw)
+		}
+		if err == nil {
+			continue
+		}
+		if i == 0 {
+			return nil, err
+		}
+		if refused == nil {
+			refused = map[string]error{}
+		}
+		refused[rc] = err
+	}
+	return refused, nil
+}
+
 // replyCc lists the others an owner's reply goes to, leaving out addresses
 // that stopped taking mail.
 func (r *Relay) replyCc(ctx context.Context, token string) ([]*mail.Address, error) {
@@ -114,4 +144,21 @@ func (r *Relay) replyCc(ctx context.Context, token string) ([]*mail.Address, err
 		out = append(out, &mail.Address{Address: a})
 	}
 	return out, nil
+}
+
+// shownCc is how many of the others a forward's From names before it
+// counts the rest.
+const shownCc = 3
+
+// alsoTo names, for the forward's From, the others the owner's reply will
+// reach, so the owner sees them in the line every mail program shows and not
+// only in the X-AliasZero-Cc header.
+func alsoTo(others []string) string {
+	if len(others) > shownCc {
+		return fmt.Sprintf("replies also go to %s and %d more", strings.Join(others[:shownCc], ", "), len(others)-shownCc)
+	}
+	if len(others) == 1 {
+		return "replies also go to " + others[0]
+	}
+	return "replies also go to " + strings.Join(others[:len(others)-1], ", ") + " and " + others[len(others)-1]
 }

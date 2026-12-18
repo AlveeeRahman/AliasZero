@@ -28,6 +28,10 @@ The bounce is the same for all three, so a stranger can't use it to test a guess
 
 Gmail, Proton, iCloud and Outlook.com sign mail by default. Microsoft 365 on your own domain signs as `onmicrosoft.com` until you turn on DKIM for your domain in Microsoft 365, and that signature doesn't align with your From. Turn it on there.
 
+### Reasons in the note "AliasZero refused a mail from your mailbox"
+
+When your provider signed the mail but it failed a later check, the bounce says only "this address only accepts replies from the mailbox owner", the answer anyone gets. AliasZero sends the reason to your own mailbox in a note, at most once a day for each reason. Find the words of the note below. If you didn't send the mail, someone sent on an old copy of one of yours, and nothing went out.
+
 ### "does not sign the To header"
 
 Your provider doesn't sign the To header and isn't Microsoft, or you set `ALIASZERO_ALLOW_OUTLOOK=0`. Reply from a Proton, iCloud or Outlook mailbox. You can also set `ALIASZERO_ALLOW_UNSIGNED_TO=1` after you read [the risk](security.md#3-proving-a-reply-is-yours).
@@ -42,11 +46,11 @@ The `reply+` address or start address sat in a Cc header that your provider does
 
 The address the mail reached is in neither To nor Cc, for example because it was in Bcc or the mail was sent on from elsewhere. Reply with the `reply+` or start address in To.
 
-### "does not cover its Date and Message-ID headers"
+### "does not cover the mail's Date and Message-ID headers"
 
 Your provider's signature leaves out the two headers that stop a signed mail from being sent again later. Reply from another mailbox.
 
-### "the reply is too old or dated in the future"
+### "the mail is too old or dated in the future"
 
 The server accepts a reply dated up to 7 days in the past and up to one day ahead. A DKIM signature older than 7 days is refused the same way. Write the reply again, and check the clock on the device you sent it from.
 
@@ -67,6 +71,14 @@ Someone ran `aliaszero revoke` on this conversation. Open it again with `aliasze
 ### "unknown or expired conversation"
 
 The reply address doesn't match a conversation the server knows. The conversation may have been quiet for longer than `ALIASZERO_KEEP_DAYS` and been deleted. Ask the customer to write to the support address again.
+
+## Your reply is late, or your mail app shows "421 4.3.0 Upstream error"
+
+Your reply is not lost. The relay asked your mail provider to try again later, so the provider is holding it and sends it again on its own. With the Email Worker, Cloudflare reports this to your provider as `421 4.3.0 Upstream error`. Don't send the reply a second time.
+
+The usual cause is the daily sending limit. The log shows `daily sending limit reached`, with `kind=owner-sent` for your replies and starts or `kind=sent` for forwards to you, and AliasZero sends you one note about it, at most once a day. Held mail goes out once the count for the last 24 hours drops below the limit. If you often need more, raise `ALIASZERO_DAILY_SEND_LIMIT` and restart. Keep it within the daily allowance of the service that sends your mail, such as your SMTP relay's plan, or that service starts refusing mail instead.
+
+If the log has no such line, open the Worker's logs in the Cloudflare dashboard. The `aliaszero fallback` line names the relay's answer after the status, for example `503: busy`. `no response` means the Worker couldn't reach the relay at all, so run `aliaszero doctor`.
 
 ## Problems with start addresses
 

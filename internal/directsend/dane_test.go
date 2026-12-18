@@ -11,8 +11,11 @@ import (
 	"crypto/x509/pkix"
 	"math/big"
 	"net"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/mtasts"
 
 	"golang.org/x/net/dns/dnsmessage"
 )
@@ -71,6 +74,20 @@ func TestDANEMatchesTheServerCertificate(t *testing.T) {
 // AD bit, the way a validating resolver such as Unbound does.
 func fakeResolver(t *testing.T, ad bool, rcode dnsmessage.RCode, tlsa []byte) string {
 	t.Helper()
+	return fakeResolverFor(t, ad, rcode, func(string) []byte { return tlsa })
+}
+
+// fakeResolverFor answers TLSA questions with tlsa(name), nothing when it
+// returns nil.
+func fakeResolverFor(t *testing.T, ad bool, rcode dnsmessage.RCode, tlsaFor func(name string) []byte) string {
+	t.Helper()
+	return fakeValidator(t, ad, rcode, tlsaFor, nil)
+}
+
+// fakeValidator also answers MX questions with mxFor(name), nothing when
+// mxFor is nil or returns nil.
+func fakeValidator(t *testing.T, ad bool, rcode dnsmessage.RCode, tlsaFor func(name string) []byte, mxFor func(name string) []*net.MX) string {
+	t.Helper()
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Skip("no UDP:", err)
@@ -97,8 +114,17 @@ func fakeResolver(t *testing.T, ad bool, rcode dnsmessage.RCode, tlsa []byte) st
 			b.StartQuestions()
 			b.Question(q)
 			b.StartAnswers()
+			var tlsa []byte
+			if tlsaFor != nil {
+				tlsa = tlsaFor(q.Name.String())
+			}
 			if rcode == dnsmessage.RCodeSuccess && q.Type == typeTLSA && tlsa != nil {
 				b.UnknownResource(dnsmessage.ResourceHeader{Name: q.Name, Type: typeTLSA, Class: dnsmessage.ClassINET, TTL: 60}, dnsmessage.UnknownResource{Type: typeTLSA, Data: tlsa})
+			}
+			if mxFor != nil && rcode == dnsmessage.RCodeSuccess && q.Type == dnsmessage.TypeMX {
+				for _, m := range mxFor(q.Name.String()) {
+					b.MXResource(dnsmessage.ResourceHeader{Name: q.Name, Type: dnsmessage.TypeMX, Class: dnsmessage.ClassINET, TTL: 60}, dnsmessage.MXResource{Pref: m.Pref, MX: dnsmessage.MustNewName(m.Host)})
+				}
 			}
 			out, err := b.Finish()
 			if err == nil {
@@ -151,5 +177,89 @@ func TestBuildQueryAsksForDNSSEC(t *testing.T) {
 	rh, err := p.AdditionalHeader()
 	if err != nil || rh.Type != dnsmessage.TypeOPT || !rh.DNSSECAllowed() {
 		t.Fatalf("EDNS0 with the DO bit: %+v %v", rh, err)
+	}
+}
+
+// The first MX has DANE records and is down. The second has none and shows
+// a self-signed certificate, and the domain's MTA-STS policy is "enforce".
+// That host is held to the policy's CA check (RFC 8461 section 4.2) and the
+// mail is not sent to it. With a certificate the sender trusts, it goes.
+func TestAHostWithoutTLSAStillMeetsTheMTASTSPolicy(t *testing.T) {
+	leaf, key := cert(t, "b.mail.example", nil, nil, true)
+	self := tls.Certificate{Certificate: [][]byte{leaf.Raw}, PrivateKey: key, Leaf: leaf}
+	b := newMX(t, self, &mx{starttls: true})
+	addr := map[string]string{"a.mail.example": "127.0.0.1:1", "b.mail.example": "127.0.0.1:" + b.port}
+	tlsa := append([]byte{3, 1, 1}, make([]byte, 32)...)
+	s := &Sender{
+		TLS: Encrypt,
+		Resolver: fakeDNS{
+			mx:  map[string][]*net.MX{"mail.example": {{Host: "a.mail.example.", Pref: 5}, {Host: "b.mail.example.", Pref: 10}}},
+			txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=9"}},
+		},
+		DANE: &DANE{Timeout: 2 * time.Second, Resolver: fakeValidator(t, true, dnsmessage.RCodeSuccess, func(name string) []byte {
+			if strings.HasPrefix(name, "_25._tcp.a.mail.example") {
+				return tlsa
+			}
+			return nil
+		}, mxOf("mail.example", &net.MX{Host: "a.mail.example.", Pref: 5}, &net.MX{Host: "b.mail.example.", Pref: 10}))},
+		policies: map[string]cached{"mail.example": {id: "9", policy: mtasts.Policy{Mode: mtasts.ModeEnforce, MX: []string{"*.mail.example"}, MaxAge: time.Hour}, expires: time.Now().Add(time.Hour)}},
+		Dial: func(ctx context.Context, network, hostport string) (net.Conn, error) {
+			h, _, _ := net.SplitHostPort(hostport)
+			return (&net.Dialer{}).DialContext(ctx, network, addr[h])
+		},
+	}
+	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err == nil {
+		t.Fatal("sent to a host without TLSA records whose certificate fails the enforced MTA-STS check")
+	}
+	if _, ok := b.received(); ok {
+		t.Fatal("delivered to the self-signed host anyway")
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(leaf)
+	s.RootCAs = pool
+	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err != nil {
+		t.Fatalf("a trusted certificate on the second host should pass the policy: %v", err)
+	}
+}
+
+// An answer whose question is not the one asked is refused, even with the
+// right ID and the AD bit set.
+func TestADANEAnswerToAnotherQuestionIsRefused(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Skip("no UDP:", err)
+	}
+	t.Cleanup(func() { pc.Close() })
+	go func() {
+		buf := make([]byte, 1500)
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			var p dnsmessage.Parser
+			h, err := p.Start(buf[:n])
+			if err != nil {
+				continue
+			}
+			q, err := p.Question()
+			if err != nil {
+				continue
+			}
+			q.Name = dnsmessage.MustNewName("_25._tcp.other.example.")
+			b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: h.ID, Response: true, AuthenticData: true})
+			b.StartQuestions()
+			b.Question(q)
+			b.StartAnswers()
+			b.UnknownResource(dnsmessage.ResourceHeader{Name: q.Name, Type: typeTLSA, Class: dnsmessage.ClassINET, TTL: 60},
+				dnsmessage.UnknownResource{Type: typeTLSA, Data: append([]byte{3, 1, 1}, make([]byte, 32)...)})
+			if out, err := b.Finish(); err == nil {
+				pc.WriteTo(out, from)
+			}
+		}
+	}()
+	d := &DANE{Resolver: pc.LocalAddr().String(), Timeout: 2 * time.Second}
+	if recs, _, err := d.Lookup(context.Background(), "mx.example.org."); err == nil {
+		t.Fatalf("took an answer to another question: %v", recs)
 	}
 }

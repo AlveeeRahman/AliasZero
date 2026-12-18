@@ -41,16 +41,17 @@ func TestCloudflareDMARCFailIsLabelledButStillForwarded(t *testing.T) {
 	}
 }
 
-// Only the topmost header counts, and only when Cloudflare wrote it. A
-// sender's own Authentication-Results lower down, or another server's, does
-// not add or remove the label.
+// Only the topmost header counts, and only when Cloudflare wrote it. Another
+// server's Authentication-Results lower down does not add or remove the
+// label. A second header in Cloudflare's name is a forgery and counts as a
+// fail (TestASecondCloudflareResultHeaderIsAFail).
 func TestOnlyCloudflaresTopmostResultCounts(t *testing.T) {
 	cases := map[string]string{
-		"pass on top":      "Authentication-Results: mx.cloudflare.net; dkim=pass; spf=pass; dmarc=pass header.from=customer.example\nAuthentication-Results: mx.cloudflare.net; dmarc=fail\n",
+		"pass on top":      "Authentication-Results: mx.cloudflare.net; dkim=pass; spf=pass; dmarc=pass header.from=customer.example\nAuthentication-Results: mx.customer.example; dmarc=fail\n",
 		"other server":     "Authentication-Results: mx.evil.example; dmarc=fail\n",
 		"no dmarc result":  "Authentication-Results: mx.cloudflare.net; dkim=pass\n",
 		"no header":        "",
-		"pass, mixed case": "Authentication-Results: MX.Cloudflare.NET; DMARC=Pass\n",
+		"pass, mixed case": "Authentication-Results: MX.Cloudflare.NET; DMARC=Pass Header.From=Customer.Example\n",
 	}
 	for name, top := range cases {
 		f := newFixture(t)

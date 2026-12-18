@@ -16,6 +16,7 @@ type fakeDNS struct {
 	mx     []string
 	mxAD   bool
 	tlsa   map[string]bool // host -> has validated TLSA
+	pkix   bool            // the TLSA records use usage 1 (PKIX-EE), not 3
 	txt    []string
 	policy *mtasts.Policy
 	calls  int
@@ -23,6 +24,7 @@ type fakeDNS struct {
 
 func (f *fakeDNS) checker() *Checker {
 	return &Checker{
+		Server: "127.0.0.1:53", // the trusted validating resolver; Query stands in for it
 		Query: func(_ context.Context, name string, t dnsmessage.Type) (Answer, error) {
 			f.calls++
 			switch t {
@@ -38,7 +40,11 @@ func (f *fakeDNS) checker() *Checker {
 			case TypeTLSA:
 				h := strings.TrimPrefix(name, "_25._tcp.")
 				if f.tlsa[h] {
-					return Answer{AD: true, Records: []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Type: TypeTLSA}, Body: &dnsmessage.UnknownResource{Type: TypeTLSA}}}}, nil
+					usage := byte(3)
+					if f.pkix {
+						usage = 1
+					}
+					return Answer{AD: true, Records: []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Type: TypeTLSA}, Body: &dnsmessage.UnknownResource{Type: TypeTLSA, Data: []byte{usage, 1, 1, 0xaa}}}}}, nil
 				}
 				return Answer{AD: true}, nil
 			}
@@ -77,6 +83,29 @@ func TestDANENeedsSignedMXAndEveryHost(t *testing.T) {
 		if _, err := f.checker().Protected(context.Background(), "example.org"); !errors.Is(err, ErrUnprotected) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// RFC 7672 section 3.1.3: SMTP clients use only DANE-TA(2) and DANE-EE(3).
+// Records with the PKIX usages 0 and 1 are unusable, so they are not DANE.
+func TestPKIXUsagesAreNotDANE(t *testing.T) {
+	f := &fakeDNS{mx: []string{"mx1.example.org"}, mxAD: true, pkix: true,
+		tlsa: map[string]bool{"mx1.example.org": true}}
+	if how, err := f.checker().Protected(context.Background(), "example.org"); !errors.Is(err, ErrUnprotected) {
+		t.Fatalf("TLSA usage 1 only counted as %q %v", how, err)
+	}
+}
+
+// The AD bit is only worth anything from a validating resolver that is
+// trusted and reached over a safe path (RFC 7672 section 2.1.1, RFC 4035
+// section 4.9.3). Without one set, DANE is not counted.
+func TestDANENeedsTheTrustedResolver(t *testing.T) {
+	f := &fakeDNS{mx: []string{"mx1.example.org"}, mxAD: true,
+		tlsa: map[string]bool{"mx1.example.org": true}}
+	c := f.checker()
+	c.Server = ""
+	if how, err := c.Protected(context.Background(), "example.org"); !errors.Is(err, ErrUnprotected) {
+		t.Fatalf("an AD bit from /etc/resolv.conf counted as %q %v", how, err)
 	}
 }
 

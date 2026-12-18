@@ -1,0 +1,513 @@
+package mailhost
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"html/template"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed panel.css
+var panelCSS []byte
+
+//go:embed panel.html
+var panelHTML string
+
+var panelTmpl = template.Must(template.New("panel").Parse(panelHTML))
+
+// Panel is the customer web page: add a domain, see the DNS records to
+// publish, check them, and make mailboxes once they are in place. Each
+// customer reaches it through their own secret link, /c/<token>. It is meant
+// to listen on 127.0.0.1 behind the operator's https reverse proxy.
+type Panel struct {
+	Store    *Store
+	Backend  Backend
+	Resolver Resolver
+	Log      *slog.Logger
+	Now      func() time.Time
+	// SendsPerHour is how many messages one mailbox may send in an hour.
+	// The mail server enforces it. No mailbox is made until it is in place.
+	SendsPerHour int
+
+	mu        sync.Mutex
+	lastCheck map[int64]time.Time
+	results   map[int64][]Check
+}
+
+// checkEvery is the least time between two DNS checks of one domain.
+const checkEvery = 5 * time.Second
+
+// RecheckEvery is how often the records of a ready domain are checked again.
+// A domain stays ready after a record goes, because its mailboxes already
+// exist, but receivers look the records up for every message: the SPF
+// record (RFC 7208 section 4), the DKIM key (RFC 6376 section 6.1.2), the
+// DMARC policy (RFC 7489 section 6.6.3) and the MX for each delivery (RFC
+// 5321 section 5.1). So a record removed after setup quietly sends the
+// customer's mail to spam or stops it arriving, and the panel says so.
+const RecheckEvery = 24 * time.Hour
+
+// recheckBatch caps how many domains one pass checks, so a large list is
+// spread over several passes rather than sent to DNS at once.
+const recheckBatch = 200
+
+// Handler returns the panel's routes.
+func (p *Panel) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /mailhost.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		_, _ = w.Write(panelCSS)
+	})
+	mux.HandleFunc("GET /c/{token}", p.page)
+	mux.HandleFunc("POST /c/{token}/domains", p.addDomain)
+	mux.HandleFunc("POST /c/{token}/domains/{name}/check", p.check)
+	mux.HandleFunc("POST /c/{token}/domains/{name}/mailboxes", p.addMailbox)
+	return headers(mux)
+}
+
+func headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		if r.URL.Path != "/mailhost.css" {
+			h.Set("Cache-Control", "no-store")
+		}
+		if r.Method == http.MethodPost && !sameOrigin(r) {
+			http.Error(w, "This form must be sent from the panel page.", http.StatusForbidden)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// sameOrigin refuses a form posted from another site. Browsers send
+// Sec-Fetch-Site; older ones send Origin.
+func sameOrigin(r *http.Request) bool {
+	if s := r.Header.Get("Sec-Fetch-Site"); s != "" {
+		return s == "same-origin"
+	}
+	if o := r.Header.Get("Origin"); o != "" {
+		u, err := url.Parse(o)
+		return err == nil && strings.EqualFold(u.Host, r.Host)
+	}
+	return true
+}
+
+type domainView struct {
+	Domain    Domain
+	Verified  bool
+	Ownership Check
+	Checks    []Check
+	Mailboxes []Mailbox
+	// Missing lists the required records the last check of a ready domain
+	// found missing or wrong, and CheckedAt is when that was.
+	Missing   []string
+	CheckedAt time.Time
+	// MailHost is the mail server's host name for mail app settings, read
+	// from the MX record (or the _imaps._tcp SRV record) Stalwart gave for
+	// the domain. Empty until the DNS records have been checked.
+	MailHost string
+}
+
+// mailHost is the server host name in the checked records: the MX target,
+// or failing that the target of the _imaps._tcp SRV record (RFC 6186
+// section 3.2).
+func mailHost(checks []Check) string {
+	for _, c := range checks {
+		if c.Type == "MX" {
+			if f := strings.Fields(c.Want); len(f) == 2 {
+				return strings.TrimSuffix(f[1], ".")
+			}
+		}
+	}
+	for _, c := range checks {
+		if c.Type == "SRV" && strings.HasPrefix(c.Name, "_imaps._tcp.") {
+			if f := strings.Fields(c.Want); len(f) == 4 && f[3] != "." {
+				return strings.TrimSuffix(f[3], ".")
+			}
+		}
+	}
+	return ""
+}
+
+type pageData struct {
+	Token    string
+	Customer Customer
+	Domains  []domainView
+	Message  string
+	Error    string
+}
+
+func (p *Panel) now() time.Time {
+	if p.Now != nil {
+		return p.Now()
+	}
+	return time.Now()
+}
+
+func (p *Panel) customer(w http.ResponseWriter, r *http.Request) (Customer, bool) {
+	c, err := p.Store.CustomerByToken(r.Context(), r.PathValue("token"))
+	if err != nil {
+		// The same answer whether the link is wrong or the lookup failed, so
+		// the page gives nothing away about which links exist.
+		http.Error(w, "This link doesn't open a mail panel. Ask your provider for a new one.", http.StatusNotFound)
+		if !errors.Is(err, ErrNotFound) {
+			p.Log.Error("mailhost: customer lookup", "err", err)
+		}
+		return c, false
+	}
+	return c, true
+}
+
+func (p *Panel) render(w http.ResponseWriter, r *http.Request, c Customer, msg, errMsg string) {
+	ctx := r.Context()
+	d := pageData{Token: r.PathValue("token"), Customer: c, Message: msg, Error: errMsg}
+	domains, err := p.Store.Domains(ctx, c.ID)
+	if err != nil {
+		p.Log.Error("mailhost: list domains", "err", err)
+		http.Error(w, "Something went wrong. Please try again.", http.StatusInternalServerError)
+		return
+	}
+	p.mu.Lock()
+	for _, dom := range domains {
+		v := domainView{Domain: dom, Verified: !dom.VerifiedAt.IsZero(), Missing: dom.DNSMissing, CheckedAt: dom.DNSCheckedAt, Ownership: Check{
+			Label: "Proves you own the domain", Name: VerifyName(dom.Name), Type: "TXT", Want: VerifyValue(dom.VerifyToken), Required: true,
+			OK: !dom.ProvenAt.IsZero(),
+		}}
+		if res, ok := p.results[dom.ID]; ok && len(res) > 0 {
+			v.Ownership = res[0]
+			v.Checks = res[1:]
+			v.MailHost = mailHost(v.Checks)
+		}
+		d.Domains = append(d.Domains, v)
+	}
+	p.mu.Unlock()
+	for i := range d.Domains {
+		if d.Domains[i].Verified {
+			d.Domains[i].Mailboxes, _ = p.Store.Mailboxes(ctx, d.Domains[i].Domain.ID)
+		}
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if errMsg != "" {
+		w.WriteHeader(http.StatusBadRequest)
+	}
+	if err := panelTmpl.Execute(w, d); err != nil {
+		p.Log.Error("mailhost: render", "err", err)
+	}
+}
+
+func (p *Panel) page(w http.ResponseWriter, r *http.Request) {
+	if c, ok := p.customer(w, r); ok {
+		p.render(w, r, c, "", "")
+	}
+}
+
+var domainRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
+
+// ValidDomain reports whether name is a plain domain name: lower case
+// letters, digits and hyphens, at least two labels, punycode for other
+// scripts.
+func ValidDomain(name string) bool { return len(name) <= 253 && domainRE.MatchString(name) }
+
+var localRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$`)
+
+// ValidLocal reports whether local is a mailbox name the panel accepts.
+func ValidLocal(local string) bool {
+	return localRE.MatchString(local) && !strings.Contains(local, "..")
+}
+
+func (p *Panel) redirect(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/c/"+url.PathEscape(r.PathValue("token")), http.StatusSeeOther)
+}
+
+func (p *Panel) addDomain(w http.ResponseWriter, r *http.Request) {
+	c, ok := p.customer(w, r)
+	if !ok {
+		return
+	}
+	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(r.FormValue("domain"))), ".")
+	if !ValidDomain(name) {
+		p.render(w, r, c, "", "That doesn't look like a domain name. Type it like example.com.")
+		return
+	}
+	switch _, err := p.Store.AddDomain(r.Context(), c, name); {
+	case errors.Is(err, ErrLimit):
+		p.render(w, r, c, "", "You have added as many domains as your plan allows.")
+	case errors.Is(err, ErrTaken):
+		p.render(w, r, c, "", "That domain is already set up here.")
+	case err != nil:
+		p.Log.Error("mailhost: add domain", "err", err)
+		p.render(w, r, c, "", "Something went wrong. Please try again.")
+	default:
+		p.redirect(w, r)
+	}
+}
+
+func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
+	c, ok := p.customer(w, r)
+	if !ok {
+		return
+	}
+	d, err := p.Store.Domain(r.Context(), c.ID, r.PathValue("name"))
+	if err != nil {
+		if taken, _ := p.Store.Proven(r.Context(), r.PathValue("name")); taken {
+			p.render(w, r, c, "", "Another account proved this domain first, so it can't be added here.")
+			return
+		}
+		p.render(w, r, c, "", "That domain isn't in your list.")
+		return
+	}
+	p.mu.Lock()
+	p.initMaps()
+	wait := p.now().Sub(p.lastCheck[d.ID]) < checkEvery
+	if !wait {
+		p.lastCheck[d.ID] = p.now()
+	}
+	p.mu.Unlock()
+	if wait {
+		p.render(w, r, c, "", "Please wait a few seconds before checking again.")
+		return
+	}
+	checks, ready, err := p.runCheck(r.Context(), d)
+	if errors.Is(err, ErrTaken) {
+		p.render(w, r, c, "", "Another account proved this domain first, so it can't be added here.")
+		return
+	}
+	if err != nil {
+		p.Log.Error("mailhost: check domain", "err", err)
+		p.render(w, r, c, "", "The mail server didn't answer. Please try again in a minute.")
+		return
+	}
+	p.mu.Lock()
+	p.results[d.ID] = checks
+	p.mu.Unlock()
+	if d.VerifiedAt.IsZero() && ready {
+		d.VerifiedAt = p.now()
+	}
+	if !d.VerifiedAt.IsZero() && conclusive(checks) {
+		if err := p.Store.SetDNSState(r.Context(), d.ID, p.now(), missingRecords(checks)); err != nil {
+			p.Log.Error("mailhost: record DNS state", "err", err)
+		}
+	}
+	msg := "Some records are missing or different. Add the ones marked Missing, then check again. DNS changes can take a while to show."
+	if ready {
+		msg = "Everything is in place. You can make mailboxes now."
+	} else if !checks[0].OK {
+		msg = "The ownership record isn't there yet. Add it at your DNS provider, then check again."
+	}
+	p.render(w, r, c, msg, "")
+}
+
+func (p *Panel) initMaps() {
+	if p.lastCheck == nil {
+		p.lastCheck, p.results = map[int64]time.Time{}, map[int64][]Check{}
+	}
+}
+
+// missingRecords names each required record a check found missing or wrong.
+func missingRecords(checks []Check) []string {
+	var out []string
+	for _, c := range checks {
+		if c.Required && !c.OK {
+			if c.Name == "" {
+				out = append(out, c.Type+" "+c.Label)
+			} else {
+				out = append(out, c.Type+" "+c.Name)
+			}
+		}
+	}
+	return out
+}
+
+// conclusive reports whether every DNS lookup behind the checks got an
+// answer. A lookup that failed (a timeout, or a server error rather than "no
+// such record") says nothing about the record, so it is never reported to
+// the customer as missing.
+func conclusive(checks []Check) bool {
+	for _, c := range checks {
+		if len(c.Found) == 1 && c.Found[0] == lookupFailed {
+			return false
+		}
+	}
+	return true
+}
+
+// Recheck checks again the records of every ready domain not checked in the
+// last RecheckEvery, and records what is missing so the customer's panel
+// shows it. It logs a warning for the operator when a domain loses a record
+// and a note when the records are back. A domain whose check could not finish
+// (the mail server or DNS didn't answer) keeps its last state and is tried on
+// the next pass. It returns how many domains it checked.
+func (p *Panel) Recheck(ctx context.Context) (int, error) {
+	due, err := p.Store.DueForRecheck(ctx, p.now().Add(-RecheckEvery), recheckBatch)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, d := range due {
+		if ctx.Err() != nil {
+			return n, ctx.Err()
+		}
+		checks, _, err := p.runCheck(ctx, d)
+		if err != nil {
+			p.Log.Warn("mail hosting: daily DNS check could not finish", "domain", d.Name, "err", err)
+			continue
+		}
+		if !conclusive(checks) {
+			p.Log.Warn("mail hosting: daily DNS check got no answer from DNS, trying again later", "domain", d.Name)
+			continue
+		}
+		missing := missingRecords(checks)
+		if err := p.Store.SetDNSState(ctx, d.ID, p.now(), missing); err != nil {
+			return n, err
+		}
+		p.mu.Lock()
+		p.initMaps()
+		p.results[d.ID] = checks
+		p.mu.Unlock()
+		n++
+		switch {
+		case len(missing) > 0 && strings.Join(missing, "\n") != strings.Join(d.DNSMissing, "\n"):
+			p.Log.Warn("mail hosting: a ready domain is missing DNS records, its mail may go to spam or not arrive",
+				"domain", d.Name, "customer", d.CustomerID, "missing", strings.Join(missing, ", "))
+		case len(missing) == 0 && len(d.DNSMissing) > 0:
+			p.Log.Info("mail hosting: a domain's DNS records are back", "domain", d.Name, "customer", d.CustomerID)
+		}
+	}
+	return n, nil
+}
+
+// runCheck checks ownership first. Only a proven domain is added to the mail
+// server, so nobody can claim a domain that isn't theirs, and the first
+// customer to publish their ownership record wins a name two have claimed.
+// Then it compares the server's records with DNS and marks the domain ready
+// when every required one is published.
+func (p *Panel) runCheck(ctx context.Context, d Domain) ([]Check, bool, error) {
+	own := CheckOwnership(ctx, p.Resolver, d.Name, d.VerifyToken)
+	if !own.OK && d.ProvenAt.IsZero() {
+		return []Check{own}, false, nil
+	}
+	own.OK = true // proven once is enough, the record may be removed later
+	if d.ProvenAt.IsZero() {
+		if err := p.Store.Prove(ctx, d, p.now()); err != nil {
+			return nil, false, err
+		}
+	}
+	if d.BackendID == "" {
+		id, err := p.Backend.EnsureDomain(ctx, d.Name)
+		if err != nil {
+			return nil, false, err
+		}
+		if err := p.Store.SetBackendID(ctx, d.ID, id); err != nil {
+			return nil, false, err
+		}
+		d.BackendID = id
+	}
+	zone, err := p.Backend.DomainZone(ctx, d.BackendID)
+	if err != nil {
+		return nil, false, err
+	}
+	records := ParseZone(zone)
+	checks := append([]Check{own}, CheckZone(ctx, p.Resolver, d.Name, records)...)
+	if !hasDKIM(records) {
+		checks = append(checks, Check{Label: "Signs outgoing mail (DKIM). The mail server is still making the RSA key, check again in a minute", Type: "TXT", Required: true})
+	}
+	ready := Ready(checks)
+	if ready && d.VerifiedAt.IsZero() {
+		if err := p.Store.SetVerified(ctx, d.ID, p.now()); err != nil {
+			return nil, false, err
+		}
+	}
+	return checks, ready, nil
+}
+
+// hasDKIM reports whether the zone lists an RSA DKIM key. Stalwart makes an
+// Ed25519 key and an RSA key, and lists each once it exists. Many receivers
+// don't check Ed25519 signatures (RFC 8463), so a domain is only ready once
+// the RSA key is there too.
+func hasDKIM(rs []Record) bool {
+	for _, r := range rs {
+		if r.Type == "TXT" && strings.Contains(r.Name, "._domainkey.") && dkimKey(r.Value) != "" {
+			k := "rsa" // RFC 6376 3.6.1: k= defaults to rsa
+			for _, part := range strings.Split(r.Value, ";") {
+				if n, v, ok := strings.Cut(strings.TrimSpace(part), "="); ok && strings.TrimSpace(n) == "k" {
+					k = strings.ToLower(strings.TrimSpace(v))
+				}
+			}
+			if k == "rsa" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// MinPassword is the shortest mailbox password the panel accepts.
+const MinPassword = 12
+
+func (p *Panel) addMailbox(w http.ResponseWriter, r *http.Request) {
+	c, ok := p.customer(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	d, err := p.Store.Domain(ctx, c.ID, r.PathValue("name"))
+	if err != nil || d.VerifiedAt.IsZero() || d.BackendID == "" {
+		p.render(w, r, c, "", "Check the domain's DNS records first. Mailboxes can be made once they are all in place.")
+		return
+	}
+	local := strings.ToLower(strings.TrimSpace(r.FormValue("local")))
+	password := r.FormValue("password")
+	switch {
+	case !ValidLocal(local):
+		p.render(w, r, c, "", "Use letters, digits, dots, hyphens or underscores for the mailbox name, such as support or jane.doe.")
+		return
+	case len(password) < MinPassword || len(password) > 256:
+		p.render(w, r, c, "", "Pick a password of at least 12 characters.")
+		return
+	case password != r.FormValue("password2"):
+		p.render(w, r, c, "", "The two passwords don't match.")
+		return
+	}
+	id, err := p.Store.ReserveMailbox(ctx, c, d, local)
+	switch {
+	case errors.Is(err, ErrLimit):
+		p.render(w, r, c, "", "You have made as many mailboxes as your plan allows.")
+		return
+	case errors.Is(err, ErrTaken):
+		p.render(w, r, c, "", "That mailbox already exists.")
+		return
+	case err != nil:
+		p.Log.Error("mailhost: reserve mailbox", "err", err)
+		p.render(w, r, c, "", "Something went wrong. Please try again.")
+		return
+	}
+	if err := p.Backend.EnsureSendLimit(ctx, p.SendsPerHour); err != nil {
+		_ = p.Store.DropMailbox(ctx, id)
+		p.Log.Error("mailhost: sending limit", "err", err)
+		p.render(w, r, c, "", "The mail server isn't ready to make mailboxes. Please try again later.")
+		return
+	}
+	bid, err := p.Backend.CreateMailbox(ctx, local, d.BackendID, password, c.QuotaMB<<20)
+	if err != nil {
+		_ = p.Store.DropMailbox(ctx, id)
+		p.Log.Error("mailhost: create mailbox", "err", err)
+		p.render(w, r, c, "", "The mail server didn't make the mailbox. Please try again, or pick a different password if it was refused.")
+		return
+	}
+	if err := p.Store.FinishMailbox(ctx, id, bid); err != nil {
+		p.Log.Error("mailhost: record mailbox", "err", err)
+	}
+	p.redirect(w, r)
+}

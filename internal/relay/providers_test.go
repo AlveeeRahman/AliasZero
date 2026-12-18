@@ -111,8 +111,7 @@ func TestAppleMailOnICloudWithACc(t *testing.T) {
 	}
 	victim := StartAddress("reply+", "example.com", "victim@victim.example")
 	forged := append([]byte("Cc: <"+victim+">\r\n"), signNoTime(t, f, p.mail(ownerMailToSomeoneElse()), p.keys)...)
-	var rej Rejected
-	if _, err := f.relay.Handle(context.Background(), envFrom, victim, forged); !errors.As(err, &rej) || !strings.Contains(rej.Reason, "Cc header") {
+	if _, err := f.relay.Handle(context.Background(), envFrom, victim, forged); !refusedAsStranger(f, p.owner, err, "Cc header") {
 		t.Fatalf("added Cc: want a refusal, got %v", err)
 	}
 }

@@ -342,7 +342,6 @@ func TestAnUnsignedStartWithoutMessageIDIsRefused(t *testing.T) {
 func TestConfirmationNotesHaveADailyCap(t *testing.T) {
 	p, f := outlook(t)
 	f.relay.cfg.ConfirmDailyLimit = 2
-	var rej Rejected
 	for i := 1; i <= 3; i++ {
 		start := StartAddress("reply+", "example.com", "dan"+string(rune('0'+i))+"@dan.example")
 		raw := strings.Replace(p.mail(ownerStartMail(start)), "<CAstart1@", "<CAstart"+string(rune('0'+i))+"@", 1)
@@ -350,8 +349,11 @@ func TestConfirmationNotesHaveADailyCap(t *testing.T) {
 		if i < 3 && err != nil {
 			t.Fatalf("mail %d: %v", i, err)
 		}
-		if i == 3 && !errors.As(err, &rej) {
-			t.Fatalf("mail 3: want a refusal, got %v", err)
+		// Over the cap the start waits at the owner's provider and is
+		// retried. It must not bounce for good.
+		var rej Rejected
+		if i == 3 && (!errors.Is(err, ErrQuota) || errors.As(err, &rej)) {
+			t.Fatalf("mail 3: want a temporary ErrQuota, got %v", err)
 		}
 	}
 	if n := len(notes(f, p.owner)); n != 2 {

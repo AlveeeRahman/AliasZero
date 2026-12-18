@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=ad916286"></script>
+    <script src="_static/documentation_options.js?v=fe14f6ec"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -242,6 +242,13 @@
 
 
 <li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
+  </a>
+</li>
+
+
+<li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="version-2.html">
     Version 2: A, B and Line
   </a>
@@ -437,6 +444,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="version-2.html">
     Version 2: A, B and Line
   </a>
@@ -510,6 +524,7 @@
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
 <li class="toctree-l1"><a class="reference internal" href="version-2.html">Version 2: A, B and Line</a></li>
 <li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
 </ul>
@@ -767,13 +782,13 @@
 <div class="math notranslate nohighlight">
 \[\#\{\text{messages from } c \text{ forwarded in the last hour}\} &lt; r\]</div>
 <p>It is counted by the blind index of <span class="math notranslate nohighlight">\(c\)</span>’s address, with <span class="math notranslate nohighlight">\(r = 20\)</span> by default (<code class="docutils literal notranslate"><span class="pre">ALIASZERO_RATE_PER_HOUR</span></code>). Only forwarded messages count, so retries of one message during an outage don’t use the limit up. A message over the limit gets HTTP 429, and the sender’s server tries again later.</p>
-<p>The relay forwards customer mail only while</p>
+<p>Every send counts toward one total for the last 24 hours, <span class="math notranslate nohighlight">\(S\)</span>, which is forwards plus your replies and starts. With <span class="math notranslate nohighlight">\(D\)</span> set by <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code>, the relay sends your replies and start mails only while</p>
 <div class="math notranslate nohighlight">
-\[\#\{\text{forwards in the last 24 h}\} &lt; D\]</div>
-<p>and sends your replies and start mails only while</p>
+\[S &lt; D\]</div>
+<p>and forwards customer mail only while</p>
 <div class="math notranslate nohighlight">
-\[\#\{\text{replies and starts in the last 24 h}\} &lt; D\]</div>
-<p>with <span class="math notranslate nohighlight">\(D = 500\)</span> by default (<code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code>). The two counts are kept apart, so strangers writing to the support address can’t use up your ability to answer. Setting <span class="math notranslate nohighlight">\(r\)</span> or <span class="math notranslate nohighlight">\(D\)</span> to 0 turns that limit off. A conversation with no activity for 180 days (<code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code>) is deleted.</p>
+\[S &lt; D - \lfloor D/5 \rfloor\]</div>
+<p>so strangers writing to the support address can’t use up your ability to answer, and the total never passes what your sending service allows in a day. Setting <span class="math notranslate nohighlight">\(r\)</span> or <span class="math notranslate nohighlight">\(D\)</span> to 0 turns that limit off. A conversation with no activity for 180 days (<code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code>) is deleted.</p>
 </section>
 </section>
 <section id="defences-mapped-to-att-ck-and-d3fend">
@@ -926,9 +941,9 @@
 <td><p>Blocks, and the bounce says which</p></td>
 <td><p>On unless <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY=off</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>Per-customer hourly limit and daily send caps</p></td>
+<tr class="row-odd"><td><p>Per-customer (by From address) and per-sender-domain hourly limits (keyed on the domain DMARC or SPF proved, and on the sending network, lower, for mail that proved neither) and the daily send cap, with its own smaller part for mail that proved no domain</p></td>
 <td><p>Asks the sender to try again later</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DMARC_FAIL_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p>Sender address and DMARC label on forwards</p></td>
 <td><p>Warns</p></td>

@@ -86,6 +86,17 @@ func (s *Store) Requeue(ctx context.Context, id, lastErr string, next time.Time,
 	return err
 }
 
+// Postpone moves a mail's next try to next without counting a try, for a
+// mail that was not tried because its destination did not answer.
+func (s *Store) Postpone(ctx context.Context, id string, next time.Time, notified bool) error {
+	n := 0
+	if notified {
+		n = 1
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE outqueue SET next_at = ?, notified = ? WHERE id = ?`, next.UTC().Format(stamp), n, id)
+	return err
+}
+
 // Dequeue removes a mail that was delivered or given up.
 func (s *Store) Dequeue(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM outqueue WHERE id = ?`, id)
@@ -104,6 +115,19 @@ func (s *Store) QueueStats(ctx context.Context) (n int, oldest time.Time, err er
 // DropQueued removes a queued mail by id and reports whether there was one.
 func (s *Store) DropQueued(ctx context.Context, id string) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM outqueue WHERE id = ?`, strings.ToLower(strings.TrimSpace(id)))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// RetryQueued sets a queued mail's next try to now, also one whose tries
+// were stopped, and clears its notice so a new failure is reported again.
+// It reports whether there was one.
+func (s *Store) RetryQueued(ctx context.Context, id string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE outqueue SET next_at = ?, notified = 0 WHERE id = ?`,
+		time.Now().UTC().Format(stamp), strings.ToLower(strings.TrimSpace(id)))
 	if err != nil {
 		return false, err
 	}

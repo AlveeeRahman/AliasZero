@@ -328,8 +328,11 @@ func TestAgainstTheDevServer(t *testing.T) {
 	if from == nil || strings.Join(strings.Fields(from.Name), " ") != "Jané Doe (jane@customer.example) via Example Support" {
 		t.Fatalf("From = %v", from)
 	}
-	if msg.Header.Get("Message-ID") != r.MessageID {
-		t.Fatalf("Message-ID %q, want %q", msg.Header.Get("Message-ID"), r.MessageID)
+	// The forward has its own Message-ID, with the id the client got back last
+	// in References, so the owner's reply still answers that id.
+	refs := strings.Fields(msg.Header.Get("References"))
+	if len(refs) == 0 || refs[len(refs)-1] != r.MessageID || msg.Header.Get("Message-ID") == r.MessageID {
+		t.Fatalf("Message-ID %q, References %q, want %q last in References", msg.Header.Get("Message-ID"), msg.Header.Get("References"), r.MessageID)
 	}
 	if _, err := c.SubmitContact(context.Background(), Contact{Name: "a", Email: "a@b.example", Message: "m"}, SubmitOptions{To: "nobody@example.com"}); !errors.Is(err, ErrRejected) {
 		t.Fatalf("unknown support address: got %v, want ErrRejected", err)

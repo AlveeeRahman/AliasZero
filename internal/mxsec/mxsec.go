@@ -42,8 +42,9 @@ type Answer struct {
 }
 
 // Checker answers Protected. The zero value works: it asks the first
-// nameserver in /etc/resolv.conf and fetches MTA-STS policies the way a
-// sender does. Results are kept for TTL (10 minutes by default).
+// nameserver in /etc/resolv.conf for the MX hosts and fetches MTA-STS
+// policies the way a sender does, but does not count DANE. Results are kept
+// for TTL (10 minutes by default).
 type Checker struct {
 	// Query sends one DNS query with the DNSSEC OK bit. Tests replace it.
 	Query func(ctx context.Context, name string, t dnsmessage.Type) (Answer, error)
@@ -51,7 +52,12 @@ type Checker struct {
 	TXT func(ctx context.Context, name string) ([]string, error)
 	// Policy fetches an MTA-STS policy. Defaults to mtasts.Fetch.
 	Policy func(ctx context.Context, domain string) (mtasts.Policy, error)
-	// Server is the resolver, host:port. Empty means /etc/resolv.conf.
+	// Server is a trusted DNSSEC-validating resolver, host:port, the one
+	// direct sending uses for DANE (ALIASZERO_DANE_RESOLVER). DANE counts
+	// only when it is set, since an AD bit is only as good as the resolver
+	// and the path to it (RFC 7672 section 2.1.1, RFC 4035 section 4.9.3).
+	// Empty means the MX hosts come from /etc/resolv.conf and DANE is not
+	// counted, as direct sending skips DANE without a resolver.
 	Server string
 	TTL    time.Duration
 	Now    func() time.Time
@@ -94,7 +100,7 @@ func (c *Checker) Protected(ctx context.Context, domain string) (string, error) 
 
 func (c *Checker) check(ctx context.Context, domain string) (string, error) {
 	mx, mxSigned, mxErr := c.mx(ctx, domain)
-	if mxErr == nil && mxSigned && len(mx) > 0 && c.dane(ctx, mx) {
+	if c.Server != "" && mxErr == nil && mxSigned && len(mx) > 0 && c.dane(ctx, mx) {
 		return "DANE", nil
 	}
 	why, ok := c.mtaSTS(ctx, domain, mx)
@@ -123,9 +129,11 @@ func (c *Checker) mx(ctx context.Context, domain string) ([]string, bool, error)
 	return hosts, a.AD, nil
 }
 
-// dane reports whether every MX host has a TLSA record for port 25 that the
-// resolver validated. A sender that checks DANE then refuses a forged
-// certificate on every path to the domain.
+// dane reports whether every MX host has a usable TLSA record for port 25
+// that the resolver validated. A sender that checks DANE then refuses a
+// forged certificate on every path to the domain. Only DANE-TA(2) and
+// DANE-EE(3) are usable for SMTP; the PKIX usages 0 and 1 are not (RFC 7672
+// section 3.1.3), the same records direct sending uses.
 func (c *Checker) dane(ctx context.Context, mx []string) bool {
 	for _, h := range mx {
 		a, err := c.query(ctx, "_25._tcp."+h, TypeTLSA)
@@ -134,7 +142,7 @@ func (c *Checker) dane(ctx context.Context, mx []string) bool {
 		}
 		n := 0
 		for _, r := range a.Records {
-			if r.Header.Type == TypeTLSA {
+			if u, ok := r.Body.(*dnsmessage.UnknownResource); ok && r.Header.Type == TypeTLSA && usableTLSA(u.Data) {
 				n++
 			}
 		}
@@ -143,6 +151,12 @@ func (c *Checker) dane(ctx context.Context, mx []string) bool {
 		}
 	}
 	return true
+}
+
+// usableTLSA reports whether the TLSA record data can authenticate an SMTP
+// server: usage 2 or 3, selector 0 or 1, matching type 0, 1 or 2.
+func usableTLSA(d []byte) bool {
+	return len(d) > 3 && (d[0] == 2 || d[0] == 3) && d[1] <= 1 && d[2] <= 2
 }
 
 func (c *Checker) mtaSTS(ctx context.Context, domain string, mx []string) (string, bool) {

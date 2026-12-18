@@ -47,7 +47,7 @@ sudo ./deploy/install.sh --domain example.com \
   --inbox "founder@example.com=you@example.org"
 ```
 
-The installer makes the DKIM key that signs outgoing mail, at `/etc/aliaszero/dkim.pem`, and prints its DNS record. If this host blocks port 25, set up the exit server from [Sending mail](sending.md) first, or after: until port 25 is open, replies wait in the queue for up to 4 days and incoming mail is not affected.
+The installer makes the DKIM key that signs outgoing mail, at `/etc/aliaszero/dkim.pem`, and prints its DNS record. If this host blocks port 25, set up the exit server from [Sending mail](sending.md) first, or after: until port 25 is open, replies wait in the queue and incoming mail is not affected.
 
 ### Installer options
 
@@ -244,7 +244,7 @@ The installer can set this up on the first run: give `--alias` once per address 
 
 ## Bounces and spam complaints
 
-A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers "try later" leaves the reply in the queue, tried again for 4 days. A bounce that arrives later, after the receiving server first took the mail, comes back to the support address as a normal bounce mail.
+A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers "try later" leaves the reply in the queue, tried again on the usual mail server timing. A bounce that arrives later, after the receiving server first took the mail, reaches you with own server or exit server. There each reply leaves with a bounce address for its conversation and recipient, and AliasZero passes the report on to you with the report attached. A report that comes to the support address instead and quotes your reply's Message-ID is passed on the same way. When reports to a recipient's own bounce address say the mail to that address failed for good at least a day apart, later replies to it are held back until `aliaszero unsuppress ADDRESS`. A single report, or one that came to the support address, only reaches you. With a sending service, the service sends from its own bounce address, so late bounces go to the service and are handled there. See [Sending](sending.md).
 
 `sudo aliaszero suppressed` lists addresses AliasZero itself stopped, and `sudo aliaszero unsuppress ADDRESS` allows mail to one again. `sudo aliaszero queue` lists the mail waiting to go out.
 

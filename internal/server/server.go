@@ -352,6 +352,11 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, relay.ErrQuota):
 		w.Header().Set("Retry-After", "3600")
 		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "sending limit reached"})
+	case errors.Is(err, relay.ErrSendingService):
+		// The service that sends the relay's mail refused the relay. The
+		// message is fine, so the sender's server keeps it and retries.
+		w.Header().Set("Retry-After", "1800")
+		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "sending service unavailable"})
 	case errors.Is(err, relay.ErrInFlight):
 		// A retry that arrived while the first copy is still being sent.
 		w.Header().Set("Retry-After", "60")

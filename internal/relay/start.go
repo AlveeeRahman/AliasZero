@@ -105,7 +105,7 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	}
 	// The sender is checked first, so only the owner learns whether a
 	// start address names the owner's own mailbox.
-	chk, err := r.checkOwnerMail(msg, raw, rcpt, "start", r.allOwners())
+	chk, err := r.checkOwnerMail(ctx, msg, raw, rcpt, "start", r.allOwners())
 	if errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
@@ -169,7 +169,7 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 		}
 		msg, wanted = opened, wanted || w
 	}
-	if err := r.underDailyLimit(ctx, eventOwnerSent); err != nil {
+	if err := r.underDailyLimit(ctx, eventOwnerSent, alias); err != nil {
 		return "", err
 	}
 	if err := r.refuseSuppressed(ctx, customer); err != nil {
@@ -261,6 +261,12 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 	// The record of a sent start lives in the conversation, which
 	// ALIASZERO_KEEP_DAYS may prune before the mail's Date leaves the
 	// window. This record lasts 30 days, so a resent copy is still caught.
+	if held, err := r.heldAfterMaybe(ctx, "start", perCustomer); err != nil {
+		return "", err
+	} else if held {
+		r.log.Info("start may already have arrived, retry later")
+		return "", ErrInFlight
+	}
 	reserve := r.store.Index("replay", "start "+perCustomer)
 	if first, err := r.store.FirstTime(ctx, reserve); err != nil {
 		return "", err
@@ -273,7 +279,13 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 		_ = r.store.Forget(ctx, reserve)
 		return "", err
 	}
-	if err := r.send.Send(ctx, alias.Address, customer, out.Build(start)); err != nil {
+	envFrom, err := r.envelopeFrom(ctx, token, alias.Address, customer)
+	if err != nil {
+		_ = r.store.Forget(ctx, reserve)
+		return "", err
+	}
+	if err := r.send.Send(ctx, envFrom, customer, out.Build(start)); err != nil {
+		r.markMaybeSent(ctx, "start", perCustomer, err)
 		_ = r.store.Forget(ctx, reserve)
 		r.failed(ctx, FailedStart, customer, err)
 		return "", sendFailed("send start", err, true)
@@ -283,7 +295,7 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 	if _, _, err := r.store.Lookup(ctx, dedupe); err == nil {
 		key = perCustomer // the same mail already went to another customer
 	}
-	if err := r.store.AddMessage(ctx, token, key, outID); err != nil {
+	if err := r.store.AddOwnerSent(ctx, token, key, outID); err != nil {
 		r.log.Error("start sent but not recorded", "thread", redact.Token(token), "err", redact.Err(err))
 	}
 	_ = r.store.Touch(ctx, token)

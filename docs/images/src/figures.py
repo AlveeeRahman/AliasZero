@@ -22,7 +22,7 @@ def reply_flow():
               "sends it to the customer from support@.")
     f.lanes(194, [("Customer", "orange"), ("Cloudflare", "purple"), ("Your server", "blue"),
                   ("Your mailbox", "green")])
-    f.off_line(272, "red dashed = a reply that fails a check is refused, and you get the reason back")
+    f.off_line(272, "red dashed = a reply that fails a check is refused, and the reason goes to your mailbox")
 
     # row 1
     x, y, w = f.card(1, 60, 312, 380, 180, "orange", "A customer writes", "Customer")
@@ -62,7 +62,7 @@ def reply_flow():
            "address is in a signed To or Cc (or Microsoft signed it), and it is dated at most "
            "7 days back and 1 day ahead."])
     f.box(x - 4, y + 122, w + 8, 80, "red", "Refused otherwise",
-          ["An auto-reply is dropped. Anything else bounces with the reason."], dash=True)
+          ["An auto-reply is dropped. Anything else bounces, and a signed one sends you a note."], dash=True)
     f.line([(390, 1000), (424, 1000)])
 
     # row 4

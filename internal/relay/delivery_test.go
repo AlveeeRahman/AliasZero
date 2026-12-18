@@ -172,8 +172,9 @@ func TestOneOwnerMailToTwoStartAddressesReachesBoth(t *testing.T) {
 	}
 }
 
-// Strangers' mail and the owner's replies have their own daily counts, so
-// strangers can't use up the owner's ability to answer.
+// Strangers' mail and the owner's replies share one daily total, but
+// forwards stop short of it, so strangers can't use up the owner's ability
+// to answer.
 func TestStrangersCannotUseUpTheOwnersDailyReplies(t *testing.T) {
 	f := newFixture(t)
 	f.relay.cfg.DailySendLimit = 5
@@ -186,16 +187,16 @@ func TestStrangersCannotUseUpTheOwnersDailyReplies(t *testing.T) {
 	if res, err := f.reply(t, token, f.sign(t, ownerReply(token))); err != nil || res != Replied {
 		t.Fatalf("the owner's reply was refused after strangers used the forward cap: %v %v", res, err)
 	}
-	// The owner's own count still has a cap.
+	// The owner's sends still stop at the shared total.
 	g := newFixture(t)
-	g.relay.cfg.DailySendLimit = 1
+	g.relay.cfg.DailySendLimit = 2 // the forward and one reply
 	token = g.forward(t)
 	if _, err := g.reply(t, token, g.sign(t, ownerReply(token))); err != nil {
 		t.Fatal(err)
 	}
 	second := strings.Replace(ownerReply(token), "<CAowner1@mail.gmail.example>", "<CAowner2@mail.gmail.example>", 1)
 	if _, err := g.reply(t, token, g.sign(t, second)); !errors.Is(err, ErrQuota) {
-		t.Fatalf("second reply over a cap of 1: want ErrQuota, got %v", err)
+		t.Fatalf("second reply over a cap of 2: want ErrQuota, got %v", err)
 	}
 }
 

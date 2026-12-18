@@ -300,7 +300,10 @@ if ($dev !== '') {
         [$h] = parse(str_replace("\n", "\r\n", str_replace("\r\n", "\n", $out[0]['raw'])));
         ok((bool) preg_match('/<reply\+[^@>]+@example\.com>/', $h['reply-to']), 'Reply-To is a reply+ address: ' . $h['reply-to']);
         eq('Résumé ✓ from PHP', decodeWords($h['subject']));
-        eq($r['message_id'], $h['message-id']);
+        // The forward has its own Message-ID, with the returned id last in References.
+        $refs = preg_split('/\s+/', trim($h['references']));
+        eq($r['message_id'], end($refs));
+        ok($r['message_id'] !== $h['message-id'], 'the forward has its own Message-ID');
         ok(!str_contains($out[0]['raw'], 'jane@customer.example>') || str_contains($h['from'], 'via'), 'From is the relay, not the visitor');
     });
 

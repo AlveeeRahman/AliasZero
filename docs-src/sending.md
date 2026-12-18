@@ -9,7 +9,7 @@ AliasZero sends forwards and replies one of two ways: through an SMTP relay, or 
 | When | Your host blocks port 25 and you would rather not run a second server, or you want the quickest start. | The machine can open port 25 (most small VPS hosts once asked, a home server where the ISP allows it). | The machine's host blocks port 25 (most large clouds). |
 | What you need | An account with the service and its DKIM and SPF records. | A DKIM key, SPF and reverse DNS. | The same, plus the VPS and a WireGuard tunnel to it. |
 | Who sees the mail | The sending service reads each mail it sends and may keep it for a time set by its own policy. | Only the recipient's server. | Only the recipient's server. The exit VPS sees which server you connect to and the EHLO greeting, and the mail passes it inside TLS. |
-| If a send fails | The mail goes back to the Email Worker, which hands it to the sender's server to try again, as in 1.x. | It waits in AliasZero's own queue for 4 days. | The same. |
+| If a send fails | The mail goes back to the Email Worker, which hands it to the sender's server to try again, as in 1.x. | It waits in AliasZero's own queue, tried again on the usual mail server timing. | The same. |
 
 ## SMTP relay (the default)
 
@@ -30,10 +30,11 @@ The rest of this page is for own server and exit server.
 
 AliasZero sends every forward and reply itself, straight to the recipient's mail servers on port 25 (RFC 5321). It signs each mail with its own DKIM key. There is no outside sending service and no account to make, so no third party keeps a copy of your mail.
 
-- **TLS is always required.** AliasZero sends only after STARTTLS. A server that offers no STARTTLS, or a certificate that fails the check, leaves the mail in the queue to try again. Mail never goes out in plain text.
+- **TLS is always required.** AliasZero sends only after STARTTLS. A server that offers no STARTTLS, or a certificate that fails the check, leaves the mail in the queue to try again. Mail never goes out in plain text. The one exception is the daily TLS report to another domain's mail team: if TLS to their server fails, the report is sent again without it, as its standard allows (RFC 8460), because a broken TLS setup is what the report is about.
 - **Certificates are checked.** With `ALIASZERO_DIRECT_TLS=verify` (the default) the certificate must be valid for the server's name. Where the recipient's domain publishes an MTA-STS policy (RFC 8461), the MX must match it. Where it publishes DANE TLSA records (RFC 7672) and you set `ALIASZERO_DANE_RESOLVER`, the certificate must match those records.
-- **Nothing is lost while a server is down.** Mail that fails for now (a 4xx answer, no answer, no STARTTLS) waits in a queue in the database, sealed like the rest of it. It is tried again after 5 minutes, then with gaps that double up to 4 hours. After 4 days a customer's mail is given up and the owners get a "Delivery failed" notice. Mail for the owners' own mailboxes is never given up: the owners are told once, and it keeps being tried every 4 hours. `sudo aliaszero queue` lists the queue and `sudo aliaszero queue drop ID` removes one mail.
-- **A refusal comes back at once.** A 5xx answer is not tried again. It is bounced to the person who sent it, as before.
+- **Nothing is lost while a server is down.** Mail that fails for now (a 4xx answer, no answer, no STARTTLS) waits in a queue in the database, sealed like the rest of it. It is tried again on the usual mail server timing, short gaps first and longer ones later (RFC 5321 section 4.5.4.1). If a reply still can't be delivered after a few days, it is given up and the owner of that conversation gets a failure report, which also stops later replies to that address. The report is a standard delivery report (RFC 3464), sent from the null sender to the address the mail went out from, so it can't bounce back and it reaches the owner who wrote the reply. Mail for the owners' own mailboxes is never given up. When it passes that point the owners get a delay report once, and it keeps being tried. If the owner's server refuses it outright, it stops, keeps its copy and the owners are told once. `sudo aliaszero queue` lists the queue, `sudo aliaszero queue retry ID` tries one again and `sudo aliaszero queue drop ID` removes one mail.
+- **A refusal comes back at once.** A 5xx answer to the message is not tried again. It is bounced to the person who sent it, as before. A server that refuses the connection itself (at the greeting, at EHLO or at the sender address) is skipped, and the domain's next mail server is tried.
+- **Later bounces reach the owner.** A reply or start mail leaves with a bounce address made for its conversation and for the one recipient of that copy (`reply+b.`, a token of its own, and a short recipient tag), so a reply to several people goes out as one send per recipient. The customer's mail app may show that address as the Return-Path, so its token is not the reply token and can't be used to reply into the conversation. A delivery report that comes back there, or to the support address quoting the reply's Message-ID, goes on to the owner with the report attached, marked as the receiving side's claim, because anyone can write a delivery report (RFC 3464 section 4.1). Only reports on the conversation's own addresses, the customer and the people on Cc, are used, and a report counts only against the recipient whose bounce address it came to. A report to the customer's bounce address that names someone on Cc is passed on and acts on no one. One report never stops an address. AliasZero stops replies to an address only when a second report to the conversation's bounce address says it failed again at least a day after the first, as RFC 3464 appendix C recommends. A report that came to the support address is passed on but never stops an address. `aliaszero unsuppress ADDRESS` allows a stopped address again.
 
 SPF and reverse DNS use the IP mail leaves from: this machine's for own server, the exit VPS's for exit server. Set `ALIASZERO_DKIM_KEY`, or run the installer with `--send direct`. Keep the SMTP relay lines too if you want it as the fallback.
 
@@ -58,6 +59,34 @@ sudo chown root:aliaszero /etc/aliaszero/dkim.pem && sudo chmod 0640 /etc/aliasz
 
 It prints a TXT record for `aliaszero._domainkey` on each of your domains. Add it at your DNS provider.
 
+With an RSA key, each forward of customer mail also carries an ARC set (RFC 8617), signed with the same key. It records how the incoming mail checked out at your inbound edge (DKIM, SPF and DMARC) before AliasZero rewrote it, so your mailbox provider can see that result. Nothing extra is needed in DNS. An Ed25519 key signs DKIM only, since common ARC checkers take RSA only. Mail sent through an SMTP relay has no ARC set, because the relay signs it.
+
+### Rotate the DKIM key
+
+M3AAWG's DKIM key rotation practice asks for a new key at least every six months. AliasZero rotates with a second selector, so no mail goes out with a signature that nobody can check:
+
+Rotate an RSA key to a new RSA key. A move to Ed25519 drops the ARC set from forwards, and a receiving server that can't check Ed25519 then sees no DKIM signature it can verify. `aliaszero doctor` warns about that switch.
+
+1. Make the new key under a new selector and publish the TXT record it prints:
+
+   ```sh
+   sudo aliaszero dkim-key --selector aliaszero-202612 /etc/aliaszero/dkim-202612.pem
+   sudo chown root:aliaszero /etc/aliaszero/dkim-202612.pem && sudo chmod 0640 /etc/aliaszero/dkim-202612.pem
+   ```
+
+2. Add both lines to the settings file and restart. Every mail now carries two DKIM signatures, one per key (RFC 6376 section 4.2 allows more than one), so it passes whichever record a receiving server sees:
+
+   ```text
+   ALIASZERO_DKIM_KEY_NEXT=/etc/aliaszero/dkim-202612.pem
+   ALIASZERO_DKIM_SELECTOR_NEXT=aliaszero-202612
+   ```
+
+3. Run `sudo aliaszero doctor` until it says the record for `aliaszero-202612` matches on every domain.
+4. Make the new key the current one: set `ALIASZERO_DKIM_KEY=/etc/aliaszero/dkim-202612.pem` and `ALIASZERO_DKIM_SELECTOR=aliaszero-202612`, remove the two `_NEXT` lines and restart.
+5. Keep the old record in DNS for 7 to 30 days, since mail signed with it may still be checked. Then empty its key so it can't be used again, and keep the name: publish `v=DKIM1; p=` at `aliaszero._domainkey` (RFC 6376 section 3.6.1). Delete the old key file.
+
+Give the next rotation a new dated selector too, such as `aliaszero-202706`, and never go back to an old name. With a reused name, a server that still has the old record cached fails new mail, and mail signed with the old key stops checking out.
+
 ## 3. Publish SPF
 
 The SPF record of each domain must list the public IP that mail leaves from: this machine for an own server, the exit VPS for an exit server. With nothing else sending for the domain:
@@ -76,7 +105,20 @@ Large mailbox providers refuse or bury mail from an IP address without reverse D
 ALIASZERO_EHLO_NAME=mail.example.com
 ```
 
-Run `sudo aliaszero doctor`. It checks the DKIM record, the SPF record and port 25.
+When mail leaves from another IP than the EHLO name's own address, such as an exit server or a NAT, list that IP too. Receiving servers look up the PTR of the IP that connects to them:
+
+```text
+ALIASZERO_EXIT_IP=203.0.113.25
+```
+
+When the machine has both IPv4 and IPv6, mail may leave over either, and each needs its own reverse DNS. `aliaszero doctor` warns about this when neither setting below is set. Either set PTR for both, or hold delivery to one family, and to one address if it has several:
+
+```text
+ALIASZERO_DIRECT_IP_FAMILY=ipv4
+ALIASZERO_DIRECT_SOURCE_IP=203.0.113.10
+```
+
+Run `sudo aliaszero doctor`. It checks the DKIM record, the SPF record, port 25 and reverse DNS. For reverse DNS it checks the EHLO name's addresses, each `ALIASZERO_EXIT_IP`, and the IP the probed mail server reports seeing, when it reports one.
 
 ## 5. Exit server
 
@@ -195,7 +237,19 @@ Some receiving domains sign their DNS with DNSSEC and publish TLSA records for t
 ALIASZERO_DANE_RESOLVER=127.0.0.1:53
 ```
 
-AliasZero then asks it for the MX and TLSA records with the DNSSEC bit set. Where the answer is validated and has usable records (DANE-EE or DANE-TA), the server's certificate must match them, and MTA-STS is not needed for that domain (RFC 8461 section 2). A failed DNSSEC check is a temporary failure, so that mail waits in the queue.
+The resolver must be on the same machine (a loopback address), because AliasZero trusts its "validated" flag and that flag is not protected on the network (RFC 7672 section 2.1.1). Another address is refused unless `ALIASZERO_DANE_RESOLVER_REMOTE=on` says the path to it is secured.
+
+AliasZero then asks it for the MX and TLSA records with the DNSSEC bit set. Where the answer is validated and has usable records (DANE-EE or DANE-TA), that host's certificate must match them, and an MTA-STS policy never overrides a failed DANE check (RFC 8461 section 2). The domain's MTA-STS policy is still read: an MX host without TLSA records must pass its CA-checked certificate rule, and under `enforce` only the hosts the policy lists are tried, the way Stalwart's own delivery does it. A failed DNSSEC check is a temporary failure, so that mail waits in the queue.
+
+## 7. TLS reports (optional)
+
+A receiving domain can ask senders for a daily report on how their TLS connections went, through a `_smtp._tls` TXT record (SMTP TLS Reporting, RFC 8460). With own server or exit server sending, turn the reports on with:
+
+```text
+ALIASZERO_TLSRPT=on
+```
+
+AliasZero then counts each delivery to such a domain as a success or a failure with its RFC 8460 result type, such as `starttls-not-supported` or `certificate-expired`, under the MTA-STS or DANE policy it used. Once a UTC day is over, it sends that domain one report: by HTTPS POST where the record lists an `https` address, and by mail to every `mailto` address otherwise. Report mail comes from `tls-reports@` your domain, carries the DKIM signature over the `TLS-Report-Domain` and `TLS-Report-Submitter` fields, and goes out even where the receiving server's TLS fails, as RFC 8460 section 3 asks. Counts are kept sealed in the database until a report goes out, and a report that cannot be delivered is retried for a few days and then dropped. Set `ALIASZERO_TLSRPT_CONTACT` to the contact you want in each report. Unset, it is the reports' own From address.
 
 ## Moving from 1.x
 

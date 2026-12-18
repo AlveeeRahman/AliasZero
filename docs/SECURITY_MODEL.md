@@ -12,7 +12,7 @@ AliasZero lets you answer support mail from your personal mailbox while customer
 
 ## How mail moves
 
-<p align="center"><img src="images/workflow/reply-flow.png" width="900" alt="How a reply moves through AliasZero, in eight steps. 1, Jane writes to support@example.com from any mail app. 2, Cloudflare Email Routing receives it and the Email Worker posts it to your server, signed with your secret. 3, AliasZero checks the signature and its age, drops bounces, loops and repeats, and finds or opens Jane&#x27;s conversation with its own reply address. 4, the mail reaches your mailbox from Jane via Support, at a reply+ address, sent over TLS 1.2 or later. 5, you answer, and your mail provider signs the reply with DKIM. 6, AliasZero checks the reply: From is an owner, DKIM passes and signs Date and Message-ID, the reply address is in a signed To or Cc or Microsoft signed it, and the date is at most 7 days back and 1 day ahead. An auto-reply is dropped and anything else that fails bounces with the reason. 7, your address becomes support@ and your name the support name. 8, Jane gets the answer from support@example.com in the same thread."></p>
+<p align="center"><img src="images/workflow/reply-flow.png" width="900" alt="How a reply moves through AliasZero, in eight steps. 1, Jane writes to support@example.com from any mail app. 2, Cloudflare Email Routing receives it and the Email Worker posts it to your server, signed with your secret. 3, AliasZero checks the signature and its age, drops bounces, loops and repeats, and finds or opens Jane&#x27;s conversation with its own reply address. 4, the mail reaches your mailbox from Jane via Support, at a reply+ address, sent over TLS 1.2 or later. 5, you answer, and your mail provider signs the reply with DKIM. 6, AliasZero checks the reply: From is an owner, DKIM passes and signs Date and Message-ID, the reply address is in a signed To or Cc or Microsoft signed it, and the date is at most 7 days back and 1 day ahead. An auto-reply is dropped and anything else that fails bounces, and when your provider signed it the reason goes to your own mailbox in a note. 7, your address becomes support@ and your name the support name. 8, Jane gets the answer from support@example.com in the same thread."></p>
 
 ## Trust boundaries
 
@@ -70,14 +70,14 @@ AliasZero blocks only what a real mail app would never send. Anything that depen
 | Your address in your reply text | rewrites by default | `ALIASZERO_LEAK_POLICY` (rewrite, block, off) |
 | Your name in quote lines, contact cards and calendar files | rewrites by default | `ALIASZERO_LEAK_POLICY`, `ALIASZERO_OWNER_NAMES` |
 | Your address inside a signed reply or its S/MIME certificate | blocks, the bounce says which | always on |
-| Per-customer hourly limit (counts forwarded messages only) and daily send caps (forwards and your replies counted apart) | asks the sender to retry later | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` |
+| Per-customer (by From address) and per-sender-domain hourly limits, counted by sending network and lower for mail that proved no domain (count forwarded messages only) and one daily send total (forwards and your replies together, with part of it kept for your replies and a smaller part for mail that proved no domain) | asks the sender to retry later | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DOMAIN_RATE_PER_HOUR`, `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` |
 | Sender address and DMARC label on forwards | warns | `ALIASZERO_SENDER_NOTICE` |
 | Worker fallback when the relay is down | tells the sender to retry (raw forward only with `forward-unsafe`) | `ALIASZERO_FALLBACK`, `ALIASES` |
 | Owner PGP key that expires later | forwards go out plain with a note, the doctor warns ahead | `ALIASZERO_PGP` |
 | Customer key lookup fails or finds nothing | the reply goes out plain | `ALIASZERO_PGP_WKD` |
 | Encrypted reply the relay can't open, so can't check for your address | blocks by default (since 2.0) | `ALIASZERO_ENCRYPTED_REPLIES` (refuse, pass) |
 | Reply locked with Outlook's Encrypt or Do Not Forward (`message.rpmsg`) | blocks, the bounce says why | always on while `ALIASZERO_LEAK_POLICY` is not off |
-| Receiving server with no STARTTLS, or a certificate that fails MTA-STS or DANE | mail waits in the queue, tried again for 4 days, never sent in clear | `ALIASZERO_DIRECT_TLS`, `ALIASZERO_DANE_RESOLVER` |
+| Receiving server with no STARTTLS, or a certificate that fails MTA-STS or DANE | mail waits in the queue, tried again on the usual mail server timing, never sent in clear | `ALIASZERO_DIRECT_TLS`, `ALIASZERO_DANE_RESOLVER` |
 | Reply that reached the relay encrypted, for a customer with no known key | goes out plain, or blocks | `ALIASZERO_PGP_REPLY_FALLBACK` (plain, refuse) |
 | Customer Autocrypt key in mail that failed DMARC, or naming another address | ignored | always on with the relay key |
 | Relay key secret parts | each deleted a set time after its subkey runs out | `ALIASZERO_PGP_ROTATE_DAYS` |

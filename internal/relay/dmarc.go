@@ -54,10 +54,13 @@ func released(ctx context.Context) bool {
 }
 
 // dmarcPolicy applies the DMARC policy. It returns "" when the mail goes on
-// as usual.
+// as usual. A pass that names a domain other than the From domain is no pass
+// for this From (RFC 7489 section 11.2, RFC 9989 section 4.4), so it is
+// treated as a fail. A pass that names no domain is only labelled, since it
+// proves nothing either way.
 func (r *Relay) dmarcPolicy(ctx context.Context, alias *mail.Address, envFrom string, from *mail.Address, msg *Message, raw []byte, dedupe string) (Result, error) {
 	p := r.cfg.DMARCPolicy
-	if p == "" || p == DMARCLabel || released(ctx) || dmarcResult(msg) != "fail" {
+	if p == "" || p == DMARCLabel || released(ctx) || (dmarcResult(msg) != "fail" && !dmarcPassedElsewhere(msg)) {
 		return "", nil
 	}
 	if p == DMARCRefuse {
@@ -190,4 +193,11 @@ func (r *Relay) forwardHeld(ctx context.Context, h store.Held) (Result, error) {
 	}
 	defer r.end(key)
 	return r.customerMail(context.WithValue(ctx, releasedKey{}, true), r.aliasByAddress(h.Alias), h.EnvFrom, msg, h.Raw)
+}
+
+// dmarcPassedElsewhere reports a DMARC pass whose header.from names a domain
+// other than the From domain.
+func dmarcPassedElsewhere(msg *Message) bool {
+	v, checked := edgeResult(msg, "dmarc", "header.from")
+	return v == "pass" && checked != "" && !dmarcPassed(msg)
 }

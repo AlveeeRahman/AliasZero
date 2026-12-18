@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=ad916286"></script>
+    <script src="_static/documentation_options.js?v=fe14f6ec"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -234,6 +234,13 @@
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="encryption.html">
     Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
   </a>
 </li>
 
@@ -434,6 +441,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="version-2.html">
     Version 2: A, B and Line
   </a>
@@ -507,6 +521,7 @@
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
 <li class="toctree-l1"><a class="reference internal" href="version-2.html">Version 2: A, B and Line</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Release notes</a></li>
 </ul>
@@ -571,15 +586,73 @@
 <h1>Release notes<a class="headerlink" href="#release-notes" title="Link to this heading">#</a></h1>
 <p>These are the changes that matter to someone running AliasZero, newest first. Every release is built from <code class="docutils literal notranslate"><span class="pre">main</span></code>. The tagged ones are on the <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/releases">releases page</a>.</p>
 <section id="id1">
-<span id="211"></span><h2>2.1.1<a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
+<span id="220"></span><h2>2.2.0<a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
+<p>Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings together the fixes for mail held by the daily sending limit.</p>
+<ul class="simple">
+<li><p>New, optional and off by default: mail hosting. With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MAILHOST=stalwart</span></code>, AliasZero drives a <a class="reference external" href="https://stalw.art">Stalwart</a> server you run. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mailhost</span> <span class="pre">customer</span> <span class="pre">NAME</span></code> prints a private panel link for a customer. In the panel they add a domain, prove they own it with a TXT record, and make mailboxes once the domain’s MX, SPF, DKIM and DMARC records are right. A domain is added to Stalwart only after its owner is proven. The check wants one SPF record that ends in <code class="docutils literal notranslate"><span class="pre">-all</span></code> or <code class="docutils literal notranslate"><span class="pre">~all</span></code>, every DKIM key Stalwart made, and one DMARC record with <code class="docutils literal notranslate"><span class="pre">p=reject</span></code> or <code class="docutils literal notranslate"><span class="pre">p=quarantine</span></code>. MTA-STS, TLS reporting and the records mail apps use to find the server are listed as optional. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mailhost</span> <span class="pre">customers</span></code> and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mailhost</span> <span class="pre">ping</span></code> list customers and test the link to Stalwart. The panel runs beside the relay, and a problem with it never stops the relay. Mail hosting is new and open for testers, including reading hosted mailboxes in Gmail or Outlook. If you try it, please tell us what worked and what didn’t in a GitHub issue. See <a class="reference internal" href="mail-hosting.html"><span class="std std-doc">Mail hosting with Stalwart</span></a>.</p></li>
+<li><p>The daily sending limit is now one total for forwards to you and your own replies and starts, so the total never passes your sending service’s daily allowance. Forwards stop a little before the total, so part of it is always kept for your replies. If you set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code> with the old separate counts in mind, the same number now covers both.</p></li>
+<li><p>When the daily sending limit holds back your replies or forwards, AliasZero sends you one note about it, at most once a day for each, instead of leaving only a temporary error at your mail provider. The held mail still goes out on its own once the count drops.</p></li>
+<li><p>The Email Worker logs the relay’s own reason with the status, for example <code class="docutils literal notranslate"><span class="pre">503:</span> <span class="pre">sending</span> <span class="pre">limit</span> <span class="pre">reached</span></code>, so a held message can be told apart from an outage. Only the relay’s short JSON reason is read, never a proxy’s page.</p></li>
+<li><p>The default daily sending limit is lower, so a new setup stays inside the daily allowance of common free sending plans. If you set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code> yourself, nothing changes.</p></li>
+<li><p>Troubleshooting covers <code class="docutils literal notranslate"><span class="pre">421</span> <span class="pre">4.3.0</span> <span class="pre">Upstream</span> <span class="pre">error</span></code> from Cloudflare, and the configuration page says to keep <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code> within your sending service’s daily allowance.</p></li>
+<li><p>CI now runs a full reply round trip on every build: a customer’s mail comes in, reaches the owner with a <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address, and the owner’s reply leaves from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> over TLS with nothing of the owner in its headers. The check fails loudly on any temporary error or a held send, and it checks that hitting the limit always sends the owner a note.</p></li>
+<li><p>When the sending service itself refuses the relay (its greeting, sign-in or <code class="docutils literal notranslate"><span class="pre">MAIL</span> <span class="pre">FROM</span></code> answer is an error), the mail is kept and tried again later instead of bouncing, and the owners get one note a day about it. Only a refusal of the recipient or the message still bounces.</p></li>
+<li><p>Held Outlook start mail over the confirmation-note cap now waits and is tried again later instead of bouncing.</p></li>
+<li><p>With own server or exit server, the delay and failure notices are standard delivery reports (RFC 3464), sent with an empty envelope sender so they can’t bounce back and loop. Queue tries follow the usual mail server timing (RFC 5321 section 4.5.4.1), and three new settings, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_QUEUE_FIRST_RETRY</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_QUEUE_MAX_RETRY_GAP</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_QUEUE_GIVE_UP</span></code>, change it. Mail to your own owner mailboxes that the owner’s server refuses outright stops, keeps its copy and sends one notice. New <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">queue</span> <span class="pre">retry</span> <span class="pre">ID</span></code> tries it again.</p></li>
+<li><p>With own server or exit server, a late bounce of an owner’s reply now reaches that owner. Each recipient’s copy of a reply leaves with a bounce address of its own, so the delivery report is matched to its conversation and recipient, passed on as a short note with the report attached, and the failed address is held back from later sends.</p></li>
+<li><p>Duplicate checks now go by support address and Message-ID together. One message sent to both <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> and <code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code> reaches both owners, and a repeat to the same address is still dropped.</p></li>
+<li><p>Mail hosting: a domain name is only reserved once its owner is proven. Two customers can claim the same name, the first to publish the ownership record wins, and an unproven claim is dropped after a while. Databases from earlier versions are updated by themselves on first start.</p></li>
+<li><p>Mail hosting DNS check: the mail server must have the lowest MX number on its own (a backup MX passes with a note), the DMARC policy is read wherever <code class="docutils literal notranslate"><span class="pre">p=</span></code> sits in the record, and <code class="docutils literal notranslate"><span class="pre">p=none</span></code> now passes with a note instead of holding the domain back.</p></li>
+<li><p>Each forward to the owner now has a Message-ID of its own, with the customer’s id last in References. A mailbox that already held the customer’s id, for example the same mail sent to two support addresses, no longer drops the second forward, and the owner’s reply still answers the id the customer knows.</p></li>
+<li><p>A forward’s conversation is saved before the send. A database error now stops before anything goes out, so a retried delivery is never forwarded twice, and a failed send leaves nothing behind.</p></li>
+<li><p>A delivery report about a forward is no longer taken for a report about the owner’s own reply.</p></li>
+<li><p>The DMARC check follows RFC 9989, which replaced RFC 7489. A record without a valid <code class="docutils literal notranslate"><span class="pre">p=</span></code> but with a <code class="docutils literal notranslate"><span class="pre">rua=</span></code> report address counts as <code class="docutils literal notranslate"><span class="pre">p=none</span></code> and gets a note, and test mode (<code class="docutils literal notranslate"><span class="pre">t=y</span></code>) gets the same kind of note as a <code class="docutils literal notranslate"><span class="pre">pct</span></code> below 100.</p></li>
+<li><p>The setup guide says where a late bounce goes in each sending mode.</p></li>
+<li><p>A delivery report to a bounce address is still passed on when a mail system in between puts a mailer-daemon or postmaster address in place of the empty sender.</p></li>
+<li><p>A mail that carries more than one Authentication-Results header in Cloudflare’s name counts as a DMARC fail, because a sender wrote one of them (RFC 8601 section 5).</p></li>
+<li><p>With your own server, a mail server that refuses the session (its greeting, EHLO or MAIL FROM) no longer stops the delivery. AliasZero tries the domain’s next MX, as RFC 5321 section 5.1 says. Only a refusal of the recipient or the message itself is final. When every MX refuses the session, the mail bounces instead of waiting in the queue.</p></li>
+<li><p>With your own server, each mail AliasZero sends carries one Received line for its own hop, as RFC 5321 section 4.4 asks. It names only your server, not the hops before it.</p></li>
+<li><p>AliasZero reads the size limit a mail server names in EHLO and gives the message size in MAIL FROM (RFC 1870). A message over that limit bounces at once with 552 5.3.4, before any of it is sent, and is not retried.</p></li>
+<li><p>aliaszero doctor checks forward-confirmed reverse DNS for every IP mail leaves from: the EHLO name’s addresses, each IP in the new <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EXIT_IP</span></code>, and the IP the probed mail server reports seeing. Each must have a PTR record that names the EHLO name, and the name must resolve back to it.</p></li>
+<li><p>With your own server, MTA-STS policies are kept in the database until their max_age runs out (RFC 8461 sections 3.2 and 3.3), so a restart no longer forgets them. A cached policy is fetched again once a day before it runs out, as section 3.3 suggests, and a failed refresh keeps the cached one and is logged. A policy with <code class="docutils literal notranslate"><span class="pre">max_age:</span> <span class="pre">0</span></code> is accepted, as section 3.2 allows, and is used for that delivery only. The domain and the policy are sealed like the rest of the database.</p></li>
+<li><p>Mail from one sender domain has its own hourly limit, so many made-up addresses at one domain can’t get round the per-customer limit. The domain is the one DMARC proved (the From domain, when it is the domain Cloudflare checked) or SPF proved (the envelope sender’s domain), and customer mail with more than one From header is refused (RFC 5322 section 3.6), so a sender can’t use up another domain’s hour, such as a big mail provider’s, by putting that domain in its envelope. Mail that proved neither has its own lower count. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN_RATE_PER_HOUR</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DMARC_FAIL_RATE_PER_HOUR</span></code> set them, <code class="docutils literal notranslate"><span class="pre">0</span></code> turns either off.</p></li>
+<li><p>Own-server delivery seals each forward of customer mail with an ARC set (RFC 8617) that records the inbound edge’s DKIM, SPF and DMARC result, signed with the RSA DKIM key and folded to lines of at most 78 characters, the signed header list included. An outside checker (dkimpy) verifies it in CI.</p></li>
+<li><p>DKIM key rotation with two selectors. New <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY_NEXT</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_SELECTOR_NEXT</span></code> sign every mail with the new key as well as the current one until you switch, and doctor checks both records and warns when an RSA key would rotate to Ed25519, which drops ARC. The steps follow M3AAWG’s rotation practice, with a new dated selector each time.</p></li>
+<li><p>Own-server delivery writes its own DKIM-Signature (RFC 6376) for RSA and Ed25519 (RFC 8463) keys and folds it to lines of at most 78 characters, the signed header list included, so replies that sign many headers stay within the line limit. The same outside checker (dkimpy) verifies it in CI.</p></li>
+<li><p>Own-server delivery checks DANE and MTA-STS per MX host. The MTA-STS policy is read even when some hosts have DANE records, so a host without them still needs a trusted certificate under an <code class="docutils literal notranslate"><span class="pre">enforce</span></code> policy (RFC 8461 sections 2 and 4.2).</p></li>
+<li><p>The Authentication-Results reader skips comments and quoted strings before it splits the header at “;” (RFC 8601 section 2.2), so a sender’s text inside a comment can’t turn the edge’s <code class="docutils literal notranslate"><span class="pre">dmarc=fail</span></code> into a pass.</p></li>
+<li><p>Delivery notices follow RFC 3464 more closely: Diagnostic-Code is written only when the receiving server sent an SMTP reply, and a new Remote-MTA field names the mail server that failed. A connection or TLS failure is described in the notice text instead.</p></li>
+<li><p>The mail hosting panel shows the settings a customer types into a mail app for each verified domain: IMAP on 993 and sending on 465 with SSL/TLS, or 587 with STARTTLS, and the full address as user name. The mail hosting guide lists the same, with the SRV records that let mail apps find them.</p></li>
+<li><p>Mail hosting: each hosted mailbox has its own sending limit, so one mailbox can’t use up the server’s sending name. AliasZero keeps one throttle in Stalwart keyed on the signed-in account, which Stalwart checks at MAIL FROM for SMTP and for JMAP sends. The panel makes no mailbox until that throttle is in place. Set it with <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MAILHOST_SENDS_PER_HOUR</span></code>.</p></li>
+<li><p>Own server and exit server sending can send SMTP TLS Reporting reports (RFC 8460), off by default. With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_TLSRPT=on</span></code>, each delivery to a domain that publishes a <code class="docutils literal notranslate"><span class="pre">_smtp._tls</span></code> record is counted under its MTA-STS or DANE policy, and one report a day goes to that domain by HTTPS or DKIM-signed mail, the way Stalwart sends its own.</p></li>
+<li><p>A Line message the peer had already accepted could be reported as failed when the peer’s stop-reading signal arrived before the client closed the stream, so the queue sent it again. The client now goes by the peer’s answer once the whole message is written.</p></li>
+<li><p>One forged delivery report can no longer stop replies to a customer. A report is used only for the conversation’s own addresses, matched by Final-Recipient or Original-Recipient. AliasZero stops an address only when a second report to the conversation’s bounce address says it failed again at least a day after the first (RFC 3464 section 4.1 and appendix C), and only a few addresses a day. A report that comes back to the support address is passed on but never stops an address. The note to the owner says the report is the receiving side’s claim. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">unsuppress</span></code> also forgets the recorded failures.</p></li>
+<li><p>Mail hosting checks the DNS records of every ready domain again once a day, because receivers look them up for each message (RFC 7208 section 4, RFC 6376 section 6.1.2, RFC 7489 section 6.6.3). When a required record has gone or changed, the customer panel marks the domain “Records missing” and names the records, and the log warns the operator. The mailboxes keep working. A DNS lookup that fails is retried later and never shown as a missing record.</p></li>
+<li><p>Direct sending counts a message as sent once the receiving server accepts it. A failed goodbye after that no longer makes AliasZero send the message again (RFC 5321 section 6.1).</p></li>
+<li><p>Each step of a direct send now waits as long as RFC 5321 section 4.5.3.2 asks. When a server goes silent after receiving the whole message, AliasZero does not try another server at once and waits longer before the next try, so the recipient gets one copy.</p></li>
+<li><p>With DANE on, the list of mail servers now comes from the validating resolver, so a forged MX answer can’t turn DANE off (RFC 7672 section 2.2.1).</p></li>
+<li><p>MTA-STS policy fetches, Line policy fetches and TLS reports sent over HTTPS now connect only to public internet addresses and never follow a redirect. A recipient domain could otherwise point them at the server running AliasZero or at its private network (RFC 8460 section 5.4, RFC 8461 section 3.3).</p></li>
+<li><p>The owner’s address and a stranger’s now get the same refusal, so a refusal no longer shows which address is the owner’s.</p></li>
+<li><p>Every Subject start whose To is not signed now waits for the owner to confirm it.</p></li>
+<li><p>Bounces go to a bounce address of each conversation’s own, so the reply address no longer shows in Return-Path. Bounce reports sent to the old form of that address are dropped after the upgrade.</p></li>
+<li><p>With bounce addresses on, a reply goes to each recipient in a send of its own, and each copy’s bounce address names that recipient. A report counts only against the recipient whose bounce address it came to, so a customer who sees their own Return-Path can’t stop replies to the people on Cc. A report that names someone else is passed on to the owner and acts on no one.</p></li>
+<li><p>A late notice for queued mail goes to the address the mail went out from.</p></li>
+<li><p>The hourly limits no longer go by addresses the sender chooses. Mail that proves no domain is counted by the network it came from, and it gets its own smaller part of the daily limit.</p></li>
+<li><p>When AliasZero sends through an SMTP relay and the relay goes silent after receiving the whole message, a retry of that reply, start mail or forward waits before it is sent again, so the recipient gets one copy (RFC 5321 section 4.5.4.1).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DANE_RESOLVER</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE_RESOLVER</span></code> must point to a resolver on this machine, because a resolver’s DNSSEC “validated” flag is not protected on the network (RFC 7672 section 2.1.1, RFC 4035 section 4.9.3). Another address is refused at start unless <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DANE_RESOLVER_REMOTE=on</span></code> or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE_RESOLVER_REMOTE=on</span></code> says the path to it is secured.</p></li>
+<li><p>The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.</p></li>
+</ul>
+</section>
+<section id="id2">
+<span id="211"></span><h2>2.1.1<a class="headerlink" href="#id2" title="Link to this heading">#</a></h2>
 <p>Version 2.1.1 fixes the contact form helpers. Nothing in the server changes.</p>
 <ul class="simple">
 <li><p>When AliasZero refused a contact form mail with 413 or 422, every contact helper passed the relay’s reason to the visitor, and some reasons name the mail server that refused the message. The visitor now gets one fixed sentence, and the reason goes to your log or result hook. The JavaScript <code class="docutils literal notranslate"><span class="pre">onResult</span></code> gets the error as a third argument.</p></li>
 <li><p>Tested live on 2.1.1: an EXTERNAL encrypted mail sent from Outlook to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> reached the owner, the owner’s reply from Proton Mail went out from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> through its <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address and reached an iCloud Mail inbox, and a Subject start from an owner’s Outlook mailbox for a second support address (<code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code>) reached a Gmail inbox from that address.</p></li>
 </ul>
 </section>
-<section id="id2">
-<span id="210"></span><h2>2.1.0<a class="headerlink" href="#id2" title="Link to this heading">#</a></h2>
+<section id="id3">
+<span id="210"></span><h2>2.1.0<a class="headerlink" href="#id3" title="Link to this heading">#</a></h2>
 <p>Version 2.1.0 turns Line and internal encryption on by default between AliasZero servers, adds ML-DSA-65 signatures to internal encryption and the Line handshake, makes every backend in <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-BACKEND-COMPAT.md">the compatibility plan</a> send through one layer, turns the Spamhaus blocklists on, adds limits against scanners and floods, and puts the JavaScript client on npm as <code class="docutils literal notranslate"><span class="pre">&#64;aliaszero/client</span></code>. Mail to anyone who doesn’t run AliasZero goes out the normal way, as in 2.0. EXTERNAL encryption, where a customer encrypts mail themselves in Outlook or Proton Mail, still passes through unchanged.</p>
 <ul class="simple">
 <li><p>Line and internal encryption are on by default. With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE</span></code> both unset and an absolute <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DB_PATH</span></code>, as the installer and <code class="docutils literal notranslate"><span class="pre">deploy/env.example</span></code> set it, the server uses <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE=prefer</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE=on</span></code> and makes its Line key at <code class="docutils literal notranslate"><span class="pre">line.key</span></code> next to the database on first start. If it can’t make the key or start the pipe, it turns both off with a warning and sends the normal way. Set either variable to keep the 2.0 behaviour.</p></li>
@@ -599,8 +672,8 @@
 <li><p>What 2.1.0 can’t do: DKIM signatures stay RSA or Ed25519, because mail standards have no post-quantum DKIM yet. Line’s client certificate stays Ed25519, and every message over Line still carries an ML-DSA-65 signature the receiver checks.</p></li>
 </ul>
 </section>
-<section id="id3">
-<span id="20"></span><h2>2.0<a class="headerlink" href="#id3" title="Link to this heading">#</a></h2>
+<section id="id4">
+<span id="20"></span><h2>2.0<a class="headerlink" href="#id4" title="Link to this heading">#</a></h2>
 <p>Version 2.0 adds Subject start, several support addresses with their own mailboxes, a choice of sending through an SMTP relay or delivering mail yourself, post-quantum TLS, a sealed database key with post-quantum backups, and two optional features that are off by default: internal encryption between AliasZero servers and AliasZero Line over QUIC. It is built with Go 1.27.5 and golang.org/x/net 0.64.0. The downloads carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> and its ML-DSA-87 signature <code class="docutils literal notranslate"><span class="pre">SHA256SUMS.sig</span></code>.</p>
 <ul class="simple">
 <li><p>Breaking: an encrypted reply the relay can’t open, such as S/MIME or PGP encrypted to the customer’s own key, is now refused and bounced back to you with the reason. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENCRYPTED_REPLIES=pass</span></code> sends it on unchanged, as 1.7 did. This applies with PGP on or off.</p></li>
@@ -688,8 +761,8 @@
 </ul>
 </section>
 </section>
-<section id="id4">
-<span id="17"></span><h2>1.7<a class="headerlink" href="#id4" title="Link to this heading">#</a></h2>
+<section id="id5">
+<span id="17"></span><h2>1.7<a class="headerlink" href="#id5" title="Link to this heading">#</a></h2>
 <p>Dated 2026-12-10 in the changelog. A copied Outlook mail can no longer start a conversation with someone you never wrote to.</p>
 <section id="outlook-start-mail-waits-for-you">
 <h3>Outlook start mail waits for you<a class="headerlink" href="#outlook-start-mail-waits-for-you" title="Link to this heading">#</a></h3>
@@ -726,8 +799,8 @@
 </ul>
 </section>
 </section>
-<section id="id5">
-<span id="16"></span><h2>1.6<a class="headerlink" href="#id5" title="Link to this heading">#</a></h2>
+<section id="id6">
+<span id="16"></span><h2>1.6<a class="headerlink" href="#id6" title="Link to this heading">#</a></h2>
 <p>Dated 2026-12-06. Tag <code class="docutils literal notranslate"><span class="pre">v1.6.0</span></code>.</p>
 <section id="your-mailbox-address-can-t-reach-a-customer-through-the-support-address">
 <span id="your-mailbox-address-cant-reach-a-customer-through-the-support-address"></span><h3>Your mailbox address can’t reach a customer through the support address<a class="headerlink" href="#your-mailbox-address-can-t-reach-a-customer-through-the-support-address" title="Link to this heading">#</a></h3>
@@ -800,8 +873,8 @@
 </ul>
 </section>
 </section>
-<section id="id6">
-<span id="15"></span><h2>1.5<a class="headerlink" href="#id6" title="Link to this heading">#</a></h2>
+<section id="id7">
+<span id="15"></span><h2>1.5<a class="headerlink" href="#id7" title="Link to this heading">#</a></h2>
 <p>Dated 2026-12-02. Tag <code class="docutils literal notranslate"><span class="pre">v1.5.0</span></code>.</p>
 <p>AliasZero is out of beta. The full loop was tested with real mail. A customer wrote to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>, and AliasZero forwarded it to the owner’s inbox with a <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address. The owner’s reply reached the customer from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> in the same thread. On a test thread, the headers of the relayed reply showed DKIM, SPF and DMARC passing for the domain and no owner address.</p>
 <ul class="simple">
@@ -814,15 +887,15 @@
 <li><p>The 1.5 downloads carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> and signed build provenance.</p></li>
 </ul>
 </section>
-<section id="id7">
-<span id="101"></span><h2>1.0.1<a class="headerlink" href="#id7" title="Link to this heading">#</a></h2>
+<section id="id8">
+<span id="101"></span><h2>1.0.1<a class="headerlink" href="#id8" title="Link to this heading">#</a></h2>
 <p>Dated 2026-11-30. Tag <code class="docutils literal notranslate"><span class="pre">v1.0.1</span></code>.</p>
 <ul class="simple">
 <li><p>Release binaries print their version with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">version</span></code>. The 1.0 binaries printed <code class="docutils literal notranslate"><span class="pre">dev</span></code>.</p></li>
 </ul>
 </section>
-<section id="id8">
-<span id="10"></span><h2>1.0<a class="headerlink" href="#id8" title="Link to this heading">#</a></h2>
+<section id="id9">
+<span id="10"></span><h2>1.0<a class="headerlink" href="#id9" title="Link to this heading">#</a></h2>
 <p>Dated 2026-11-30. Tag <code class="docutils literal notranslate"><span class="pre">v1.0.0</span></code>. The first tagged release, in beta.</p>
 <ul class="simple">
 <li><p>A signed owner reply is bound to its own conversation and must be recently dated. Each reply is sent once.</p></li>
@@ -879,9 +952,10 @@
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="pst-show_toc_level nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">2.1.1</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id2">2.1.0</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id3">2.0</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">2.2.0</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id2">2.1.1</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id3">2.1.0</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id4">2.0</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#sending">Sending</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#spam-scoring">Spam scoring</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pause-turn-off-or-block">Pause, turn off or block</a></li>
@@ -895,14 +969,14 @@
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#as-many-support-addresses-as-you-need">As many support addresses as you need</a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id4">1.7</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id5">1.7</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#outlook-start-mail-waits-for-you">Outlook start mail waits for you</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-mail-goes-out-once">A mail goes out once</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#database-clients-and-builds">Database, clients and builds</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#tests-and-docs">Tests and docs</a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id5">1.6</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id6">1.6</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#your-mailbox-address-can-t-reach-a-customer-through-the-support-address">Your mailbox address can’t reach a customer through the support address</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#hidden-copies-of-your-address-and-name-are-rewritten">Hidden copies of your address and name are rewritten</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-captured-mail-can-t-be-sent-on-and-no-customer-mail-is-lost">A captured mail can’t be sent on, and no customer mail is lost</a></li>
@@ -910,9 +984,9 @@
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#builds-and-tests">Builds and tests</a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id6">1.5</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id7">1.0.1</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id8">1.0</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id7">1.5</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id8">1.0.1</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id9">1.0</a></li>
 </ul>
   </nav></div>
 

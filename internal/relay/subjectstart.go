@@ -106,15 +106,24 @@ func (r *Relay) startSubject(msg *Message) string {
 	return s
 }
 
+// errNotOwnerStart tells handle that a Subject start did not pass the owner
+// checks, so it goes on as ordinary customer mail.
+var errNotOwnerStart = errors.New("subject start not from a proven owner")
+
 // subjectStart sends a Subject start written to rcpt to the person its Subject
 // names, from alias.
 func (r *Relay) subjectStart(ctx context.Context, alias *mail.Address, rcpt string, msg *Message, raw []byte) (Result, error) {
 	// The sender is checked first, so only the owner learns more than that
 	// the mail was refused.
 	g := r.groupFor(alias.Address)
-	chk, err := r.checkOwnerMail(msg, raw, rcpt, "subject start", r.allOwners())
+	chk, err := r.checkOwnerMail(ctx, msg, raw, rcpt, "subject start", r.allOwners())
+	var rej Rejected
 	if errors.Is(err, errAutomatic) {
 		return Dropped, nil
+	} else if errors.As(err, &rej) {
+		// Mail not proven to be the owner's is handled as a stranger's mail,
+		// so a forged owner From gets the stranger's answer.
+		return "", errNotOwnerStart
 	} else if err != nil {
 		return "", err
 	}
@@ -158,10 +167,13 @@ func (r *Relay) subjectStart(ctx context.Context, alias *mail.Address, rcpt stri
 		r.log.Info("duplicate start ignored")
 		return Replied, nil
 	}
-	// Outlook does not sign To. The signed Subject still names the person,
-	// but a mailbox that answers for more than one support address can't
-	// show which one it wrote to, so that mail waits for the 1.7 confirm.
-	if !chk.toSigned && r.aliasCount(owner) > 1 {
+	// Outlook does not sign To, and ALIASZERO_ALLOW_UNSIGNED_TO lets other
+	// such providers through. The signed Subject names the person, but not
+	// that the owner sent the mail here: a captured mail to a colleague whose
+	// Subject starts with an address could have its To moved to the support
+	// address. So every start with an unsigned To waits for the owner's
+	// confirm, the rule start addresses already follow (holdStart).
+	if !chk.toSigned {
 		return r.holdStart(ctx, alias, rcpt, customer, owner, ownerID, msg, raw)
 	}
 	r.log.Info("subject start", "alias", alias.Address, "to", redact.Email(customer))
@@ -187,17 +199,6 @@ func (r *Relay) addressedTo(msg *Message, addr string) bool {
 		}
 	}
 	return false
-}
-
-// aliasCount is how many support addresses an owner mailbox answers for.
-func (r *Relay) aliasCount(owner string) int {
-	n := 0
-	for _, a := range r.aliases() {
-		if r.groupFor(a.Address).has(owner) {
-			n++
-		}
-	}
-	return n
 }
 
 // subjectStartAlias is the support address a Subject start written to rcpt

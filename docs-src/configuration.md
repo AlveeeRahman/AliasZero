@@ -54,8 +54,10 @@ The server checks every setting at start. If one is wrong, it prints every probl
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ALIASZERO_RATE_PER_HOUR` | `20` | New messages one customer can send in an hour. Only forwarded messages count. Over the limit, the sender's server is asked to try again later. `0` turns it off. |
-| `ALIASZERO_DAILY_SEND_LIMIT` | `500` | Sends in 24 hours. Forwards to you and your own replies and starts are counted apart, each up to this number. `0` turns it off. |
+| `ALIASZERO_RATE_PER_HOUR` | `20` | New messages one customer can send in an hour, counted by the From address, so a new Reply-To on each message gives no fresh hour. Only forwarded messages count. Over the limit, the sender's server is asked to try again later. `0` turns it off. |
+| `ALIASZERO_DOMAIN_RATE_PER_HOUR` | `60` | New messages from all addresses at one sender domain in an hour, so many made-up addresses at one domain can't get round the per-customer limit. The domain is the From domain when DMARC passed, or the envelope sender's domain when SPF passed for it, so a sender can't use up another domain's hour by naming it. Over the limit, the sender's server is asked to try again later. `0` turns it off. |
+| `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR` | `5` | The same, for mail that passed neither DMARC nor SPF. Such mail is counted by the network its server connected from, as Cloudflare's own Received line shows it, because the domain it claims costs nothing to change. All such mail together also stays under `ALIASZERO_DOMAIN_RATE_PER_HOUR`. `0` turns it off. |
+| `ALIASZERO_DAILY_SEND_LIMIT` | `90` | Sends in 24 hours, forwards to you and your own replies and starts together. Forwards stop a little before the total, so part of it is always kept for your replies, and mail that passed neither DMARC nor SPF has its own smaller part, so it can't use up the day for customers whose domain checks out. Over the limit, mail waits at the sender's server and you get one note a day saying so. Keep it within your sending service's daily allowance. `0` turns it off. |
 | `ALIASZERO_CONFIRM_DAILY_LIMIT` | `20` | Confirmation notes for held Outlook start mail in 24 hours. `0` turns the cap off. |
 
 ## Delivery events
@@ -77,7 +79,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_DMARC_ACTION` | `label` | What happens to customer mail whose From domain failed DMARC. `label` forwards it with `Unverified:` in front of the sender's name. `hold` keeps it on the server and sends you a note, then `aliaszero release ID` forwards it and `aliaszero drop ID` deletes it. `reject` refuses it. A missing or broken DMARC record is always labelled. |
-| `ALIASZERO_REPLY_CC` | `off` | `on` sends your replies to the other To and Cc addresses of the customer's mail as well, at most 19, when it passed DMARC. Your own addresses and the owners are left out. |
+| `ALIASZERO_REPLY_CC` | `off` | `on` sends your replies to the other To and Cc addresses of the customer's mail as well, when it passed DMARC. Your own addresses and the owners are left out. The forward's From names them, so you see who your reply reaches. |
 | `ALIASZERO_MORE_DOMAINS` | empty | More domains on this install, separated by commas. Support addresses may be on any of them, and each conversation keeps the domain of its support address. Owners may be on none of them. Each needs its own Email Routing to the same Worker. Domains can also be added without a restart with `aliaszero domains add`. See the setup guide. |
 
 ## Counts and failed sends
@@ -91,13 +93,23 @@ The server checks every setting at start. If one is wrong, it prints every probl
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ALIASZERO_SEND` | `auto` | `auto` uses whichever way is set up. With both an SMTP relay and `ALIASZERO_DKIM_KEY`, it delivers mail itself when port 25 answers at start (through `ALIASZERO_SOCKS5` if set) and falls back to the SMTP relay when it does not. `relay` always sends through the SMTP relay in `ALIASZERO_SMTP_HOST`, as 1.x did. `direct` delivers to each recipient's mail servers on port 25 (own server or exit server), always over STARTTLS, honouring MTA-STS and DANE, signed with `ALIASZERO_DKIM_KEY`, and keeps mail that can't go out yet in the queue for 4 days. See [Sending mail](sending.md). |
+| `ALIASZERO_SEND` | `auto` | `auto` uses whichever way is set up. With both an SMTP relay and `ALIASZERO_DKIM_KEY`, it delivers mail itself when port 25 answers at start (through `ALIASZERO_SOCKS5` if set) and falls back to the SMTP relay when it does not. `relay` always sends through the SMTP relay in `ALIASZERO_SMTP_HOST`, as 1.x did. `direct` delivers to each recipient's mail servers on port 25 (own server or exit server), always over STARTTLS, honouring MTA-STS and DANE, signed with `ALIASZERO_DKIM_KEY`, and keeps mail that can't go out yet in the queue. See [Sending mail](sending.md). |
 | `ALIASZERO_SMTP_PORT` | `587` | Relay only. `465` is TLS from the start, `587` is STARTTLS. The relay is never used without TLS. |
 | `ALIASZERO_SMTP_PQ` | `prefer` | Relay only. `require` refuses a relay that does not agree on a post-quantum key exchange (TLS 1.3 with X25519MLKEM768 or another hybrid group). The doctor shows which one it agreed. |
 | `ALIASZERO_EHLO_NAME` | `ALIASZERO_DOMAIN` | Direct only. The name given in EHLO. Set it to the reverse DNS name of the IP mail leaves from. |
+| `ALIASZERO_QUEUE_FIRST_RETRY` | empty | Direct only. The gap before the second try of a queued mail, as a Go duration such as `10m`. Leave it unset for the usual mail server timing. |
+| `ALIASZERO_QUEUE_MAX_RETRY_GAP` | empty | Direct only. The longest gap between tries. Gaps grow from the first one up to this. Leave it unset for the usual mail server timing. |
+| `ALIASZERO_QUEUE_GIVE_UP` | empty | Direct only. How long a reply to a customer is tried before it is given up and the owners get a failure report. Mail to your own owner mailboxes is never given up. Leave it unset for the usual mail server timing. |
+| `ALIASZERO_EXIT_IP` | empty | Direct only. The public IPs mail leaves from when they are not the EHLO name's own address, such as an exit server or a NAT, comma separated. `aliaszero doctor` checks that each has reverse DNS naming `ALIASZERO_EHLO_NAME` and that the name resolves back to it. |
+| `ALIASZERO_DIRECT_IP_FAMILY` | empty | Direct only, not with `ALIASZERO_SOCKS5`. `ipv4` or `ipv6` sends over that family only. Empty uses either. Set it when the machine has both and only one has reverse DNS naming `ALIASZERO_EHLO_NAME`. |
+| `ALIASZERO_DIRECT_SOURCE_IP` | empty | Direct only, not with `ALIASZERO_SOCKS5`. The address of this machine that mail leaves from, when it has more than one. It must match `ALIASZERO_DIRECT_IP_FAMILY` when that is set, and needs reverse DNS naming `ALIASZERO_EHLO_NAME`. |
 | `ALIASZERO_SOCKS5` | empty | Direct only. Send port 25 through a SOCKS5 proxy on an exit server: `host:port` or `socks5://user:password@host:port`. Not needed with a WireGuard tunnel. |
-| `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. |
+| `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. An address that is not loopback is refused, since the resolver's DNSSEC answers would cross the network unprotected. |
+| `ALIASZERO_DANE_RESOLVER_REMOTE` | `off` | `on` accepts an `ALIASZERO_DANE_RESOLVER` address off this machine. Use it only when the path to that resolver is secured, such as a private tunnel you control. |
+| `ALIASZERO_TLSRPT` | `off` | `on` sends a daily SMTP TLS Reporting report (RFC 8460) to each receiving domain that asks for one. Own server and exit server sending only. |
+| `ALIASZERO_TLSRPT_CONTACT` | empty | Contact named in each TLS report. Empty uses `tls-reports@` your domain. |
 | `ALIASZERO_DKIM_SELECTOR` | `aliaszero` | The selector, so the record goes at `aliaszero._domainkey.DOMAIN`. |
+| `ALIASZERO_DKIM_KEY_NEXT`, `ALIASZERO_DKIM_SELECTOR_NEXT` | empty | During a key rotation, the new key and its selector. Set both or neither. While set, every mail is signed with both keys. See [Rotate the DKIM key](sending.md#rotate-the-dkim-key). |
 | `ALIASZERO_DIRECT_TLS` | `verify` | `verify` checks the receiving server's certificate on every delivery. `encrypt` checks it only where the domain's MTA-STS policy is `enforce`, and still never sends in plain text. |
 
 ## Reply checks
@@ -118,6 +130,8 @@ Since 2.1.0, when neither `ALIASZERO_LINE` nor `ALIASZERO_PIPE` is set and `ALIA
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_PIPE` | `on` (see above) | `on` turns on internal encryption, A and B. `sudo aliaszero pipe setup` makes the keys and prints what to publish. |
+| `ALIASZERO_PIPE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine for internal encryption's DANE checks. When empty, a loopback resolver from `/etc/resolv.conf` is used if there is one. An address that is not loopback is refused. |
+| `ALIASZERO_PIPE_RESOLVER_REMOTE` | `off` | `on` accepts an `ALIASZERO_PIPE_RESOLVER` address off this machine. Use it only when the path to that resolver is secured, such as a private tunnel you control. |
 | `ALIASZERO_LINE` | `prefer` (see above) | `prefer` sends to Line peers over QUIC and falls back to SMTP when it has to. `require` never falls back: the mail waits and is tried again. |
 | `ALIASZERO_LINE_PQ` | `require` | `require` accepts only the X25519MLKEM768 hybrid. `prefer` also accepts plain X25519 from a peer that has no hybrid. |
 
@@ -137,6 +151,10 @@ All three are off by default. [Encryption](encryption.md) covers them in full.
 | `ALIASZERO_PGP_ROTATE_DAYS` | `10` | Days each subkey of the relay key is used, from 2 to 365. Its secret part is deleted the same number of days after it runs out. |
 | `ALIASZERO_PGP_REPLY_FALLBACK` | `plain` | A reply that reached the relay encrypted, for a customer with no known key. `plain` sends it unencrypted. `refuse` bounces it back to you. |
 | `ALIASZERO_ENCRYPTED_REPLIES` | `refuse` | An encrypted reply the relay can't open, such as S/MIME. `refuse` bounces it back to you with the reason, because the relay can't check it for your private address. `pass` sends it on unchanged, as version 1 did. This applies with PGP on or off. |
+
+## Mail hosting
+
+Mail hosting is optional and off by default. Its settings, `ALIASZERO_MAILHOST`, `ALIASZERO_STALWART_*` and `ALIASZERO_MAILHOST_*`, are listed in [Mail hosting with Stalwart](mail-hosting.md#settings).
 
 ## Worker variables
 

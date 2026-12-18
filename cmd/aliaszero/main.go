@@ -14,7 +14,7 @@
 //	aliaszero release ID        forward a held mail
 //	aliaszero drop ID           delete a held mail
 //	aliaszero failures          list the last sends the mail provider did not take
-//	aliaszero queue [drop ID]   list outgoing mail waiting for another try, or remove one
+//	aliaszero queue [retry ID | drop ID]   list outgoing mail waiting for another try, retry or remove one
 //	aliaszero addresses         list the support addresses and whether they take mail
 //	aliaszero pause ADDRESS     hold new mail to a support address
 //	aliaszero disable ADDRESS   refuse new mail to a support address
@@ -29,6 +29,7 @@
 //	aliaszero restore ...       open a backup with the offline recovery key
 //	aliaszero release-key-new, release-sign, verify-release
 //	aliaszero line ...          Line keys and status (QUIC between AliasZero instances)
+//	aliaszero mailhost ...      optional mail hosting with Stalwart: customers and their panel links
 //	aliaszero version
 package main
 
@@ -40,11 +41,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -58,11 +59,13 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/pipe"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
+	"github.com/AlveeeRahman/AliasZero/internal/safenet"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/spam"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
+	"github.com/AlveeeRahman/AliasZero/internal/tlsrpt"
 	"golang.org/x/net/proxy"
 )
 
@@ -96,8 +99,9 @@ const usage = `usage: aliaszero COMMAND
   failures                               list the last sends the receiving
                                          server did not take
   queue                                  list outgoing mail waiting for another
-                                         try (4 days for customers, owners'
-                                         mail until it goes out)
+                                         try (owners' mail is kept until it
+                                         goes out)
+  queue retry ID                         try a queued or stopped mail again now
   queue drop ID                          remove a queued mail, it is not sent
   domains [add|remove DOMAIN]            list, add or remove your mail domains
                                          without a restart
@@ -126,6 +130,10 @@ const usage = `usage: aliaszero COMMAND
   release-key-new --out FILE             make a release signing key (ML-DSA-87)
   release-sign --key FILE SHA256SUMS     sign a release
   verify-release --pub FILE SHA256SUMS   check a release signature
+  mailhost customer NAME | customers | ping
+                                         optional mail hosting with Stalwart:
+                                         make a customer's panel link, list
+                                         customers, check Stalwart answers
   serve                                  run the relay
   version                                print the version
   help                                   print this list
@@ -195,6 +203,9 @@ func main() {
 		}
 		if cfg.CanDirect() {
 			fmt.Printf("outgoing mail: delivered directly to each recipient's mail servers on port 25, DKIM selector %s, TLS %s, EHLO name %s (ALIASZERO_SEND=%s)\n", cfg.DKIMSelector, cfg.DirectTLS, cfg.EHLOName, cfg.Send)
+			if cfg.DKIMKeyNext != "" {
+				fmt.Printf("DKIM rotation: every mail is also signed with %s under selector %s\n", cfg.DKIMKeyNext, cfg.DKIMSelectorNext)
+			}
 			if cfg.SOCKS5 != "" {
 				host, _, _ := config.SOCKS5Parts(cfg.SOCKS5)
 				fmt.Printf("port 25 goes through the SOCKS5 proxy at %s\n", host)
@@ -207,7 +218,7 @@ func main() {
 		for _, k := range cfg.Retired {
 			fmt.Printf("%s is set but no longer used (it was for an earlier 2.0 build), you can remove it\n", k)
 		}
-		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d forwards and %d replies per day (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit, cfg.DailySendLimit)
+		fmt.Printf("private address in replies: %s, at most %d new messages per customer and %d per sender domain (%d when DMARC failed) per hour, %d sends per day in all, forwards and replies together (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DomainRatePerHour, cfg.DMARCFailRatePerHour, cfg.DailySendLimit)
 		switch {
 		case cfg.DataKey != "":
 			fmt.Println("database key: from ALIASZERO_DATA_KEY")
@@ -268,6 +279,9 @@ func main() {
 		if !cfg.RequireDKIM {
 			fmt.Println("WARNING: ALIASZERO_REQUIRE_DKIM is off, anyone who can forge your From address could reply as support")
 		}
+		if getenv, err := envGetter(env); err == nil {
+			fmt.Println(mailhostSummary(getenv, cfg.DBPath))
+		}
 	case "wkd":
 		if len(os.Args) != 3 {
 			fmt.Fprintln(os.Stderr, "usage: aliaszero wkd ADDRESS")
@@ -309,6 +323,11 @@ func main() {
 		}
 	case "line":
 		if err := lineCmd(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "mailhost":
+		if err := mailhostCmd(os.Args[2:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -432,6 +451,9 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if err := cfg.CheckDirectSource(); err != nil {
+		return err
+	}
 	creds, _ := keystore.DetectSystemd()
 	found, created, err := keystore.LoadForServe(keystore.Standard(cfg.DBPath, cfg.DataKey, cfg.DataKeyFile, creds))
 	if err != nil {
@@ -499,8 +521,18 @@ func serve(log *slog.Logger) error {
 		if err != nil {
 			return err
 		}
+		if ds, ok := direct.(*directsend.Sender); ok {
+			ds.Policies = st
+			if cfg.TLSRPT {
+				rep := tlsReporter(cfg, st, ds, log)
+				ds.Report = rep.Record
+				go runTLSReports(ctx, rep, log)
+				log.Info("TLS reports on: one a day to each domain that asks for them")
+			}
+		}
 		oq := &outqueue.Queue{
 			Next: direct, Store: st, Keep: ownerMailbox(cfg), Late: lateNotice(cfg, direct, log),
+			First: cfg.QueueFirstRetry, Max: cfg.QueueMaxRetryGap, GiveUp: cfg.QueueGiveUp,
 			Log: func(msg string, args ...any) { log.Warn(msg, args...) },
 		}
 		go oq.Run(ctx)
@@ -573,6 +605,8 @@ func serve(log *slog.Logger) error {
 		}
 	}()
 
+	stopMailhost := startMailhost(ctx, os.Getenv, cfg.DBPath, log)
+
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Info("aliaszero listening", "addr", cfg.Listen, "version", version)
@@ -587,6 +621,7 @@ func serve(log *slog.Logger) error {
 	}
 	shut, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	stopMailhost(shut)
 	return srv.Shutdown(shut)
 }
 
@@ -606,6 +641,10 @@ func relayInboxes(in []config.Inbox) []relay.Inbox {
 // domain whose sealing key is trusted through DNS (internal encryption, part
 // A) is sealed first (part B). It then tries Line when Line is on and the
 // domain is a peer, and otherwise goes out through base. Incoming mail is opened when sealed, then goes to the relay.
+// ownerDKIMLookup is nil in production, where owner signatures are checked
+// against DNS. The end-to-end test points it at the test key's record.
+var ownerDKIMLookup relay.LookupTXT
+
 func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipeRun, base relay.Sender, log *slog.Logger) (*mailWiring, error) {
 	// The Sealer sits outside Line, so mail to a peer with a trusted sealing
 	// key is sealed (part B) both over Line and on every fallback.
@@ -622,15 +661,25 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
 		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
+		DomainRatePerHour: cfg.DomainRatePerHour, DMARCFailRatePerHour: cfg.DMARCFailRatePerHour,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
-		ReplyCc: cfg.ReplyCc,
+		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup, BounceAddress: delivers(base),
+		// Direct delivery DKIM-signs and seals the edge's result into ARC.
+		SealResults: delivers(base),
 	}, st, sender, log)
 	var inbound pipe.Handler = rl
 	if pr != nil {
 		inbound = &pipe.Opener{Next: rl, Keys: pr.keys, Resolver: pr.res, Domain: cfg.Domain, Log: log, Stats: pr.stats}
 	}
 	return &mailWiring{inbound: inbound, relay: rl, line: lr, out: sender}, nil
+}
+
+// delivers reports whether base is the relay's own delivery queue, which
+// keeps the envelope sender it is given.
+func delivers(base relay.Sender) bool {
+	_, ok := base.(*outqueue.Queue)
+	return ok
 }
 
 // mailWiring is what wireMail builds. out is the outgoing sender the relay
@@ -671,17 +720,65 @@ func outSender(cfg config.Config, log *slog.Logger) (relay.Sender, error) {
 	if cfg.DANEResolver != "" {
 		dane = &directsend.DANE{Resolver: cfg.DANEResolver}
 	}
+	signer := &directsend.DKIM{Selector: cfg.DKIMSelector, Key: key}
+	if cfg.DKIMKeyNext != "" {
+		next, err := directsend.LoadKey(cfg.DKIMKeyNext)
+		if err != nil {
+			return nil, fmt.Errorf("ALIASZERO_DKIM_KEY_NEXT: %w", err)
+		}
+		signer.Next = &directsend.DKIM{Selector: cfg.DKIMSelectorNext, Key: next}
+	}
 	return &directsend.Sender{
 		HelloName: cfg.EHLOName,
 		Dial:      dial,
+		IPFamily:  cfg.DirectIPFamily,
+		SourceIP:  net.ParseIP(cfg.DirectSourceIP),
 		DANE:      dane,
-		DKIM:      &directsend.DKIM{Selector: cfg.DKIMSelector, Key: key},
+		DKIM:      signer,
 		TLS:       cfg.DirectTLS,
 		OnTLS: func(host string, i smtpout.TLSInfo) {
 			log.Debug("direct delivery tls", "host", host, "tls", i.String(), "post_quantum", i.PostQuantum())
 		},
 		Log: func(msg string, args ...any) { log.Warn(msg, args...) },
 	}, nil
+}
+
+// tlsReporter counts direct deliveries for SMTP TLS Reporting (RFC 8460)
+// and sends the reports from tls-reports@ the relay's domain, signed with
+// its DKIM key, through a sender that falls back to plain text, since a
+// report must be delivered despite TLS failures (section 3).
+func tlsReporter(cfg config.Config, st *store.Store, ds *directsend.Sender, log *slog.Logger) *tlsrpt.Reporter {
+	from := "tls-reports@" + cfg.Domain
+	contact := cfg.TLSRPTContact
+	if contact == "" {
+		contact = from
+	}
+	rs := ds.ForReports()
+	return &tlsrpt.Reporter{
+		Store: st, Org: cfg.Domain, Contact: contact, Submitter: cfg.Domain, From: from,
+		LookupTXT: net.DefaultResolver.LookupTXT,
+		Mail: func(ctx context.Context, from, to string, msg []byte) error {
+			return rs.Send(ctx, from, to, msg)
+		},
+		Log: func(msg string, args ...any) { log.Info(msg, args...) },
+	}
+}
+
+// runTLSReports sends the reports for finished days once an hour, so
+// each goes out early on the next UTC day and failed ones are retried.
+func runTLSReports(ctx context.Context, rep *tlsrpt.Reporter, log *slog.Logger) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		if err := rep.SendDue(ctx); err != nil {
+			log.Warn("TLS reports", "err", redact.Err(err))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // spamChecker is rspamd when ALIASZERO_SPAM_URL is set, and nil otherwise.
@@ -699,10 +796,11 @@ func addrDomain(addr string) string {
 }
 
 // outDialer is how outgoing port 25 connections are opened: directly (nil),
+// directly from ALIASZERO_DIRECT_IP_FAMILY and ALIASZERO_DIRECT_SOURCE_IP,
 // or through the SOCKS5 proxy in ALIASZERO_SOCKS5.
 func outDialer(cfg config.Config) (func(ctx context.Context, network, addr string) (net.Conn, error), error) {
 	if cfg.SOCKS5 == "" {
-		return nil, nil
+		return familyDialer(cfg), nil
 	}
 	addr, user, err := config.SOCKS5Parts(cfg.SOCKS5)
 	if err != nil {
@@ -721,7 +819,96 @@ func outDialer(cfg config.Config) (func(ctx context.Context, network, addr strin
 	if !ok {
 		return nil, errors.New("the SOCKS5 dialer can't take a context")
 	}
-	return cd.DialContext, nil
+	return publicThrough(cd.DialContext, net.DefaultResolver.LookupNetIP), nil
+}
+
+// publicThrough resolves the mail server's name here and hands the proxy
+// only public addresses. A proxy that resolved the name itself would reach
+// the exit server's own loopback or LAN wherever an MX record points there.
+func publicThrough(dial func(ctx context.Context, network, addr string) (net.Conn, error),
+	lookup func(ctx context.Context, network, host string) ([]netip.Addr, error)) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		family := "ip"
+		switch network {
+		case "tcp4":
+			family = "ip4"
+		case "tcp6":
+			family = "ip6"
+		}
+		ips, err := lookup(ctx, family, host)
+		if err != nil {
+			return nil, err
+		}
+		last := fmt.Errorf("no address for %s", host)
+		for _, ip := range ips {
+			if !safenet.Public(ip) {
+				last = fmt.Errorf("%w: %s", safenet.ErrNotPublic, ip.Unmap())
+				continue
+			}
+			c, err := dial(ctx, "tcp", net.JoinHostPort(ip.Unmap().String(), port))
+			if err == nil {
+				return c, nil
+			}
+			last = err
+		}
+		return nil, last
+	}
+}
+
+// inboxOwner is the mailbox that mail to the support address alias reaches,
+// other than skip where its inbox has another owner.
+func inboxOwner(cfg config.Config, alias, skip string) string {
+	owners := append([]string{cfg.ForwardTo}, cfg.Owners...)
+	for _, in := range cfg.Inboxes {
+		if strings.EqualFold(in.Alias, alias) && len(in.Owners) > 0 {
+			owners = in.Owners
+		}
+	}
+	first := ""
+	for _, o := range owners {
+		if o == "" {
+			continue
+		}
+		if first == "" {
+			first = o
+		}
+		if !strings.EqualFold(o, skip) {
+			return o
+		}
+	}
+	return first
+}
+
+// familyDialer dials directly over cfg.DirectIPFamily from
+// cfg.DirectSourceIP, or is nil when neither is set. doctor's port 25 test
+// then goes the same way as direct delivery.
+func familyDialer(cfg config.Config) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return familyDialerWith(cfg, safenet.PublicOnly)
+}
+
+// familyDialerWith is familyDialer with the address check as a parameter,
+// so tests can reach a server on loopback.
+func familyDialerWith(cfg config.Config, control func(network, address string, c syscall.RawConn) error) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	if cfg.DirectIPFamily == "" && cfg.DirectSourceIP == "" {
+		return nil
+	}
+	d := &net.Dialer{Timeout: 10 * time.Second, Control: control}
+	if ip := net.ParseIP(cfg.DirectSourceIP); ip != nil {
+		d.LocalAddr = &net.TCPAddr{IP: ip}
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		switch cfg.DirectIPFamily {
+		case "ipv4":
+			network = "tcp4"
+		case "ipv6":
+			network = "tcp6"
+		}
+		return d.DialContext(ctx, network, addr)
+	}
 }
 
 // ownerMailbox reports the owners' own mailboxes from the settings. The
@@ -745,31 +932,38 @@ func ownerMailbox(cfg config.Config) func(string) bool {
 	return func(rcpt string) bool { return own[strings.ToLower(rcpt)] }
 }
 
-// lateNotice tells the owners that a queued mail is late or given up. It
-// goes straight to the sender, once, and is only logged if that fails.
-func lateNotice(cfg config.Config, send relay.Sender, log *slog.Logger) func(context.Context, store.Queued, bool, error) {
-	return func(ctx context.Context, q store.Queued, final bool, err error) {
-		what := "AliasZero keeps trying every 4 hours. To stop, run: aliaszero queue drop " + q.ID
-		subject := "Delivery delayed"
-		if final {
-			what = "AliasZero has stopped trying and removed it."
-			subject = "Delivery failed"
-		}
-		to := cfg.ForwardTo
-		if to == "" && len(cfg.Owners) > 0 {
-			to = cfg.Owners[0]
-		}
-		if to == "" {
-			log.Error("queued mail late, no owner to tell", "id", q.ID, "final", final)
+// lateNotice tells the sender that a queued mail is late, given up, or
+// refused for good and kept. It is a delivery status notification (RFC
+// 3464) sent with MAIL FROM:<> to the queued mail's reverse-path, once, and
+// is only logged if that fails. RFC 5321 sections 4.5.5 and 6.1 name the
+// reverse-path as the one place a notice goes. The relay only queues mail
+// from its own addresses, so the notice comes back to it: at a reply's
+// bounce address it reaches that conversation's owner, and a failure for
+// good stops the customer address, as any late bounce does. A forward to
+// an owner's own mailbox has a support address as its reverse-path, and
+// mail there reaches that address's owners, so the notice goes straight to
+// them: to another owner of the same inbox where there is one. A mail sent
+// with the null reverse-path gets no notice, as RFC 5321 section 4.5.5 and
+// RFC 3464 section 2 ask. Stalwart does the same (crates/smtp/src/queue/
+// dsn.rs, send_dsn sends only when return_path is not empty, to it).
+func lateNotice(cfg config.Config, send relay.Sender, log *slog.Logger) func(context.Context, store.Queued, outqueue.Notice, error) {
+	own := ownerMailbox(cfg)
+	return func(ctx context.Context, q store.Queued, n outqueue.Notice, err error) {
+		to := strings.TrimSpace(q.From)
+		if to == "" || to == "<>" {
+			log.Warn("queued mail with the null sender is late, no notice sent", "id", q.ID, "notice", int(n))
 			return
 		}
-		date := time.Now().UTC()
-		body := fmt.Sprintf("A message from %s to %s could not be delivered since %s, after %d tries.\r\n\r\nThe last answer was: %s\r\n\r\n%s\r\n",
-			q.From, q.Rcpt, q.Created.UTC().Format(time.RFC1123Z), q.Tries+1, redact.Err(err), what)
-		msg := "From: AliasZero <" + q.From + ">\r\nTo: <" + to + ">\r\nSubject: " + subject + "\r\nDate: " + date.Format(time.RFC1123Z) +
-			"\r\nMessage-ID: <queue." + q.ID + "." + strconv.FormatInt(date.UnixNano(), 36) + "@" + cfg.Domain + ">\r\nAuto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + body
-		if serr := send.Send(ctx, q.From, to, []byte(msg)); serr != nil {
-			log.Error("could not tell the owner about a late queued mail", "id", q.ID, "final", final, "err", redact.Err(serr))
+		if own(q.Rcpt) {
+			to = inboxOwner(cfg, q.From, q.Rcpt)
+		}
+		if to == "" {
+			log.Error("queued mail late, no owner to tell", "id", q.ID, "notice", int(n))
+			return
+		}
+		msg := outqueue.DSN(cfg.Domain, to, q, n, err, time.Now())
+		if serr := send.Send(ctx, "", to, msg); serr != nil {
+			log.Error("could not send the notice about a queued mail", "id", q.ID, "notice", int(n), "err", redact.Err(serr))
 		}
 	}
 }

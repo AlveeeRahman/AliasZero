@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -86,8 +87,11 @@ func (r *Relay) holdStart(ctx context.Context, alias *mail.Address, rcpt, custom
 		}
 		if n >= r.cfg.ConfirmDailyLimit {
 			release()
+			// Temporary, like the daily sending limit: the owner's provider
+			// keeps the start and tries again, so it goes out once the count
+			// for the last 24 hours drops, instead of bouncing for good.
 			r.log.Warn("daily limit of confirmation notes reached", "limit", r.cfg.ConfirmDailyLimit)
-			return "", Rejected{"too many start mails were held for confirmation today, try again tomorrow"}
+			return "", fmt.Errorf("confirmation notes: %w", ErrQuota)
 		}
 	}
 	token := newConfirmToken()
@@ -223,7 +227,7 @@ func textPreview(h textproto.MIMEHeader, body []byte, depth int, parts *int) str
 // that wrote the held mail, and arrive within ConfirmTTL. A held start is
 // sent once: a second answer, or a copy of the first sent again, is refused.
 func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Message, raw []byte) (Result, error) {
-	if _, err := r.checkOwnerMail(msg, raw, rcpt, "confirm", r.allOwners()); errors.Is(err, errAutomatic) {
+	if _, err := r.checkOwnerMail(ctx, msg, raw, rcpt, "confirm", r.allOwners()); errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
 		return "", err

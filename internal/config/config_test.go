@@ -32,38 +32,44 @@ func TestAGoodConfigLoadsWithDefaults(t *testing.T) {
 
 func TestBadValuesNameTheVariable(t *testing.T) {
 	cases := map[string][2]string{
-		"short secret":        {"ALIASZERO_SECRET", "short"},
-		"alias off domain":    {"ALIASZERO_ALIASES", "support@other.example"},
-		"owner on own domain": {"ALIASZERO_OWNERS", "me@example.com"},
-		"bad ehlo name":       {"ALIASZERO_EHLO_NAME", "not a name"},
-		"bad socks5":          {"ALIASZERO_SOCKS5", "ftp://x:1"},
-		"bad dane resolver":   {"ALIASZERO_DANE_RESOLVER", "127.0.0.1"},
-		"bad dkim switch":     {"ALIASZERO_REQUIRE_DKIM", "maybe"},
-		"bad unsigned to":     {"ALIASZERO_ALLOW_UNSIGNED_TO", "maybe"},
-		"bad outlook switch":  {"ALIASZERO_ALLOW_OUTLOOK", "maybe"},
-		"forward to two":      {"ALIASZERO_FORWARD_TO", "a@x.example, b@y.example"},
-		"forward with name":   {"ALIASZERO_FORWARD_TO", "Me <me@x.example>"},
-		"forward loops":       {"ALIASZERO_FORWARD_TO", "inbox@example.com"},
-		"bad leak policy":     {"ALIASZERO_LEAK_POLICY", "sometimes"},
-		"bad sender notice":   {"ALIASZERO_SENDER_NOTICE", "maybe"},
-		"bad rate":            {"ALIASZERO_RATE_PER_HOUR", "-1"},
-		"bad daily limit":     {"ALIASZERO_DAILY_SEND_LIMIT", "lots"},
-		"bad outlook start":   {"ALIASZERO_OUTLOOK_START", "send"},
-		"bad confirm limit":   {"ALIASZERO_CONFIRM_DAILY_LIMIT", "-1"},
-		"bad relay key":       {"ALIASZERO_PGP_RELAY_KEY", "maybe"},
-		"rotate too short":    {"ALIASZERO_PGP_ROTATE_DAYS", "1"},
-		"rotate too long":     {"ALIASZERO_PGP_ROTATE_DAYS", "400"},
-		"bad reply fallback":  {"ALIASZERO_PGP_REPLY_FALLBACK", "drop"},
-		"bad encrypted":       {"ALIASZERO_ENCRYPTED_REPLIES", "keep"},
-		"plain http spam url": {"ALIASZERO_SPAM_URL", "http://rspamd.example:11333"},
-		"bad spam action":     {"ALIASZERO_SPAM_ACTION", "drop"},
-		"bad spam sender ip":  {"ALIASZERO_SPAM_SENDER_IP", "maybe"},
-		"bad spam spamhaus":   {"ALIASZERO_SPAM_SPAMHAUS", "maybe"},
-		"bad dmarc action":    {"ALIASZERO_DMARC_ACTION", "quarantine"},
-		"short metrics token": {"ALIASZERO_METRICS_TOKEN", "short"},
-		"bad reply cc":        {"ALIASZERO_REPLY_CC", "maybe"},
-		"bad more domains":    {"ALIASZERO_MORE_DOMAINS", "not a domain"},
-		"more domains repeat": {"ALIASZERO_MORE_DOMAINS", "Example.com"},
+		"short secret":         {"ALIASZERO_SECRET", "short"},
+		"alias off domain":     {"ALIASZERO_ALIASES", "support@other.example"},
+		"owner on own domain":  {"ALIASZERO_OWNERS", "me@example.com"},
+		"bad ehlo name":        {"ALIASZERO_EHLO_NAME", "not a name"},
+		"bad socks5":           {"ALIASZERO_SOCKS5", "ftp://x:1"},
+		"bad exit ip":          {"ALIASZERO_EXIT_IP", "192.0.2.7, exit.example"},
+		"next key alone":       {"ALIASZERO_DKIM_KEY_NEXT", "/etc/aliaszero/dkim2.pem"},
+		"next selector alone":  {"ALIASZERO_DKIM_SELECTOR_NEXT", "aliaszero2"},
+		"bad dane resolver":    {"ALIASZERO_DANE_RESOLVER", "127.0.0.1"},
+		"bad tlsrpt switch":    {"ALIASZERO_TLSRPT", "maybe"},
+		"tlsrpt contact crlf":  {"ALIASZERO_TLSRPT_CONTACT", "a@x.example\r\nBcc: b@y.example"},
+		"tlsrpt contact quote": {"ALIASZERO_TLSRPT_CONTACT", "a\"@x.example"},
+		"bad dkim switch":      {"ALIASZERO_REQUIRE_DKIM", "maybe"},
+		"bad unsigned to":      {"ALIASZERO_ALLOW_UNSIGNED_TO", "maybe"},
+		"bad outlook switch":   {"ALIASZERO_ALLOW_OUTLOOK", "maybe"},
+		"forward to two":       {"ALIASZERO_FORWARD_TO", "a@x.example, b@y.example"},
+		"forward with name":    {"ALIASZERO_FORWARD_TO", "Me <me@x.example>"},
+		"forward loops":        {"ALIASZERO_FORWARD_TO", "inbox@example.com"},
+		"bad leak policy":      {"ALIASZERO_LEAK_POLICY", "sometimes"},
+		"bad sender notice":    {"ALIASZERO_SENDER_NOTICE", "maybe"},
+		"bad rate":             {"ALIASZERO_RATE_PER_HOUR", "-1"},
+		"bad daily limit":      {"ALIASZERO_DAILY_SEND_LIMIT", "lots"},
+		"bad outlook start":    {"ALIASZERO_OUTLOOK_START", "send"},
+		"bad confirm limit":    {"ALIASZERO_CONFIRM_DAILY_LIMIT", "-1"},
+		"bad relay key":        {"ALIASZERO_PGP_RELAY_KEY", "maybe"},
+		"rotate too short":     {"ALIASZERO_PGP_ROTATE_DAYS", "1"},
+		"rotate too long":      {"ALIASZERO_PGP_ROTATE_DAYS", "400"},
+		"bad reply fallback":   {"ALIASZERO_PGP_REPLY_FALLBACK", "drop"},
+		"bad encrypted":        {"ALIASZERO_ENCRYPTED_REPLIES", "keep"},
+		"plain http spam url":  {"ALIASZERO_SPAM_URL", "http://rspamd.example:11333"},
+		"bad spam action":      {"ALIASZERO_SPAM_ACTION", "drop"},
+		"bad spam sender ip":   {"ALIASZERO_SPAM_SENDER_IP", "maybe"},
+		"bad spam spamhaus":    {"ALIASZERO_SPAM_SPAMHAUS", "maybe"},
+		"bad dmarc action":     {"ALIASZERO_DMARC_ACTION", "quarantine"},
+		"short metrics token":  {"ALIASZERO_METRICS_TOKEN", "short"},
+		"bad reply cc":         {"ALIASZERO_REPLY_CC", "maybe"},
+		"bad more domains":     {"ALIASZERO_MORE_DOMAINS", "not a domain"},
+		"more domains repeat":  {"ALIASZERO_MORE_DOMAINS", "Example.com"},
 	}
 	for name, kv := range cases {
 		m := base()
@@ -81,7 +87,7 @@ func TestSecurityDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.LeakPolicy != "rewrite" || c.RatePerHour != 20 || c.DailySendLimit != 500 || c.DataKeyFile != "" || c.BackupDir != "/var/lib/aliaszero/backups" || c.BackupEvery != 24*time.Hour || c.BackupKeep != 7 || c.RecoveryPublicKey != "" || !c.SenderNotice {
+	if c.LeakPolicy != "rewrite" || c.RatePerHour != 20 || c.DailySendLimit != 90 || c.DataKeyFile != "" || c.BackupDir != "/var/lib/aliaszero/backups" || c.BackupEvery != 24*time.Hour || c.BackupKeep != 7 || c.RecoveryPublicKey != "" || !c.SenderNotice {
 		t.Fatalf("%+v", c)
 	}
 }
@@ -527,5 +533,22 @@ func TestLineAndPipeAreOnByDefault(t *testing.T) {
 	m["ALIASZERO_DB_PATH"] = "aliaszero.db"
 	if c, err = Load(env(m)); err != nil || c.Line != "off" || c.Pipe || c.LineAutoOff == "" {
 		t.Fatalf("a relative database path must leave Line off with a reason: %v %q %q", err, c.Line, c.LineAutoOff)
+	}
+}
+
+// TLS reports (RFC 8460) are off unless the owner turns them on, and the
+// contact goes into the report's JSON and mail as one plain line.
+func TestTLSReportsAreOffUnlessTurnedOn(t *testing.T) {
+	c, err := Load(env(base()))
+	if err != nil || c.TLSRPT || c.TLSRPTContact != "" {
+		t.Fatalf("default: %v %v %q", err, c.TLSRPT, c.TLSRPTContact)
+	}
+	for _, v := range []string{"on", "1", "true", "yes", "ON"} {
+		m := base()
+		m["ALIASZERO_TLSRPT"] = v
+		m["ALIASZERO_TLSRPT_CONTACT"] = "mailto:postmaster@example.com"
+		if c, err = Load(env(m)); err != nil || !c.TLSRPT || c.TLSRPTContact != "mailto:postmaster@example.com" {
+			t.Fatalf("%s: %v %v %q", v, err, c.TLSRPT, c.TLSRPTContact)
+		}
 	}
 }

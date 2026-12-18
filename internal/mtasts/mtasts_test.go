@@ -151,3 +151,15 @@ func TestFetchRefusesWhatSendersRefuse(t *testing.T) {
 		}
 	}
 }
+
+// RFC 8461 section 3.2 says max_age is a non-negative integer, so 0 is a
+// valid policy.
+func TestZeroMaxAgeIsValid(t *testing.T) {
+	p, err := Parse([]byte("version: STSv1\nmode: enforce\nmx: a.example.com\nmax_age: 0\n"))
+	if err != nil || p.MaxAge != 0 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if _, err := Parse([]byte("version: STSv1\nmode: enforce\nmx: a.example.com\nmax_age: -1\n")); err == nil {
+		t.Fatal("a negative max_age was accepted")
+	}
+}

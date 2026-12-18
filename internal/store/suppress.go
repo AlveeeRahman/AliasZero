@@ -52,11 +52,15 @@ func (s *Store) Suppressed(ctx context.Context, addr string) (Suppression, error
 	return Suppression{Addr: plain, Reason: reason, At: parseTime(at)}, err
 }
 
-// Unsuppress lets the relay send to addr again. It reports whether the
-// address was suppressed.
+// Unsuppress lets the relay send to addr again and forgets the failures
+// delivery reports recorded for it. It reports whether the address was
+// suppressed.
 func (s *Store) Unsuppress(ctx context.Context, addr string) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM suppressed WHERE addr_key = ?`, s.suppressKey(addr))
 	if err != nil {
+		return false, err
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM bounce_failures WHERE addr_key = ?`, s.bounceFailKey(addr)); err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()

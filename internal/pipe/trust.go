@@ -14,6 +14,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/mtasts"
+	"github.com/AlveeeRahman/AliasZero/internal/safenet"
 )
 
 // Source says where a domain's Line pin came from.
@@ -77,7 +80,7 @@ type Resolver struct {
 
 // MaxCache bounds how long a positive answer is kept before DNS is asked
 // again. The policy itself is kept for its max_age and fetched again only
-// when the TXT id changes, as RFC 8461 section 5.1 does for MTA-STS.
+// when the TXT id changes, as RFC 8461 sections 3.2 and 3.3 do for MTA-STS.
 const MaxCache = time.Hour
 
 type entry struct {
@@ -232,7 +235,7 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 				pol = p
 				e.stale = now.Add(p.MaxAge)
 			case had && old.policy != nil && now.Before(old.stale):
-				// RFC 8461 section 5.1 keeps using a cached policy
+				// RFC 8461 section 3.3 keeps using a cached policy
 				// when a new one can't be fetched, so blocking the fetch
 				// does not turn sealing off.
 				pol, e.stale = old.policy, old.stale
@@ -335,7 +338,9 @@ func (r *Resolver) fetchPolicy(ctx context.Context, domain string) (*Policy, err
 	if err != nil {
 		return nil, err
 	}
-	if p.Domain != domain {
+	// The fetch went to the domain's checked ASCII form, so a policy that
+	// names that form is the domain's own.
+	if host, _ := mtasts.Host(domain); p.Domain != domain && (host == "" || !strings.EqualFold(p.Domain, host)) {
 		return nil, fmt.Errorf("pipe: policy at %s is for %s", PolicyHost(domain), p.Domain)
 	}
 	return p, nil
@@ -378,17 +383,26 @@ func (r *Resolver) danePins(ctx context.Context, domain string) ([]string, strin
 	return pins, ""
 }
 
+// policyURL is the address of a domain's policy file. Tests point it at a
+// local server.
+var policyURL = func(domain string) string { return "https://" + PolicyHost(domain) + PolicyPath }
+
 // FetchPolicy gets https://aliaszero.<domain>/.well-known/aliaszero.txt. As
 // RFC 8461 section 3.3 asks of MTA-STS, redirects are not followed, the
 // certificate must be valid for the policy host, and only 200 is accepted.
+// The policy host is named by the other domain's DNS, so, like the MTA-STS
+// and TLS report clients, the fetch connects only to public addresses
+// (safenet), and another domain can't point it at our own network.
 func FetchPolicy(ctx context.Context, domain string) ([]byte, error) {
-	c := &http.Client{
-		Timeout: 15 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("redirects are not followed for a policy")
-		},
+	// The domain comes from mail, so it must be a plain host name before
+	// it goes into a URL: otherwise it could name another host, a port or
+	// a path. A domain that is not one has no policy.
+	host, err := mtasts.Host(domain)
+	if err != nil {
+		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+PolicyHost(domain)+PolicyPath, nil)
+	c := safenet.Client(15 * time.Second)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, policyURL(host), nil)
 	if err != nil {
 		return nil, err
 	}

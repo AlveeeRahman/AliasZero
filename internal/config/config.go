@@ -100,13 +100,24 @@ type Config struct {
 	BackupDir   string
 	BackupEvery time.Duration
 	BackupKeep  int
+	// QueueFirstRetry, QueueMaxRetryGap and QueueGiveUp set the retry
+	// timing of the outgoing queue in direct mode (RFC 5321 section
+	// 4.5.4.1 asks for them to be settings).
+	QueueFirstRetry  time.Duration
+	QueueMaxRetryGap time.Duration
+	QueueGiveUp      time.Duration
 	// LeakPolicy is rewrite, block or off. See internal/relay.
 	LeakPolicy string
 	// RatePerHour caps new messages from one customer address per hour.
 	RatePerHour int
+	// DomainRatePerHour and DMARCFailRatePerHour cap forwarded messages per
+	// hour from one envelope sender domain, all of them and those that
+	// failed DMARC.
+	DomainRatePerHour    int
+	DMARCFailRatePerHour int
 	// DailySendLimit caps what the relay sends in 24 hours: forwards of
-	// customer mail and the owner's replies and starts each get a count of
-	// this size. 0 turns the cap off.
+	// customer mail and the owner's replies and starts share one total, with
+	// a small part kept for the owner's replies. 0 turns the cap off.
 	DailySendLimit int
 	// SenderNotice shows the customer's real address, and an Unverified
 	// label when Cloudflare's DMARC check failed, in the forward's From name.
@@ -157,6 +168,12 @@ type Config struct {
 	// DKIMKey is the private key file that signs direct deliveries, from
 	// ALIASZERO_DKIM_KEY, published at DKIMSelector._domainkey.DOMAIN.
 	DKIMKey, DKIMSelector string
+	// DKIMKeyNext and DKIMSelectorNext are ALIASZERO_DKIM_KEY_NEXT and
+	// ALIASZERO_DKIM_SELECTOR_NEXT: the key a rotation moves to. While both
+	// are set, each mail carries a second DKIM signature made with it
+	// (RFC 6376 section 4.2 lets a signer add more than one), so mail
+	// verifies under either selector during the switch. Empty is off.
+	DKIMKeyNext, DKIMSelectorNext string
 	// DirectTLS is verify or encrypt, from ALIASZERO_DIRECT_TLS. See
 	// internal/directsend.
 	DirectTLS string
@@ -168,9 +185,28 @@ type Config struct {
 	// socks5://user:password@host:port) that outgoing port 25 connections
 	// go through. Empty dials directly.
 	SOCKS5 string
+	// DirectIPFamily is ALIASZERO_DIRECT_IP_FAMILY: ipv4 or ipv6 holds
+	// direct delivery to that family, empty uses either. DirectSourceIP is
+	// ALIASZERO_DIRECT_SOURCE_IP, the local address direct delivery leaves
+	// from, empty for the system's choice. Each sending IP needs reverse DNS
+	// naming EHLOName, so a host with more than one can pick the one set up.
+	DirectIPFamily, DirectSourceIP string
+	// ExitIPs is ALIASZERO_EXIT_IP: the public IPs that outgoing mail
+	// leaves from, when they are not the EHLO name's own addresses (an exit
+	// server, or a NAT). doctor checks their reverse DNS. Empty is none.
+	ExitIPs []string
 	// DANEResolver is ALIASZERO_DANE_RESOLVER: a local DNSSEC-validating
 	// resolver (host:port) used to check DANE TLSA records. Empty is off.
+	// An address off this machine is refused unless
+	// ALIASZERO_DANE_RESOLVER_REMOTE is on.
 	DANEResolver string
+	// TLSRPT is ALIASZERO_TLSRPT, off by default: with direct sending, send
+	// SMTP TLS Reporting reports (RFC 8460) once a day to recipient domains
+	// that ask for them in a _smtp._tls TXT record.
+	TLSRPT bool
+	// TLSRPTContact is ALIASZERO_TLSRPT_CONTACT, the contact-info in each
+	// report. Empty uses the reports' own From address.
+	TLSRPTContact string
 
 	// Line is ALIASZERO_LINE: off, prefer or require. With prefer, mail to
 	// a configured peer goes over QUIC and falls back to SMTP for the
@@ -277,6 +313,21 @@ func Load(getenv func(string) string) (Config, error) {
 	c.Send = strings.ToLower(get("ALIASZERO_SEND", "auto"))
 	c.DKIMKey = get("ALIASZERO_DKIM_KEY", "")
 	c.DKIMSelector = strings.ToLower(get("ALIASZERO_DKIM_SELECTOR", "aliaszero"))
+	c.DKIMKeyNext = get("ALIASZERO_DKIM_KEY_NEXT", "")
+	c.DKIMSelectorNext = strings.ToLower(get("ALIASZERO_DKIM_SELECTOR_NEXT", ""))
+	switch {
+	case (c.DKIMKeyNext == "") != (c.DKIMSelectorNext == ""):
+		errs = append(errs, errors.New("ALIASZERO_DKIM_KEY_NEXT and ALIASZERO_DKIM_SELECTOR_NEXT go together: set both to sign with a second key during a rotation, or neither"))
+	case c.DKIMKeyNext == "":
+	case c.DKIMKey == "":
+		errs = append(errs, errors.New("ALIASZERO_DKIM_KEY_NEXT needs ALIASZERO_DKIM_KEY, the key it rotates from"))
+	case !dkimSelector(c.DKIMSelectorNext):
+		errs = append(errs, errors.New("ALIASZERO_DKIM_SELECTOR_NEXT must be letters, digits and hyphens, such as aliaszero-202612"))
+	case c.DKIMSelectorNext == c.DKIMSelector:
+		errs = append(errs, errors.New("ALIASZERO_DKIM_SELECTOR_NEXT must differ from ALIASZERO_DKIM_SELECTOR, so the old record stays in DNS while mail signed with it is still in flight"))
+	case c.DKIMKeyNext == c.DKIMKey:
+		errs = append(errs, errors.New("ALIASZERO_DKIM_KEY_NEXT must be a new key file, not ALIASZERO_DKIM_KEY"))
+	}
 	c.DirectTLS = strings.ToLower(get("ALIASZERO_DIRECT_TLS", "verify"))
 	c.EHLOName = strings.ToLower(strings.TrimSuffix(get("ALIASZERO_EHLO_NAME", c.Domain), "."))
 	if c.EHLOName != "" && !domainName(c.EHLOName) {
@@ -288,11 +339,30 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("ALIASZERO_SOCKS5: %w", err))
 		}
 	}
-	c.DANEResolver = get("ALIASZERO_DANE_RESOLVER", "")
-	if c.DANEResolver != "" {
-		if _, _, err := net.SplitHostPort(c.DANEResolver); err != nil {
-			errs = append(errs, errors.New("ALIASZERO_DANE_RESOLVER must be host:port, such as 127.0.0.1:53"))
+	for _, v := range strings.Split(get("ALIASZERO_EXIT_IP", ""), ",") {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
 		}
+		ip := net.ParseIP(v)
+		if ip == nil {
+			errs = append(errs, fmt.Errorf("ALIASZERO_EXIT_IP: %q is not an IP address", v))
+			continue
+		}
+		c.ExitIPs = append(c.ExitIPs, ip.String())
+	}
+	c.DANEResolver = get("ALIASZERO_DANE_RESOLVER", "")
+	errs = append(errs, checkResolver(get, "ALIASZERO_DANE_RESOLVER", c.DANEResolver)...)
+	switch v := strings.ToLower(get("ALIASZERO_TLSRPT", "off")); v {
+	case "on", "true", "1", "yes":
+		c.TLSRPT = true
+	case "off", "false", "0", "no":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_TLSRPT must be on or off"))
+	}
+	c.TLSRPTContact = get("ALIASZERO_TLSRPT_CONTACT", "")
+	if strings.ContainsAny(c.TLSRPTContact, "\r\n\"") {
+		errs = append(errs, errors.New("ALIASZERO_TLSRPT_CONTACT must be one line with no quotes"))
 	}
 	switch c.Send {
 	case "relay", "direct":
@@ -309,6 +379,7 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.SOCKS5 != "" && !c.CanDirect() {
 		errs = append(errs, errors.New("ALIASZERO_SOCKS5 only applies to direct delivery, which needs ALIASZERO_DKIM_KEY"))
 	}
+	errs = append(errs, c.directSource(get)...)
 	if c.CanRelay() {
 		if p, err := strconv.Atoi(c.SMTPPort); err != nil || p <= 0 || p > 65535 {
 			errs = append(errs, errors.New("ALIASZERO_SMTP_PORT must be a port number such as 587 or 465"))
@@ -393,6 +464,20 @@ func Load(getenv func(string) string) (Config, error) {
 	} else {
 		c.BackupEvery = d
 	}
+	queueDur := func(key, def string, least time.Duration) time.Duration {
+		d, err := time.ParseDuration(get(key, def))
+		if err != nil || d < least {
+			errs = append(errs, fmt.Errorf("%s must be a duration such as %s, at least %s", key, def, least))
+			return 0
+		}
+		return d
+	}
+	c.QueueFirstRetry = queueDur("ALIASZERO_QUEUE_FIRST_RETRY", "5m", time.Minute)
+	c.QueueMaxRetryGap = queueDur("ALIASZERO_QUEUE_MAX_RETRY_GAP", "4h", 30*time.Minute)
+	c.QueueGiveUp = queueDur("ALIASZERO_QUEUE_GIVE_UP", "96h", time.Hour)
+	if c.QueueMaxRetryGap > 0 && c.QueueFirstRetry > c.QueueMaxRetryGap {
+		errs = append(errs, errors.New("ALIASZERO_QUEUE_FIRST_RETRY can't be longer than ALIASZERO_QUEUE_MAX_RETRY_GAP"))
+	}
 	if n, err := strconv.Atoi(get("ALIASZERO_BACKUP_KEEP", "7")); err != nil || n < 1 {
 		errs = append(errs, errors.New("ALIASZERO_BACKUP_KEEP must be a whole number, at least 1"))
 	} else {
@@ -414,7 +499,17 @@ func Load(getenv func(string) string) (Config, error) {
 	} else {
 		c.RatePerHour = n
 	}
-	if n, err := strconv.Atoi(get("ALIASZERO_DAILY_SEND_LIMIT", "500")); err != nil || n < 0 {
+	if n, err := strconv.Atoi(get("ALIASZERO_DOMAIN_RATE_PER_HOUR", "60")); err != nil || n < 0 {
+		errs = append(errs, errors.New("ALIASZERO_DOMAIN_RATE_PER_HOUR must be a whole number, 0 turns it off"))
+	} else {
+		c.DomainRatePerHour = n
+	}
+	if n, err := strconv.Atoi(get("ALIASZERO_DMARC_FAIL_RATE_PER_HOUR", "5")); err != nil || n < 0 {
+		errs = append(errs, errors.New("ALIASZERO_DMARC_FAIL_RATE_PER_HOUR must be a whole number, 0 turns it off"))
+	} else {
+		c.DMARCFailRatePerHour = n
+	}
+	if n, err := strconv.Atoi(get("ALIASZERO_DAILY_SEND_LIMIT", "90")); err != nil || n < 0 {
 		errs = append(errs, errors.New("ALIASZERO_DAILY_SEND_LIMIT must be a whole number, 0 turns it off"))
 	} else {
 		c.DailySendLimit = n
@@ -514,11 +609,7 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	c.PipeDir = get("ALIASZERO_PIPE_DIR", filepath.Join(filepath.Dir(c.DBPath), "pipe"))
 	c.PipeResolver = get("ALIASZERO_PIPE_RESOLVER", "")
-	if c.PipeResolver != "" {
-		if _, _, err := net.SplitHostPort(c.PipeResolver); err != nil {
-			errs = append(errs, errors.New("ALIASZERO_PIPE_RESOLVER must be host:port, such as 127.0.0.1:53"))
-		}
-	}
+	errs = append(errs, checkResolver(get, "ALIASZERO_PIPE_RESOLVER", c.PipeResolver)...)
 	if c.Pipe && !lineUsed && c.LineKey == "" {
 		errs = append(errs, errors.New("ALIASZERO_PIPE=on needs ALIASZERO_LINE_KEY (aliaszero pipe setup makes one)"))
 	}
@@ -846,6 +937,109 @@ func validPort(p string) bool {
 // host is set and ALIASZERO_SEND is not direct.
 func (c Config) CanRelay() bool { return c.SMTPHost != "" && c.Send != "direct" }
 
+// directSource reads ALIASZERO_DIRECT_IP_FAMILY and
+// ALIASZERO_DIRECT_SOURCE_IP.
+func (c *Config) directSource(get func(k, def string) string) (errs []error) {
+	c.DirectIPFamily = strings.ToLower(get("ALIASZERO_DIRECT_IP_FAMILY", ""))
+	switch c.DirectIPFamily {
+	case "", "ipv4", "ipv6":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_DIRECT_IP_FAMILY must be ipv4, ipv6 or empty for either"))
+	}
+	if v := get("ALIASZERO_DIRECT_SOURCE_IP", ""); v != "" {
+		ip := net.ParseIP(v)
+		switch {
+		case ip == nil || ip.IsUnspecified() || ip.IsMulticast():
+			errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP: %q is not a single unicast IP address", v))
+		case ip.IsLoopback():
+			errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP %s is a loopback address, which can't reach other mail servers", v))
+		case c.DirectIPFamily == "ipv4" && ip.To4() == nil, c.DirectIPFamily == "ipv6" && ip.To4() != nil:
+			errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP %s is not an %s address, as ALIASZERO_DIRECT_IP_FAMILY asks", v, c.DirectIPFamily))
+		default:
+			// Whether this machine has the address is checked by
+			// CheckDirectSource, when serve starts.
+			c.DirectSourceIP = ip.String()
+		}
+	}
+	if c.DirectIPFamily == "" && c.DirectSourceIP == "" {
+		return errs
+	}
+	if c.SOCKS5 != "" {
+		errs = append(errs, errors.New("ALIASZERO_DIRECT_IP_FAMILY and ALIASZERO_DIRECT_SOURCE_IP don't apply with ALIASZERO_SOCKS5: the exit server picks the address mail leaves from"))
+	} else if !c.CanDirect() {
+		errs = append(errs, errors.New("ALIASZERO_DIRECT_IP_FAMILY and ALIASZERO_DIRECT_SOURCE_IP only apply to direct delivery, which needs ALIASZERO_DKIM_KEY"))
+	}
+	return errs
+}
+
+// CheckDirectSource checks that ALIASZERO_DIRECT_SOURCE_IP, when set, is
+// an address of this machine. Only the process that sends mail binds it
+// (bind(2) gives EADDRNOTAVAIL otherwise), so serve refuses to start when
+// it fails, while admin commands, which may run on another machine, only
+// warn. Load does not check it.
+func (c Config) CheckDirectSource() error {
+	if c.DirectSourceIP == "" {
+		return nil
+	}
+	if err := isLocalAddr(net.ParseIP(c.DirectSourceIP)); err != nil {
+		return fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP %s: %w", c.DirectSourceIP, err)
+	}
+	return nil
+}
+
+// interfaceAddrs lists the addresses of this machine's network
+// interfaces. Tests replace it.
+var interfaceAddrs = net.InterfaceAddrs
+
+// isLocalAddr checks that ip is on one of this machine's interfaces, since
+// a connection can only leave from such an address (bind(2) gives
+// EADDRNOTAVAIL otherwise).
+func isLocalAddr(ip net.IP) error {
+	addrs, err := interfaceAddrs()
+	if err != nil {
+		return fmt.Errorf("could not list this machine's addresses to check it: %w", err)
+	}
+	for _, a := range addrs {
+		var have net.IP
+		switch a := a.(type) {
+		case *net.IPNet:
+			have = a.IP
+		case *net.IPAddr:
+			have = a.IP
+		}
+		if have.Equal(ip) {
+			return nil
+		}
+	}
+	return errors.New("is not an address of this machine")
+}
+
 // CanDirect reports whether AliasZero may deliver mail itself: a DKIM key is
 // set and ALIASZERO_SEND is not relay.
 func (c Config) CanDirect() bool { return c.DKIMKey != "" && c.Send != "relay" }
+
+// checkResolver checks a DNSSEC resolver setting (host:port). Its AD bit is
+// trusted for DANE (TLSA and Line pins), and RFC 7672 section 2.1.1 and
+// RFC 4035 section 4.9.3 trust the AD bit only from a resolver reached over a
+// secure path, in practice one on this machine. Another address needs
+// NAME_REMOTE=on. Empty is fine.
+func checkResolver(get func(string, string) string, name, v string) []error {
+	if v == "" {
+		return nil
+	}
+	h, _, err := net.SplitHostPort(v)
+	if err != nil {
+		return []error{fmt.Errorf("%s must be host:port, such as 127.0.0.1:53", name)}
+	}
+	if ip := net.ParseIP(h); h == "localhost" || (ip != nil && ip.IsLoopback()) {
+		return nil
+	}
+	switch strings.ToLower(get(name+"_REMOTE", "off")) {
+	case "on", "true", "1", "yes":
+		return nil
+	case "off", "false", "0", "no":
+		return []error{fmt.Errorf("%s must be a resolver on this machine, such as 127.0.0.1:53, since its DNSSEC answers travel unprotected; set %s_REMOTE=on only if the path to it is secured", name, name)}
+	default:
+		return []error{fmt.Errorf("%s_REMOTE must be on or off", name)}
+	}
+}

@@ -170,6 +170,16 @@ step go "gofmt" gofmt_check
 step go "go vet" go vet ./...
 step go "go test" go test -count=1 -v ./...
 step go "go build aliaszero" go build -o "$WORK/aliaszero" ./cmd/aliaszero
+# Release check: a real reply through the relay, inbound -> reply+ -> out as
+# support@, over STARTTLS to a local SMTP server, at the default daily cap.
+# It fails on any 4xx or 503 (the 421 senders saw) and checks the cap note.
+step release "end-to-end reply through the relay (inbound, reply+, out as support@, cap)" go test -count=1 -v -run 'TestEndToEnd' ./cmd/aliaszero/
+# Mail hosting against a real Stalwart server, when one is given (docs-src/mail-hosting.md).
+if [ -n "${ALIASZERO_TEST_STALWART_URL:-}" ]; then
+  step mailhost "live Stalwart: domain, DKIM, zone, mailboxes, delivery, sending limit" go test -count=1 -v -run 'TestStalwartLive' ./internal/mailhost/
+else
+  skip mailhost "live Stalwart" "ALIASZERO_TEST_STALWART_URL is not set"
+fi
 step go "go build devserver" go build -o "$WORK/azdev" ./cmd/aliaszero-devserver
 step worker "node --test" in_dir workers/inbound node --test worker.test.mjs
 step mta-sts-worker "node --test" in_dir workers/mta-sts node --test worker.test.mjs
@@ -232,6 +242,12 @@ from openapi_spec_validator.readers import read_from_filename
 spec, _ = read_from_filename('api/openapi.yaml')
 validate(spec)
 print('api/openapi.yaml is a valid OpenAPI', spec['openapi'], 'document')"
+
+# ---- ARC: dkimpy, an outside RFC 8617 implementation pinned by hash, checks
+# the ARC set the direct sender adds to forwards.
+ARCVENV="$WORK/arc-venv"
+step arc "clean venv + pinned dkimpy" bash -c "python3 -m venv '$ARCVENV' && '$ARCVENV/bin/pip' install -q --require-hashes -r scripts/arc_check/requirements.txt && '$ARCVENV/bin/pip' list --format=freeze | grep -iE '^(dkimpy|dnspython)=='"
+step arc "dkimpy passes our DKIM signature and ARC seal" env ALIASZERO_TEST_ARC_PYTHON="$ARCVENV/bin/python" go test -count=1 -v -run TestARCSealPassesAnOutsideVerifier ./internal/directsend/
 
 # ---- PHP client, Laravel adapter and WordPress plugin. The client has no
 # dependencies, so its tests are plain PHP. The Laravel check installs real

@@ -51,7 +51,7 @@ func (r *Relay) failed(ctx context.Context, kind, rcpt string, err error) {
 // metricKinds always show in /metrics, at zero when nothing happened, so
 // a dashboard sees every series from the start.
 var metricKinds = []string{
-	eventSent, eventOwnerSent, eventSendFailed, eventConfirmNote, eventBounceNote,
+	eventSent, eventOwnerSent, eventSendFailed, eventConfirmNote, eventBounceNote, eventLimitNote,
 	"spam-labelled", "spam-refused", eventSpamFailed, "spam-list-refused",
 	eventDMARCHeld, eventDMARCRefused, eventDMARCNote,
 	eventAliasDisabled, eventAliasPaused, eventBlocked,
@@ -72,7 +72,10 @@ func (r *Relay) WriteMetrics(ctx context.Context, w io.Writer) error {
 			ev[k] = 0
 		}
 	}
-	delete(ev, eventInbound) // the per-customer rate counter, the same mail as sent
+	// Rate counters count the same mail as sent.
+	delete(ev, eventInbound)
+	delete(ev, eventDomain)
+	delete(ev, eventDMARCFail)
 	held, err := r.store.QuarantineCounts(ctx)
 	if err != nil {
 		return err

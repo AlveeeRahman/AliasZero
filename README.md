@@ -65,6 +65,7 @@ A reply goes out only when its From address is one of your mailboxes and it carr
 </ol>
 </li>
 <li><a href="#sending-modes">Sending modes</a></li>
+<li><a href="#mail-hosting-optional">Mail hosting (optional)</a></li>
 <li><a href="#install">Install</a>
 <ol type="A">
 <li><a href="#first-run">First run</a></li>
@@ -102,7 +103,8 @@ Hosted helpdesks get around this by moving your support into their own inbox, on
 - **Keys and backups kept apart from the data (version 2).** The database key moves into an encrypted systemd credential, and backups are sealed to a recovery key that stays offline with you.
 - **A one-command installer** with a doctor that checks your settings, key, database and DNS records before mail flows.
 - **Contact forms from any backend.** Clients for Go, TypeScript and Python, with a ready Go handler, a Django app, and Node, Express and React examples.
-- **No web dashboard on purpose.** Conversations are listed, closed and reopened from the command line over SSH.
+- **Mailboxes for your customers, if you want them (2.2.0).** Turn on mail hosting and AliasZero drives a Stalwart mail server you run: each customer gets a private panel link, proves they own their domain, and gets mailboxes once their MX, SPF, DKIM and DMARC records check out. Off by default.
+- **No owner dashboard on purpose.** Conversations are listed, closed and reopened from the command line over SSH. The only web page is the customer panel, and only with mail hosting on.
 
 ## Things people ask
 
@@ -164,7 +166,7 @@ Into one SQLite file on your own server, with addresses and names sealed. No mes
 
 ## How it works
 
-<p align="center"><img src="docs/images/workflow/reply-flow.png" width="900" alt="How a reply moves through AliasZero, in eight steps. 1, Jane writes to support@example.com from any mail app. 2, Cloudflare Email Routing receives it and the Email Worker posts it to your server, signed with your secret. 3, AliasZero checks the signature and its age, drops bounces, loops and repeats, and finds or opens Jane&#x27;s conversation with its own reply address. 4, the mail reaches your mailbox from Jane via Support, at a reply+ address, sent over TLS 1.2 or later. 5, you answer, and your mail provider signs the reply with DKIM. 6, AliasZero checks the reply: From is an owner, DKIM passes and signs Date and Message-ID, the reply address is in a signed To or Cc or Microsoft signed it, and the date is at most 7 days back and 1 day ahead. An auto-reply is dropped and anything else that fails bounces with the reason. 7, your address becomes support@ and your name the support name. 8, Jane gets the answer from support@example.com in the same thread."></p>
+<p align="center"><img src="docs/images/workflow/reply-flow.png" width="900" alt="How a reply moves through AliasZero, in eight steps. 1, Jane writes to support@example.com from any mail app. 2, Cloudflare Email Routing receives it and the Email Worker posts it to your server, signed with your secret. 3, AliasZero checks the signature and its age, drops bounces, loops and repeats, and finds or opens Jane&#x27;s conversation with its own reply address. 4, the mail reaches your mailbox from Jane via Support, at a reply+ address, sent over TLS 1.2 or later. 5, you answer, and your mail provider signs the reply with DKIM. 6, AliasZero checks the reply: From is an owner, DKIM passes and signs Date and Message-ID, the reply address is in a signed To or Cc or Microsoft signed it, and the date is at most 7 days back and 1 day ahead. An auto-reply is dropped and anything else that fails bounces, and when your provider signed it the reason goes to your own mailbox in a note. 7, your address becomes support@ and your name the support name. 8, Jane gets the answer from support@example.com in the same thread."></p>
 
 1. A customer writes to `support@`. The Worker posts the raw message to AliasZero with an HMAC signature.
 2. AliasZero opens a conversation with a random reply token and forwards the mail to you From and Reply-To `reply+<token>@yourdomain`, with the customer's name and address in the display name.
@@ -259,17 +261,16 @@ sequenceDiagram
     actor J as jane@customer.example
     Y->>P: To founder@example.com<br/>Subject "jane@customer.example: Your listing is live"
     P->>AZ: DKIM signed mail, through Cloudflare
-    alt From is not an owner, or the Subject does not start with an address and a colon
+    alt From is not an owner, the owner checks fail, or the Subject does not start with an address and a colon
         AZ->>Y: Treated as ordinary support mail and forwarded to the inbox
-    else From is an owner and the Subject starts with an address
-        AZ->>AZ: Owner checks, the same as a reply
+    else From is an owner who passes the owner checks, and the Subject starts with an address
         AZ->>AZ: Your mailbox answers for founder@? The signature covers Subject?
         AZ->>AZ: The person is not on your domain, not your mailbox, not in To or Cc?
         alt A check fails
             AZ-->>Y: Bounce with the reason. Nothing is sent
         else The same mail arrives a second time
             AZ->>AZ: Already sent once, ignored
-        else Outlook mailbox that answers for more than one address
+        else Your provider does not sign To (Outlook)
             AZ->>Y: Confirmation note. Reply within 24 hours to send it
         else Every check passes
             AZ->>J: From founder@example.com, Subject "Your listing is live"
@@ -349,6 +350,12 @@ With both set up, the default `auto` checks port 25 at each start. It delivers d
 - **RackNerd:** its offers page says "By default, we do not block any ports." It doesn't name port 25 or reverse DNS, so ask its support first.
 
 [Sending mail](docs-src/sending.md) has the steps.
+
+## Mail hosting (optional)
+
+Set `ALIASZERO_MAILHOST=stalwart` and AliasZero can host mailboxes such as `support@customer-domain.com` on a [Stalwart](https://stalw.art) server you run. `aliaszero mailhost customer NAME` prints a private link to that customer's panel. There they add a domain, publish one TXT record to prove they own it, then publish the MX, SPF, DKIM and DMARC records the panel lists. The domain is held back until every required record is right, including a DMARC policy of `reject` or `quarantine`, so forged mail from it is refused. They then make mailboxes and read them in any mail app. The relay's own sending doesn't change.
+
+Reading a hosted mailbox in Gmail or Outlook is open for testers. If you try it, please open an issue and tell us how it went. [Mail hosting with Stalwart](docs-src/mail-hosting.md) has the setup, the server checklist and every setting.
 
 ## Install
 
@@ -450,11 +457,12 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_ALIAS_INBOXES` | Optional. Gives any support address an inbox of its own, as `address=mailbox`, separated by `;`. Those mailboxes alone answer as that address. See [Many support addresses](#many-support-addresses-each-with-its-own-inbox). |
 | `ALIASZERO_SEND` | `auto` (default) delivers mail itself when `ALIASZERO_DKIM_KEY` is set and port 25 answers, and otherwise uses the SMTP relay. `relay` sends through `ALIASZERO_SMTP_HOST`, `_PORT`, `_USERNAME` and `_PASSWORD`, such as Resend, as in 1.x. `direct` has AliasZero deliver mail itself on port 25, STARTTLS always required. |
 | `ALIASZERO_DKIM_KEY` | With `direct`, the key that signs outgoing mail. `aliaszero dkim-key` makes it. |
-| `ALIASZERO_EHLO_NAME`, `ALIASZERO_SOCKS5`, `ALIASZERO_DANE_RESOLVER` | Optional. The EHLO name, a SOCKS5 proxy on an exit server for port 25, and a validating resolver for DANE. |
+| `ALIASZERO_DKIM_KEY_NEXT`, `ALIASZERO_DKIM_SELECTOR_NEXT` | Optional. During a DKIM key rotation, the new key and its selector. Mail is signed with both keys until you switch. |
+| `ALIASZERO_EHLO_NAME`, `ALIASZERO_EXIT_IP`, `ALIASZERO_SOCKS5`, `ALIASZERO_DANE_RESOLVER` | Optional. The EHLO name, the IPs mail leaves from when they differ from its address (doctor checks their reverse DNS), a SOCKS5 proxy on an exit server for port 25, and a validating resolver for DANE. |
 | `ALIASZERO_KEEP_DAYS` | How long a quiet conversation is kept. Default `180`. |
 | `ALIASZERO_LEAK_POLICY` | Your address in reply text: `rewrite` (default), `block` or `off`. |
 | `ALIASZERO_OWNER_NAMES` | Extra names your mail apps put in quote lines, separated by `,`. The name in your reply's From is always covered. |
-| `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` | Per-customer and daily limits. Default `20` and `500`, `0` is off. |
+| `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DOMAIN_RATE_PER_HOUR`, `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` | Hourly limits per customer (by From address), per sender domain (the domain DMARC or SPF proved) and per sending network for mail that proved neither, and the daily limit, which keeps part for your replies and gives mail that proved no domain its own smaller part. Default `20`, `60`, `5` and `90`, `0` is off. Keep the daily limit within your sending service's daily allowance. Over it, mail waits at the sender's server and you get one note a day. |
 | `ALIASZERO_SENDER_NOTICE` | Show the sender's real address on forwards. Default `on`. |
 | `ALIASZERO_REPLY_CC` | `on` sends replies to the other To and Cc addresses of the customer's mail too, when it passed DMARC. Default `off`. |
 | `ALIASZERO_MORE_DOMAINS` | More domains on the same install, separated by commas. Support addresses may be on any of them. Default none. |
@@ -514,8 +522,9 @@ Remove the Caddy block and delete the Worker in the Cloudflare dashboard.
   failures                               list the last sends the receiving
                                          server did not take
   queue                                  list outgoing mail waiting for another
-                                         try (4 days for customers, owners'
-                                         mail until it goes out)
+                                         try (owners' mail is kept until it
+                                         goes out)
+  queue retry ID                         try a queued or stopped mail again now
   queue drop ID                          remove a queued mail, it is not sent
   domains [add|remove DOMAIN]            list, add or remove your mail domains
                                          without a restart
@@ -544,12 +553,16 @@ Remove the Caddy block and delete the Worker in the Cloudflare dashboard.
   release-key-new --out FILE             make a release signing key (ML-DSA-87)
   release-sign --key FILE SHA256SUMS     sign a release
   verify-release --pub FILE SHA256SUMS   check a release signature
+  mailhost customer NAME | customers | ping
+                                         optional mail hosting with Stalwart:
+                                         make a customer's panel link, list
+                                         customers, check Stalwart answers
   serve                                  run the relay
   version                                print the version
   help                                   print this list
 ```
 
-Run them with `sudo`, for example `sudo aliaszero threads`. They read the database key as root and open the database as its owner, so files stay owned by the service user. There's no web dashboard on purpose, because it would be one more login on the internet, next to every customer's mail. Over the network it answers only the Worker's signed post, plus a health check on localhost.
+Run them with `sudo`, for example `sudo aliaszero threads`. They read the database key as root and open the database as its owner, so files stay owned by the service user. There's no web dashboard on purpose, because it would be one more login on the internet, next to every customer's mail. Over the network it answers only the Worker's signed post, plus a health check on localhost. With mail hosting on, it also serves the customer panel on the address you give it.
 
 ## What it keeps
 
@@ -566,9 +579,7 @@ No message bodies or subjects are stored, except a start mail held for your conf
 
 - **The reply bounced with "this address only accepts replies from the mailbox owner".** Either the From address of your reply is not in `ALIASZERO_OWNERS`, or your provider did not sign the reply for its own domain, or something changed the message after signing. The bounce is the same for both, so a stranger can't use it to test a guess of your address. The server log says which: `reply from a stranger refused` or `reply failed sender check`. Add the address to `ALIASZERO_OWNERS`, or reply from that mailbox. Gmail, Proton, iCloud, Outlook.com and Microsoft 365 all sign by default.
 - **The reply bounced with "an attachment the relay can't check" or "could not be read".** AliasZero can't rewrite Outlook's `winmail.dat` or an opaque S/MIME message, and it doesn't send a part it can't decode unchecked. Send the reply again without that attachment, without S/MIME signing, or as plain mail.
-- **The reply bounced with "does not sign the To header".** Your provider doesn't sign To and isn't Microsoft, or `ALIASZERO_ALLOW_OUTLOOK=0` is set. Reply from a Gmail, Proton, iCloud or Outlook mailbox, or set `ALIASZERO_ALLOW_UNSIGNED_TO=1` and accept the risk in the reply rules above. With Microsoft 365 on a custom domain, the server must be able to look up the DKIM selector in DNS.
-- **The reply bounced with "only in the reply's Cc header" or "is not in its signed To or Cc header".** The `reply+` or start address was in a Cc your provider doesn't sign (iCloud doesn't sign Cc). Put that address in To and send again. Other people can stay in Cc.
-- **The reply bounced with "does not cover its Date and Message-ID headers".** Your provider's signature leaves out headers that stop a signed mail from being sent again. Reply from another mailbox.
+- **You got a note "AliasZero refused a mail from your mailbox".** Your provider signed the mail, but it failed a later check, and the note gives the reason. The bounce itself says only that the address takes mail from its owner, so it tells a stranger nothing. "does not sign the To header": your provider isn't Microsoft and doesn't sign To, so reply from a Gmail, Proton, iCloud or Outlook mailbox, or set `ALIASZERO_ALLOW_UNSIGNED_TO=1` and accept the risk in the reply rules above. "only in the reply's Cc header" or "not in its signed To or Cc header": put the `reply+` or start address in To (iCloud doesn't sign Cc). "Date and Message-ID": reply from another mailbox. "too old": write the reply again and check the device clock.
 - **The customer's answer started a new thread on your side.** Their mail app sent no threading headers. The mail still reaches you.
 - **Customer mail arrives with an `X-AliasZero-Fallback` header.** The Worker couldn't reach the server. Check `journalctl -u aliaszero` and the health check. Don't reply to that copy, because the reply would come from your private address.
 - **Mail lands in spam.** Run `sudo aliaszero doctor` and fix its DKIM, SPF and reverse DNS lines, and check that the received headers show `dkim=pass` and `dmarc=pass` for your domain.
@@ -578,9 +589,9 @@ No message bodies or subjects are stored, except a start mail held for your conf
 
 ## Status and limits
 
-AliasZero is stable and live. Each release is tested with real mail on full round trips: a customer writes to `support@`, the mail reaches the owner's inbox with a `reply+` address, and the owner's reply goes back from `support@` in the same thread. Gmail, Outlook.com, Proton Mail and iCloud Mail have all been tested. Outlook.com may put the first forward from your domain in Junk, so mark it as not junk once. The relay, the Worker and every client also pass the checks in `scripts/ci.sh`. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) or `main`, and send one test mail before you move `support@`.
+AliasZero is stable and live. Each release is tested with real mail on full round trips: a customer writes to `support@`, the mail reaches the owner's inbox with a `reply+` address, and the owner's reply goes back from `support@` in the same thread. Gmail, Outlook.com, Proton Mail and iCloud Mail have all been tested. Outlook.com may put the first forward from your domain in Junk, so mark it as not junk once. The relay, the Worker and every client also pass the checks in `scripts/ci.sh`. Install from the [latest release](https://github.com/AlveeeRahman/AliasZero/releases/latest) or `main`, and send one test mail before you move `support@`. AliasZero is supported in English only.
 
-Version 2.1.1 is the current release. It fixes the contact form helpers so a relay refusal never shows its reason to a visitor. Version 2.1.0 turned Line and internal encryption on by default between AliasZero servers, added ML-DSA-65 signatures to A, B and the Line handshake, made every backend in [docs/V2-BACKEND-COMPAT.md](docs/V2-BACKEND-COMPAT.md) work through one layer, turned the Spamhaus blocklists on, and put the JavaScript client on npm as `@aliaszero/client`. [CHANGELOG.md](CHANGELOG.md) lists every change. Version 2.0 laid the base: [docs/V2-GUIDE.md](docs/V2-GUIDE.md) covers setup, day-to-day use and every diagram. It adds Subject start, many support addresses, encrypted customer mail passed through untouched, a choice of sending through an SMTP relay or delivering mail yourself, post-quantum TLS, MTA-STS, the database key in an encrypted credential, post-quantum backups and the optional AliasZero Line. [docs/V2-FEATURES.md](docs/V2-FEATURES.md) describes each feature. With internal encryption, on by default since 2.1.0, mail between two AliasZero owners travels sealed so only the receiving server can open it, see [docs/V2-OWNER-PIPE.md](docs/V2-OWNER-PIPE.md).
+Version 2.2.0 is the current release. It adds optional mail hosting with a Stalwart backend, makes the daily sending limit one total for forwards and your replies, with part of it always kept for your replies, sends you a note when that limit holds mail back, and checks a full reply round trip in CI on every build. Mail hosting is new and open for testers, including reading hosted mailboxes in Gmail or Outlook. If you try it, please tell us what worked and what didn't in a GitHub issue. Version 2.1.1 fixed the contact form helpers so a relay refusal never shows its reason to a visitor. Version 2.1.0 turned Line and internal encryption on by default between AliasZero servers, added ML-DSA-65 signatures to A, B and the Line handshake, made every backend in [docs/V2-BACKEND-COMPAT.md](docs/V2-BACKEND-COMPAT.md) work through one layer, turned the Spamhaus blocklists on, and put the JavaScript client on npm as `@aliaszero/client`. [CHANGELOG.md](CHANGELOG.md) lists every change. Version 2.0 laid the base: [docs/V2-GUIDE.md](docs/V2-GUIDE.md) covers setup, day-to-day use and every diagram. It adds Subject start, many support addresses, encrypted customer mail passed through untouched, a choice of sending through an SMTP relay or delivering mail yourself, post-quantum TLS, MTA-STS, the database key in an encrypted credential, post-quantum backups and the optional AliasZero Line. [docs/V2-FEATURES.md](docs/V2-FEATURES.md) describes each feature. With internal encryption, on by default since 2.1.0, mail between two AliasZero owners travels sealed so only the receiving server can open it, see [docs/V2-OWNER-PIPE.md](docs/V2-OWNER-PIPE.md).
 
 ## Repository layout
 

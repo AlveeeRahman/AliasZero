@@ -212,17 +212,16 @@ sequenceDiagram
     actor J as jane@customer.example
     Y->>P: To founder@example.com<br/>Subject "jane@customer.example: Your listing is live"
     P->>AZ: DKIM signed mail, through Cloudflare
-    alt From is not an owner, or the Subject does not start with an address and a colon
+    alt From is not an owner, the owner checks fail, or the Subject does not start with an address and a colon
         AZ->>Y: Treated as ordinary support mail and forwarded to the inbox
-    else From is an owner and the Subject starts with an address
-        AZ->>AZ: Owner checks, the same as a reply
+    else From is an owner who passes the owner checks, and the Subject starts with an address
         AZ->>AZ: Your mailbox answers for founder@? The signature covers Subject?
         AZ->>AZ: The person is not on your domain, not your mailbox, not in To or Cc?
         alt A check fails
             AZ-->>Y: Bounce with the reason. Nothing is sent
         else The same mail arrives a second time
             AZ->>AZ: Already sent once, ignored
-        else Outlook mailbox that answers for more than one address
+        else Your provider does not sign To (Outlook)
             AZ->>Y: Confirmation note. Reply within 24 hours to send it
         else Every check passes
             AZ->>J: From founder@example.com, Subject "Your listing is live"
@@ -350,7 +349,7 @@ Each one is off until you set it. [SETUP.md](SETUP.md) has the steps.
 | `ALIASZERO_SEND` | `auto` | `auto` delivers itself when a DKIM key is set and port 25 answers at start, else uses the SMTP relay. `relay` sends through `ALIASZERO_SMTP_HOST` (such as smtp.resend.com), as 1.7 does. `direct` delivers itself on port 25 and needs `ALIASZERO_DKIM_KEY` |
 | `ALIASZERO_SMTP_PQ` | `prefer` | Relay only. `require` refuses a relay with no post-quantum key exchange |
 | `ALIASZERO_SOCKS5` | empty | Direct only. Port 25 through a SOCKS5 proxy on an exit server. A WireGuard exit needs no setting |
-| `ALIASZERO_DANE_RESOLVER` | empty | DANE TLSA checks through your own validating resolver |
+| `ALIASZERO_DANE_RESOLVER` | empty | DANE TLSA checks through your own validating resolver on this machine. Another address needs `ALIASZERO_DANE_RESOLVER_REMOTE=on` |
 | `ALIASZERO_ENCRYPTED_REPLIES` | `refuse` | `pass` lets your encrypted replies go out unchanged |
 | `ALIASZERO_SPAM_URL`, `ALIASZERO_SPAM_ACTION` | empty, `label` | Scoring by your own rspamd on localhost. `reject` refuses what rspamd says to reject |
 | `ALIASZERO_DMARC_ACTION` | `label` | `hold` keeps failing mail for you to release. `reject` refuses it |
@@ -469,6 +468,6 @@ After `key rotate`, the database is sealed with a version 2 key that 1.7 can't r
 - Your own encrypted replies are refused unless you opt in, because the relay can't check them for your address.
 - Subject, From, To and Date stay readable on every hop, encrypted body or not.
 - The hop from the Worker to your server is only as post-quantum as the web server you put in front of it.
-- A receiving server with no STARTTLS never gets the reply. It waits in the queue for 4 days, then you get a notice.
+- A receiving server with no STARTTLS never gets the reply. It waits in the queue, tried again on the usual mail server timing, then you get a notice.
 - Bcc can't be kept for replies, because a customer's Bcc never reaches the relay.
 - Most features above have passed their automated tests but not yet a live run. [V2-FEATURES.md](V2-FEATURES.md) lists which.

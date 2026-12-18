@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=ad916286"></script>
+    <script src="_static/documentation_options.js?v=fe14f6ec"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -235,6 +235,13 @@
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="encryption.html">
     Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
   </a>
 </li>
 
@@ -435,6 +442,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="version-2.html">
     Version 2: A, B and Line
   </a>
@@ -508,6 +522,7 @@
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
 <li class="toctree-l1"><a class="reference internal" href="version-2.html">Version 2: A, B and Line</a></li>
 <li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
 </ul>
@@ -607,7 +622,7 @@ sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<
 <span class="w">  </span>--inbox<span class="w"> </span><span class="s2">"founder@example.com=you@example.org"</span>
 </pre></div>
 </div>
-<p>The installer makes the DKIM key that signs outgoing mail, at <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/dkim.pem</span></code>, and prints its DNS record. If this host blocks port 25, set up the exit server from <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a> first, or after: until port 25 is open, replies wait in the queue for up to 4 days and incoming mail is not affected.</p>
+<p>The installer makes the DKIM key that signs outgoing mail, at <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/dkim.pem</span></code>, and prints its DNS record. If this host blocks port 25, set up the exit server from <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a> first, or after: until port 25 is open, replies wait in the queue and incoming mail is not affected.</p>
 <section id="installer-options">
 <h3>Installer options<a class="headerlink" href="#installer-options" title="Link to this heading">#</a></h3>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -840,7 +855,7 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </section>
 <section id="bounces-and-spam-complaints">
 <h2>Bounces and spam complaints<a class="headerlink" href="#bounces-and-spam-complaints" title="Link to this heading">#</a></h2>
-<p>A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers “try later” leaves the reply in the queue, tried again for 4 days. A bounce that arrives later, after the receiving server first took the mail, comes back to the support address as a normal bounce mail.</p>
+<p>A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers “try later” leaves the reply in the queue, tried again on the usual mail server timing. A bounce that arrives later, after the receiving server first took the mail, reaches you with own server or exit server. There each reply leaves with a bounce address for its conversation and recipient, and AliasZero passes the report on to you with the report attached. A report that comes to the support address instead and quotes your reply’s Message-ID is passed on the same way. When reports to a recipient’s own bounce address say the mail to that address failed for good at least a day apart, later replies to it are held back until <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">unsuppress</span> <span class="pre">ADDRESS</span></code>. A single report, or one that came to the support address, only reaches you. With a sending service, the service sends from its own bounce address, so late bounces go to the service and are handled there. See <a class="reference internal" href="sending.html"><span class="std std-doc">Sending</span></a>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">suppressed</span></code> lists addresses AliasZero itself stopped, and <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">unsuppress</span> <span class="pre">ADDRESS</span></code> allows mail to one again. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">queue</span></code> lists the mail waiting to go out.</p>
 </section>
 <section id="optional-spam-scoring-with-rspamd">

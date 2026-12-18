@@ -19,7 +19,7 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 | `aliaszero release ID` | Forwards a held mail. The service sends it within a minute. |
 | `aliaszero drop ID` | Deletes a held mail. |
 | `aliaszero failures` | Lists the last sends the receiving server did not take. |
-| `aliaszero queue` | Lists outgoing mail waiting for another try. `aliaszero queue drop ID` removes one, and it is not sent. |
+| `aliaszero queue` | Lists outgoing mail waiting for another try. `aliaszero queue retry ID` tries one again at once, and `aliaszero queue drop ID` removes one, and it is not sent. |
 | `aliaszero domains [add\|remove DOMAIN]` | Lists, adds or removes your mail domains without a restart. |
 | `aliaszero addresses` | Lists the support addresses and whether each is on, paused or disabled. `addresses add "Name <ADDRESS>" [--owners a@x,b@y]` and `addresses remove ADDRESS` change them without a restart. |
 | `aliaszero pause ADDRESS` | Holds new mail to a support address for you to release or drop. |
@@ -38,6 +38,9 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 | `aliaszero release-key-new --out FILE` | Makes a release signing key (ML-DSA-87). |
 | `aliaszero release-sign --key FILE SHA256SUMS` | Signs a release's `SHA256SUMS` and writes `SHA256SUMS.sig`. |
 | `aliaszero verify-release --pub FILE SHA256SUMS` | Checks a release's `SHA256SUMS.sig`. |
+| `aliaszero mailhost customer NAME` | Optional mail hosting. Makes a customer and prints the link to their panel, or gives an existing customer a new link. See [Mail hosting with Stalwart](mail-hosting.md). |
+| `aliaszero mailhost customers` | Lists the mail hosting customers, their domains and what each may make. |
+| `aliaszero mailhost ping` | Checks that AliasZero can reach the Stalwart server. |
 | `aliaszero serve` | Runs the server. This is what systemd starts. |
 | `aliaszero version` | Prints the version. |
 | `aliaszero help` | Prints the list of commands. |
@@ -114,10 +117,11 @@ An address AliasZero stopped is refused for replies and starts. `suppressed` lis
 
 ```bash
 sudo aliaszero queue
+sudo aliaszero queue retry 42
 sudo aliaszero queue drop 42
 ```
 
-`queue` lists the mail waiting to go out: its id, how many tries, the next try and the last error, with addresses masked. A reply waits there when the receiving server is down, says "try later", offers no TLS or shows a certificate that fails the checks. It is tried again after 5 minutes, then at gaps that double up to 4 hours. After 4 days a reply to a customer is given up and you get a notice. Mail to your own owner mailboxes is never given up. `queue drop ID` removes one mail for good. See [Sending mail](sending.md).
+`queue` lists the mail waiting to go out: its id, how many tries, the next try and the last error, with addresses masked. A reply waits there when the receiving server is down, says "try later", offers no TLS or shows a certificate that fails the checks. Tries follow the usual mail server timing: short gaps first, then longer ones (RFC 5321 section 4.5.4.1). If a reply to a customer is still waiting after some hours, the owners get a delay report, and if it never goes out it is given up with a failure report. Both are standard delivery reports (RFC 3464) sent with an empty envelope sender, so they can never bounce back and loop. Mail to your own owner mailboxes is kept until it goes out. If the owner's mail server refuses it outright, it stops trying, keeps the copy and shows "stopped" in the list. `queue retry ID` tries a waiting or stopped mail again at once. `queue drop ID` removes one mail for good. The timing can be changed with the `ALIASZERO_QUEUE_*` settings in [Configuration](configuration.md). See [Sending mail](sending.md).
 
 ## init
 

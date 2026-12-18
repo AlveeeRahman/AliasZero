@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=ad916286"></script>
+    <script src="_static/documentation_options.js?v=fe14f6ec"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -235,6 +235,13 @@
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="encryption.html">
     Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
   </a>
 </li>
 
@@ -435,6 +442,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="version-2.html">
     Version 2: A, B and Line
   </a>
@@ -508,6 +522,7 @@
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
 <li class="toctree-l1"><a class="reference internal" href="version-2.html">Version 2: A, B and Line</a></li>
 <li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
 </ul>
@@ -624,7 +639,7 @@
 <td><p>Lists the last sends the receiving server did not take.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">queue</span></code></p></td>
-<td><p>Lists outgoing mail waiting for another try. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">queue</span> <span class="pre">drop</span> <span class="pre">ID</span></code> removes one, and it is not sent.</p></td>
+<td><p>Lists outgoing mail waiting for another try. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">queue</span> <span class="pre">retry</span> <span class="pre">ID</span></code> tries one again at once, and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">queue</span> <span class="pre">drop</span> <span class="pre">ID</span></code> removes one, and it is not sent.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">domains</span> <span class="pre">[add|remove</span> <span class="pre">DOMAIN]</span></code></p></td>
 <td><p>Lists, adds or removes your mail domains without a restart.</p></td>
@@ -680,13 +695,22 @@
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">verify-release</span> <span class="pre">--pub</span> <span class="pre">FILE</span> <span class="pre">SHA256SUMS</span></code></p></td>
 <td><p>Checks a release’s <code class="docutils literal notranslate"><span class="pre">SHA256SUMS.sig</span></code>.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">serve</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mailhost</span> <span class="pre">customer</span> <span class="pre">NAME</span></code></p></td>
+<td><p>Optional mail hosting. Makes a customer and prints the link to their panel, or gives an existing customer a new link. See <a class="reference internal" href="mail-hosting.html"><span class="std std-doc">Mail hosting with Stalwart</span></a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mailhost</span> <span class="pre">customers</span></code></p></td>
+<td><p>Lists the mail hosting customers, their domains and what each may make.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mailhost</span> <span class="pre">ping</span></code></p></td>
+<td><p>Checks that AliasZero can reach the Stalwart server.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">serve</span></code></p></td>
 <td><p>Runs the server. This is what systemd starts.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">version</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">version</span></code></p></td>
 <td><p>Prints the version.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">help</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">help</span></code></p></td>
 <td><p>Prints the list of commands.</p></td>
 </tr>
 </tbody>
@@ -790,10 +814,11 @@
 <section id="queue">
 <h2>queue<a class="headerlink" href="#queue" title="Link to this heading">#</a></h2>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>queue
+sudo<span class="w"> </span>aliaszero<span class="w"> </span>queue<span class="w"> </span>retry<span class="w"> </span><span class="m">42</span>
 sudo<span class="w"> </span>aliaszero<span class="w"> </span>queue<span class="w"> </span>drop<span class="w"> </span><span class="m">42</span>
 </pre></div>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">queue</span></code> lists the mail waiting to go out: its id, how many tries, the next try and the last error, with addresses masked. A reply waits there when the receiving server is down, says “try later”, offers no TLS or shows a certificate that fails the checks. It is tried again after 5 minutes, then at gaps that double up to 4 hours. After 4 days a reply to a customer is given up and you get a notice. Mail to your own owner mailboxes is never given up. <code class="docutils literal notranslate"><span class="pre">queue</span> <span class="pre">drop</span> <span class="pre">ID</span></code> removes one mail for good. See <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">queue</span></code> lists the mail waiting to go out: its id, how many tries, the next try and the last error, with addresses masked. A reply waits there when the receiving server is down, says “try later”, offers no TLS or shows a certificate that fails the checks. Tries follow the usual mail server timing: short gaps first, then longer ones (RFC 5321 section 4.5.4.1). If a reply to a customer is still waiting after some hours, the owners get a delay report, and if it never goes out it is given up with a failure report. Both are standard delivery reports (RFC 3464) sent with an empty envelope sender, so they can never bounce back and loop. Mail to your own owner mailboxes is kept until it goes out. If the owner’s mail server refuses it outright, it stops trying, keeps the copy and shows “stopped” in the list. <code class="docutils literal notranslate"><span class="pre">queue</span> <span class="pre">retry</span> <span class="pre">ID</span></code> tries a waiting or stopped mail again at once. <code class="docutils literal notranslate"><span class="pre">queue</span> <span class="pre">drop</span> <span class="pre">ID</span></code> removes one mail for good. The timing can be changed with the <code class="docutils literal notranslate"><span class="pre">ALIASZERO_QUEUE_*</span></code> settings in <a class="reference internal" href="configuration.html"><span class="std std-doc">Configuration</span></a>. See <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>.</p>
 </section>
 <section id="init">
 <h2>init<a class="headerlink" href="#init" title="Link to this heading">#</a></h2>

@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 )
 
 // A sealed message is an ordinary MIME message whose one body part is the
@@ -166,8 +168,8 @@ func outerMessage(from, rcpt string, env []byte, now time.Time) ([]byte, error) 
 		return nil, err
 	}
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "From: %s\r\n", from)
-	fmt.Fprintf(&b, "To: %s\r\n", rcpt)
+	fmt.Fprintf(&b, "From: %s\r\n", smtpout.QuoteAddress(from))
+	fmt.Fprintf(&b, "To: %s\r\n", smtpout.QuoteAddress(rcpt))
 	fmt.Fprintf(&b, "Subject: Sealed message\r\n")
 	fmt.Fprintf(&b, "Date: %s\r\n", now.UTC().Format(time.RFC1123Z))
 	fmt.Fprintf(&b, "Message-ID: <%s@%s>\r\n", hex.EncodeToString(id), domainOf(from))

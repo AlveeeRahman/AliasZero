@@ -38,7 +38,9 @@ run("against the AliasZero dev server", () => {
     expect(headers["reply-to"]).toMatch(/reply\+[a-z2-7]{20}@example\.com/);
     expect(decodeWords(headers.from!)).toContain("Jané Doe (jane@customer.example) via Example Support");
     expect(decodeWords(headers.subject!)).toBe("Résumé ✓");
-    expect(headers["message-id"]).toBe(r.messageId);
+    // The forward has its own Message-ID, with the returned id last in References.
+    expect(headers.references!.trim().split(/\s+/).at(-1)).toBe(r.messageId);
+    expect(headers["message-id"]).not.toBe(r.messageId);
     expect(decodeBase64Body(body)).toContain("Hello from the JS client");
   });
 
