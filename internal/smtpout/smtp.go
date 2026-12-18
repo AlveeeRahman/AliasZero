@@ -185,6 +185,11 @@ func (e AfterDataError) Unwrap() error { return e.Err }
 // package.
 func (e AfterDataError) MaybeDelivered() bool { return true }
 
+// ErrLongHeader refuses a message with a header line over 998 characters
+// that has no space to fold at (RFC 5322 section 2.1.1). It is final: the
+// message itself is at fault, so no server would take it.
+var ErrLongHeader = &textproto.Error{Code: 554, Msg: "5.6.0 a header line is longer than 998 characters and cannot be folded"}
+
 // Send delivers raw, an already built message, to rcpt.
 func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 	_, err := r.SendTo(ctx, from, []string{rcpt}, raw)
@@ -220,8 +225,12 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	}
 	data := raw
 	if !r.Prepared {
+		folded, err := mimefix.FoldHeader(CanonicalLines(raw))
+		if err != nil {
+			return nil, ErrLongHeader
+		}
 		eightBit, _ := c.Extension("8BITMIME")
-		data, _ = mimefix.Fix(CanonicalLines(raw), eightBit)
+		data, _ = mimefix.Fix(folded, eightBit)
 	}
 	// RFC 1870: a server that names a size limit in EHLO is told the size in
 	// MAIL FROM, and a message over its limit is refused here as final,

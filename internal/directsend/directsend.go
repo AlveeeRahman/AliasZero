@@ -350,7 +350,10 @@ func (s *Sender) port() string {
 // prepare makes raw final: CRLF line ends, 7-bit safe (so no server can
 // re-encode it and break the signature), then DKIM-signed.
 func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
-	data := crlf(smtpout.CanonicalLines(raw))
+	data, err := mimefix.FoldHeader(crlf(smtpout.CanonicalLines(raw)))
+	if err != nil {
+		return nil, smtpout.ErrLongHeader
+	}
 	data, _ = mimefix.Fix(data, false)
 	results, data := authctx.Take(data)
 	data = append(s.received(time.Now()), data...)
