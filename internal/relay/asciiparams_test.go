@@ -6,8 +6,10 @@ import (
 	"mime"
 	"net/mail"
 	"net/textproto"
+	"net/url"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // RFC 6531 section 3.2 and RFC 2231: a raw UTF-8 file name in a copied
@@ -93,6 +95,48 @@ func TestExistingRFC2231ParameterIsKept(t *testing.T) {
 		out := Outgoing{To: &mail.Address{Address: "you@mail.example"}}.Build(src)
 		if !strings.Contains(string(headerBlock(t, out)), "iso-8859-1''Gr%FC%DFe.pdf") {
 			t.Fatalf("%q: the iso-8859-1 file name was lost:\n%s", eq, out)
+		}
+	}
+}
+
+// Each RFC 2231 part holds whole UTF-8 characters, the boundary of a
+// multipart type next to a rewritten name stays byte for byte, and a value
+// whose only long word is made of tabs is still split, since fold breaks only
+// at spaces.
+func TestRFC2231PartsKeepCharactersAndBoundaries(t *testing.T) {
+	v := asciiParams("Content-Type", `multipart/mixed; boundary="==b0und=="; name="`+strings.Repeat("\u00e9\u6587", 50)+`"`)
+	if !strings.Contains(v, `boundary="==b0und=="`) {
+		t.Fatalf("boundary changed: %s", v)
+	}
+	for _, f := range strings.Split(v, "; ") {
+		i := strings.Index(f, "=")
+		if !strings.HasPrefix(f, "name*") {
+			continue
+		}
+		part := strings.TrimPrefix(f[i+1:], "utf-8''")
+		dec, err := url.PathUnescape(part)
+		if err != nil || !utf8.ValidString(dec) {
+			t.Errorf("part %q does not decode to whole characters", part)
+		}
+		if len(f) > 78 {
+			t.Errorf("part %q is longer than 78", f)
+		}
+	}
+	tabs := `attachment; filename="` + strings.Repeat("a\t", 600) + `"`
+	if got := asciiParams("Content-Disposition", tabs); hasLongWord(got) {
+		t.Fatalf("a word of %d bytes is left for fold to cut", len(got))
+	}
+}
+
+// Any parameter name with a star is left alone, since ParseMediaType drops a
+// continuation with a gap, such as filename*0= and filename*2=.
+func TestStarredParameterNamesAreKept(t *testing.T) {
+	for _, v := range []string{
+		`attachment; title="Grüße"; filename*0="a"; filename*2="b"`,
+		`attachment; title="Grüße"; foo*bar="x"`,
+	} {
+		if got := asciiParams("Content-Disposition", v); got != v {
+			t.Errorf("%q was rewritten to %q", v, got)
 		}
 	}
 }

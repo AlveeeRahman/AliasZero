@@ -199,7 +199,7 @@ func (o Outgoing) Build(src *Message) []byte {
 	}
 	for _, k := range contentHeaders {
 		for _, v := range src.Header.Values(k) {
-			put(k, asciiParams(k, v))
+			put(k, asciiParams(k, clean(v)))
 			copied = true
 		}
 	}
@@ -236,8 +236,8 @@ func asciiParams(k, v string) string {
 		return v
 	}
 	names := make([]string, 0, len(params))
-	for n := range params {
-		if !isASCII(n) || strings.ContainsAny(n, " \t*'%=;\"") {
+	for n, val := range params {
+		if !isASCII(n) || strings.ContainsAny(n, " \t*'%=;\"") || len(n) > maxWord-100 || !utf8.ValidString(val) {
 			return v
 		}
 		names = append(names, n)
@@ -267,13 +267,15 @@ func asciiParams(k, v string) string {
 	return b.String()
 }
 
-// rfc2231Param finds a parameter already in RFC 2231 form. Whitespace may
-// stand before the =, and ParseMediaType allows it.
-var rfc2231Param = regexp.MustCompile(`\*[ \t]*=`)
+// rfc2231Param finds a parameter already in RFC 2231 form, or any other
+// name with a star in it, such as name*0= or name*1*=. ParseMediaType drops
+// a continuation with a gap and allows whitespace before the =.
+var rfc2231Param = regexp.MustCompile(`\*[^ \t=;"]*[ \t]*=`)
 
-// hasLongWord reports whether fold would cut a word of v.
+// hasLongWord reports whether fold, which breaks only at spaces, would cut
+// a word of v.
 func hasLongWord(v string) bool {
-	for _, w := range strings.Fields(v) {
+	for _, w := range strings.Split(v, " ") {
 		if len(w) > maxWord {
 			return true
 		}
@@ -282,20 +284,25 @@ func hasLongWord(v string) bool {
 }
 
 // rfc2231PartLen is how many bytes of a percent encoded value go in one
-// continuation, well under maxWord with the name and charset around it.
-const rfc2231PartLen = 600
+// continuation, so a folded line stays near the 78 characters RFC 5322
+// section 2.1.1 asks for.
+const rfc2231PartLen = 60
 
 // rfc2231Parts percent encodes v as RFC 2231 section 4 asks, keeping the
 // attribute-char set of RFC 5987 section 3.2.1 as it is, and splits it into
-// parts that never break a %XX (RFC 2231 section 3).
+// parts (RFC 2231 section 3). A part never breaks a %XX or the bytes of one
+// UTF-8 character, since some readers decode each part on its own.
 func rfc2231Parts(v string) []string {
 	var parts []string
 	var b strings.Builder
-	for i := 0; i < len(v); i++ {
-		c := v[i]
-		tok := string(c)
-		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.IndexByte("!#$&+-.^_`|~", c) >= 0) {
-			tok = fmt.Sprintf("%%%02X", c)
+	for _, r := range v {
+		var tok string
+		if r < utf8.RuneSelf && (r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || strings.ContainsRune("!#$&+-.^_`|~", r)) {
+			tok = string(r)
+		} else {
+			for _, c := range []byte(string(r)) {
+				tok += fmt.Sprintf("%%%02X", c)
+			}
 		}
 		if b.Len()+len(tok) > rfc2231PartLen {
 			parts = append(parts, b.String())
