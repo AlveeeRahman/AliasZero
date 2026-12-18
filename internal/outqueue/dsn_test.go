@@ -3,6 +3,7 @@ package outqueue
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -65,9 +66,53 @@ func TestTheNoticeIsAnRFC3464Report(t *testing.T) {
 			t.Fatalf("parts %v", types)
 		}
 		for _, want := range []string{"Reporting-MTA: dns; example.com", "Final-Recipient: rfc822; owner@mail.example",
-			"Action: " + c.action, "Status: " + c.status, "Diagnostic-Code: smtp; "} {
+			"Action: " + c.action, "Status: " + c.status} {
 			if !strings.Contains(status, want) {
 				t.Fatalf("%v: delivery-status lacks %q:\n%s", c.n, want, status)
+			}
+		}
+	}
+}
+
+type atHost struct {
+	host string
+	err  error
+}
+
+func (e atHost) Error() string     { return e.err.Error() }
+func (e atHost) Unwrap() error     { return e.err }
+func (e atHost) RemoteMTA() string { return e.host }
+
+// RFC 3464 section 2.3.6: Diagnostic-Code carries the remote MTA's own reply,
+// so a failure with no SMTP reply has none. Section 2.3.5: Remote-MTA names
+// the host that failed. Stalwart's queue/dsn.rs writes both the same way.
+func TestDiagnosticCodeOnlyForAnSMTPReply(t *testing.T) {
+	q := store.Queued{ID: "abc123", From: "support@example.com", Rcpt: "owner@mail.example",
+		Raw: []byte("Subject: help\r\n\r\nbody\r\n"), Created: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}
+	now := time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name     string
+		err      error
+		has, not []string
+	}{
+		{"no host reached", errors.New("dial tcp: i/o timeout"), nil,
+			[]string{"Diagnostic-Code:", "Remote-MTA:"}},
+		{"TLS failure at a host", fmt.Errorf("no server took it: %w", atHost{"mx1.mail.example", errors.New("tls: bad certificate")}),
+			[]string{"Remote-MTA: dns; mx1.mail.example"}, []string{"Diagnostic-Code:"}},
+		{"SMTP reply from a host", fmt.Errorf("no server took it: %w", atHost{"mx1.mail.example", &textproto.Error{Code: 550, Msg: "5.1.1 no such user"}}),
+			[]string{"Remote-MTA: dns; mx1.mail.example", "Diagnostic-Code: smtp; 550 5.1.1 no such user", "Status: 5.1.1"}, nil},
+	} {
+		raw := string(DSN("example.com", "owner@mail.example", q, Failed, c.err, now))
+		ds := raw[strings.Index(raw, "message/delivery-status"):]
+		ds = ds[:strings.Index(ds, "text/rfc822-headers")]
+		for _, w := range c.has {
+			if !strings.Contains(ds, w) {
+				t.Errorf("%s: lacks %q:\n%s", c.name, w, ds)
+			}
+		}
+		for _, w := range c.not {
+			if strings.Contains(ds, w) {
+				t.Errorf("%s: has %q:\n%s", c.name, w, ds)
 			}
 		}
 	}

@@ -569,3 +569,29 @@ func TestLoadKeyRoundTrip(t *testing.T) {
 		t.Fatalf("records differ: %q %q", a, b)
 	}
 }
+
+// RFC 3464 section 2.3.5 and Stalwart's queue/dsn.rs: a failure at an MX
+// host carries that host, for the Remote-MTA field of a delivery notice.
+func TestAFailureNamesTheMXHost(t *testing.T) {
+	cert, _ := testCert(t)
+	var rm interface{ RemoteMTA() string }
+
+	a := newMX(t, cert, &mx{starttls: true, rcptCode: "550 5.1.1 no such user"})
+	err := twoMX(a, newMX(t, cert, &mx{starttls: true})).Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	if !errors.As(err, &rm) || rm.RemoteMTA() != "a.mail.example" {
+		t.Fatalf("recipient refusal: want host a.mail.example, got %v", err)
+	}
+
+	a = newMX(t, cert, &mx{starttls: true, mailCode: "554 5.7.1 no service here"})
+	b := newMX(t, cert, &mx{starttls: true, mailCode: "550 5.7.1 blocked"})
+	err = twoMX(a, b).Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	var te *textproto.Error
+	if !errors.As(err, &rm) || rm.RemoteMTA() != "a.mail.example" || !errors.As(err, &te) || te.Code != 554 {
+		t.Fatalf("every MX refused: want the 554 from a.mail.example, got %v", err)
+	}
+
+	err = twoMX(&mx{port: "1"}, &mx{port: "1"}).Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	if !errors.As(err, &rm) || rm.RemoteMTA() != "b.mail.example" {
+		t.Fatalf("no host reachable: want the last host tried, got %v", err)
+	}
+}

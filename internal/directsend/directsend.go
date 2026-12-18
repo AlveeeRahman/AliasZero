@@ -135,8 +135,14 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	if err != nil {
 		return err
 	}
-	// DANE comes first: a domain whose MX hosts have validated, usable
-	// TLSA records uses them in place of MTA-STS (RFC 8461 section 2).
+	// DANE and MTA-STS are checked per MX host, as Stalwart's outbound
+	// delivery does (crates/smtp/src/outbound/delivery.rs). A host with
+	// validated, usable TLSA records is checked by DANE (RFC 7672), and an
+	// MTA-STS policy never overrides a failing DANE check (RFC 8461
+	// section 2). The policy is fetched whether or not DANE is in use, so a
+	// host without TLSA records still gets the policy's CA-checked
+	// certificate (RFC 8461 section 4.2), and under "enforce" only hosts the
+	// policy lists are tried (RFC 8461 sections 4.1 and 5.1).
 	dane := map[string][]TLSA{}
 	if s.DANE != nil {
 		secure, err := s.DANE.SecureMX(ctx, domain)
@@ -155,11 +161,9 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 			}
 		}
 	}
-	policy := mtasts.Policy{Mode: mtasts.ModeNone}
-	if len(dane) == 0 {
-		if policy, err = s.policy(ctx, domain); err != nil {
-			return err
-		}
+	policy, err := s.policy(ctx, domain)
+	if err != nil {
+		return err
 	}
 	enforce := policy.Mode == mtasts.ModeEnforce
 	if enforce {
@@ -180,6 +184,7 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	// session (a 5xx greeting, EHLO or MAIL FROM) is skipped for the next MX.
 	// Only a 5xx to RCPT or DATA is an answer about this message.
 	var setupRefusal *textproto.Error
+	var setupRefusalHost string
 	allSetupRefused := true
 	for _, h := range hosts {
 		c := smtpout.Relay{
@@ -198,13 +203,14 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		if err == nil {
 			return nil
 		}
+		err = atHost(h, err)
 		var te *textproto.Error
 		var se smtpout.SetupError
 		switch {
 		case errors.As(err, &se):
 			if errors.As(err, &te) && te.Code >= 500 {
 				if setupRefusal == nil {
-					setupRefusal = te
+					setupRefusal, setupRefusalHost = te, h
 				}
 			} else {
 				allSetupRefused = false
@@ -225,9 +231,36 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	if allSetupRefused && setupRefusal != nil && ctx.Err() == nil {
 		// Every MX refused the session with a 5xx. Hand back the answer as a
 		// plain SMTP error, so the queue treats it as final and bounces it.
-		return &textproto.Error{Code: setupRefusal.Code, Msg: setupRefusal.Msg}
+		return HostError{Host: setupRefusalHost, Err: &textproto.Error{Code: setupRefusal.Code, Msg: setupRefusal.Msg}}
 	}
 	return fmt.Errorf("directsend: no mail server of %s took the message: %w", domain, last)
+}
+
+// HostError is a delivery failure at one MX host. It names the host, so a
+// delivery status notice can carry the Remote-MTA field (RFC 3464 section
+// 2.3.5). Stalwart writes Remote-MTA for the same cases: an SMTP reply, a
+// failed connection, a TLS failure and a DANE failure, and not for a DNS
+// failure, which has no remote MTA (crates/smtp/src/queue/dsn.rs). The
+// error text is the wrapped error's, unchanged.
+type HostError struct {
+	Host string
+	Err  error
+}
+
+func (e HostError) Error() string { return e.Err.Error() }
+func (e HostError) Unwrap() error { return e.Err }
+
+// RemoteMTA is the host name for the Remote-MTA field.
+func (e HostError) RemoteMTA() string { return e.Host }
+
+// atHost names h on err, unless the failure was a DNS lookup, which never
+// reached the host.
+func atHost(h string, err error) error {
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return err
+	}
+	return HostError{Host: strings.TrimSuffix(h, "."), Err: err}
 }
 
 func (s *Sender) port() string {

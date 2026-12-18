@@ -33,7 +33,7 @@ func DSN(domain, to string, q store.Queued, n Notice, err error, now time.Time) 
 			"The receiving server refused it for good, so AliasZero stopped trying. The copy is kept: "+
 				"fix the cause and run aliaszero queue retry "+q.ID+", or remove it with aliaszero queue drop "+q.ID+"."
 	}
-	status, diag := statusOf(err, action == "failed")
+	status, diag, reply := statusOf(err, action == "failed")
 	boundary := "az-dsn-" + randHex(12)
 	date := now.UTC().Format(time.RFC1123Z)
 
@@ -66,7 +66,19 @@ func DSN(domain, to string, q store.Queued, n Notice, err error, now time.Time) 
 	w("Final-Recipient: rfc822; %s", q.Rcpt)
 	w("Action: %s", action)
 	w("Status: %s", status)
-	w("Diagnostic-Code: smtp; %s", diag)
+	// RFC 3464 section 2.3.5: Remote-MTA names the MTA that gave the answer.
+	// Section 2.3.6: Diagnostic-Code is the code the remote MTA sent, so its
+	// type smtp only fits a real SMTP reply. A connection, TLS or DNS failure
+	// is described in the text part alone. Stalwart's queue/dsn.rs does the
+	// same: Remote-MTA for an SMTP reply, connection, TLS or DANE error, and
+	// Diagnostic-Code only for an SMTP reply.
+	var rm interface{ RemoteMTA() string }
+	if errors.As(err, &rm) && rm.RemoteMTA() != "" {
+		w("Remote-MTA: dns; %s", oneLine(rm.RemoteMTA()))
+	}
+	if reply {
+		w("Diagnostic-Code: smtp; %s", diag)
+	}
 	w("Last-Attempt-Date: %s", date)
 	w("")
 	w("--%s", boundary)
@@ -80,8 +92,9 @@ func DSN(domain, to string, q store.Queued, n Notice, err error, now time.Time) 
 	return b.Bytes()
 }
 
-// statusOf is the RFC 3463 status and a one-line diagnostic for err.
-func statusOf(err error, failed bool) (string, string) {
+// statusOf is the RFC 3463 status and a one-line diagnostic for err, and
+// whether err is an SMTP reply from the remote server.
+func statusOf(err error, failed bool) (string, string, bool) {
 	diag := "no answer"
 	if err != nil {
 		diag = oneLine(redact.Err(err))
@@ -89,14 +102,14 @@ func statusOf(err error, failed bool) (string, string) {
 	var te *textproto.Error
 	if errors.As(err, &te) {
 		if f := strings.Fields(te.Msg); len(f) > 0 && dotted(f[0]) && f[0][0] == byte('0'+te.Code/100) {
-			return f[0], oneLine(fmt.Sprintf("%d %s", te.Code, redact.Text(te.Msg)))
+			return f[0], oneLine(fmt.Sprintf("%d %s", te.Code, redact.Text(te.Msg))), true
 		}
-		return fmt.Sprintf("%d.0.0", te.Code/100), oneLine(fmt.Sprintf("%d %s", te.Code, redact.Text(te.Msg)))
+		return fmt.Sprintf("%d.0.0", te.Code/100), oneLine(fmt.Sprintf("%d %s", te.Code, redact.Text(te.Msg))), true
 	}
 	if failed {
-		return "5.4.7", diag // delivery time expired
+		return "5.4.7", diag, false // delivery time expired
 	}
-	return "4.4.1", diag // no answer from host
+	return "4.4.1", diag, false // no answer from host
 }
 
 func dotted(s string) bool {

@@ -909,13 +909,13 @@ func edgeResult(msg *Message, method, prop string) (string, string) {
 			return "fail", ""
 		}
 	}
-	parts := strings.Split(strings.ToLower(vals[0]), ";")
+	parts := resinfos(strings.ToLower(vals[0]))
 	for _, p := range parts[1:] {
 		v, ok := strings.CutPrefix(strings.TrimSpace(p), method+"=")
 		if !ok {
 			continue
 		}
-		f := strings.Fields(dropComments(v))
+		f := strings.Fields(v)
 		if len(f) == 0 {
 			return "", ""
 		}
@@ -923,7 +923,7 @@ func edgeResult(msg *Message, method, prop string) (string, string) {
 		if prop != "" {
 			for _, w := range f[1:] {
 				if pv, ok := strings.CutPrefix(w, prop+"="); ok {
-					got = pv
+					got = strings.Trim(pv, `"`)
 					break
 				}
 			}
@@ -953,11 +953,59 @@ func trustedResults(msg *Message) string {
 }
 
 func authServID(v string) string {
-	head, _, _ := strings.Cut(strings.ToLower(v), ";")
-	if f := strings.Fields(head); len(f) > 0 {
+	if f := strings.Fields(resinfos(strings.ToLower(v))[0]); len(f) > 0 {
 		return f[0]
 	}
 	return ""
+}
+
+// resinfos splits an Authentication-Results value at the ";" that RFC 8601
+// section 2.2 puts after the authserv-id and between resinfo parts. A ";"
+// inside a comment (RFC 5322 section 3.2.2, nested, with quoted-pairs) or a
+// quoted string (RFC 5322 section 3.2.4, which RFC 8601 allows as a
+// property value) is not a separator. Comments are dropped, as CFWS carries
+// no result. The first element is the authserv-id part.
+func resinfos(v string) []string {
+	var parts []string
+	var b strings.Builder
+	depth, quoted := 0, false
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		switch {
+		case depth > 0:
+			switch c {
+			case '\\':
+				i++
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+		case quoted:
+			b.WriteByte(c)
+			switch c {
+			case '\\':
+				if i+1 < len(v) {
+					i++
+					b.WriteByte(v[i])
+				}
+			case '"':
+				quoted = false
+			}
+		case c == '(':
+			depth = 1
+			b.WriteByte(' ')
+		case c == '"':
+			quoted = true
+			b.WriteByte(c)
+		case c == ';':
+			parts = append(parts, b.String())
+			b.Reset()
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return append(parts, b.String())
 }
 
 func aliasName(a *mail.Address) string {
@@ -1584,28 +1632,6 @@ func (r *Relay) senderDomainKey(msg *Message, envFrom, from string) (string, boo
 		d = env
 	}
 	return r.store.Index("sender-domain-unproven", d), true
-}
-
-// dropComments removes RFC 5322 comments, nested ones too, so text the
-// sender controls (such as the address in Cloudflare's "domain of ..."
-// note) can't pose as a property.
-func dropComments(v string) string {
-	var b strings.Builder
-	depth := 0
-	for i := 0; i < len(v); i++ {
-		switch c := v[i]; {
-		case c == '\\' && depth > 0:
-			i++
-		case c == '(':
-			depth++
-			b.WriteByte(' ')
-		case c == ')' && depth > 0:
-			depth--
-		case depth == 0:
-			b.WriteByte(c)
-		}
-	}
-	return b.String()
 }
 
 // domainOf is the lower-case domain of an address, or of a bare domain.
