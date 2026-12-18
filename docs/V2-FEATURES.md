@@ -37,9 +37,9 @@ Version 2.0 is released from `main` with the tag `v2.0`, so every row below is o
 
 What it does: the owner writes a new mail to the support-style address itself (for example `support@example.com`) and puts the person's address at the front of the Subject, like `jane@example.org: About your order`. AliasZero sends it to Jane from `support@example.com`. Nothing has to be saved in an address book first.
 
-Checks in the code (`internal/relay/subjectstart.go`): the sender must be an owner, the owner's mailbox must answer for that address, DKIM must cover the Subject, the person can't be the relay's own domain or an owner, the person can't also be in To or Cc, a replayed copy goes out once, and an Outlook mailbox that answers for two addresses gets a confirm mail first.
+Checks in the code (`internal/relay/subjectstart.go`): the sender must be an owner, the owner's mailbox must answer for that address, DKIM must cover the Subject, the person can't be the relay's own domain or an owner, the person can't also be in To or Cc, a replayed copy goes out once, and a mail whose To the signature does not cover (Outlook) gets a confirm mail first. Mail that fails the owner checks is forwarded like a stranger's.
 
-Evidence: 14 tests in `internal/relay/subjectstart_test.go`, among them `TestASpoofedOwnerSubjectStartIsRefused`, `TestASubjectChangedOnACapturedCopyIsRefused`, `TestAReplayedSubjectStartGoesOutOnce` and `TestProtonSubjectStartGoesOutAsSupport`. `TestSubjectStartMatchesTheOtherClients` in `clients/go` checks the clients build the same Subject. `go test ./...` passed on 3933268 on Dec 13, 2026.
+Evidence: 14 tests in `internal/relay/subjectstart_test.go`, among them `TestASpoofedOwnerSubjectStartIsOnlyForwarded`, `TestASubjectChangedOnACapturedCopyIsRefused`, `TestAReplayedSubjectStartGoesOutOnce` and `TestProtonSubjectStartGoesOutAsSupport`. `TestSubjectStartMatchesTheOtherClients` in `clients/go` checks the clients build the same Subject. `go test ./...` passed on 3933268 on Dec 13, 2026.
 
 Tested live on Dec 17, 2026: a Subject start sent from Outlook.com reached a Gmail mailbox from the support address, with the prefix removed and no owner address in it.
 

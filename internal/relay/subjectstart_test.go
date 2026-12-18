@@ -43,17 +43,37 @@ func TestParseSubjectStart(t *testing.T) {
 	}
 }
 
-func TestOutlookSubjectStartToTheAliasGoesOutWithoutAConfirmMail(t *testing.T) {
+// confirmHeld answers the last confirm note owner got, signed by Outlook.
+func confirmHeld(t *testing.T, f *fixture, owner, id string) {
+	t.Helper()
+	ns := notes(f, owner)
+	if len(ns) == 0 {
+		t.Fatal("no confirm note")
+	}
+	ok := confirmAddrIn(t, ns[len(ns)-1])
+	yes := signNoTime(t, f, strings.ReplaceAll(confirmMail(ok, "<"+id+">"), "owner@gmail.example", owner), outlookKeys)
+	if res, err := f.relay.Handle(context.Background(), envFrom, ok, yes); err != nil || res != Replied {
+		t.Fatalf("confirm: got %v %v", res, err)
+	}
+}
+
+// Outlook does not sign To, so its Subject start waits for the owner's
+// confirm, then goes out from the support address.
+func TestOutlookSubjectStartToTheAliasGoesOutOnceConfirmed(t *testing.T) {
 	_, f := newInboxFixture(t, true)
 	raw := signNoTime(t, f, subjectStartMail(founderOwner, "founder@example.com", "dan@dan.example: Your listing is live", "s1@outlook.com"), outlookKeys)
 	res, err := f.relay.Handle(context.Background(), envFrom, "founder@example.com", raw)
 	if err != nil || res != Replied {
 		t.Fatalf("got %v %v", res, err)
 	}
-	if len(f.sender.out) != 1 {
-		t.Fatalf("want one mail, got %d (a confirm note?)", len(f.sender.out))
+	if n := toCustomers(f, founderOwner); n != 0 {
+		t.Fatalf("%d mails went out before the confirm", n)
 	}
-	s := f.sender.out[0]
+	confirmHeld(t, f, founderOwner, "c1@outlook.com")
+	if n := toCustomers(f, founderOwner); n != 1 {
+		t.Fatalf("want one mail to Dan, got %d", n)
+	}
+	s := f.sender.out[len(f.sender.out)-1]
 	if s.rcpt != "dan@dan.example" || s.from != "founder@example.com" {
 		t.Fatalf("envelope %s -> %s", s.from, s.rcpt)
 	}
@@ -107,6 +127,7 @@ func TestSubjectStartContactAddressWorksToo(t *testing.T) {
 	if res, err := f.relay.Handle(context.Background(), envFrom, to, raw); err != nil || res != Replied {
 		t.Fatalf("got %v %v", res, err)
 	}
+	confirmHeld(t, f, founderOwner, "c3@outlook.com")
 	if s := f.sender.out[len(f.sender.out)-1]; s.rcpt != "dan@dan.example" || s.from != "founder@example.com" {
 		t.Fatalf("got %s -> %s", s.from, s.rcpt)
 	}
@@ -120,6 +141,7 @@ func TestAReplayedSubjectStartGoesOutOnce(t *testing.T) {
 			t.Fatalf("%s: %v", to, err)
 		}
 	}
+	confirmHeld(t, f, founderOwner, "c4@outlook.com")
 	// Sent on to the contact address, which its To doesn't name, it is
 	// refused.
 	if _, err := f.relay.Handle(context.Background(), envFrom, "reply+new.founder@example.com", raw); err == nil {
@@ -271,5 +293,26 @@ func TestAnOutlookMailboxWithTwoAliasesConfirmsASubjectStart(t *testing.T) {
 	s := f.sender.out[len(f.sender.out)-1]
 	if s.rcpt != "dan@dan.example" || s.from != "support@example.com" || header(t, s.raw).Header.Get("Subject") != "Hello" {
 		t.Fatalf("got %s -> %s %q", s.from, s.rcpt, header(t, s.raw).Header.Get("Subject"))
+	}
+}
+
+// Outlook signs Subject but not To. A captured Outlook mail the owner wrote
+// to a colleague, with a Subject that happens to start with an address, can
+// have its To rewritten to the support address. So any Subject start whose
+// To is not signed waits for the owner's confirm, however many support
+// addresses the mailbox answers for.
+func TestAnOutlookSubjectStartWithAnUnsignedToIsAlwaysConfirmed(t *testing.T) {
+	_, f := newInboxFixture(t, true)
+	sent := subjectStartMail(founderOwner, "colleague@outlook.com", "jane@customer.example: notes from the call", "p7@outlook.com")
+	signed := signNoTime(t, f, sent, outlookKeys)
+	moved := []byte(strings.Replace(string(signed), "To: <colleague@outlook.com>", "To: <founder@example.com>", 1))
+	if res, err := f.relay.Handle(context.Background(), envFrom, "founder@example.com", moved); err != nil || res != Replied {
+		t.Fatalf("got %v %v", res, err)
+	}
+	if n := toCustomers(f, founderOwner); n != 0 {
+		t.Fatalf("%d mails went out before the owner confirmed", n)
+	}
+	if ns := notes(f, founderOwner); len(ns) != 1 || confirmAddrIn(t, ns[0]) == "" {
+		t.Fatalf("want one confirm note, got %d", len(ns))
 	}
 }

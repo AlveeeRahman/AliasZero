@@ -167,10 +167,13 @@ func (r *Relay) subjectStart(ctx context.Context, alias *mail.Address, rcpt stri
 		r.log.Info("duplicate start ignored")
 		return Replied, nil
 	}
-	// Outlook does not sign To. The signed Subject still names the person,
-	// but a mailbox that answers for more than one support address can't
-	// show which one it wrote to, so that mail waits for the 1.7 confirm.
-	if !chk.toSigned && r.aliasCount(owner) > 1 {
+	// Outlook does not sign To, and ALIASZERO_ALLOW_UNSIGNED_TO lets other
+	// such providers through. The signed Subject names the person, but not
+	// that the owner sent the mail here: a captured mail to a colleague whose
+	// Subject starts with an address could have its To moved to the support
+	// address. So every start with an unsigned To waits for the owner's
+	// confirm, the rule start addresses already follow (holdStart).
+	if !chk.toSigned {
 		return r.holdStart(ctx, alias, rcpt, customer, owner, ownerID, msg, raw)
 	}
 	r.log.Info("subject start", "alias", alias.Address, "to", redact.Email(customer))
@@ -196,17 +199,6 @@ func (r *Relay) addressedTo(msg *Message, addr string) bool {
 		}
 	}
 	return false
-}
-
-// aliasCount is how many support addresses an owner mailbox answers for.
-func (r *Relay) aliasCount(owner string) int {
-	n := 0
-	for _, a := range r.aliases() {
-		if r.groupFor(a.Address).has(owner) {
-			n++
-		}
-	}
-	return n
 }
 
 // subjectStartAlias is the support address a Subject start written to rcpt

@@ -45,9 +45,9 @@ To:      founder@example.com
 Subject: jane@customer.example: Your listing is live
 ```
 
-AliasZero sends it to `jane@customer.example` from `founder@example.com` with the Subject `Your listing is live`. It goes out only when the mail comes from a mailbox that answers for that support address, with a valid DKIM signature from its provider that covers the Subject. Keep the support address alone in To: if the person is also in To or Cc, it is refused, because they already have a copy from your mailbox. Mail from anyone else, or with an ordinary Subject, is forwarded as normal support mail. The clients build the Subject with `SubjectStart` in Go, `subjectStart` in TypeScript and `subject_start` in Python.
+AliasZero sends it to `jane@customer.example` from `founder@example.com` with the Subject `Your listing is live`. It goes out only when the mail comes from a mailbox that answers for that support address, with a valid DKIM signature from its provider that covers the Subject. Keep the support address alone in To: if the person is also in To or Cc, it is refused, because they already have a copy from your mailbox. Mail from anyone else, mail that fails the owner checks, or mail with an ordinary Subject is forwarded as normal support mail. The clients build the Subject with `SubjectStart` in Go, `subjectStart` in TypeScript and `subject_start` in Python.
 
-An Outlook mailbox that answers for more than one support address gets a confirmation note for a Subject start, because Outlook does not sign To. Any other Outlook mailbox does not.
+A Subject start from a provider that does not sign To, such as Outlook, gets a confirmation note, because the signature can't show that you sent the mail to the support address. Answer the note within 24 hours to send it.
 
 ## Start addresses
 
