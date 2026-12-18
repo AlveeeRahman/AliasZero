@@ -59,6 +59,8 @@ sudo chown root:aliaszero /etc/aliaszero/dkim.pem && sudo chmod 0640 /etc/aliasz
 
 It prints a TXT record for `aliaszero._domainkey` on each of your domains. Add it at your DNS provider.
 
+With an RSA key, each forward of customer mail also carries an ARC set (RFC 8617), signed with the same key. It records how the incoming mail checked out at your inbound edge (DKIM, SPF and DMARC) before AliasZero rewrote it, so your mailbox provider can see that result. Nothing extra is needed in DNS. An Ed25519 key signs DKIM only, since common ARC checkers take RSA only. Mail sent through an SMTP relay has no ARC set, because the relay signs it.
+
 ## 3. Publish SPF
 
 The SPF record of each domain must list the public IP that mail leaves from: this machine for an own server, the exit VPS for an exit server. With nothing else sending for the domain:

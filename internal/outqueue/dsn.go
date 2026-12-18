@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
@@ -71,7 +72,9 @@ func DSN(domain, to string, q store.Queued, n Notice, err error, now time.Time) 
 	w("--%s", boundary)
 	w("Content-Type: text/rfc822-headers")
 	w("")
-	b.Write(headersOf(q.Raw))
+	// The relay's private result field is not part of the mail the owner sent.
+	_, orig := authctx.Take(q.Raw)
+	b.Write(headersOf(orig))
 	w("")
 	w("--%s--", boundary)
 	return b.Bytes()

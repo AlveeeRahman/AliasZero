@@ -650,6 +650,8 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
 		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup, BounceAddress: delivers(base),
+		// Direct delivery DKIM-signs and seals the edge's result into ARC.
+		SealResults: delivers(base),
 	}, st, sender, log)
 	var inbound pipe.Handler = rl
 	if pr != nil {

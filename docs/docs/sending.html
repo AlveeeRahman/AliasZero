@@ -668,6 +668,7 @@ sudo<span class="w"> </span>chown<span class="w"> </span>root:aliaszero<span cla
 </pre></div>
 </div>
 <p>It prints a TXT record for <code class="docutils literal notranslate"><span class="pre">aliaszero._domainkey</span></code> on each of your domains. Add it at your DNS provider.</p>
+<p>With an RSA key, each forward of customer mail also carries an ARC set (RFC 8617), signed with the same key. It records how the incoming mail checked out at your inbound edge (DKIM, SPF and DMARC) before AliasZero rewrote it, so your mailbox provider can see that result. Nothing extra is needed in DNS. An Ed25519 key signs DKIM only, since common ARC checkers take RSA only. Mail sent through an SMTP relay has no ARC set, because the relay signs it.</p>
 </section>
 <section id="publish-spf">
 <span id="3-publish-spf"></span><h2>3. Publish SPF<a class="headerlink" href="#publish-spf" title="Link to this heading">#</a></h2>

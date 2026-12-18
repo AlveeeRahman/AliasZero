@@ -38,6 +38,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/AlveeeRahman/AliasZero/internal/mimefix"
 	"github.com/AlveeeRahman/AliasZero/internal/mtasts"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
@@ -232,6 +233,7 @@ func (s *Sender) port() string {
 func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
 	data := crlf(smtpout.CanonicalLines(raw))
 	data, _ = mimefix.Fix(data, false)
+	results, data := authctx.Take(data)
 	data = append(s.received(time.Now()), data...)
 	if s.DKIM == nil {
 		return data, nil
@@ -250,7 +252,15 @@ func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
 	if !ok || d == "" {
 		return nil, errors.New("directsend: the sender address has no domain to sign for")
 	}
-	return s.DKIM.sign(strings.ToLower(d), data)
+	d = strings.ToLower(d)
+	signed, err := s.DKIM.sign(d, data)
+	if err != nil {
+		return nil, err
+	}
+	// A forward carries the receiving edge's result in an ARC set, so the
+	// owner's mailbox can see how the original message checked out before
+	// the relay rewrote it.
+	return s.DKIM.seal(d, signed, results, time.Now())
 }
 
 // received is the one trace line for our own hop (RFC 5321 section 4.4,

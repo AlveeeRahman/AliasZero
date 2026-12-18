@@ -243,6 +243,12 @@ spec, _ = read_from_filename('api/openapi.yaml')
 validate(spec)
 print('api/openapi.yaml is a valid OpenAPI', spec['openapi'], 'document')"
 
+# ---- ARC: dkimpy, an outside RFC 8617 implementation pinned by hash, checks
+# the ARC set the direct sender adds to forwards.
+ARCVENV="$WORK/arc-venv"
+step arc "clean venv + pinned dkimpy" bash -c "python3 -m venv '$ARCVENV' && '$ARCVENV/bin/pip' install -q --require-hashes -r scripts/arc_check/requirements.txt && '$ARCVENV/bin/pip' list --format=freeze | grep -iE '^(dkimpy|dnspython)=='"
+step arc "dkimpy passes our ARC seal" env ALIASZERO_TEST_ARC_PYTHON="$ARCVENV/bin/python" go test -count=1 -v -run TestARCSealPassesAnOutsideVerifier ./internal/directsend/
+
 # ---- PHP client, Laravel adapter and WordPress plugin. The client has no
 # dependencies, so its tests are plain PHP. The Laravel check installs real
 # Illuminate packages from clients/php/tests/laravel/composer.lock.

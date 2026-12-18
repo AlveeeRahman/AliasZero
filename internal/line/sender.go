@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 )
 
@@ -101,7 +102,9 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		return s.fallback(ctx, domain, &FallbackError{Reason: ReasonUDPCooldown,
 			Err: fmt.Errorf("UDP to %s timed out, Line is tried again after %s", addr, until.Format(time.RFC3339))}, from, rcpt, raw)
 	}
-	d, err := s.Client.Deliver(ctx, Target{Domain: domain, Pin: peer.Pin, PQPin: peer.PQPin, Addr: addr}, Envelope{From: from, Rcpt: rcpt, Raw: raw})
+	// The relay's private result field is for our own SMTP sender only.
+	_, lineRaw := authctx.Take(raw)
+	d, err := s.Client.Deliver(ctx, Target{Domain: domain, Pin: peer.Pin, PQPin: peer.PQPin, Addr: addr}, Envelope{From: from, Rcpt: rcpt, Raw: lineRaw})
 	var fe *FallbackError
 	var rep Reply
 	switch {

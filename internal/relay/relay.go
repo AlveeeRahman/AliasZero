@@ -28,6 +28,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
@@ -156,6 +157,11 @@ type Config struct {
 	// stop a little short of it (ownerReserve), so strangers can't use up
 	// the owner's ability to answer. Zero means no cap.
 	DailySendLimit int
+	// SealResults adds the receiving edge's trusted Authentication-Results
+	// to each forward in a private field, for a sender that seals it into an
+	// ARC set (RFC 8617) and removes the field. Set it only when the sender
+	// does that, so the field never leaves the server.
+	SealResults bool
 	// PlainSender turns off the sender notice: the forward's From then shows
 	// only the customer's name, as before. See senderName.
 	PlainSender bool
@@ -773,6 +779,11 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		out.Extra = append(out.Extra, [2]string{ccHeader, strings.Join(others, ", ")})
 	}
 	out.Extra = append(out.Extra, r.listHeaders(msg, raw, from)...)
+	if r.cfg.SealResults {
+		if v := trustedResults(msg); v != "" {
+			out.Extra = append(out.Extra, [2]string{authctx.Header, v})
+		}
+	}
 	verdict.label(&out)
 	// The conversation and the forward's ids are written as pending before
 	// the send. A database error then stops before anything went out, so a
@@ -900,6 +911,23 @@ func dmarcResult(msg *Message) string {
 
 // authServID is the authserv-id that opens an Authentication-Results value,
 // in lower case.
+// trustedResults is the topmost Authentication-Results when the receiving
+// edge wrote it and no other field claims the edge's authserv-id, cleaned for
+// the ARC set, or "". Anything below it came from the sender and is not ours
+// to vouch for.
+func trustedResults(msg *Message) string {
+	vals := msg.Header.Values("Authentication-Results")
+	if len(vals) == 0 || authServID(vals[0]) != cloudflareAuthServ {
+		return ""
+	}
+	for _, v := range vals[1:] {
+		if authServID(v) == cloudflareAuthServ {
+			return ""
+		}
+	}
+	return authctx.Clean(vals[0])
+}
+
 func authServID(v string) string {
 	head, _, _ := strings.Cut(strings.ToLower(v), ";")
 	if f := strings.Fields(head); len(f) > 0 {

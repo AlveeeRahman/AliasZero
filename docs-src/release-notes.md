@@ -33,6 +33,7 @@ Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings toge
 - With your own server, aliaszero doctor checks forward-confirmed reverse DNS: each address of the EHLO name must have a PTR record that names it again.
 - With your own server, MTA-STS policies are kept in the database until their max_age runs out (RFC 8461 section 5.1), so a restart no longer forgets them. The domain and the policy are sealed like the rest of the database.
 - Mail from one sender domain has its own hourly limit, so many made-up addresses at one domain can't get round the per-customer limit, and mail that failed DMARC has a lower one. `ALIASZERO_DOMAIN_RATE_PER_HOUR` and `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR` set them, `0` turns either off.
+- Own-server delivery seals each forward of customer mail with an ARC set (RFC 8617) that records the inbound edge's DKIM, SPF and DMARC result, signed with the RSA DKIM key. An outside checker (dkimpy) verifies it in CI.
 - The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1
