@@ -705,6 +705,28 @@ func (s *Store) Forget(ctx context.Context, key string) error {
 	return err
 }
 
+// MarkAt records key with the time t, replacing an earlier mark of the
+// same key. Marks live in the same table as FirstTime records and are
+// pruned with them after 30 days.
+func (s *Store) MarkAt(ctx context.Context, key string, t time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO seen (key, created_at) VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET created_at = excluded.created_at`, key, t.UTC().Format(stamp))
+	return err
+}
+
+// MarkedAt returns the time MarkAt recorded for key, or ErrNotFound.
+func (s *Store) MarkedAt(ctx context.Context, key string) (time.Time, error) {
+	var v string
+	err := s.db.QueryRowContext(ctx, `SELECT created_at FROM seen WHERE key = ?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, ErrNotFound
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return parseTime(v), nil
+}
+
 // Held start statuses.
 const (
 	HeldPending = "pending" // waiting for the owner's confirmation

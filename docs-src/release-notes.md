@@ -54,6 +54,7 @@ Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings toge
 - Bounces go to a bounce address of each conversation's own, so the reply address no longer shows in Return-Path. Bounce reports sent to the old form of that address are dropped after the upgrade.
 - A late notice for queued mail goes to the address the mail went out from.
 - The hourly limits no longer go by addresses the sender chooses. Mail that proves no domain is counted by the network it came from, and it gets its own smaller part of the daily limit.
+- When AliasZero sends through an SMTP relay and the relay goes silent after receiving the whole message, a retry of that reply, start mail or forward waits before it is sent again, so the recipient gets one copy (RFC 5321 section 4.5.4.1).
 - The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1

@@ -637,6 +637,7 @@
 <li><p>Bounces go to a bounce address of each conversation’s own, so the reply address no longer shows in Return-Path. Bounce reports sent to the old form of that address are dropped after the upgrade.</p></li>
 <li><p>A late notice for queued mail goes to the address the mail went out from.</p></li>
 <li><p>The hourly limits no longer go by addresses the sender chooses. Mail that proves no domain is counted by the network it came from, and it gets its own smaller part of the daily limit.</p></li>
+<li><p>When AliasZero sends through an SMTP relay and the relay goes silent after receiving the whole message, a retry of that reply, start mail or forward waits before it is sent again, so the recipient gets one copy (RFC 5321 section 4.5.4.1).</p></li>
 <li><p>The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.</p></li>
 </ul>
 </section>

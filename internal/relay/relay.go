@@ -848,6 +848,12 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			Token: token, Alias: alias.String(), CustomerName: DisplayName(customer), CustomerAddr: strings.ToLower(customer.Address),
 		}
 	}
+	if held, err := r.heldAfterMaybe(ctx, "forward", dedupe); err != nil {
+		return "", err
+	} else if held {
+		r.log.Info("forward may already have arrived, retry later")
+		return "", ErrInFlight
+	}
 	if err := r.store.ReserveForward(ctx, created, token, ids); errors.Is(err, store.ErrDuplicate) {
 		r.log.Info("duplicate delivery ignored", "alias", alias.Address)
 		return Dropped, nil
@@ -855,6 +861,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		return "", fmt.Errorf("record forward: %w", err)
 	}
 	if err := r.send.Send(ctx, alias.Address, inbox, out.Build(src)); err != nil {
+		r.markMaybeSent(ctx, "forward", dedupe, err)
 		if rerr := r.store.ReleaseForward(ctx, token, ids, newThread); rerr != nil {
 			r.log.Error("failed forward not released", "thread", redact.Token(token), "err", redact.Err(rerr))
 		}
@@ -1239,6 +1246,12 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	// Reserving its id first lets only one delivery send it. The record
 	// lasts 30 days, longer than the Date window, also when
 	// ALIASZERO_KEEP_DAYS prunes the conversation sooner.
+	if held, err := r.heldAfterMaybe(ctx, "reply", dedupe); err != nil {
+		return "", err
+	} else if held {
+		r.log.Info("reply may already have arrived, retry later")
+		return "", ErrInFlight
+	}
 	reserve := r.store.Index("replay", "reply "+dedupe)
 	if first, err := r.store.FirstTime(ctx, reserve); err != nil {
 		return "", err
@@ -1261,6 +1274,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	}
 	refused, err := r.sendAll(ctx, envFrom, rcpts, out.Build(reply))
 	if err != nil {
+		r.markMaybeSent(ctx, "reply", dedupe, err)
 		_ = r.store.Forget(ctx, reserve)
 		r.failed(ctx, FailedReply, t.CustomerAddr, err)
 		return "", sendFailed("send reply", err, true)

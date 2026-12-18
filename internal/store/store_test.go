@@ -336,3 +336,21 @@ func TestBounceTokenIsStableAndFindsItsConversation(t *testing.T) {
 		t.Fatalf("bounce token for an unknown conversation: %v", err)
 	}
 }
+
+func TestMarkAtReplacesAndMarkedAtReads(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "m.db"))
+	ctx := context.Background()
+	if _, err := s.MarkedAt(ctx, "k"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unmarked key: %v", err)
+	}
+	t1 := time.Date(2026, 12, 18, 3, 0, 0, 0, time.UTC)
+	for _, at := range []time.Time{t1, t1.Add(time.Hour)} {
+		if err := s.MarkAt(ctx, "k", at); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.MarkedAt(ctx, "k")
+		if err != nil || !got.Equal(at) {
+			t.Fatalf("MarkedAt %v %v, want %v", got, err, at)
+		}
+	}
+}
