@@ -204,6 +204,11 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	// host without TLSA records still gets the policy's CA-checked
 	// certificate (RFC 8461 section 4.2), and under "enforce" only hosts the
 	// policy lists are tried (RFC 8461 sections 4.1 and 5.1).
+	policy, fetchFailed, err := s.policy(ctx, domain)
+	if err != nil {
+		return err
+	}
+	enforce := policy.Mode == mtasts.ModeEnforce
 	dane := map[string][]TLSA{}
 	if s.DANE != nil {
 		if secure {
@@ -213,9 +218,16 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 			// when every host fails does the mail wait.
 			var reachable []string
 			var lookupErr error
+			looked := 0
 			for _, h := range hosts {
-				if len(reachable) == maxMXHosts {
+				if looked == maxMXHosts {
 					break // only that many are tried, so no more lookups
+				}
+				if enforce && !policy.Covers(h) {
+					// Dropped below without a try, so it needs no lookup
+					// and does not count toward the hosts that are tried.
+					reachable = append(reachable, h)
+					continue
 				}
 				recs, ok, err := s.DANE.Lookup(ctx, h)
 				if err != nil {
@@ -223,21 +235,17 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 					continue
 				}
 				reachable = append(reachable, h)
+				looked++
 				if u := usable(recs); ok && len(u) > 0 {
 					dane[h] = u
 				}
 			}
-			if len(reachable) == 0 {
+			if looked == 0 && lookupErr != nil {
 				return lookupErr
 			}
 			hosts = reachable
 		}
 	}
-	policy, fetchFailed, err := s.policy(ctx, domain)
-	if err != nil {
-		return err
-	}
-	enforce := policy.Mode == mtasts.ModeEnforce
 	if enforce {
 		var ok []string
 		for _, h := range hosts {
@@ -262,7 +270,12 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		hosts = hosts[:maxMXHosts]
 	}
 	skipVerify := s.TLS == Encrypt && !enforce
-	var last error
+	// last is the error from the last host tried. answered is the first
+	// SMTP reply any host gave. When one host answered and a later one
+	// could not be reached, the answer is what is handed back, so the
+	// queue does not treat the whole domain as down (Postfix throttles a
+	// site only when no host could be reached at all).
+	var last, answered error
 	// RFC 5321 section 5.1: a host that can't be reached or won't open a
 	// session (a 5xx greeting, EHLO or MAIL FROM) is skipped for the next MX.
 	// Only a 5xx to RCPT or DATA is an answer about this message.
@@ -338,6 +351,9 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 			s.Log("delivery to an MX host failed under an MTA-STS testing policy", "host", h, "err", redact.Err(err))
 		}
 		last = err
+		if answered == nil && errors.As(err, &te) {
+			answered = err
+		}
 		if ctx.Err() != nil {
 			break
 		}
@@ -346,6 +362,9 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		// Every MX refused the session with a 5xx. Hand back the answer as a
 		// plain SMTP error, so the queue treats it as final and bounces it.
 		return HostError{Host: setupRefusalHost, Err: &textproto.Error{Code: setupRefusal.Code, Msg: setupRefusal.Msg}}
+	}
+	if answered != nil {
+		last = answered
 	}
 	return fmt.Errorf("directsend: no mail server of %s took the message: %w", domain, last)
 }
@@ -387,12 +406,13 @@ func (s *Sender) port() string {
 // prepare makes raw final: CRLF line ends, 7-bit safe (so no server can
 // re-encode it and break the signature), then DKIM-signed.
 func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
-	data, err := mimefix.FoldHeader(crlf(smtpout.CanonicalLines(raw)))
+	// Domains go to A-labels before folding, since an A-label is longer
+	// and the folded lines must stay within 998 octets (RFC 5322 2.1.1).
+	data, err := mimefix.FoldHeader(asciiDomains(crlf(smtpout.CanonicalLines(raw))))
 	if err != nil {
 		return nil, smtpout.ErrLongHeader
 	}
 	data, _ = mimefix.Fix(data, false)
-	data = asciiDomains(data)
 	results, data := authctx.Take(data)
 	data = append(s.received(time.Now()), data...)
 	if s.DKIM == nil {
@@ -685,45 +705,69 @@ func asciiDomains(data []byte) []byte {
 		return data
 	}
 	var out bytes.Buffer
-	field := ""
+	var field strings.Builder // one header field, its folded lines included
+	name := ""
+	flush := func() {
+		if addressFields[name] && !isASCII(field.String()) {
+			out.WriteString(asciiAfterAt(field.String()))
+		} else {
+			out.WriteString(field.String())
+		}
+		field.Reset()
+	}
 	for _, line := range bytes.SplitAfter(data[:end+2], []byte("\n")) {
 		if len(line) > 0 && line[0] != ' ' && line[0] != '\t' {
-			field = ""
+			flush()
+			name = ""
 			if i := bytes.IndexByte(line, ':'); i > 0 {
-				field = strings.ToLower(strings.TrimSpace(string(line[:i])))
+				name = strings.ToLower(strings.TrimSpace(string(line[:i])))
 			}
 		}
-		if !addressFields[field] || isASCII(string(line)) {
-			out.Write(line)
-			continue
-		}
-		out.WriteString(asciiAfterAt(string(line)))
+		field.Write(line)
 	}
+	flush()
 	out.Write(data[end+2:])
 	return out.Bytes()
 }
 
-func asciiAfterAt(line string) string {
+// asciiAfterAt writes each domain after an '@' in a header field as its
+// A-label (RFC 5890). An '@' inside a quoted string or a comment (RFC 5322
+// section 3.2) is display text, not an address, and is left as it is.
+func asciiAfterAt(f string) string {
 	var b strings.Builder
-	for {
-		i := strings.IndexByte(line, '@')
-		if i < 0 {
-			b.WriteString(line)
-			return b.String()
-		}
-		b.WriteString(line[:i+1])
-		line = line[i+1:]
-		j := strings.IndexAny(line, " \t\r\n>,;)\"(")
-		if j < 0 {
-			j = len(line)
-		}
-		d := line[:j]
-		if !isASCII(d) {
-			if a, err := idna.Lookup.ToASCII(d); err == nil {
-				d = a
+	quoted, depth := false, 0
+	for i := 0; i < len(f); i++ {
+		c := f[i]
+		switch {
+		case c == '\\' && (quoted || depth > 0) && i+1 < len(f):
+			b.WriteByte(c)
+			i++
+			b.WriteByte(f[i])
+			continue
+		case c == '"' && depth == 0:
+			quoted = !quoted
+		case c == '(' && !quoted:
+			depth++
+		case c == ')' && !quoted && depth > 0:
+			depth--
+		case c == '@' && !quoted && depth == 0:
+			b.WriteByte(c)
+			rest := f[i+1:]
+			j := strings.IndexAny(rest, " \t\r\n>,;)\"(")
+			if j < 0 {
+				j = len(rest)
 			}
+			d := rest[:j]
+			if !isASCII(d) {
+				if a, err := idna.Lookup.ToASCII(d); err == nil {
+					d = a
+				}
+			}
+			b.WriteString(d)
+			i += j
+			continue
 		}
-		b.WriteString(d)
-		line = line[j:]
+		b.WriteByte(c)
 	}
+	return b.String()
 }

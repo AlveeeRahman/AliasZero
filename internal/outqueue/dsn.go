@@ -10,6 +10,7 @@ import (
 	"net/textproto"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
@@ -136,6 +137,10 @@ func oneLine(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) > 400 {
 		s = s[:400]
+		// Cut on a character boundary, so no half character is left.
+		for len(s) > 0 && !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
 	}
 	return s
 }
@@ -172,6 +177,12 @@ func utf8AddrXtext(a string) string {
 		if r > 0x20 && r < 0x7f && r != '\\' && r != '+' && r != '=' {
 			b.WriteRune(r)
 			continue
+		}
+		if r < 0x20 {
+			// HEXPOINT has no form for most control code points (RFC 6533
+			// section 3), and none belongs in an address, so they are
+			// written as the replacement character.
+			r = utf8.RuneError
 		}
 		fmt.Fprintf(&b, "\\x{%02X}", r)
 	}

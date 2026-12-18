@@ -663,3 +663,20 @@ func TestTwoPolicyRecordsMeanNoPolicy(t *testing.T) {
 		t.Fatalf("%+v %v", p, err)
 	}
 }
+
+// When one host answered and a later one could not be reached, the answer
+// is handed back, so the queue does not take the whole domain as down.
+func TestAnAnswerOutranksALaterHostThatIsDown(t *testing.T) {
+	cert, _ := testCert(t)
+	a := newMX(t, cert, &mx{starttls: true, rcptCode: "451 4.2.2 mailbox full"})
+	b := &mx{port: "1"} // nothing listens there
+	err := twoMX(a, b).Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	var te *textproto.Error
+	if !errors.As(err, &te) || te.Code != 451 {
+		t.Fatalf("want the 451 from the host that answered, got %v", err)
+	}
+	var ne net.Error
+	if errors.As(err, &ne) {
+		t.Fatalf("the unreachable host's error is still in the chain: %v", err)
+	}
+}

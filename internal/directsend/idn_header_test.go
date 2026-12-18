@@ -34,3 +34,40 @@ func TestOnlyARealSTSRecordCounts(t *testing.T) {
 		}
 	}
 }
+
+// An '@' inside a quoted display name or a comment is text, not an address.
+func TestQuotedTextAndCommentsKeepTheirDomains(t *testing.T) {
+	in := "To: \"jo@bücher\" <jo@bücher.example> (bo@straße),\r\n \"a \\\"q@ü\" <b@ü.example>\r\n\r\nx\r\n"
+	out := string(asciiDomains([]byte(in)))
+	for _, want := range []string{`"jo@bücher" <jo@xn--bcher-kva.example>`, "(bo@straße)", `"a \"q@ü" <b@xn--tda.example>`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("want %q in:\n%s", want, out)
+		}
+	}
+}
+
+// The ASCII form is longer, so it is written before folding and no header
+// line ends up longer than 998 octets.
+func TestALongAddressLineStaysWithinTheLineLimit(t *testing.T) {
+	var to strings.Builder
+	to.WriteString("To: ")
+	for i := 0; i < 60; i++ {
+		if i > 0 {
+			to.WriteString(", ")
+		}
+		to.WriteString("jo@bücher.example")
+	}
+	s := &Sender{HelloName: "relay.example"}
+	out, err := s.prepare("a@relay.example", []byte("From: a@relay.example\r\n"+to.String()+"\r\nSubject: x\r\n\r\nbody\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(out), "\r\n") {
+		if len(line) > 998 {
+			t.Fatalf("line of %d octets", len(line))
+		}
+	}
+	if !strings.Contains(string(out), "jo@xn--bcher-kva.example") || strings.Contains(string(out), "bücher") {
+		t.Fatalf("domains not written in ASCII")
+	}
+}

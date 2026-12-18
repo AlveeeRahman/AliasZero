@@ -18,6 +18,7 @@ package outqueue
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/textproto"
 	"strings"
@@ -273,13 +274,24 @@ func (q *Queue) RunOnce(ctx context.Context) (int, error) {
 func (q *Queue) runDomain(ctx context.Context, domain string, ms []store.Queued) (int, error) {
 	sent := 0
 	var downUntil time.Time
+	var downErr error
 	for _, m := range ms {
 		if ctx.Err() != nil {
 			return sent, ctx.Err()
 		}
 		if !downUntil.IsZero() {
-			// Not tried, so no try is counted and nothing is given up:
-			// the mail waits as long as the one that was tried.
+			if q.due(m) {
+				// Past its give-up age, the mail is settled the same way
+				// as if it had been tried (bounced, or the owner told it
+				// is late), as Postfix does with maximal_queue_lifetime
+				// for mail it defers without a try.
+				if serr := q.settle(ctx, m, downErr); serr != nil {
+					return sent, serr
+				}
+				continue
+			}
+			// Not tried, so no try is counted: the mail waits as long as
+			// the one that was tried.
 			q.log("queued mail not tried, its destination did not answer", "id", m.ID, "domain", domain)
 			if perr := q.Store.Postpone(ctx, m.ID, downUntil); perr != nil {
 				return sent, perr
@@ -302,6 +314,7 @@ func (q *Queue) runDomain(ctx context.Context, domain string, ms []store.Queued)
 		}
 		if Unreachable(err) {
 			downUntil = q.clock().Add(q.retryGap(m.Tries+1, err))
+			downErr = fmt.Errorf("not tried, %s did not answer: %w", domain, err)
 		}
 	}
 	return sent, nil
@@ -314,7 +327,12 @@ func (q *Queue) runDomain(ctx context.Context, domain string, ms []store.Queued)
 func Unreachable(err error) bool {
 	var te *textproto.Error
 	if errors.As(err, &te) {
-		return false
+		// A 421 before any mail was offered (greeting, EHLO, MAIL FROM)
+		// says the service is not available (RFC 5321 section 3.8), which
+		// is about the server, not this mail. Postfix throttles the site
+		// for it (smtp_site_fail).
+		var se smtpout.SetupError
+		return te.Code == 421 && errors.As(err, &se)
 	}
 	var md interface{ MaybeDelivered() bool }
 	if errors.As(err, &md) && md.MaybeDelivered() {
@@ -324,6 +342,17 @@ func Unreachable(err error) bool {
 	var tlsErr smtpout.TLSError
 	return errors.As(err, &ne) || errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, smtpout.ErrNoSTARTTLS) || errors.As(err, &tlsErr)
+}
+
+// due reports whether m, if it were tried now and failed, would be settled
+// for its age: a customer's mail past GiveUp, or an owner's mail past
+// GiveUp whose owner has not yet been told it is late.
+func (q *Queue) due(m store.Queued) bool {
+	if q.clock().Sub(m.Created) < q.giveUp() {
+		return false
+	}
+	keep := q.Keep != nil && q.Keep(m.Rcpt)
+	return !keep || !m.Notified
 }
 
 // settle records a failed try of m: given up, stopped and kept, or due again.

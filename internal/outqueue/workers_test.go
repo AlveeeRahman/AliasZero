@@ -3,6 +3,7 @@ package outqueue
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -143,6 +144,8 @@ func TestUnreachable(t *testing.T) {
 		{context.DeadlineExceeded, true},
 		{smtpout.TLSError{Err: errors.New("bad certificate")}, true},
 		{busy, false},
+		{fmt.Errorf("mx.example: %w", smtpout.SetupError{Err: busy}), true},
+		{smtpout.SetupError{Err: refused}, false},
 		{refused, false},
 		{maybeDelivered{}, false},
 		{errors.New("directsend: the sender address has no domain to sign for"), false},
@@ -169,5 +172,56 @@ func TestAnSMTPAnswerOnlyConcernsItsOwnMail(t *testing.T) {
 	n, err := q.RunOnce(context.Background())
 	if err != nil || n != 1 || calls.Load() != 2 {
 		t.Fatalf("RunOnce = %d, %v, calls %d: a 4xx for one mail must not stop the next", n, err, calls.Load())
+	}
+}
+
+func TestAnOldMailIsSettledEvenWhenItsDomainIsSkipped(t *testing.T) {
+	for _, kept := range []bool{false, true} {
+		st := dueStore("a@dead.example", "b@dead.example", "c@dead.example")
+		long := time.Now().Add(-5 * 24 * time.Hour)
+		st.m["a@dead.example"].Created = long
+		st.m["b@dead.example"].Created = long
+		var mu sync.Mutex
+		told := map[string]Notice{}
+		q := &Queue{
+			Next:  funcSender(func(context.Context, string, string, []byte) error { return noTLS }),
+			Store: st,
+			Keep:  func(string) bool { return kept },
+			Late: func(_ context.Context, m store.Queued, o Notice, _ error) {
+				mu.Lock()
+				told[m.Rcpt] = o
+				mu.Unlock()
+			},
+		}
+		if _, err := q.RunOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range []string{"a@dead.example", "b@dead.example"} {
+			want := Failed
+			if kept {
+				want = Delayed
+				if m := st.m[r]; m == nil || !m.Notified {
+					t.Fatalf("kept %s: the owner must be told it is late: %+v", r, m)
+				}
+			} else if st.m[r] != nil {
+				t.Fatalf("%s is past its give-up age and must be bounced, not kept waiting", r)
+			}
+			if got, ok := told[r]; !ok || got != want {
+				t.Fatalf("kept=%v %s: told %v (%v), want %v", kept, r, got, ok, want)
+			}
+		}
+		if m := st.m["c@dead.example"]; m == nil || !m.Next.After(time.Now()) {
+			t.Fatalf("the new mail must wait for its next try: %+v", m)
+		}
+	}
+}
+
+func TestXtextHasNoBareControlsAndNoHalfCharacters(t *testing.T) {
+	if got := utf8AddrXtext("a\x01b@ü.example"); got != `a\x{FFFD}b@\x{FC}.example` {
+		t.Fatalf("got %s", got)
+	}
+	long := strings.Repeat("a", 399) + "ü@x.example"
+	if s := oneLine(long); len(s) != 399 {
+		t.Fatalf("cut inside a character: %q", s[390:])
 	}
 }
