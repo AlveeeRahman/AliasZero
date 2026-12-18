@@ -143,6 +143,20 @@ func (q *Queue) gap(n int) time.Duration {
 
 func (q *Queue) maxGap() time.Duration { return q.gap(1 << 20) }
 
+// retryGap is the wait before try n+1 after err. A send that may already
+// have arrived (the server got the whole message, then its answer was
+// lost) waits at least SecondGap, the 30 minutes of RFC 5321 section
+// 4.5.4.1, rather than the short first gap, so a slow server is not sent
+// the same message again within minutes.
+func (q *Queue) retryGap(n int, err error) time.Duration {
+	d := q.gap(n)
+	var md interface{ MaybeDelivered() bool }
+	if errors.As(err, &md) && md.MaybeDelivered() && d < SecondGap {
+		d = min(SecondGap, q.maxGap())
+	}
+	return d
+}
+
 // Permanent reports a refusal that another try would not change: a 5xx
 // SMTP answer.
 func Permanent(err error) bool {
@@ -163,7 +177,7 @@ func (q *Queue) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 	if err == nil || Permanent(err) {
 		return err
 	}
-	id, qerr := q.Store.Enqueue(context.WithoutCancel(ctx), from, rcpt, raw, redact.Err(err), q.clock().Add(q.gap(1)))
+	id, qerr := q.Store.Enqueue(context.WithoutCancel(ctx), from, rcpt, raw, redact.Err(err), q.clock().Add(q.retryGap(1, err)))
 	if qerr != nil {
 		q.log("could not queue a mail that failed for now, returning the failure", "err", redact.Err(err), "queue_err", qerr)
 		return err
@@ -224,7 +238,7 @@ func (q *Queue) RunOnce(ctx context.Context) (int, error) {
 				return sent, rerr
 			}
 		default:
-			if rerr := q.Store.Requeue(ctx, m.ID, redact.Err(err), q.clock().Add(q.gap(m.Tries+1)), m.Notified); rerr != nil {
+			if rerr := q.Store.Requeue(ctx, m.ID, redact.Err(err), q.clock().Add(q.retryGap(m.Tries+1, err)), m.Notified); rerr != nil {
 				return sent, rerr
 			}
 		}

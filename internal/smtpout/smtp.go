@@ -114,16 +114,27 @@ func (r Relay) checkTLS(st tls.ConnectionState) error {
 	return nil
 }
 
-// Each SMTP command gets its own deadline, so one slow step can't hang a
-// send and a big message is not cut short by a deadline for the whole
-// transaction. Sending the message and waiting for the provider's answer
-// after the end of DATA get a long one: the provider may scan the mail
-// before it answers (RFC 5321 section 4.5.3.2 allows 10 minutes). A
-// deadline of the caller's context still applies when it is sooner.
+// Each step of a send gets its own deadline, the minimum RFC 5321 section
+// 4.5.3.2 sets for an SMTP client, so one slow step can't hang a send and
+// a slow but working server is not cut off: the greeting, EHLO, STARTTLS,
+// AUTH, MAIL and RCPT 5 minutes each (4.5.3.2.1 to 4.5.3.2.3), the DATA
+// command 2 minutes (4.5.3.2.4), each block of the message 3 minutes
+// (4.5.3.2.5) and the answer after the end of the data 10 minutes
+// (4.5.3.2.6), since the server may scan the mail before it answers.
+// Stalwart sets the same steps apart (crates/smtp/src/outbound/session.rs,
+// timeout_mail, timeout_rcpt and timeout_data). A deadline of the caller's
+// context still applies when it is sooner, except to the wait after the
+// end of the data.
 var (
-	commandTimeout = time.Minute
-	dataTimeout    = 5 * time.Minute
+	commandTimeout   = 5 * time.Minute
+	dataInitTimeout  = 2 * time.Minute
+	dataBlockTimeout = 3 * time.Minute
+	dataTimeout      = 10 * time.Minute
 )
+
+// dataBlock is how much of the message is written under one data-block
+// deadline.
+const dataBlock = 64 << 10
 
 // ErrNoSTARTTLS means the server did not offer STARTTLS, so nothing was
 // sent: this package only talks over TLS.
@@ -150,6 +161,19 @@ func (e SetupError) Unwrap() error { return e.Err }
 // SendingServiceFault marks the error for callers that don't import this
 // package.
 func (e SetupError) SendingServiceFault() bool { return true }
+
+// AfterDataError is a failure after the whole message and the end-of-data
+// dot went out, with no answer from the server: a timeout or a dropped
+// connection. The server may have taken the message, so another server or
+// a quick retry could deliver a second copy (RFC 5321 section 4.5.3.2.6).
+type AfterDataError struct{ Err error }
+
+func (e AfterDataError) Error() string { return e.Err.Error() }
+func (e AfterDataError) Unwrap() error { return e.Err }
+
+// MaybeDelivered marks the error for callers that don't import this
+// package.
+func (e AfterDataError) MaybeDelivered() bool { return true }
 
 // Send delivers raw, an already built message, to rcpt.
 func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
@@ -218,20 +242,72 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 			refused = addRefused(refused, rcpt, fmt.Errorf("smtp rcpt: %w", err))
 		}
 	}
-	deadline(commandTimeout)
-	w, err := c.Data()
+	if err := sendData(c, deadline, data); err != nil {
+		return nil, err
+	}
+	// The 250 to the end of DATA means the server has taken the message
+	// (RFC 5321 section 6.1), and closing the connection now does not undo a
+	// finished transaction (section 4.1.1.10). So QUIT is a courtesy: its
+	// answer, or a dropped connection, must not turn a delivery into a
+	// failure the caller would send again. Stalwart does the same: its quit
+	// waits at most 10 seconds and ignores the outcome
+	// (crates/smtp/src/outbound/client.rs).
+	quit(c, deadline)
+	return refused, nil
+}
+
+// sendData sends DATA, the message and the end-of-data dot, and reads the
+// answer. net/smtp's Data writer flushes the dot and reads the answer in one
+// Close, under one deadline, so the textproto connection is driven here to
+// give each step its own.
+func sendData(c *smtp.Client, deadline func(time.Duration), data []byte) error {
+	deadline(dataInitTimeout)
+	id, err := c.Text.Cmd("DATA")
+	if err == nil {
+		c.Text.StartResponse(id)
+		_, _, err = c.Text.ReadResponse(354)
+		c.Text.EndResponse(id)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("smtp data: %w", err)
+		return fmt.Errorf("smtp data: %w", err)
 	}
-	deadline(dataTimeout)
-	if _, err := w.Write(data); err != nil {
-		return nil, fmt.Errorf("smtp write: %w", err)
+	w := c.Text.DotWriter()
+	for len(data) > 0 {
+		n := min(len(data), dataBlock)
+		deadline(dataBlockTimeout)
+		if _, err := w.Write(data[:n]); err != nil {
+			return fmt.Errorf("smtp write: %w", err)
+		}
+		data = data[n:]
 	}
+	// Close writes the dot. From here on the server may have the whole
+	// message, so a failure without an answer may still be a delivery.
+	deadline(dataBlockTimeout)
 	if err := w.Close(); err != nil {
-		return nil, fmt.Errorf("smtp send: %w", err)
+		return AfterDataError{fmt.Errorf("smtp send, no answer after the end of the data: %w", err)}
 	}
-	deadline(commandTimeout)
-	return refused, c.Quit()
+	// The server may be checking the message before it answers. Giving up
+	// early, even at the caller's own deadline, leaves a message that may
+	// arrive and then be sent again, the duplicate section 4.5.3.2.6 warns
+	// of. So this wait keeps its full time.
+	deadline(-dataTimeout)
+	if _, _, err := c.Text.ReadResponse(250); err != nil {
+		var te *textproto.Error
+		if errors.As(err, &te) {
+			return fmt.Errorf("smtp send: %w", err)
+		}
+		return AfterDataError{fmt.Errorf("smtp send, no answer after the end of the data: %w", err)}
+	}
+	return nil
+}
+
+// quitTimeout bounds the courtesy QUIT after the work is done.
+var quitTimeout = 10 * time.Second
+
+// quit sends QUIT and reads the answer, ignoring any failure.
+func quit(c *smtp.Client, deadline func(time.Duration)) {
+	deadline(quitTimeout)
+	_ = c.Quit()
 }
 
 func addRefused(m map[string]error, rcpt string, err error) map[string]error {
@@ -264,12 +340,15 @@ func (r Relay) Probe(ctx context.Context) (TLSInfo, error) {
 			next(i)
 		}
 	}
-	c, _, err := r.open(ctx, "")
+	c, deadline, err := r.open(ctx, "")
 	if err != nil {
 		return info, err
 	}
 	defer c.Close()
-	return info, c.Quit()
+	// TLS is up and checked, which is all a probe asks. A failed QUIT
+	// says nothing about that.
+	quit(c, deadline)
+	return info, nil
 }
 
 // open dials the relay, greets it and has TLS up and checked. Nothing is
@@ -299,8 +378,15 @@ func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.D
 		return nil, nil, fmt.Errorf("smtp dial: %w", err)
 	}
 	// deadline sets the time the next step may take. A TLS connection made
-	// by StartTLS reads and writes through conn, so it follows too.
+	// by StartTLS reads and writes through conn, so it follows too. A
+	// negative d is the wait for the answer after the end of the data: the
+	// server may have the message by then, so it gets its full -d whatever
+	// the caller's deadline says (RFC 5321 section 4.5.3.2.6).
 	deadline := func(d time.Duration) {
+		if d < 0 {
+			_ = conn.SetDeadline(time.Now().Add(-d))
+			return
+		}
 		dl := time.Now().Add(d)
 		if c, ok := ctx.Deadline(); ok && c.Before(dl) {
 			dl = c

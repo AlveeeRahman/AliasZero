@@ -26,15 +26,18 @@ package directsend
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/mail"
 	"net/textproto"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +48,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/tlsrpt"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 // TLS modes.
@@ -140,7 +144,21 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	if err != nil {
 		return err
 	}
-	hosts, err := s.mxHosts(ctx, domain)
+	// With DANE on, the MX hosts come from the validating resolver's own
+	// answer, not the system resolver: DANE authenticates delivery only
+	// when the MX records are obtained securely (RFC 7672 section 2.2.1).
+	// A forged MX from an unvalidated path would otherwise point at a host
+	// with no TLSA records and turn DANE off. Stalwart does the same: with
+	// DANE on, the MX list comes from its DNSSEC lookup and carries its
+	// status (crates/smtp/src/outbound/delivery.rs, mx_lookup in
+	// crates/smtp/src/outbound/dane/dnssec.rs).
+	var hosts []string
+	secure := false
+	if s.DANE != nil {
+		hosts, secure, err = s.validatedMX(ctx, domain)
+	} else {
+		hosts, err = s.mxHosts(ctx, domain)
+	}
 	if err != nil {
 		return err
 	}
@@ -154,10 +172,6 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	// policy lists are tried (RFC 8461 sections 4.1 and 5.1).
 	dane := map[string][]TLSA{}
 	if s.DANE != nil {
-		secure, err := s.DANE.SecureMX(ctx, domain)
-		if err != nil {
-			return err
-		}
 		if secure {
 			for _, h := range hosts {
 				recs, ok, err := s.DANE.Lookup(ctx, h)
@@ -243,7 +257,14 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		err = atHost(h, err)
 		var te *textproto.Error
 		var se smtpout.SetupError
+		var ad smtpout.AfterDataError
 		switch {
+		case errors.As(err, &ad):
+			// The host got the whole message and then went silent, so it may
+			// have taken it. Another MX would deliver a second copy, so the
+			// message waits for a later try instead (RFC 5321 section
+			// 4.5.3.2.6).
+			return err
 		case errors.As(err, &se):
 			if errors.As(err, &te) && te.Code >= 500 {
 				if setupRefusal == nil {
@@ -387,26 +408,68 @@ func (s *Sender) mxHosts(ctx context.Context, domain string) ([]string, error) {
 	var dnsErr *net.DNSError
 	switch {
 	case err == nil && len(mx) > 0:
-		if len(mx) == 1 && strings.Trim(mx[0].Host, ".") == "" {
-			return nil, permanent(556, "5.1.10 the recipient domain does not accept mail (null MX)")
-		}
-		hosts := make([]string, 0, len(mx))
-		for _, m := range mx {
-			if h := strings.ToLower(strings.TrimSuffix(m.Host, ".")); h != "" {
-				hosts = append(hosts, h)
-			}
-		}
-		return hosts, nil
+		return mxNames(mx)
 	case err == nil, errors.As(err, &dnsErr) && dnsErr.IsNotFound:
-		if _, herr := s.resolver().LookupHost(ctx, domain); herr != nil {
-			if errors.As(herr, &dnsErr) && dnsErr.IsNotFound {
-				return nil, permanent(550, "5.1.2 the recipient domain has no mail server")
-			}
-			return nil, fmt.Errorf("directsend: look up %s: %w", domain, herr)
-		}
-		return []string{domain}, nil
+		return s.implicitMX(ctx, domain)
 	}
 	return nil, fmt.Errorf("directsend: MX lookup for %s: %w", domain, err)
+}
+
+// validatedMX asks the DANE resolver for the MX records of domain. It
+// returns the hosts in the order to try them and whether the resolver
+// validated the answer. A failed DNSSEC check (SERVFAIL) is a temporary
+// failure, since it may be an attack.
+func (s *Sender) validatedMX(ctx context.Context, domain string) ([]string, bool, error) {
+	mx, ad, rc, err := s.DANE.mx(ctx, domain)
+	if err != nil {
+		return nil, false, err
+	}
+	switch rc {
+	case dnsmessage.RCodeSuccess, dnsmessage.RCodeNameError:
+	case dnsmessage.RCodeServerFailure:
+		return nil, false, fmt.Errorf("directsend: the DNSSEC check of the MX records of %s failed", domain)
+	default:
+		return nil, false, fmt.Errorf("directsend: MX lookup for %s: %v", domain, rc)
+	}
+	secure := ad && rc == dnsmessage.RCodeSuccess
+	if len(mx) == 0 {
+		hosts, err := s.implicitMX(ctx, domain)
+		return hosts, secure, err
+	}
+	// RFC 5321 section 5.1: lowest preference first, hosts of equal
+	// preference in random order, as Go's own MX lookup returns them.
+	rand.Shuffle(len(mx), func(i, j int) { mx[i], mx[j] = mx[j], mx[i] })
+	slices.SortStableFunc(mx, func(a, b *net.MX) int { return cmp.Compare(a.Pref, b.Pref) })
+	hosts, err := mxNames(mx)
+	return hosts, secure, err
+}
+
+// mxNames turns sorted MX records into host names. A null MX (RFC 7505)
+// says the domain takes no mail, which is final.
+func mxNames(mx []*net.MX) ([]string, error) {
+	if len(mx) == 1 && strings.Trim(mx[0].Host, ".") == "" {
+		return nil, permanent(556, "5.1.10 the recipient domain does not accept mail (null MX)")
+	}
+	hosts := make([]string, 0, len(mx))
+	for _, m := range mx {
+		if h := strings.ToLower(strings.TrimSuffix(m.Host, ".")); h != "" {
+			hosts = append(hosts, h)
+		}
+	}
+	return hosts, nil
+}
+
+// implicitMX is the domain itself as its mail server, for a domain with no
+// MX records but an address (RFC 5321 section 5.1).
+func (s *Sender) implicitMX(ctx context.Context, domain string) ([]string, error) {
+	var dnsErr *net.DNSError
+	if _, err := s.resolver().LookupHost(ctx, domain); err != nil {
+		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+			return nil, permanent(550, "5.1.2 the recipient domain has no mail server")
+		}
+		return nil, fmt.Errorf("directsend: look up %s: %w", domain, err)
+	}
+	return []string{domain}, nil
 }
 
 // policy returns the domain's MTA-STS policy, or a policy with mode none

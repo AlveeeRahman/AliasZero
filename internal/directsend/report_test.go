@@ -179,12 +179,12 @@ func TestADANEFailureIsReported(t *testing.T) {
 	var got sessions
 	s := &Sender{
 		Resolver: fakeDNS{mx: oneNamedMX("mx.mail.example")},
-		DANE: &DANE{Timeout: 2 * time.Second, Resolver: fakeResolverFor(t, true, dnsmessage.RCodeSuccess, func(name string) []byte {
+		DANE: &DANE{Timeout: 2 * time.Second, Resolver: fakeValidator(t, true, dnsmessage.RCodeSuccess, func(name string) []byte {
 			if strings.HasPrefix(name, "_25._tcp.mx.mail.example") {
 				return tlsa
 			}
 			return nil
-		})},
+		}, mxOf("mail.example", &net.MX{Host: "mx.mail.example.", Pref: 10}))},
 		Report: got.add,
 		Dial:   dialAs(map[string]string{"mx.mail.example": "127.0.0.1:" + m.port}),
 	}
