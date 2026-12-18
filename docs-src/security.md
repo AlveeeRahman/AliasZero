@@ -294,7 +294,7 @@ AliasZero blocks only what a real mail app would never send. Anything that depen
 | Your address in your reply text | Rewrites by default | `ALIASZERO_LEAK_POLICY`: rewrite, block or off |
 | Your name in quote lines, contact cards and calendar files | Rewrites by default | `ALIASZERO_LEAK_POLICY`, `ALIASZERO_OWNER_NAMES` |
 | Your address inside an opaque S/MIME reply, a signed part nested in the reply, or its S/MIME certificate | Blocks, and the bounce says which | On unless `ALIASZERO_LEAK_POLICY=off` |
-| Per-customer and per-sender-domain hourly limits (keyed on the domain DMARC or SPF proved, lower for mail that proved neither) and the daily send cap | Asks the sender to try again later | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DOMAIN_RATE_PER_HOUR`, `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` |
+| Per-customer (by From address) and per-sender-domain hourly limits (keyed on the domain DMARC or SPF proved, and on the sending network, lower, for mail that proved neither) and the daily send cap, with its own smaller part for mail that proved no domain | Asks the sender to try again later | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DOMAIN_RATE_PER_HOUR`, `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` |
 | Sender address and DMARC label on forwards | Warns | `ALIASZERO_SENDER_NOTICE` |
 | Worker fallback when the relay is down | Tells the sender to try again. A raw forward happens only with `forward-unsafe` | `ALIASZERO_FALLBACK`, `ALIASES` |
 | Owner PGP key that runs out | Forwards go out plain with a note, and the doctor warns 30 days ahead | `ALIASZERO_PGP` |

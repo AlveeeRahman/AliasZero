@@ -58,7 +58,16 @@ func (r *Relay) noteLimit(ctx context.Context, alias *mail.Address, kind string)
 func (r *Relay) limitNote(alias *mail.Address, owner, kind string) []byte {
 	var b strings.Builder
 	subject := "AliasZero reached its daily limit for your replies"
-	if kind == eventSent {
+	if kind == eventSentUnproven {
+		subject = "AliasZero reached its daily limit for mail from unchecked senders"
+		b.WriteString("AliasZero has forwarded as much mail in the last 24 hours from senders " +
+			"whose domain could not be checked as its daily sending limit allows for such mail. " +
+			"Mail from senders whose domain checks out still reaches you, and your replies " +
+			"still go out.\n\n" +
+			"New mail from unchecked senders to " + alias.Address + " is not lost. The relay asks " +
+			"the sender's mail server to try again later, and the mail reaches you once the count " +
+			"for the last 24 hours drops below the limit.\n\n")
+	} else if kind == eventSent {
 		subject = "AliasZero reached its daily limit for forwarding mail to you"
 		b.WriteString("AliasZero has sent as much mail in the last 24 hours as its daily " +
 			"sending limit allows for forwards. Part of the limit stays free for your own " +
