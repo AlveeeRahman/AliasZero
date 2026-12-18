@@ -215,18 +215,30 @@ func (o Outgoing) Build(src *Message) []byte {
 // RFC 2231 encoded parameters. Without that the forward could not go to a
 // server that has no SMTPUTF8 (RFC 6531 section 3.2), and smtpout refuses
 // it. A value that is ASCII, or that does not parse, is kept as it is.
+// So is one that already has an RFC 2231 parameter, because ParseMediaType
+// drops one in a charset it does not know. And so is one whose encoded form
+// has a word longer than maxWord: percent encoding makes a long name about
+// three times longer, fold would cut it, and RFC 2231 section 3
+// continuations are not written here. Such a value goes as before, to
+// servers that offer SMTPUTF8.
 func asciiParams(k, v string) string {
-	if isASCII(v) || (k != "Content-Type" && k != "Content-Disposition") {
+	if isASCII(v) || (k != "Content-Type" && k != "Content-Disposition") || strings.Contains(v, "*=") {
 		return v
 	}
 	mt, params, err := mime.ParseMediaType(v)
 	if err != nil || !isASCII(mt) {
 		return v
 	}
-	if out := mime.FormatMediaType(mt, params); out != "" {
-		return out
+	out := mime.FormatMediaType(mt, params)
+	if out == "" {
+		return v
 	}
-	return v
+	for _, w := range strings.Fields(out) {
+		if len(w) > maxWord {
+			return v
+		}
+	}
+	return out
 }
 
 // formatAddress encodes a non-ASCII display name, unlike mail.Address.String

@@ -44,3 +44,27 @@ func TestASCIIContentHeadersAreCopiedAsIs(t *testing.T) {
 		t.Fatalf("Content-Type changed:\n%s", out)
 	}
 }
+
+// A name whose RFC 2231 form would be longer than fold lets one word be is
+// kept as it came, not cut in the middle of a %XX.
+func TestLongUTF8FileNameIsNotCut(t *testing.T) {
+	name := strings.Repeat("\u6587", 120) + ".pdf"
+	cd := `attachment; filename="` + name + `"`
+	src := &Message{Header: textproto.MIMEHeader{"Content-Disposition": {cd}}, Body: []byte("b\r\n")}
+	out := Outgoing{To: &mail.Address{Address: "you@mail.example"}}.Build(src)
+	h := string(headerBlock(t, out))
+	if !strings.Contains(h, name) || strings.Contains(h, "filename*=") {
+		t.Fatalf("long file name was rewritten or cut:\n%s", h)
+	}
+}
+
+// ParseMediaType drops an RFC 2231 parameter in a charset it does not know,
+// so a value that already has one is kept as it came.
+func TestExistingRFC2231ParameterIsKept(t *testing.T) {
+	cd := `attachment; title="Grüße"; filename*=iso-8859-1''Gr%FC%DFe.pdf`
+	src := &Message{Header: textproto.MIMEHeader{"Content-Disposition": {cd}}, Body: []byte("b\r\n")}
+	out := Outgoing{To: &mail.Address{Address: "you@mail.example"}}.Build(src)
+	if !strings.Contains(string(headerBlock(t, out)), "filename*=iso-8859-1''Gr%FC%DFe.pdf") {
+		t.Fatalf("the iso-8859-1 file name was lost:\n%s", out)
+	}
+}
