@@ -55,7 +55,7 @@ func released(ctx context.Context) bool {
 
 // dmarcPolicy applies the DMARC policy. It returns "" when the mail goes on
 // as usual. A pass that names a domain other than the From domain is no pass
-// for this From (RFC 8601 section 2.7.2, RFC 9989 section 4.4), so it is
+// for this From (RFC 7489 section 11.2, RFC 9989 section 4.4), so it is
 // treated as a fail. A pass that names no domain is only labelled, since it
 // proves nothing either way.
 func (r *Relay) dmarcPolicy(ctx context.Context, alias *mail.Address, envFrom string, from *mail.Address, msg *Message, raw []byte, dedupe string) (Result, error) {

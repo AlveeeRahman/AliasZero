@@ -30,6 +30,8 @@ import (
 	"time"
 	"unicode"
 
+	"golang.org/x/net/idna"
+
 	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
@@ -982,7 +984,7 @@ func dmarcFailed(msg *Message) bool {
 
 // dmarcPassed reports whether Cloudflare's topmost header says DMARC pass
 // for the domain of the From the owner sees. The result names the domain it
-// checked in header.from (RFC 8601 section 2.7.2, RFC 9989 section 4.4), and
+// checked in header.from (RFC 7489 section 11.2, RFC 9989 section 4.4), and
 // a pass for any other domain says nothing about this From.
 func dmarcPassed(msg *Message) bool {
 	v, checked := edgeResult(msg, "dmarc", "header.from")
@@ -993,8 +995,19 @@ func dmarcPassed(msg *Message) bool {
 	if err != nil {
 		return false
 	}
-	d := domainOf(from.Address)
-	return d != "" && domainOf(checked) == d
+	d := asciiDomain(domainOf(from.Address))
+	return d != "" && asciiDomain(domainOf(checked)) == d
+}
+
+// asciiDomain is d in its ASCII (A-label) form, so a From with a UTF-8
+// domain (RFC 6532) matches a header.from the validator wrote in punycode.
+// RFC 5891 section 5 compares domain names in that form. A name that does
+// not convert is kept as it is.
+func asciiDomain(d string) string {
+	if a, err := idna.Lookup.ToASCII(d); err == nil {
+		return strings.ToLower(a)
+	}
+	return d
 }
 
 // dmarcResult is the DMARC result in the topmost Authentication-Results
