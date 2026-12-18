@@ -639,6 +639,7 @@
 <li><p>A late notice for queued mail goes to the address the mail went out from.</p></li>
 <li><p>The hourly limits no longer go by addresses the sender chooses. Mail that proves no domain is counted by the network it came from, and it gets its own smaller part of the daily limit.</p></li>
 <li><p>When AliasZero sends through an SMTP relay and the relay goes silent after receiving the whole message, a retry of that reply, start mail or forward waits before it is sent again, so the recipient gets one copy (RFC 5321 section 4.5.4.1).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DANE_RESOLVER</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE_RESOLVER</span></code> must point to a resolver on this machine, because a resolver’s DNSSEC “validated” flag is not protected on the network (RFC 7672 section 2.1.1, RFC 4035 section 4.9.3). Another address is refused at start unless <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DANE_RESOLVER_REMOTE=on</span></code> or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE_RESOLVER_REMOTE=on</span></code> says the path to it is secured.</p></li>
 <li><p>The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.</p></li>
 </ul>
 </section>

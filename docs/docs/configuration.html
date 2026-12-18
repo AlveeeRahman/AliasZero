@@ -979,6 +979,14 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> (see above)</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> turns on internal encryption, A and B. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">pipe</span> <span class="pre">setup</span></code> makes the keys and prints what to publish.</p></td>
 </tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE_RESOLVER</span></code></p></td>
+<td><p>empty</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host:port</span></code> of a DNSSEC-validating resolver on this machine for internal encryption’s DANE checks. When empty, a loopback resolver from <code class="docutils literal notranslate"><span class="pre">/etc/resolv.conf</span></code> is used if there is one. An address that is not loopback is refused.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE_RESOLVER_REMOTE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> accepts an <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE_RESOLVER</span></code> address off this machine. Use it only when the path to that resolver is secured, such as a private tunnel you control.</p></td>
+</tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">prefer</span></code> (see above)</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">prefer</span></code> sends to Line peers over QUIC and falls back to SMTP when it has to. <code class="docutils literal notranslate"><span class="pre">require</span></code> never falls back: the mail waits and is tried again.</p></td>

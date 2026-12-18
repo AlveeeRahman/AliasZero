@@ -468,6 +468,6 @@ After `key rotate`, the database is sealed with a version 2 key that 1.7 can't r
 - Your own encrypted replies are refused unless you opt in, because the relay can't check them for your address.
 - Subject, From, To and Date stay readable on every hop, encrypted body or not.
 - The hop from the Worker to your server is only as post-quantum as the web server you put in front of it.
-- A receiving server with no STARTTLS never gets the reply. It waits in the queue for 4 days, then you get a notice.
+- A receiving server with no STARTTLS never gets the reply. It waits in the queue, tried again on the usual mail server timing, then you get a notice.
 - Bcc can't be kept for replies, because a customer's Bcc never reaches the relay.
 - Most features above have passed their automated tests but not yet a live run. [V2-FEATURES.md](V2-FEATURES.md) lists which.

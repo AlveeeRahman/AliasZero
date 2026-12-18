@@ -56,6 +56,7 @@ Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings toge
 - A late notice for queued mail goes to the address the mail went out from.
 - The hourly limits no longer go by addresses the sender chooses. Mail that proves no domain is counted by the network it came from, and it gets its own smaller part of the daily limit.
 - When AliasZero sends through an SMTP relay and the relay goes silent after receiving the whole message, a retry of that reply, start mail or forward waits before it is sent again, so the recipient gets one copy (RFC 5321 section 4.5.4.1).
+- `ALIASZERO_DANE_RESOLVER` and `ALIASZERO_PIPE_RESOLVER` must point to a resolver on this machine, because a resolver's DNSSEC "validated" flag is not protected on the network (RFC 7672 section 2.1.1, RFC 4035 section 4.9.3). Another address is refused at start unless `ALIASZERO_DANE_RESOLVER_REMOTE=on` or `ALIASZERO_PIPE_RESOLVER_REMOTE=on` says the path to it is secured.
 - The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1

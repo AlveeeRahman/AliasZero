@@ -53,7 +53,7 @@ With `ALIASZERO_SEND=relay` (the default) the reply goes to the SMTP relay, such
 
 With `ALIASZERO_SEND=direct` AliasZero delivers each reply itself, straight to the customer's mail servers on port 25 ([Sending mail](../docs-src/sending.md)). There is no outside sending service in between. The rest of this section is about this mode.
 
-- STARTTLS is always required, with TLS 1.2 or later. A server with no STARTTLS gets nothing: the reply waits in the queue and is tried again for 4 days, then you get a notice. Mail never goes out in plain text.
+- STARTTLS is always required, with TLS 1.2 or later. A server with no STARTTLS gets nothing: the reply waits in the queue and is tried again on the usual mail server timing, then you get a notice. Mail never goes out in plain text.
 - The certificate is checked. With `ALIASZERO_DIRECT_TLS=verify` (the default) it must be valid for the MX name. Where the customer's domain publishes MTA-STS, the MX must match the policy. Where `ALIASZERO_DANE_RESOLVER` points to a validating resolver, the MX hosts come from that resolver's answer, and where the domain publishes DANE TLSA records the certificate must match them.
 - The hybrid post-quantum key exchanges X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 are offered first on every connection. Whether one is used depends on the receiving server.
 - With an exit server (WireGuard or `ALIASZERO_SOCKS5`), the TLS session still runs from AliasZero to the receiving server. The exit server passes on bytes it can't read.

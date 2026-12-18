@@ -352,22 +352,7 @@ func Load(getenv func(string) string) (Config, error) {
 		c.ExitIPs = append(c.ExitIPs, ip.String())
 	}
 	c.DANEResolver = get("ALIASZERO_DANE_RESOLVER", "")
-	if c.DANEResolver != "" {
-		if h, _, err := net.SplitHostPort(c.DANEResolver); err != nil {
-			errs = append(errs, errors.New("ALIASZERO_DANE_RESOLVER must be host:port, such as 127.0.0.1:53"))
-		} else if ip := net.ParseIP(h); h != "localhost" && (ip == nil || !ip.IsLoopback()) {
-			// RFC 7672 section 2.1.1 and RFC 4035 section 4.9.3: the AD bit
-			// is only worth trusting from a resolver reached over a secure
-			// path, in practice one on this machine.
-			switch strings.ToLower(get("ALIASZERO_DANE_RESOLVER_REMOTE", "off")) {
-			case "on", "true", "1", "yes":
-			case "off", "false", "0", "no":
-				errs = append(errs, errors.New("ALIASZERO_DANE_RESOLVER must be a resolver on this machine, such as 127.0.0.1:53, since its DNSSEC answers travel unprotected; set ALIASZERO_DANE_RESOLVER_REMOTE=on only if the path to it is secured"))
-			default:
-				errs = append(errs, errors.New("ALIASZERO_DANE_RESOLVER_REMOTE must be on or off"))
-			}
-		}
-	}
+	errs = append(errs, checkResolver(get, "ALIASZERO_DANE_RESOLVER", c.DANEResolver)...)
 	switch v := strings.ToLower(get("ALIASZERO_TLSRPT", "off")); v {
 	case "on", "true", "1", "yes":
 		c.TLSRPT = true
@@ -624,11 +609,7 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	c.PipeDir = get("ALIASZERO_PIPE_DIR", filepath.Join(filepath.Dir(c.DBPath), "pipe"))
 	c.PipeResolver = get("ALIASZERO_PIPE_RESOLVER", "")
-	if c.PipeResolver != "" {
-		if _, _, err := net.SplitHostPort(c.PipeResolver); err != nil {
-			errs = append(errs, errors.New("ALIASZERO_PIPE_RESOLVER must be host:port, such as 127.0.0.1:53"))
-		}
-	}
+	errs = append(errs, checkResolver(get, "ALIASZERO_PIPE_RESOLVER", c.PipeResolver)...)
 	if c.Pipe && !lineUsed && c.LineKey == "" {
 		errs = append(errs, errors.New("ALIASZERO_PIPE=on needs ALIASZERO_LINE_KEY (aliaszero pipe setup makes one)"))
 	}
@@ -1023,3 +1004,29 @@ func isLocalAddr(ip net.IP) error {
 // CanDirect reports whether AliasZero may deliver mail itself: a DKIM key is
 // set and ALIASZERO_SEND is not relay.
 func (c Config) CanDirect() bool { return c.DKIMKey != "" && c.Send != "relay" }
+
+// checkResolver checks a DNSSEC resolver setting (host:port). Its AD bit is
+// trusted for DANE (TLSA and Line pins), and RFC 7672 section 2.1.1 and
+// RFC 4035 section 4.9.3 trust the AD bit only from a resolver reached over a
+// secure path, in practice one on this machine. Another address needs
+// NAME_REMOTE=on. Empty is fine.
+func checkResolver(get func(string, string) string, name, v string) []error {
+	if v == "" {
+		return nil
+	}
+	h, _, err := net.SplitHostPort(v)
+	if err != nil {
+		return []error{fmt.Errorf("%s must be host:port, such as 127.0.0.1:53", name)}
+	}
+	if ip := net.ParseIP(h); h == "localhost" || (ip != nil && ip.IsLoopback()) {
+		return nil
+	}
+	switch strings.ToLower(get(name+"_REMOTE", "off")) {
+	case "on", "true", "1", "yes":
+		return nil
+	case "off", "false", "0", "no":
+		return []error{fmt.Errorf("%s must be a resolver on this machine, such as 127.0.0.1:53, since its DNSSEC answers travel unprotected; set %s_REMOTE=on only if the path to it is secured", name, name)}
+	default:
+		return []error{fmt.Errorf("%s_REMOTE must be on or off", name)}
+	}
+}

@@ -130,6 +130,8 @@ Since 2.1.0, when neither `ALIASZERO_LINE` nor `ALIASZERO_PIPE` is set and `ALIA
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_PIPE` | `on` (see above) | `on` turns on internal encryption, A and B. `sudo aliaszero pipe setup` makes the keys and prints what to publish. |
+| `ALIASZERO_PIPE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine for internal encryption's DANE checks. When empty, a loopback resolver from `/etc/resolv.conf` is used if there is one. An address that is not loopback is refused. |
+| `ALIASZERO_PIPE_RESOLVER_REMOTE` | `off` | `on` accepts an `ALIASZERO_PIPE_RESOLVER` address off this machine. Use it only when the path to that resolver is secured, such as a private tunnel you control. |
 | `ALIASZERO_LINE` | `prefer` (see above) | `prefer` sends to Line peers over QUIC and falls back to SMTP when it has to. `require` never falls back: the mail waits and is tried again. |
 | `ALIASZERO_LINE_PQ` | `require` | `require` accepts only the X25519MLKEM768 hybrid. `prefer` also accepts plain X25519 from a peer that has no hybrid. |
 

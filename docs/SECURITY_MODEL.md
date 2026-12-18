@@ -77,7 +77,7 @@ AliasZero blocks only what a real mail app would never send. Anything that depen
 | Customer key lookup fails or finds nothing | the reply goes out plain | `ALIASZERO_PGP_WKD` |
 | Encrypted reply the relay can't open, so can't check for your address | blocks by default (since 2.0) | `ALIASZERO_ENCRYPTED_REPLIES` (refuse, pass) |
 | Reply locked with Outlook's Encrypt or Do Not Forward (`message.rpmsg`) | blocks, the bounce says why | always on while `ALIASZERO_LEAK_POLICY` is not off |
-| Receiving server with no STARTTLS, or a certificate that fails MTA-STS or DANE | mail waits in the queue, tried again for 4 days, never sent in clear | `ALIASZERO_DIRECT_TLS`, `ALIASZERO_DANE_RESOLVER` |
+| Receiving server with no STARTTLS, or a certificate that fails MTA-STS or DANE | mail waits in the queue, tried again on the usual mail server timing, never sent in clear | `ALIASZERO_DIRECT_TLS`, `ALIASZERO_DANE_RESOLVER` |
 | Reply that reached the relay encrypted, for a customer with no known key | goes out plain, or blocks | `ALIASZERO_PGP_REPLY_FALLBACK` (plain, refuse) |
 | Customer Autocrypt key in mail that failed DMARC, or naming another address | ignored | always on with the relay key |
 | Relay key secret parts | each deleted a set time after its subkey runs out | `ALIASZERO_PGP_ROTATE_DAYS` |
