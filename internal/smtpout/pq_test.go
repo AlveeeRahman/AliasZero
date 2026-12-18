@@ -71,6 +71,8 @@ type tlsServer struct {
 	dataPause, endPause time.Duration
 	endAnswer           string
 	dropAfterDot        bool
+	// preEHLO, when set, is the EHLO answer before TLS instead of the usual one.
+	preEHLO string
 }
 
 func (s *tlsServer) after() []string {
@@ -113,6 +115,10 @@ func (s *tlsServer) serve(c net.Conn, srvCfg *tls.Config) {
 		cmd := strings.ToUpper(strings.TrimSpace(line))
 		switch {
 		case strings.HasPrefix(cmd, "EHLO"):
+			if s.preEHLO != "" {
+				c.Write([]byte(s.preEHLO))
+				continue
+			}
 			c.Write([]byte("250-test\r\n250-AUTH PLAIN\r\n250 STARTTLS\r\n"))
 		case cmd == "STARTTLS":
 			c.Write([]byte("220 go ahead\r\n"))

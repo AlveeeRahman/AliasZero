@@ -5,11 +5,13 @@
 package smtpout
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/smtp"
 	"net/textproto"
@@ -242,7 +244,7 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 			refused = addRefused(refused, rcpt, fmt.Errorf("smtp rcpt: %w", err))
 		}
 	}
-	if err := sendData(c, deadline, data); err != nil {
+	if err := sendData(c.Client, deadline, data); err != nil {
 		return nil, err
 	}
 	// The 250 to the end of DATA means the server has taken the message
@@ -252,7 +254,7 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	// failure the caller would send again. Stalwart does the same: its quit
 	// waits at most 10 seconds and ignores the outcome
 	// (crates/smtp/src/outbound/client.rs).
-	quit(c, deadline)
+	quit(c.Client, deadline)
 	return refused, nil
 }
 
@@ -347,7 +349,7 @@ func (r Relay) Probe(ctx context.Context) (TLSInfo, error) {
 	defer c.Close()
 	// TLS is up and checked, which is all a probe asks. A failed QUIT
 	// says nothing about that.
-	quit(c, deadline)
+	quit(c.Client, deadline)
 	return info, nil
 }
 
@@ -355,7 +357,7 @@ func (r Relay) Probe(ctx context.Context) (TLSInfo, error) {
 // sent over the connection before TLS: the login and the mail go only
 // through the encrypted channel, and a relay that does not offer STARTTLS
 // is refused rather than used in plain text.
-func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.Duration), error) {
+func (r Relay) open(ctx context.Context, from string) (*client, func(time.Duration), error) {
 	addr := net.JoinHostPort(r.Host, r.Port)
 	tlsCfg := r.tlsConfig()
 	dial := r.Dial
@@ -394,12 +396,14 @@ func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.D
 		_ = conn.SetDeadline(dl)
 	}
 	deadline(commandTimeout)
-	c, err := smtp.NewClient(conn, r.Host)
+	sc, err := smtp.NewClient(conn, r.Host)
 	if err != nil {
 		conn.Close()
 		return nil, nil, fmt.Errorf("smtp greeting: %w", err)
 	}
-	fail := func(err error) (*smtp.Client, func(time.Duration), error) {
+	c := &client{Client: sc}
+	kw := c.upperKeywords()
+	fail := func(err error) (*client, func(time.Duration), error) {
 		c.Close()
 		return nil, nil, err
 	}
@@ -432,6 +436,18 @@ func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.D
 				return fail(TLSError{fmt.Errorf("smtp starttls, post-quantum key exchange required: %w", err)})
 			}
 			return fail(TLSError{fmt.Errorf("smtp starttls: %w", err)})
+		}
+		// net/smtp read the EHLO answer inside TLS itself, keywords as the
+		// server wrote them. A server that wrote them in another case
+		// before TLS is asked again, and its answer is read here.
+		if kw.changed {
+			if name == "" {
+				name = "localhost" // what net/smtp said
+			}
+			deadline(commandTimeout)
+			if err := c.ehlo(name); err != nil {
+				return fail(fmt.Errorf("smtp hello: %w", err))
+			}
 		}
 	}
 	st, ok := c.TLSConnectionState()
@@ -472,7 +488,7 @@ func CanonicalLines(raw []byte) []byte {
 // sizeLimit reads the SIZE keyword of the EHLO answer (RFC 1870 section 4).
 // ok is false when the server does not offer SIZE. A limit of 0 means the
 // server names no fixed limit.
-func sizeLimit(c *smtp.Client) (limit int64, ok bool) {
+func sizeLimit(c *client) (limit int64, ok bool) {
 	ok, param := c.Extension("SIZE")
 	if !ok {
 		return 0, false
@@ -486,7 +502,7 @@ func sizeLimit(c *smtp.Client) (limit int64, ok bool) {
 
 // mailFrom sends MAIL FROM as net/smtp does, plus SIZE= when the server
 // offers SIZE. net/smtp has no way to add a parameter of its own.
-func mailFrom(c *smtp.Client, from string, size int, sized bool) error {
+func mailFrom(c *client, from string, size int, sized bool) error {
 	if strings.ContainsAny(from, "\r\n") {
 		return errors.New("smtp: a line must not contain CR or LF")
 	}
@@ -508,4 +524,108 @@ func mailFrom(c *smtp.Client, from string, size int, sized bool) error {
 	defer c.Text.EndResponse(id)
 	_, _, err = c.Text.ReadResponse(250)
 	return err
+}
+
+// client is a net/smtp client that reads EHLO keywords without regard to
+// case, as RFC 5321 section 2.4 says they are. net/smtp keeps each keyword
+// as the server wrote it and looks it up in upper case, so a server that
+// offers "starttls" would look as if it did not offer it.
+type client struct {
+	*smtp.Client
+	ext map[string]string // from ehlo, keywords upper-cased; nil uses net/smtp's
+}
+
+// Extension reports whether the server offers the EHLO keyword name, in
+// any case, and its parameters.
+func (c *client) Extension(name string) (bool, string) {
+	if c.ext == nil {
+		return c.Client.Extension(name)
+	}
+	v, ok := c.ext[strings.ToUpper(name)]
+	return ok, v
+}
+
+// upperKeywords makes the EHLO answers net/smtp reads from now on carry
+// upper-case keywords, so its own table works. It does not reach past
+// STARTTLS, where net/smtp reads through a new connection.
+func (c *client) upperKeywords() *upperKeywords {
+	u := newUpperKeywords(c.Text.R)
+	c.Text.R = bufio.NewReader(u)
+	return u
+}
+
+// ehlo sends EHLO and keeps the keywords of the answer upper-cased.
+func (c *client) ehlo(name string) error {
+	id, err := c.Text.Cmd("EHLO %s", name)
+	if err != nil {
+		return err
+	}
+	c.Text.StartResponse(id)
+	defer c.Text.EndResponse(id)
+	_, msg, err := c.Text.ReadResponse(250)
+	if err != nil {
+		return err
+	}
+	ext := map[string]string{}
+	lines := strings.Split(msg, "\n")
+	for _, l := range lines[1:] { // the first line is the server's name
+		k, v, _ := strings.Cut(l, " ")
+		ext[strings.ToUpper(k)] = v
+	}
+	c.ext = ext
+	return nil
+}
+
+// upperKeywords upper-cases the first word of each line after the first in
+// a multi-line 250 answer: in an EHLO answer, the extension keyword.
+// Parameters and every other line pass unchanged.
+type upperKeywords struct {
+	r       *bufio.Reader
+	pending []byte
+	start   bool // the next line starts an answer
+	mid     bool // the last read ended inside a line
+	changed bool // a keyword was not in upper case
+}
+
+func newUpperKeywords(r io.Reader) *upperKeywords {
+	br, ok := r.(*bufio.Reader)
+	if !ok {
+		br = bufio.NewReader(r)
+	}
+	return &upperKeywords{r: br, start: true}
+}
+
+func (u *upperKeywords) Read(p []byte) (int, error) {
+	if len(u.pending) == 0 {
+		line, err := u.r.ReadSlice('\n')
+		if len(line) == 0 {
+			return 0, err
+		}
+		line = slices.Clone(line)
+		if !u.mid {
+			if len(line) >= 4 && string(line[:3]) == "250" && !u.start {
+				for i := 4; i < len(line) && line[i] != ' ' && line[i] != '\r' && line[i] != '\n'; i++ {
+					if 'a' <= line[i] && line[i] <= 'z' {
+						line[i] -= 'a' - 'A'
+						u.changed = true
+					}
+				}
+			}
+			// "250-" goes on, "250 " ends the answer.
+			u.start = len(line) >= 4 && line[3] == ' '
+		}
+		u.mid = line[len(line)-1] != '\n'
+		u.pending = line
+		if err != nil && err != bufio.ErrBufferFull {
+			n := copy(p, u.pending)
+			u.pending = u.pending[n:]
+			if len(u.pending) == 0 {
+				return n, err
+			}
+			return n, nil
+		}
+	}
+	n := copy(p, u.pending)
+	u.pending = u.pending[n:]
+	return n, nil
 }
