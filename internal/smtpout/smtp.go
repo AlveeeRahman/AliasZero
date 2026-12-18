@@ -212,10 +212,38 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	}
 	// A header line that cannot be folded is the message's own fault, so
 	// it is refused before any connection is made.
+	// Each address goes on the wire with its local part quoted where it
+	// must be and its domain in ASCII (RFC 5321 section 4.1.2, RFC 5890).
+	// One that has no such form is refused before any connection.
+	from, err = WireAddress(from)
+	if err != nil {
+		return nil, &textproto.Error{Code: 553, Msg: "5.1.7 the sender address is not a single valid mailbox"}
+	}
+	wires := make([]string, len(rcpts))
+	wireErr := make([]error, len(rcpts))
+	for i, rcpt := range rcpts {
+		if wires[i], wireErr[i] = WireAddress(rcpt); wireErr[i] == nil {
+			wireErr[i] = CheckEnvelope("", wires[i])
+		} else {
+			wireErr[i] = &textproto.Error{Code: 553, Msg: "5.1.3 the recipient address is not a single valid mailbox"}
+		}
+	}
+	if err := CheckEnvelope(from, wires[0]); err != nil {
+		return nil, err
+	}
+	if wireErr[0] != nil {
+		return nil, wireErr[0]
+	}
 	folded := raw
 	if !r.Prepared {
-		var err error
-		if folded, err = mimefix.FoldHeader(CanonicalLines(raw)); err != nil {
+		// The same header check as direct delivery, so the relay (such as
+		// Resend) gets ASCII domains and no address header it could read
+		// differently from the receiver.
+		canon, err := AddressHeaders(CanonicalLines(raw))
+		if err != nil {
+			return nil, err
+		}
+		if folded, err = mimefix.FoldHeader(canon); err != nil {
 			return nil, ErrLongHeader
 		}
 	}
@@ -235,7 +263,7 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	// RFC gives, instead of failing somewhere down the line.
 	utf8OK, _ := c.Extension("SMTPUTF8")
 	noUTF8 := &textproto.Error{Code: 553, Msg: "5.6.7 the mail provider does not take addresses with non-ASCII letters (it does not offer SMTPUTF8)"}
-	if !utf8OK && (!ascii(from) || !ascii(rcpts[0])) {
+	if !utf8OK && (!ascii(from) || !ascii(wires[0])) {
 		return nil, noUTF8
 	}
 	data := raw
@@ -246,7 +274,7 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	// RFC 6531 section 3.2 again: raw UTF-8 in the header section (RFC
 	// 6532) needs SMTPUTF8 just as an address does. 8BITMIME covers only
 	// the body, so such a message is refused rather than sent.
-	if !utf8OK && needsUTF8(from, rcpts[:1], data) {
+	if !utf8OK && needsUTF8(from, wires[:1], data) {
 		return nil, &textproto.Error{Code: 553, Msg: "5.6.7 the mail provider does not take non-ASCII text in the header (it does not offer SMTPUTF8)"}
 	}
 	// RFC 1870: a server that names a size limit in EHLO is told the size in
@@ -257,7 +285,7 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 		return nil, &textproto.Error{Code: 552, Msg: "5.3.4 the message is larger than the receiving mail server takes"}
 	}
 	// RFC 6531 section 3.4: SMTPUTF8 only for mail that needs it.
-	utf8 := utf8OK && needsUTF8(from, rcpts, data)
+	utf8 := utf8OK && needsUTF8(from, wires, data)
 	deadline(commandTimeout)
 	if err := mailFrom(c, from, len(data), sized, utf8); err != nil {
 		var te *textproto.Error
@@ -268,12 +296,17 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 		return nil, SetupError{fmt.Errorf("smtp mail from: %w", err)}
 	}
 	for i, rcpt := range rcpts {
-		if !utf8OK && !ascii(rcpt) {
+		wire := wires[i]
+		if wireErr[i] != nil {
+			refused = addRefused(refused, rcpt, wireErr[i])
+			continue
+		}
+		if !utf8OK && !ascii(wire) {
 			refused = addRefused(refused, rcpt, noUTF8)
 			continue
 		}
 		deadline(commandTimeout)
-		if err := c.Rcpt(rcpt); err != nil {
+		if err := c.Rcpt(wire); err != nil {
 			if i == 0 {
 				return nil, fmt.Errorf("smtp rcpt: %w", err)
 			}

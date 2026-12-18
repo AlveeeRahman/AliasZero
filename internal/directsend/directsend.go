@@ -50,7 +50,6 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/tlsrpt"
 	"golang.org/x/net/dns/dnsmessage"
-	"golang.org/x/net/idna"
 )
 
 // TLS modes.
@@ -142,15 +141,6 @@ func (s *Sender) resolver() Resolver {
 	return net.DefaultResolver
 }
 
-func isASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			return false
-		}
-	}
-	return true
-}
-
 // maxMXHosts is how many MX hosts one delivery tries.
 const maxMXHosts = 5
 
@@ -158,22 +148,25 @@ func permanent(code int, msg string) error { return &textproto.Error{Code: code,
 
 // Send signs raw for the sender's domain and delivers it to rcpt.
 func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error {
-	at := strings.LastIndexByte(rcpt, '@')
-	if at < 0 || at == len(rcpt)-1 {
-		return permanent(553, "5.1.3 the recipient address has no domain")
+	// The addresses are checked in the form they take on the wire. They go
+	// on to the SMTP client as they came, which puts them in that form
+	// itself (smtpout.WireAddress), so nothing is quoted twice.
+	wireFrom, err := smtpout.WireAddress(from)
+	if err != nil {
+		return permanent(553, "5.1.7 the sender address is not a single valid mailbox")
 	}
-	// A domain in Unicode is looked up in its ASCII form (RFC 5890).
-	domain, err := idna.Lookup.ToASCII(strings.TrimSuffix(rcpt[at+1:], "."))
-	if err != nil || domain == "" {
+	wireRcpt, err := smtpout.WireAddress(rcpt)
+	if err != nil {
 		return permanent(553, "5.1.3 the recipient's domain is not a valid domain name")
 	}
-	domain = strings.ToLower(domain)
-	// When only the domain is non-ASCII, the address goes out with the
-	// domain's ASCII form, which every server takes (RFC 6531 section 3.2).
-	// A non-ASCII local part still needs a server that offers SMTPUTF8.
-	if local := rcpt[:at]; isASCII(local) && !isASCII(rcpt[at+1:]) {
-		rcpt = local + "@" + domain
+	if err := smtpout.CheckEnvelope(wireFrom, wireRcpt); err != nil {
+		return err
 	}
+	at := strings.LastIndexByte(wireRcpt, '@')
+	if at < 0 || at == len(wireRcpt)-1 || wireRcpt[at+1] == '[' {
+		return permanent(553, "5.1.3 the recipient address has no domain name")
+	}
+	domain := strings.ToLower(strings.TrimSuffix(wireRcpt[at+1:], "."))
 	data, err := s.prepare(from, raw)
 	if err != nil {
 		return err
@@ -416,7 +409,11 @@ func (s *Sender) port() string {
 func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
 	// Domains go to A-labels before folding, since an A-label is longer
 	// and the folded lines must stay within 998 octets (RFC 5322 2.1.1).
-	data, err := mimefix.FoldHeader(asciiDomains(crlf(smtpout.CanonicalLines(raw))))
+	data, err := smtpout.AddressHeaders(smtpout.CanonicalLines(raw))
+	if err != nil {
+		return nil, err
+	}
+	data, err = mimefix.FoldHeader(data)
 	if err != nil {
 		return nil, smtpout.ErrLongHeader
 	}
@@ -578,6 +575,11 @@ func (s *Sender) policy(ctx context.Context, domain string) (p mtasts.Policy, fe
 	if s.forReports {
 		return none, false, nil
 	}
+	if _, err := mtasts.Host(domain); err != nil {
+		// Not a host name, so there is no policy URL to fetch: the domain
+		// is treated as one that publishes no policy (RFC 8461 section 3).
+		return none, false, nil
+	}
 	now := time.Now()
 	s.mu.Lock()
 	c, have := s.policies[domain]
@@ -697,85 +699,4 @@ func ProbePort25(ctx context.Context, dial func(ctx context.Context, network, ad
 func isSTSRecord(t string) bool {
 	rest, ok := strings.CutPrefix(t, "v=STSv1")
 	return ok && strings.HasPrefix(strings.TrimLeft(rest, " \t"), ";")
-}
-
-// addressFields are the header fields whose address domains are written
-// in their ASCII form before signing.
-var addressFields = map[string]bool{"from": true, "sender": true, "reply-to": true, "to": true, "cc": true}
-
-// asciiDomains writes each Unicode domain after an '@' in the address
-// fields of the header section in its ASCII form (RFC 5890), so a message
-// to a Unicode domain with an ASCII local part needs no SMTPUTF8 (RFC 6531
-// section 3.2, RFC 6532). A domain that is not a valid name is left alone.
-func asciiDomains(data []byte) []byte {
-	end := bytes.Index(data, []byte("\r\n\r\n"))
-	if end < 0 || isASCII(string(data[:end])) {
-		return data
-	}
-	var out bytes.Buffer
-	var field strings.Builder // one header field, its folded lines included
-	name := ""
-	flush := func() {
-		if addressFields[name] && !isASCII(field.String()) {
-			out.WriteString(asciiAfterAt(field.String()))
-		} else {
-			out.WriteString(field.String())
-		}
-		field.Reset()
-	}
-	for _, line := range bytes.SplitAfter(data[:end+2], []byte("\n")) {
-		if len(line) > 0 && line[0] != ' ' && line[0] != '\t' {
-			flush()
-			name = ""
-			if i := bytes.IndexByte(line, ':'); i > 0 {
-				name = strings.ToLower(strings.TrimSpace(string(line[:i])))
-			}
-		}
-		field.Write(line)
-	}
-	flush()
-	out.Write(data[end+2:])
-	return out.Bytes()
-}
-
-// asciiAfterAt writes each domain after an '@' in a header field as its
-// A-label (RFC 5890). An '@' inside a quoted string or a comment (RFC 5322
-// section 3.2) is display text, not an address, and is left as it is.
-func asciiAfterAt(f string) string {
-	var b strings.Builder
-	quoted, depth := false, 0
-	for i := 0; i < len(f); i++ {
-		c := f[i]
-		switch {
-		case c == '\\' && (quoted || depth > 0) && i+1 < len(f):
-			b.WriteByte(c)
-			i++
-			b.WriteByte(f[i])
-			continue
-		case c == '"' && depth == 0:
-			quoted = !quoted
-		case c == '(' && !quoted:
-			depth++
-		case c == ')' && !quoted && depth > 0:
-			depth--
-		case c == '@' && !quoted && depth == 0:
-			b.WriteByte(c)
-			rest := f[i+1:]
-			j := strings.IndexAny(rest, " \t\r\n>,;)\"(")
-			if j < 0 {
-				j = len(rest)
-			}
-			d := rest[:j]
-			if !isASCII(d) {
-				if a, err := idna.Lookup.ToASCII(d); err == nil {
-					d = a
-				}
-			}
-			b.WriteString(d)
-			i += j
-			continue
-		}
-		b.WriteByte(c)
-	}
-	return b.String()
 }

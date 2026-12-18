@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/mtasts"
 	"github.com/AlveeeRahman/AliasZero/internal/safenet"
 )
 
@@ -337,7 +338,9 @@ func (r *Resolver) fetchPolicy(ctx context.Context, domain string) (*Policy, err
 	if err != nil {
 		return nil, err
 	}
-	if p.Domain != domain {
+	// The fetch went to the domain's checked ASCII form, so a policy that
+	// names that form is the domain's own.
+	if host, _ := mtasts.Host(domain); p.Domain != domain && (host == "" || !strings.EqualFold(p.Domain, host)) {
 		return nil, fmt.Errorf("pipe: policy at %s is for %s", PolicyHost(domain), p.Domain)
 	}
 	return p, nil
@@ -391,8 +394,15 @@ var policyURL = func(domain string) string { return "https://" + PolicyHost(doma
 // and TLS report clients, the fetch connects only to public addresses
 // (safenet), and another domain can't point it at our own network.
 func FetchPolicy(ctx context.Context, domain string) ([]byte, error) {
+	// The domain comes from mail, so it must be a plain host name before
+	// it goes into a URL: otherwise it could name another host, a port or
+	// a path. A domain that is not one has no policy.
+	host, err := mtasts.Host(domain)
+	if err != nil {
+		return nil, err
+	}
 	c := safenet.Client(15 * time.Second)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, policyURL(domain), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, policyURL(host), nil)
 	if err != nil {
 		return nil, err
 	}

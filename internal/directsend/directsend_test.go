@@ -62,7 +62,8 @@ type mx struct {
 	mu       sync.Mutex
 	data     []byte
 	got      bool
-	takes    int // messages accepted with 250 after DATA
+	takes    int      // messages accepted with 250 after DATA
+	envelope []string // MAIL FROM and RCPT TO lines as sent
 }
 
 func startMX(t *testing.T, cert tls.Certificate, ln net.Listener, m *mx) {
@@ -107,6 +108,11 @@ func (m *mx) serve(c net.Conn, cert tls.Certificate) {
 			return
 		}
 		cmd := strings.ToUpper(strings.TrimSpace(line))
+		if strings.HasPrefix(cmd, "MAIL FROM") || strings.HasPrefix(cmd, "RCPT TO") {
+			m.mu.Lock()
+			m.envelope = append(m.envelope, strings.TrimSpace(line))
+			m.mu.Unlock()
+		}
 		switch {
 		case strings.HasPrefix(cmd, "EHLO"):
 			if m.starttls && !inTLS {
