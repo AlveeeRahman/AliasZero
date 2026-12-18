@@ -72,7 +72,6 @@ A 422 carries one plain sentence. These are the ones you are most likely to meet
 
 - this address only accepts replies from the mailbox owner
 - unknown or expired conversation
-- your mail provider does not sign the To header of your mail, so this reply can't be tied to this address
 - only the mailbox that wrote the held mail can confirm it
 - this confirmation expired, write the mail again
 - unknown or expired confirmation

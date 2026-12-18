@@ -431,7 +431,10 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 	for _, a := range r.aliases() {
 		if strings.EqualFold(a.Address, rcpt) {
 			if r.subjectStartFor(msg) {
-				return r.subjectStart(ctx, a, rcpt, msg, raw)
+				res, err := r.subjectStart(ctx, a, rcpt, msg, raw)
+				if !errors.Is(err, errNotOwnerStart) {
+					return res, err
+				}
 			}
 			return r.customerMail(ctx, a, from, msg, raw)
 		}
@@ -1101,7 +1104,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	// Only the mailboxes of the conversation's own support address may
 	// answer it, so one address's mailbox can never write as another.
 	owners := r.groupFor(alias.Address).owners
-	if _, err := r.checkOwnerMail(msg, raw, r.replyAddress(token, alias.Address), redact.Token(token), owners); errors.Is(err, errAutomatic) {
+	if _, err := r.checkOwnerMail(ctx, msg, raw, r.replyAddress(token, alias.Address), redact.Token(token), owners); errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
 		return "", err
@@ -1359,7 +1362,7 @@ type ownerCheck struct {
 	subjectSigned bool // the DKIM signature covers Subject
 }
 
-func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, owners []string) (ownerCheck, error) {
+func (r *Relay) checkOwnerMail(ctx context.Context, msg *Message, raw []byte, rcpt, logID string, owners []string) (ownerCheck, error) {
 	toSigned, subjectSigned := true, true
 	// DKIM verifies every header line and the bottom copy of each signed
 	// header, while these checks read what the header reader returned and
@@ -1403,7 +1406,7 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, own
 		// Proton, iCloud and Outlook all sign both.
 		if !signs(v.HeaderKeys, "date") || !signs(v.HeaderKeys, "message-id") {
 			r.log.Warn("reply signature does not cover Date and Message-ID", "thread", logID)
-			return ownerCheck{}, Rejected{"the reply's DKIM signature does not cover its Date and Message-ID headers, so it could be sent again later"}
+			return ownerCheck{}, r.refuseOwner(ctx, from.Address, rcpt, "unsigned-date", "your provider's DKIM signature does not cover the mail's Date and Message-ID headers, so it could be sent again later")
 		}
 		// A signed mail could be captured and sent to another reply or start
 		// address, with an unsigned To or Cc added on top or swapped in. So
@@ -1416,6 +1419,10 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, own
 		// which checks that Microsoft really made the signature.
 		subjectSigned = signs(v.HeaderKeys, "subject")
 		if toSigned, err = r.checkSignedRecipient(msg, raw, rcpt, v, logID); err != nil {
+			var rej Rejected
+			if errors.As(err, &rej) {
+				return ownerCheck{}, r.refuseOwner(ctx, from.Address, rcpt, "recipient", rej.Reason)
+			}
 			return ownerCheck{}, err
 		}
 		// The signature's own time, when it has one, must be as fresh as the
@@ -1423,27 +1430,89 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, own
 		// 3.5) and skips this check.
 		if signatureTooOld(v, r.now()) {
 			r.log.Warn("reply with an old signature refused", "thread", logID)
-			return ownerCheck{}, Rejected{"the reply is too old or dated in the future, write it again"}
+			return ownerCheck{}, r.refuseOwner(ctx, from.Address, rcpt, "old", tooOld)
 		}
+	}
+	// A signed reply is only good for a few days, so an old captured copy
+	// cannot be sent again once its Message-ID has been pruned. Without DKIM
+	// checks the From is not proven, so no note goes out.
+	if d, err := mail.ParseDate(msg.Header.Get("Date")); err != nil {
+		r.log.Warn("reply without a valid Date refused", "thread", logID)
+		return ownerCheck{}, r.refuseOwnerIf(ctx, r.cfg.RequireDKIM, from.Address, rcpt, "no-date", "the mail has no valid Date header")
+	} else if age := r.now().Sub(d); age > MaxReplyAge || age < -24*time.Hour {
+		r.log.Warn("reply with an out-of-range date refused", "thread", logID)
+		return ownerCheck{}, r.refuseOwnerIf(ctx, r.cfg.RequireDKIM, from.Address, rcpt, "old", tooOld)
 	}
 	// An out-of-office or other automatic answer from the owner's mailbox
 	// would reach the customer as support, in the owner's own words, and two
 	// auto-responders could loop through the relay. RFC 3834 marks such mail
 	// with Auto-Submitted, and older responders with Precedence or
 	// X-Autoreply. It is dropped without a bounce, which would loop too.
+	// It is checked last, so only mail that passed every other check is
+	// dropped quietly. An earlier check would let an added Auto-Submitted
+	// line on an old copy tell the owner apart from a stranger.
 	if automatic(msg) {
 		r.log.Info("automatic reply from the owner not sent", "thread", logID)
 		return ownerCheck{}, errAutomatic
 	}
-	// A signed reply is only good for a few days, so an old captured copy
-	// cannot be sent again once its Message-ID has been pruned.
-	if d, err := mail.ParseDate(msg.Header.Get("Date")); err != nil {
-		return ownerCheck{}, Rejected{"the reply has no valid Date header"}
-	} else if age := r.now().Sub(d); age > MaxReplyAge || age < -24*time.Hour {
-		r.log.Warn("reply with an out-of-range date refused", "thread", logID)
-		return ownerCheck{}, Rejected{"the reply is too old or dated in the future, write it again"}
-	}
 	return ownerCheck{toSigned: toSigned, subjectSigned: subjectSigned}, nil
+}
+
+// tooOld is the owner-only reason for a mail outside the Date window.
+const tooOld = "the mail is too old or dated in the future, write it again"
+
+// eventOwnerNote counts the notes that tell an owner why the relay refused
+// a mail from their own mailbox.
+const eventOwnerNote = "owner-refusal-note"
+
+// refuseOwner refuses a mail whose From is an owner and whose DKIM signature
+// verified but which failed a later check. The sender sees notOwner, the
+// answer a stranger gets, so the answer does not confirm which address is
+// the owner's (OWASP Authentication Cheat Sheet, "Authentication and Error
+// Messages"). The reason goes to the owner's own mailbox, at most once a
+// day for each owner and kind, so a replayed copy can't fill it.
+func (r *Relay) refuseOwner(ctx context.Context, owner, rcpt, kind, reason string) error {
+	return r.refuseOwnerIf(ctx, true, owner, rcpt, kind, reason)
+}
+
+// refuseOwnerIf is refuseOwner that sends the note only when verified.
+func (r *Relay) refuseOwnerIf(ctx context.Context, verified bool, owner, rcpt, kind, reason string) error {
+	if verified {
+		r.noteOwnerRefusal(ctx, strings.ToLower(owner), rcpt, kind, reason)
+	}
+	return Rejected{notOwner}
+}
+
+func (r *Relay) noteOwnerRefusal(ctx context.Context, owner, rcpt, kind, reason string) {
+	alias := r.aliasForRcpt(rcpt)
+	if alias == nil {
+		return
+	}
+	key := r.store.Index(eventOwnerNote, owner+"|"+kind)
+	n, err := r.store.CountEvents(ctx, eventOwnerNote, key, r.now().Add(-24*time.Hour))
+	if err != nil {
+		r.log.Error("count owner notes", "err", redact.Err(err))
+		return
+	}
+	if n > 0 {
+		return
+	}
+	if err := r.store.AddEvent(ctx, eventOwnerNote, key); err != nil {
+		r.log.Error("count owner note", "err", redact.Err(err))
+		return
+	}
+	text := "AliasZero refused a mail from your mailbox that was sent to " + rcpt + ".\n\n" +
+		"The reason: " + reason + ".\n\n" +
+		"The sender was only told that this address takes mail from its owner, the same " +
+		"answer anyone else gets, so the refusal does not show which address is yours. " +
+		"If you did not send this mail, someone may have sent on an old copy of one of " +
+		"yours, and nothing went out.\n\n" +
+		"You get this note at most once a day for each reason.\n"
+	note := r.plainNote(alias, owner, "AliasZero refused a mail from your mailbox", text)
+	if err := r.send.Send(ctx, alias.Address, owner, note); err != nil {
+		r.failed(ctx, FailedNote, owner, err)
+		r.log.Error("send owner note", "err", redact.Err(err))
+	}
 }
 
 // checkSignedRecipient makes sure rcpt is in a To or Cc header that the

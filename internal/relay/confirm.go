@@ -227,7 +227,7 @@ func textPreview(h textproto.MIMEHeader, body []byte, depth int, parts *int) str
 // that wrote the held mail, and arrive within ConfirmTTL. A held start is
 // sent once: a second answer, or a copy of the first sent again, is refused.
 func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Message, raw []byte) (Result, error) {
-	if _, err := r.checkOwnerMail(msg, raw, rcpt, "confirm", r.allOwners()); errors.Is(err, errAutomatic) {
+	if _, err := r.checkOwnerMail(ctx, msg, raw, rcpt, "confirm", r.allOwners()); errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
 		return "", err

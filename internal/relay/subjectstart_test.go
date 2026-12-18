@@ -128,13 +128,14 @@ func TestAReplayedSubjectStartGoesOutOnce(t *testing.T) {
 	if n := toCustomers(f, founderOwner); n != 1 {
 		t.Fatalf("a replay went out: %d sends", n)
 	}
-	// Sent to another support address the Outlook mailbox does not answer
-	// for, it is refused.
-	if _, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", raw); err == nil {
-		t.Fatal("replay to support@ accepted")
+	// Sent to another support address, whose address its To doesn't name,
+	// it is not proven to be the owner's, so it is forwarded as anyone's
+	// mail would be and starts nothing.
+	if res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", raw); err != nil || res != Forwarded {
+		t.Fatalf("replay to support@: %v %v", res, err)
 	}
-	if n := toCustomers(f, founderOwner); n != 1 {
-		t.Fatalf("%d sends", n)
+	if n := sentTo(f, "dan@dan.example"); n != 1 {
+		t.Fatalf("%d sends to Dan", n)
 	}
 }
 
@@ -142,28 +143,33 @@ func TestASubjectChangedOnACapturedCopyIsRefused(t *testing.T) {
 	_, f := newInboxFixture(t, true)
 	raw := signNoTime(t, f, subjectStartMail(founderOwner, "founder@example.com", "dan@dan.example: Hi", "s5@outlook.com"), outlookKeys)
 	evil := []byte(strings.Replace(string(raw), "Subject: dan@dan.example: Hi", "Subject: eve@evil.example: Hi", 1))
-	if _, err := f.relay.Handle(context.Background(), envFrom, "founder@example.com", evil); err == nil {
-		t.Fatal("changed Subject accepted")
+	// The signature no longer verifies, so it is anyone's mail: forwarded to
+	// the owner, never sent to the person the Subject names.
+	if res, err := f.relay.Handle(context.Background(), envFrom, "founder@example.com", evil); err != nil || res != Forwarded {
+		t.Fatalf("changed Subject: %v %v", res, err)
 	}
-	if len(f.sender.out) != 0 {
-		t.Fatal("something was sent")
+	if n := toCustomers(f, founderOwner); n != 0 {
+		t.Fatalf("%d mails went out", n)
 	}
 }
 
-func TestASpoofedOwnerSubjectStartIsRefused(t *testing.T) {
+// A Subject start that is not proven to come from the owner, unsigned or
+// signed by the wrong key, is handled as anyone's mail: forwarded to the
+// owner, never sent on to the person its Subject names.
+func TestASpoofedOwnerSubjectStartIsOnlyForwarded(t *testing.T) {
 	_, f := newInboxFixture(t, true)
 	unsigned := []byte(subjectStartMail(founderOwner, "founder@example.com", "dan@dan.example: Hi", "s6@outlook.com"))
-	if _, err := f.relay.Handle(context.Background(), envFrom, "founder@example.com", unsigned); err == nil {
-		t.Fatal("unsigned owner mail accepted")
+	if res, err := f.relay.Handle(context.Background(), envFrom, "founder@example.com", unsigned); err != nil || res != Forwarded {
+		t.Fatalf("unsigned owner mail: %v %v", res, err)
 	}
 	// Signed by a key that is not Outlook's.
 	other := newFixtureAt(t, "x@outlook.com", "outlook.com", "selector1")
 	forged := signNoTime(t, other, subjectStartMail(founderOwner, "founder@example.com", "dan@dan.example: Hi", "s7@outlook.com"), outlookKeys)
-	if _, err := f.relay.Handle(context.Background(), envFrom, "founder@example.com", forged); err == nil {
-		t.Fatal("forged signature accepted")
+	if res, err := f.relay.Handle(context.Background(), envFrom, "founder@example.com", forged); err != nil || res != Forwarded {
+		t.Fatalf("forged signature: %v %v", res, err)
 	}
-	if len(f.sender.out) != 0 {
-		t.Fatalf("%d mails sent", len(f.sender.out))
+	if n := toCustomers(f, founderOwner); n != 0 {
+		t.Fatalf("%d mails went out", n)
 	}
 }
 

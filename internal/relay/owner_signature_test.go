@@ -55,8 +55,7 @@ func TestAnUnsignedCcCannotAimACapturedOwnerMailAtAStartAddress(t *testing.T) {
 	victim := StartAddress("reply+", "example.com", "victim@victim.example")
 	forged := append([]byte("Cc: <"+victim+">\r\n"), signed...)
 	_, err := f.relay.Handle(context.Background(), envFrom, victim, forged)
-	var rej Rejected
-	if !errors.As(err, &rej) || len(f.sender.out) != 0 {
+	if !refusedAsStranger(f, "owner@gmail.example", err, "Cc header") || toCustomers(f, "owner@gmail.example") != 0 {
 		t.Fatalf("want a refusal and nothing sent, got %v with %d sends", err, len(f.sender.out))
 	}
 }
@@ -69,13 +68,13 @@ func TestASignatureThatDoesNotCoverToIsRefused(t *testing.T) {
 	raw := strings.Replace(ownerMailToSomeoneElse(), "To: Mallory <mallory@attacker.example>", "To: <"+victim+">", 1)
 	_, err := f.relay.Handle(context.Background(), envFrom, victim, signWith(t, f, raw, []string{"From", "Subject", "Date", "Message-ID"}))
 	var rej Rejected
-	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "To header") {
+	if !refusedAsStranger(f, "owner@gmail.example", err, "To header") {
 		t.Fatalf("want a refusal about To, got %v", err)
 	}
 	// The same with a captured mail the owner sent to someone else.
 	_, err = f.relay.Handle(context.Background(), envFrom, "reply+new.victim=elsewhere.example@example.com",
 		signWith(t, f, ownerMailToSomeoneElse(), []string{"From", "Subject", "Date", "Message-ID"}))
-	if !errors.As(err, &rej) || len(f.sender.out) != 0 {
+	if !errors.As(err, &rej) || toCustomers(f, "owner@gmail.example") != 0 {
 		t.Fatalf("want a refusal and nothing sent, got %v with %d sends", err, len(f.sender.out))
 	}
 }
@@ -92,8 +91,7 @@ func TestASignatureWithoutDateOrMessageIDIsRefused(t *testing.T) {
 		f := newFixture(t)
 		token := f.forward(t)
 		_, err := f.reply(t, token, signWith(t, f, ownerReply(token), keys))
-		var rej Rejected
-		if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "Date and Message-ID") || len(f.sender.out) != 1 {
+		if !refusedAsStranger(f, "owner@gmail.example", err, "Date and Message-ID") || toCustomers(f, "owner@gmail.example") != 0 {
 			t.Fatalf("%v: want a refusal and nothing sent, got %v", keys, err)
 		}
 	}
@@ -109,8 +107,7 @@ func TestAnOldSignatureTimeIsRefused(t *testing.T) {
 	token := f.forward(t)
 	raw := strings.Replace(ownerReply(token), "Mon, 30 Nov 2026 08:00:00 +0000", later.Add(-time.Hour).Format(time.RFC1123Z), 1)
 	_, err := f.reply(t, token, f.sign(t, raw))
-	var rej Rejected
-	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "too old") {
+	if !refusedAsStranger(f, "owner@gmail.example", err, "too old") {
 		t.Fatalf("want a refusal of the old signature, got %v", err)
 	}
 }
@@ -130,7 +127,7 @@ func TestAStartAddressInASignedCcIsAccepted(t *testing.T) {
 	g := newFixture(t)
 	unsigned := signWith(t, g, raw, []string{"From", "To", "Subject", "Date", "Message-ID"})
 	var rej Rejected
-	if _, err := g.relay.Handle(context.Background(), envFrom, to, unsigned); !errors.As(err, &rej) || len(g.sender.out) != 0 {
+	if _, err := g.relay.Handle(context.Background(), envFrom, to, unsigned); !errors.As(err, &rej) || toCustomers(g, "owner@gmail.example") != 0 {
 		t.Fatalf("unsigned Cc: want a refusal, got %v", err)
 	}
 }
@@ -341,8 +338,7 @@ func TestAnICloudSignaturePassesAndAnAddedCcIsRefused(t *testing.T) {
 	victim := StartAddress("reply+", "example.com", "victim@victim.example")
 	forged := append([]byte("Cc: <"+victim+">\r\n"), signNoTime(t, g, ownerMailToSomeoneElse(), icloudKeys)...)
 	_, err := g.relay.Handle(context.Background(), envFrom, victim, forged)
-	var rej Rejected
-	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "Cc header") || len(g.sender.out) != 0 {
+	if !refusedAsStranger(g, "owner@gmail.example", err, "Cc header") || toCustomers(g, "owner@gmail.example") != 0 {
 		t.Fatalf("added Cc: want a refusal and nothing sent, got %v", err)
 	}
 }
@@ -355,7 +351,7 @@ func TestANonMicrosoftSignatureWithoutToNeedsTheUnsignedToSetting(t *testing.T) 
 	token := f.forward(t)
 	_, err := f.reply(t, token, signNoTime(t, f, ownerReply(token), outlookKeys))
 	var rej Rejected
-	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "ALIASZERO_ALLOW_UNSIGNED_TO") || len(f.sender.out) != 1 {
+	if !refusedAsStranger(f, "owner@gmail.example", err, "ALIASZERO_ALLOW_UNSIGNED_TO") || toCustomers(f, "owner@gmail.example") != 0 {
 		t.Fatalf("default: want a refusal naming the setting, got %v", err)
 	}
 	g := newFixture(t)

@@ -105,7 +105,7 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	}
 	// The sender is checked first, so only the owner learns whether a
 	// start address names the owner's own mailbox.
-	chk, err := r.checkOwnerMail(msg, raw, rcpt, "start", r.allOwners())
+	chk, err := r.checkOwnerMail(ctx, msg, raw, rcpt, "start", r.allOwners())
 	if errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
