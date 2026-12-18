@@ -391,7 +391,7 @@ const maxNameRunes = 64
 // DisplayName decodes an RFC 2047 name for showing in another header. Format
 // characters (bidi overrides and isolates, zero width spaces) are dropped,
 // because they can make the name read as something else beside the real
-// address (Unicode TR #36 section 2.1). ZWJ and ZWNJ are the exception,
+// address (Unicode TR #36 sections 2.4, 2.5 and 2.9.2). ZWJ and ZWNJ are the exception,
 // see cleanName. Line and paragraph separators and controls become a space.
 // The name is cut to maxNameRunes runes, and a joiner the cut leaves at the
 // end is dropped. A name with nothing left shows the address.

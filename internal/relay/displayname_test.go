@@ -8,8 +8,8 @@ import (
 )
 
 // Bidi overrides and other format characters can make a name read as
-// something else next to the real-address notice (Unicode TR #36 section
-// 2.1 and UTS #39). They are dropped, and a long name is cut to 64 runes.
+// something else next to the real-address notice (Unicode TR #36 sections
+// 2.4, 2.5 and 2.9.2, and UTS #39). They are dropped, and a long name is cut to 64 runes.
 func TestDisplayNameDropsFormatCharactersAndIsCapped(t *testing.T) {
 	cases := map[string]struct{ name, want string }{
 		"right-to-left override": {"Jane \u202eelpmaxe.knab\u202c", "Jane elpmaxe.knab"},
@@ -52,7 +52,7 @@ func TestDisplayNameDropsFormatCharactersAndIsCapped(t *testing.T) {
 // An address that holds a bidi override or a zero width space is no address
 // the owner can trust next to a name, so it is not taken: a From like that is
 // refused, a Reply-To or Cc like that is ignored, and no hidden character
-// reaches the forward (Unicode TR #36 section 2.1).
+// reaches the forward (Unicode TR #36 sections 2.4, 2.5 and 2.9.2).
 func TestAddressesWithHiddenCharactersAreNotTaken(t *testing.T) {
 	for _, bad := range []string{"jane\u202e@customer.example", "ja\u200bne@customer.example", "jane@cust\u00a0omer.example"} {
 		if plainAddress(bad) {

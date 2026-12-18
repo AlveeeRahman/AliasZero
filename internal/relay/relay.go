@@ -512,7 +512,7 @@ func plainAddress(addr string) bool {
 // format characters such as bidi overrides and zero width spaces, controls,
 // line and paragraph separators and spaces other than ASCII. An address that
 // holds one could read as another next to the real one (Unicode TR #36
-// section 2.1), so it is not taken as an address at all.
+// sections 2.4, 2.5 and 2.9.2), so it is not taken as an address at all.
 func hiddenRune(r rune) bool {
 	return unicode.In(r, unicode.Cf, unicode.Cc, unicode.Zl, unicode.Zp, unicode.Zs)
 }
@@ -1023,7 +1023,7 @@ func dmarcPassed(msg *Message) bool {
 
 // asciiDomain is d in its ASCII (A-label) form, so a From with a UTF-8
 // domain (RFC 6532) matches a header.from the validator wrote in punycode.
-// RFC 5891 section 5 compares domain names in that form. A name that does
+// RFC 5890 section 2.3.2.4 makes labels equal in that form. A name that does
 // not convert is kept as it is.
 func asciiDomain(d string) string {
 	if a, err := idna.Lookup.ToASCII(d); err == nil {

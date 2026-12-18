@@ -634,10 +634,12 @@ func (c *client) startTLS(ctx context.Context, conn net.Conn, cfg *tls.Config) e
 		return err
 	}
 	// Bytes already read past the 220 came in plain text and would be
-	// taken as answers inside TLS. RFC 3207 section 4.2 says to discard
-	// what came before TLS, and "NO STARTTLS" (Poddebniak et al., USENIX
-	// Security 2021) shows this response injection. Stop here: no TLS on
-	// top of them and nothing more in plain text.
+	// taken as answers inside TLS. This response injection is shown in
+	// "Why TLS is better without STARTTLS" (Poddebniak et al., USENIX
+	// Security 2021), which is the basis for this check. RFC 3207 section
+	// 4.2 says to discard what the server said before TLS, which points the
+	// same way. Stop here: no TLS on top of them and nothing more in plain
+	// text.
 	if n := c.buffered(); n > 0 {
 		return fmt.Errorf("server sent %d bytes after its STARTTLS reply, before TLS", n)
 	}
