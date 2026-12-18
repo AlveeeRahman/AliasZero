@@ -171,7 +171,7 @@ type Config struct {
 	// DKIMKeyNext and DKIMSelectorNext are ALIASZERO_DKIM_KEY_NEXT and
 	// ALIASZERO_DKIM_SELECTOR_NEXT: the key a rotation moves to. While both
 	// are set, each mail carries a second DKIM signature made with it
-	// (RFC 6376 section 5.4 lets a signer add more than one), so mail
+	// (RFC 6376 section 4.2 lets a signer add more than one), so mail
 	// verifies under either selector during the switch. Empty is off.
 	DKIMKeyNext, DKIMSelectorNext string
 	// DirectTLS is verify or encrypt, from ALIASZERO_DIRECT_TLS. See
@@ -307,7 +307,7 @@ func Load(getenv func(string) string) (Config, error) {
 	case c.DKIMKey == "":
 		errs = append(errs, errors.New("ALIASZERO_DKIM_KEY_NEXT needs ALIASZERO_DKIM_KEY, the key it rotates from"))
 	case !dkimSelector(c.DKIMSelectorNext):
-		errs = append(errs, errors.New("ALIASZERO_DKIM_SELECTOR_NEXT must be letters, digits and hyphens, such as aliaszero2"))
+		errs = append(errs, errors.New("ALIASZERO_DKIM_SELECTOR_NEXT must be letters, digits and hyphens, such as aliaszero-202612"))
 	case c.DKIMSelectorNext == c.DKIMSelector:
 		errs = append(errs, errors.New("ALIASZERO_DKIM_SELECTOR_NEXT must differ from ALIASZERO_DKIM_SELECTOR, so the old record stays in DNS while mail signed with it is still in flight"))
 	case c.DKIMKeyNext == c.DKIMKey:

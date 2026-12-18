@@ -329,7 +329,7 @@ func TestARCSealPassesAnOutsideVerifier(t *testing.T) {
 }
 
 // During a DKIM key rotation every mail carries a signature from each key
-// (RFC 6376 section 5.4), so it passes under the old selector and the new
+// (RFC 6376 section 4.2), so it passes under the old selector and the new
 // one. A verifier that sees either record gets a pass, and the ARC set is
 // still made with the current key.
 func TestARotationSignsWithBothKeys(t *testing.T) {

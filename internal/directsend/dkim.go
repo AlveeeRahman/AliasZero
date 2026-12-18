@@ -26,7 +26,7 @@ type DKIM struct {
 	Key      crypto.Signer
 	// Next, when set, is the key a rotation moves to. Mail then carries a
 	// second signature with it, so it verifies under either selector while
-	// DNS and senders move over (RFC 6376 sections 5.2 and 5.4). ARC uses
+	// DNS and senders move over (RFC 6376 section 4.2). ARC uses
 	// Key only.
 	Next *DKIM
 }

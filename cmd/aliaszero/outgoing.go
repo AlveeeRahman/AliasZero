@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rsa"
 	"errors"
 	"flag"
 	"fmt"
@@ -106,6 +107,7 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 		sets = append(sets, dkimSet{"ALIASZERO_DKIM_KEY_NEXT", cfg.DKIMKeyNext, cfg.DKIMSelectorNext})
 	}
 	recs := make([]string, len(sets))
+	rsaKey := make([]bool, len(sets))
 	for i, ks := range sets {
 		key, err := directsend.LoadKey(ks.file)
 		if err != nil {
@@ -116,6 +118,13 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 			say("FAIL", "%s: %v", ks.setting, err)
 			return
 		}
+		_, rsaKey[i] = key.(*rsa.PrivateKey)
+	}
+	// Ed25519 signs DKIM only (see directsend), so moving off RSA drops the
+	// ARC set, and a receiver without Ed25519 support then finds no
+	// signature it can check.
+	if len(sets) == 2 && rsaKey[0] && !rsaKey[1] {
+		say("WARN", "the current DKIM key is RSA but ALIASZERO_DKIM_KEY_NEXT is not. After the switch, forwards carry no ARC set and receivers that can't check Ed25519 see no valid signature. Rotate to a new RSA key instead")
 	}
 	for _, dom := range domains {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

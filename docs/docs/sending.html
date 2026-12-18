@@ -672,24 +672,25 @@ sudo<span class="w"> </span>chown<span class="w"> </span>root:aliaszero<span cla
 <section id="rotate-the-dkim-key">
 <h3>Rotate the DKIM key<a class="headerlink" href="#rotate-the-dkim-key" title="Link to this heading">#</a></h3>
 <p>M3AAWG’s DKIM key rotation practice asks for a new key at least every six months. AliasZero rotates with a second selector, so no mail goes out with a signature that nobody can check:</p>
+<p>Rotate an RSA key to a new RSA key. A move to Ed25519 drops the ARC set from forwards, and a receiving server that can’t check Ed25519 then sees no DKIM signature it can verify. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span></code> warns about that switch.</p>
 <ol class="arabic">
 <li><p>Make the new key under a new selector and publish the TXT record it prints:</p>
-<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>dkim-key<span class="w"> </span>--selector<span class="w"> </span>aliaszero2<span class="w"> </span>/etc/aliaszero/dkim2.pem
-sudo<span class="w"> </span>chown<span class="w"> </span>root:aliaszero<span class="w"> </span>/etc/aliaszero/dkim2.pem<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>chmod<span class="w"> </span><span class="m">0640</span><span class="w"> </span>/etc/aliaszero/dkim2.pem
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>dkim-key<span class="w"> </span>--selector<span class="w"> </span>aliaszero-202612<span class="w"> </span>/etc/aliaszero/dkim-202612.pem
+sudo<span class="w"> </span>chown<span class="w"> </span>root:aliaszero<span class="w"> </span>/etc/aliaszero/dkim-202612.pem<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>chmod<span class="w"> </span><span class="m">0640</span><span class="w"> </span>/etc/aliaszero/dkim-202612.pem
 </pre></div>
 </div>
 </li>
-<li><p>Add both lines to the settings file and restart. Every mail now carries two DKIM signatures, one per key (RFC 6376 section 5.4 allows more than one), so it passes whichever record a receiving server sees:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>ALIASZERO_DKIM_KEY_NEXT=/etc/aliaszero/dkim2.pem
-ALIASZERO_DKIM_SELECTOR_NEXT=aliaszero2
+<li><p>Add both lines to the settings file and restart. Every mail now carries two DKIM signatures, one per key (RFC 6376 section 4.2 allows more than one), so it passes whichever record a receiving server sees:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>ALIASZERO_DKIM_KEY_NEXT=/etc/aliaszero/dkim-202612.pem
+ALIASZERO_DKIM_SELECTOR_NEXT=aliaszero-202612
 </pre></div>
 </div>
 </li>
-<li><p>Run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> until it says the record for <code class="docutils literal notranslate"><span class="pre">aliaszero2</span></code> matches on every domain.</p></li>
-<li><p>Make the new key the current one: set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY=/etc/aliaszero/dkim2.pem</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_SELECTOR=aliaszero2</span></code>, remove the two <code class="docutils literal notranslate"><span class="pre">_NEXT</span></code> lines and restart.</p></li>
+<li><p>Run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> until it says the record for <code class="docutils literal notranslate"><span class="pre">aliaszero-202612</span></code> matches on every domain.</p></li>
+<li><p>Make the new key the current one: set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY=/etc/aliaszero/dkim-202612.pem</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_SELECTOR=aliaszero-202612</span></code>, remove the two <code class="docutils literal notranslate"><span class="pre">_NEXT</span></code> lines and restart.</p></li>
 <li><p>Keep the old record in DNS for 7 to 30 days, since mail signed with it may still be checked. Then empty its key so it can’t be used again, and keep the name: publish <code class="docutils literal notranslate"><span class="pre">v=DKIM1;</span> <span class="pre">p=</span></code> at <code class="docutils literal notranslate"><span class="pre">aliaszero._domainkey</span></code> (RFC 6376 section 3.6.1). Delete the old key file.</p></li>
 </ol>
-<p>The next rotation goes back to <code class="docutils literal notranslate"><span class="pre">aliaszero</span></code> the same way.</p>
+<p>Give the next rotation a new dated selector too, such as <code class="docutils literal notranslate"><span class="pre">aliaszero-202706</span></code>, and never go back to an old name. With a reused name, a server that still has the old record cached fails new mail, and mail signed with the old key stops checking out.</p>
 </section>
 </section>
 <section id="publish-spf">

@@ -65,25 +65,27 @@ With an RSA key, each forward of customer mail also carries an ARC set (RFC 8617
 
 M3AAWG's DKIM key rotation practice asks for a new key at least every six months. AliasZero rotates with a second selector, so no mail goes out with a signature that nobody can check:
 
+Rotate an RSA key to a new RSA key. A move to Ed25519 drops the ARC set from forwards, and a receiving server that can't check Ed25519 then sees no DKIM signature it can verify. `aliaszero doctor` warns about that switch.
+
 1. Make the new key under a new selector and publish the TXT record it prints:
 
    ```sh
-   sudo aliaszero dkim-key --selector aliaszero2 /etc/aliaszero/dkim2.pem
-   sudo chown root:aliaszero /etc/aliaszero/dkim2.pem && sudo chmod 0640 /etc/aliaszero/dkim2.pem
+   sudo aliaszero dkim-key --selector aliaszero-202612 /etc/aliaszero/dkim-202612.pem
+   sudo chown root:aliaszero /etc/aliaszero/dkim-202612.pem && sudo chmod 0640 /etc/aliaszero/dkim-202612.pem
    ```
 
-2. Add both lines to the settings file and restart. Every mail now carries two DKIM signatures, one per key (RFC 6376 section 5.4 allows more than one), so it passes whichever record a receiving server sees:
+2. Add both lines to the settings file and restart. Every mail now carries two DKIM signatures, one per key (RFC 6376 section 4.2 allows more than one), so it passes whichever record a receiving server sees:
 
    ```text
-   ALIASZERO_DKIM_KEY_NEXT=/etc/aliaszero/dkim2.pem
-   ALIASZERO_DKIM_SELECTOR_NEXT=aliaszero2
+   ALIASZERO_DKIM_KEY_NEXT=/etc/aliaszero/dkim-202612.pem
+   ALIASZERO_DKIM_SELECTOR_NEXT=aliaszero-202612
    ```
 
-3. Run `sudo aliaszero doctor` until it says the record for `aliaszero2` matches on every domain.
-4. Make the new key the current one: set `ALIASZERO_DKIM_KEY=/etc/aliaszero/dkim2.pem` and `ALIASZERO_DKIM_SELECTOR=aliaszero2`, remove the two `_NEXT` lines and restart.
+3. Run `sudo aliaszero doctor` until it says the record for `aliaszero-202612` matches on every domain.
+4. Make the new key the current one: set `ALIASZERO_DKIM_KEY=/etc/aliaszero/dkim-202612.pem` and `ALIASZERO_DKIM_SELECTOR=aliaszero-202612`, remove the two `_NEXT` lines and restart.
 5. Keep the old record in DNS for 7 to 30 days, since mail signed with it may still be checked. Then empty its key so it can't be used again, and keep the name: publish `v=DKIM1; p=` at `aliaszero._domainkey` (RFC 6376 section 3.6.1). Delete the old key file.
 
-The next rotation goes back to `aliaszero` the same way.
+Give the next rotation a new dated selector too, such as `aliaszero-202706`, and never go back to an old name. With a reused name, a server that still has the old record cached fails new mail, and mail signed with the old key stops checking out.
 
 ## 3. Publish SPF
 
