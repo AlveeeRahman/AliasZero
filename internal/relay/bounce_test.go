@@ -140,17 +140,17 @@ func TestOnlyReportsOnOwnerMailArePassedOn(t *testing.T) {
 // dropped, report or not.
 func TestABounceWithARewrittenNullSenderReachesTheOwner(t *testing.T) {
 	for _, tc := range []struct {
-		envFrom string
-		passed  bool
+		name, envFrom string
+		passed        bool
 	}{
-		{"", true},
-		{"<>", true},
-		{"MAILER-DAEMON@mx.customer.example", true},
-		{"<postmaster@customer.example>", true},
-		{"jane@customer.example", false},
-		{"mailer-daemon", false},
+		{"empty", "", true},
+		{"angle", "<>", true},
+		{"mailer-daemon", "MAILER-DAEMON@mx.customer.example", true},
+		{"postmaster", "<postmaster@customer.example>", true},
+		{"person", "jane@customer.example", false},
+		{"no-domain", "mailer-daemon", false},
 	} {
-		t.Run(tc.envFrom, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
 			f.relay.cfg.BounceAddress = true
 			token := f.forward(t)
