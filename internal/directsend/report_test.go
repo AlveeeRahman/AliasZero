@@ -57,7 +57,7 @@ func TestASuccessfulSessionIsReported(t *testing.T) {
 	cert, pool := testCert(t)
 	m := newMX(t, cert, &mx{starttls: true})
 	var got sessions
-	s := &Sender{Resolver: oneMX(m.port), Port: m.port, RootCAs: pool, Report: got.add}
+	s := &Sender{Resolver: oneMX(m.port), Port: m.port, LocalOK: true, RootCAs: pool, Report: got.add}
 	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestNoSTARTTLSIsReported(t *testing.T) {
 	cert, _ := testCert(t)
 	m := newMX(t, cert, &mx{starttls: false})
 	var got sessions
-	s := &Sender{Resolver: oneMX(m.port), Port: m.port, Report: got.add}
+	s := &Sender{Resolver: oneMX(m.port), Port: m.port, LocalOK: true, Report: got.add}
 	_ = s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
 	if r := got.only(t); r.Result != tlsrpt.StartTLSNotSupported {
 		t.Fatalf("%+v", r)
@@ -105,7 +105,7 @@ func TestCertificateFailuresAreReported(t *testing.T) {
 	s.RootCAs = nil
 	s.Resolver = fakeDNS{mx: oneMX(m.port).mx, txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=1"}}}
 	s.policies = enforced("localhost")
-	s.Port, s.Dial = m.port, nil
+	s.Port, s.Dial, s.LocalOK = m.port, nil, true
 	_ = s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
 	if r := got.only(t); r.Result != tlsrpt.CertificateNotTrusted {
 		t.Fatalf("%+v", r)
@@ -160,7 +160,7 @@ func TestAFailedPolicyFetchIsReported(t *testing.T) {
 	var got sessions
 	s := &Sender{
 		Resolver: fakeDNS{mx: oneMX(m.port).mx, txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=1"}}},
-		HTTP:     &http.Client{Transport: refusing{}}, Port: m.port, RootCAs: pool, Report: got.add,
+		HTTP:     &http.Client{Transport: refusing{}}, Port: m.port, LocalOK: true, RootCAs: pool, Report: got.add,
 	}
 	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func TestReportMailGoesDespiteTLSFailures(t *testing.T) {
 	var got sessions
 	for _, starttls := range []bool{false, true} {
 		m := newMX(t, cert, &mx{starttls: starttls})
-		s := (&Sender{Resolver: oneMX(m.port), Port: m.port, Report: got.add,
+		s := (&Sender{Resolver: oneMX(m.port), Port: m.port, LocalOK: true, Report: got.add,
 			policies: enforced("other.example")}).ForReports()
 		if err := s.Send(context.Background(), "tls-reports@relay.example", "tls@mail.example", []byte(msg)); err != nil {
 			t.Fatalf("starttls=%v: %v", starttls, err)

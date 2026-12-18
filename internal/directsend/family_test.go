@@ -11,11 +11,11 @@ import (
 func TestIPFamilyAndSourceReachTheDial(t *testing.T) {
 	cert, pool := testCert(t)
 	m := newMX(t, cert, &mx{starttls: true}) // on 127.0.0.1 only
-	s := &Sender{Resolver: oneMX(m.port), Port: m.port, RootCAs: pool, IPFamily: "ipv6"}
+	s := &Sender{Resolver: oneMX(m.port), Port: m.port, LocalOK: true, RootCAs: pool, IPFamily: "ipv6"}
 	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err == nil {
 		t.Fatal("an IPv6-only sender reached an IPv4-only MX")
 	}
-	s = &Sender{Resolver: oneMX(m.port), Port: m.port, RootCAs: pool, IPFamily: "ipv4", SourceIP: net.ParseIP("127.0.0.2")}
+	s = &Sender{Resolver: oneMX(m.port), Port: m.port, LocalOK: true, RootCAs: pool, IPFamily: "ipv4", SourceIP: net.ParseIP("127.0.0.2")}
 	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err != nil {
 		t.Fatal(err)
 	}

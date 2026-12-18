@@ -92,7 +92,7 @@ func checkCert(cs tls.ConnectionState, host string, roots *x509.CertPool) error 
 func (s *Sender) ForReports() *Sender {
 	return &Sender{
 		HelloName: s.HelloName, DKIM: s.DKIM, TLS: Encrypt, Log: s.Log,
-		Resolver: s.Resolver, HTTP: s.HTTP, Port: s.Port, RootCAs: s.RootCAs, Dial: s.Dial,
+		Resolver: s.Resolver, HTTP: s.HTTP, Port: s.Port, LocalOK: s.LocalOK, RootCAs: s.RootCAs, Dial: s.Dial,
 		IPFamily: s.IPFamily, SourceIP: s.SourceIP,
 		forReports: true,
 	}
@@ -101,7 +101,7 @@ func (s *Sender) ForReports() *Sender {
 // sendPlain retries a report on host in plain text after its TLS failed.
 func (s *Sender) sendPlain(ctx context.Context, host, from, rcpt string, data []byte) error {
 	c := smtpout.Relay{Host: host, Port: s.port(), HelloName: s.HelloName, Prepared: true, Dial: s.Dial, Plain: true,
-		IPFamily: s.IPFamily, SourceIP: s.SourceIP}
+		IPFamily: s.IPFamily, SourceIP: s.SourceIP, PublicOnly: !s.LocalOK}
 	return c.Send(ctx, from, rcpt, data)
 }
 

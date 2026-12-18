@@ -50,6 +50,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/tlsrpt"
 	"golang.org/x/net/dns/dnsmessage"
+	"golang.org/x/net/idna"
 )
 
 // TLS modes.
@@ -87,7 +88,11 @@ type Sender struct {
 	Resolver Resolver     // nil uses net.DefaultResolver
 	HTTP     *http.Client // MTA-STS policy fetches, nil uses a 30s public-only client
 	Port     string       // tests only, empty means 25
-	RootCAs  *x509.CertPool
+	// LocalOK lets the plain dialer reach loopback and private addresses.
+	// Tests only: otherwise an MX record, which the recipient's domain
+	// chooses, could point delivery at this server's own network.
+	LocalOK bool
+	RootCAs *x509.CertPool
 	// DANE, when set, checks TLSA records through a validating resolver.
 	DANE *DANE
 	// Dial, when set, opens connections to mail servers, for example
@@ -137,15 +142,38 @@ func (s *Sender) resolver() Resolver {
 	return net.DefaultResolver
 }
 
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+// maxMXHosts is how many MX hosts one delivery tries.
+const maxMXHosts = 5
+
 func permanent(code int, msg string) error { return &textproto.Error{Code: code, Msg: msg} }
 
 // Send signs raw for the sender's domain and delivers it to rcpt.
 func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error {
-	_, domain, ok := strings.Cut(rcpt, "@")
-	if !ok || domain == "" {
+	at := strings.LastIndexByte(rcpt, '@')
+	if at < 0 || at == len(rcpt)-1 {
 		return permanent(553, "5.1.3 the recipient address has no domain")
 	}
-	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
+	// A domain in Unicode is looked up in its ASCII form (RFC 5890).
+	domain, err := idna.Lookup.ToASCII(strings.TrimSuffix(rcpt[at+1:], "."))
+	if err != nil || domain == "" {
+		return permanent(553, "5.1.3 the recipient's domain is not a valid domain name")
+	}
+	domain = strings.ToLower(domain)
+	// When only the domain is non-ASCII, the address goes out with the
+	// domain's ASCII form, which every server takes (RFC 6531 section 3.2).
+	// A non-ASCII local part still needs a server that offers SMTPUTF8.
+	if local := rcpt[:at]; isASCII(local) && !isASCII(rcpt[at+1:]) {
+		rcpt = local + "@" + domain
+	}
 	data, err := s.prepare(from, raw)
 	if err != nil {
 		return err
@@ -224,6 +252,12 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		}
 		hosts = ok
 	}
+	// Like Postfix (smtp_mx_address_limit), only the first few MX hosts are
+	// tried, so a domain with a long list of dead or slow hosts can't hold
+	// one delivery for hours. The rest wait for the next try.
+	if len(hosts) > maxMXHosts {
+		hosts = hosts[:maxMXHosts]
+	}
 	skipVerify := s.TLS == Encrypt && !enforce
 	var last error
 	// RFC 5321 section 5.1: a host that can't be reached or won't open a
@@ -236,7 +270,7 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		c := smtpout.Relay{
 			Host: h, Port: s.port(), HelloName: s.HelloName, Prepared: true,
 			SkipVerify: skipVerify, RootCAs: s.RootCAs, Dial: s.Dial,
-			IPFamily: s.IPFamily, SourceIP: s.SourceIP,
+			IPFamily: s.IPFamily, SourceIP: s.SourceIP, PublicOnly: !s.LocalOK,
 		}
 		if recs, ok := dane[h]; ok {
 			c.SkipVerify = true // the TLSA records replace the CA check
