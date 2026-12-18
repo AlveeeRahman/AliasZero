@@ -932,13 +932,27 @@ const cloudflareAuthServ = "mx.cloudflare.net"
 // and are not trusted. It reports true only when that header is Cloudflare's
 // and gives a DMARC result other than pass. A missing header, another
 // server's header or no DMARC result reports false, so nothing is labelled.
+// A pass for a domain other than the From domain counts as failed too.
 func dmarcFailed(msg *Message) bool {
-	v := dmarcResult(msg)
-	return v != "" && v != "pass"
+	return dmarcResult(msg) != "" && !dmarcPassed(msg)
 }
 
-// dmarcPassed reports whether Cloudflare's topmost header says DMARC pass.
-func dmarcPassed(msg *Message) bool { return dmarcResult(msg) == "pass" }
+// dmarcPassed reports whether Cloudflare's topmost header says DMARC pass
+// for the domain of the From the owner sees. The result names the domain it
+// checked in header.from (RFC 8601 section 2.7.2, RFC 9989 section 4.4), and
+// a pass for any other domain says nothing about this From.
+func dmarcPassed(msg *Message) bool {
+	v, checked := edgeResult(msg, "dmarc", "header.from")
+	if v != "pass" {
+		return false
+	}
+	from, err := mail.ParseAddress(msg.Header.Get("From"))
+	if err != nil {
+		return false
+	}
+	d := domainOf(from.Address)
+	return d != "" && domainOf(checked) == d
+}
 
 // dmarcResult is the DMARC result in the topmost Authentication-Results
 // header when Cloudflare added it, or "". Cloudflare adds exactly one such
