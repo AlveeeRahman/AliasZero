@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/emersion/go-msgauth/dkim"
@@ -368,5 +369,26 @@ func TestARotationSignsWithBothKeys(t *testing.T) {
 	}
 	if _, err := verifyARC(t, string(out), keys["rsa"].Public()); err != nil {
 		t.Fatalf("the current RSA key should still seal a valid ARC set: %v", err)
+	}
+}
+
+// Every line the seal writes stays within 78 characters (RFC 5322 section
+// 2.2.3), the long b= values included.
+func TestTheARCSetIsFolded(t *testing.T) {
+	d := &DKIM{Selector: "sel", Key: arcKeys(t)["rsa"]}
+	out, err := d.seal("example.org", forward(edgeResults), edgeResults, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ARC-Seal", "ARC-Message-Signature", "ARC-Authentication-Results"} {
+		f := fieldOf(string(out), strings.ToLower(name))
+		if f == "" {
+			t.Fatalf("no %s field", name)
+		}
+		for _, l := range strings.Split(f, "\r\n") {
+			if len(l) > 78 {
+				t.Fatalf("%s has a %d character line: %.60s", name, len(l), l)
+			}
+		}
 	}
 }

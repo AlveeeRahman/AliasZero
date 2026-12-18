@@ -141,3 +141,40 @@ func TestSPFPassCountsOnlyForTheDomainItChecked(t *testing.T) {
 		t.Fatal("mail with no edge result was taken as proven")
 	}
 }
+
+// RFC 5322 section 3.6 allows one From. Mail with two is refused, so a
+// sender can't name a big provider in the From the limit reads and prove
+// another domain in the From the edge checked.
+func TestMailWithTwoFromHeadersIsRefused(t *testing.T) {
+	const ar = "Authentication-Results: mx.cloudflare.net; dkim=pass header.d=attacker.example; spf=pass smtp.mailfrom=attacker.example; dmarc=pass header.from=attacker.example\n"
+	f := newFixture(t)
+	raw := mailFrom("a@gmail.com", "two", ar)
+	raw = []byte(strings.Replace(string(raw), "From: ", "From: x@attacker.example\r\nFrom: ", 1))
+	_, err := f.relay.Handle(context.Background(), "x@attacker.example", "support@example.com", raw)
+	var rej Rejected
+	if !errors.As(err, &rej) || !strings.Contains(rej.Reason, "From") {
+		t.Fatalf("two From headers: want Rejected, got %v", err)
+	}
+}
+
+// DMARC pass proves the From domain only when Cloudflare checked that
+// same domain in header.from.
+func TestDMARCPassCountsOnlyForTheDomainItChecked(t *testing.T) {
+	f := newFixture(t)
+	key := func(ar string) (string, bool) {
+		msg, err := Parse([]byte(crlf(ar + "From: x@gmail.com\nSubject: s\n\nhi\n")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.relay.senderDomainKey(msg, "x@attacker.example", "x@gmail.com")
+	}
+	if _, unproven := key("Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=attacker.example\n"); !unproven {
+		t.Fatal("dmarc pass for another domain was taken as proof of the From domain")
+	}
+	if _, unproven := key("Authentication-Results: mx.cloudflare.net; dmarc=pass\n"); !unproven {
+		t.Fatal("dmarc pass with no header.from was taken as proof")
+	}
+	if k, unproven := key("Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=Gmail.com\n"); unproven || k != f.relay.store.Index("sender-domain", "gmail.com") {
+		t.Fatalf("dmarc pass for the From domain: key %q unproven %v", k, unproven)
+	}
+}

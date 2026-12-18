@@ -197,7 +197,9 @@ func foldField(f string) string {
 				line++
 			}
 		}
-		for len(word) > 76 && isBreakable(word) {
+		// Decide once: after the first cut the rest no longer starts with b=.
+		breakable := isBreakable(word)
+		for len(word) > 76 && breakable {
 			cut := 72 - line
 			if cut < 20 {
 				out.WriteString("\r\n ")

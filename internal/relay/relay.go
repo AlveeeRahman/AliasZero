@@ -590,6 +590,13 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		r.log.Info("site form mail forwarded", "from", redact.Email(from.Address))
 	}
+	// RFC 5322 section 3.6 allows exactly one From. With two, the edge may
+	// check one and a reader see the other, so the domain the limits and
+	// the reply go by could not be told for sure. Mail From our own
+	// domain was handled above, where a loop is dropped quietly.
+	if len(msg.Header.Values("From")) != 1 {
+		return "", Rejected{"more than one From header"}
+	}
 
 	// A message without a Message-ID is known again by the hash of the
 	// whole message, as the owner paths do.
@@ -1553,15 +1560,16 @@ func deliveryReport(msg *Message) bool {
 // against, and reports whether the message is unauthenticated. Only a
 // domain the edge proved may hold a shared count, or a sender could name
 // a big provider's domain and use up that provider's hour for everyone:
-//   - DMARC pass proves the From domain (RFC 9989), so that is the key.
+//   - DMARC pass proves the From domain (RFC 9989), so that is the key,
+//     but only when the header.from Cloudflare checked is that same domain.
 //   - Else SPF pass proves the envelope sender's domain (RFC 7208), but
 //     only when the smtp.mailfrom Cloudflare checked is that same domain.
 //   - Anything else is unauthenticated. It is keyed by the domain it
 //     claims in a separate count, so it never touches a proven domain's
 //     hour, and it gets the lower DMARC-fail limit.
 func (r *Relay) senderDomainKey(msg *Message, envFrom, from string) (string, bool) {
-	if dmarcResult(msg) == "pass" {
-		if d := domainOf(from); d != "" {
+	if dmarc, checked := edgeResult(msg, "dmarc", "header.from"); dmarc == "pass" {
+		if d := domainOf(from); d != "" && domainOf(checked) == d {
 			return r.store.Index("sender-domain", d), false
 		}
 	}
