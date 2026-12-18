@@ -83,7 +83,8 @@ type Sender struct {
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 
 	// Policies, when set, keeps MTA-STS policies across restarts until their
-	// max_age runs out (RFC 8461 section 5.1). Nil keeps them in memory only.
+	// max_age runs out (RFC 8461 sections 3.2 and 3.3). Nil keeps them in
+	// memory only.
 	Policies PolicyCache
 
 	mu       sync.Mutex
@@ -101,6 +102,14 @@ type cached struct {
 	policy  mtasts.Policy
 	expires time.Time
 }
+
+// fetched is when the policy was fetched: max_age before it runs out.
+func (c cached) fetched() time.Time { return c.expires.Add(-c.policy.MaxAge) }
+
+// policyRefresh is how often a cached MTA-STS policy is fetched again
+// before it runs out. RFC 8461 section 3.3 suggests once a day, so that
+// someone who blocks the fetch near expiry can't make the policy lapse.
+const policyRefresh = 24 * time.Hour
 
 func (s *Sender) resolver() Resolver {
 	if s.Resolver != nil {
@@ -326,16 +335,20 @@ func (s *Sender) mxHosts(ctx context.Context, domain string) ([]string, error) {
 }
 
 // policy returns the domain's MTA-STS policy, or a policy with mode none
-// when it publishes none or its policy can't be fetched. A fetched policy is
-// kept until its max_age, as RFC 8461 section 5.1 asks, and is fetched
-// again when the TXT record's id changes.
+// when it publishes none or its policy can't be fetched. RFC 8461 section
+// 3.2 says a sender keeps a fetched policy for up to max_age, and section
+// 3.3 says a cached policy that hasn't run out still applies when no live
+// one can be found or fetched. A policy is fetched again when the TXT
+// record's id changes, and, as section 3.3 suggests, once a day before it
+// runs out. A failed refresh keeps the cached policy and is logged, unless
+// its mode is none.
 func (s *Sender) policy(ctx context.Context, domain string) (mtasts.Policy, error) {
 	none := mtasts.Policy{Mode: mtasts.ModeNone}
 	now := time.Now()
 	s.mu.Lock()
 	c, have := s.policies[domain]
 	s.mu.Unlock()
-	if have && now.After(c.expires) {
+	if have && !now.Before(c.expires) {
 		have = false
 	}
 	if !have && s.Policies != nil {
@@ -363,11 +376,16 @@ func (s *Sender) policy(ctx context.Context, domain string) (mtasts.Policy, erro
 			}
 		}
 	}
-	if id == "" || (have && c.id == id) {
+	due := have && now.Sub(c.fetched()) >= policyRefresh
+	if !due && (id == "" || (have && c.id == id)) {
 		if have {
 			return c.policy, nil
 		}
 		return none, nil
+	}
+	if id == "" {
+		// A refresh with the TXT record gone keeps the id the policy came with.
+		id = c.id
 	}
 	client := s.HTTP
 	if client == nil {
@@ -376,6 +394,9 @@ func (s *Sender) policy(ctx context.Context, domain string) (mtasts.Policy, erro
 	p, err := mtasts.Fetch(ctx, client, domain)
 	if err != nil {
 		if have {
+			if c.policy.Mode != mtasts.ModeNone && s.Log != nil {
+				s.Log("the MTA-STS policy could not be refreshed, using the cached one until it runs out", "expires", c.expires.UTC().Format(time.RFC3339), "err", redact.Err(err))
+			}
 			return c.policy, nil
 		}
 		if s.Log != nil {
@@ -383,14 +404,20 @@ func (s *Sender) policy(ctx context.Context, domain string) (mtasts.Policy, erro
 		}
 		return none, nil
 	}
+	exp := now.Add(p.MaxAge)
 	s.mu.Lock()
 	if s.policies == nil {
 		s.policies = map[string]cached{}
 	}
-	s.policies[domain] = cached{id: id, policy: p, expires: now.Add(p.MaxAge)}
+	if p.MaxAge > 0 {
+		s.policies[domain] = cached{id: id, policy: p, expires: exp}
+	} else {
+		// max_age 0: apply it to this delivery and keep nothing.
+		delete(s.policies, domain)
+	}
 	s.mu.Unlock()
-	if s.Policies != nil {
-		if err := s.Policies.SaveMTASTSPolicy(ctx, domain, id, p, now.Add(p.MaxAge)); err != nil && s.Log != nil {
+	if s.Policies != nil && p.MaxAge > 0 {
+		if err := s.Policies.SaveMTASTSPolicy(ctx, domain, id, p, exp); err != nil && s.Log != nil {
 			s.Log("the MTA-STS policy could not be stored", "err", redact.Err(err))
 		}
 	}

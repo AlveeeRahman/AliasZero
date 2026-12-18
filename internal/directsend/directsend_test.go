@@ -446,7 +446,7 @@ func (m *memPolicies) SaveMTASTSPolicy(_ context.Context, d, id string, p mtasts
 }
 
 // After a restart, a stored enforce policy still applies even when the
-// _mta-sts TXT record has been stripped (RFC 8461 section 5.1).
+// _mta-sts TXT record has been stripped (RFC 8461 section 3.3).
 func TestStoredPolicyStillAppliesAfterARestart(t *testing.T) {
 	cert, pool := testCert(t)
 	m := newMX(t, cert, &mx{starttls: true})
@@ -474,6 +474,73 @@ func TestAFetchedPolicyIsStored(t *testing.T) {
 	if store.puts != 1 || store.rows["mail.example"].id != "8" {
 		t.Fatalf("not stored: %+v", store.rows)
 	}
+}
+
+// A policy is fetched again once a day even when the TXT id is the same,
+// so blocking the fetch near expiry can't make it lapse (RFC 8461 section
+// 3.3). A failed refresh keeps the cached policy.
+func TestACachedPolicyIsRefreshedDaily(t *testing.T) {
+	old := mtasts.Policy{Mode: mtasts.ModeTesting, MX: []string{"mx.mail.example"}, MaxAge: 7 * 24 * time.Hour}
+	store := &memPolicies{rows: map[string]cached{"mail.example": {
+		id: "8", policy: old, expires: time.Now().Add(old.MaxAge - 25*time.Hour), // fetched 25 hours ago
+	}}}
+	dns := fakeDNS{txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=8"}}}
+	s := &Sender{Policies: store, Resolver: dns,
+		HTTP: &http.Client{Transport: policyServer("version: STSv1\nmode: enforce\nmx: mx.mail.example\nmax_age: 604800\n")}}
+	p, err := s.policy(context.Background(), "mail.example")
+	if err != nil || p.Mode != mtasts.ModeEnforce {
+		t.Fatalf("a day-old policy was not refreshed: %+v %v", p, err)
+	}
+	if store.puts != 1 {
+		t.Fatalf("the refreshed policy was not stored: %d puts", store.puts)
+	}
+
+	// A policy fetched an hour ago is used as is, with no fetch.
+	fresh := &memPolicies{rows: map[string]cached{"mail.example": {id: "8", policy: old, expires: time.Now().Add(old.MaxAge - time.Hour)}}}
+	s = &Sender{Policies: fresh, Resolver: dns, HTTP: &http.Client{Transport: failingTransport{t}}}
+	if p, _ := s.policy(context.Background(), "mail.example"); p.Mode != mtasts.ModeTesting {
+		t.Fatalf("fresh policy: %+v", p)
+	}
+
+	// A refresh that fails keeps the cached policy and logs it.
+	stale := &memPolicies{rows: map[string]cached{"mail.example": {id: "8", policy: old, expires: time.Now().Add(old.MaxAge - 25*time.Hour)}}}
+	var logged []string
+	s = &Sender{Policies: stale, Resolver: dns, HTTP: &http.Client{Transport: refusing{}},
+		Log: func(m string, a ...any) { logged = append(logged, m) }}
+	if p, _ := s.policy(context.Background(), "mail.example"); p.Mode != mtasts.ModeTesting {
+		t.Fatalf("failed refresh dropped the cached policy: %+v", p)
+	}
+	if len(logged) != 1 || !strings.Contains(logged[0], "could not be refreshed") {
+		t.Fatalf("failed refresh not logged: %q", logged)
+	}
+}
+
+// max_age 0 is valid (RFC 8461 section 3.2): the policy applies to this
+// delivery and nothing is kept.
+func TestAZeroMaxAgePolicyIsUsedButNotKept(t *testing.T) {
+	store := &memPolicies{}
+	s := &Sender{Policies: store, Resolver: fakeDNS{txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=9"}}},
+		HTTP: &http.Client{Transport: policyServer("version: STSv1\nmode: enforce\nmx: mx.mail.example\nmax_age: 0\n")}}
+	p, err := s.policy(context.Background(), "mail.example")
+	if err != nil || p.Mode != mtasts.ModeEnforce || p.MaxAge != 0 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if store.puts != 0 || len(s.policies) != 0 {
+		t.Fatalf("a max_age 0 policy was kept: %d puts, %d in memory", store.puts, len(s.policies))
+	}
+}
+
+type failingTransport struct{ t *testing.T }
+
+func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	f.t.Fatal("fetched a policy that did not need fetching")
+	return nil, nil
+}
+
+type refusing struct{}
+
+func (refusing) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("connection refused")
 }
 
 type policyServer string

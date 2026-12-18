@@ -10,8 +10,8 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/mtasts"
 )
 
-// MTA-STS policies are kept until their max_age runs out (RFC 8461 section
-// 5.1), across restarts. A policy cached only in memory would be lost on a
+// MTA-STS policies are kept until their max_age runs out (RFC 8461
+// sections 3.2 and 3.3), across restarts. A policy cached only in memory would be lost on a
 // restart, and an attacker who then strips the _mta-sts TXT record could
 // downgrade delivery to the domain. The domain and the policy are sealed,
 // since the list says who the owner writes to.

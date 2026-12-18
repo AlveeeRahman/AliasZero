@@ -198,7 +198,7 @@ CREATE TABLE IF NOT EXISTS directory_rev (
 CREATE TABLE IF NOT EXISTS mtasts_cache (
 	id TEXT PRIMARY KEY,           -- keyed index of the recipient domain
 	policy TEXT NOT NULL,          -- sealed: the record id and the policy, as JSON
-	expires TEXT NOT NULL          -- when max_age runs out (RFC 8461 section 5.1)
+	expires TEXT NOT NULL          -- when max_age runs out (RFC 8461 section 3.2)
 );
 CREATE TABLE IF NOT EXISTS key_check (
 	id INTEGER PRIMARY KEY CHECK (id = 1),

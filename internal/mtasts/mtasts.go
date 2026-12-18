@@ -57,8 +57,10 @@ func (p Policy) Validate() error {
 			return fmt.Errorf("mx %q is not a host name or *.host name", m)
 		}
 	}
-	if p.MaxAge <= 0 || p.MaxAge > MaxAgeLimit || p.MaxAge%time.Second != 0 {
-		return fmt.Errorf("max_age must be a whole number of seconds from 1 to %d", int64(MaxAgeLimit/time.Second))
+	// Section 3.2: a non-negative integer of seconds, at most 31557600.
+	// Zero is valid and means senders keep the policy for no time at all.
+	if p.MaxAge < 0 || p.MaxAge > MaxAgeLimit || p.MaxAge%time.Second != 0 {
+		return fmt.Errorf("max_age must be a whole number of seconds from 0 to %d", int64(MaxAgeLimit/time.Second))
 	}
 	return nil
 }

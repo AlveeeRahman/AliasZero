@@ -70,6 +70,11 @@ func mtaSTS(args []string, out io.Writer, lookup dnsLookup, now time.Time) error
 	if err := p.Validate(); err != nil {
 		return err
 	}
+	if p.MaxAge == 0 {
+		// Valid for a received policy, but a policy of our own that senders
+		// keep for no time protects nothing.
+		return errors.New("--max-age must be more than 0, or senders keep the policy for no time at all")
+	}
 	if *id == "" {
 		*id = mtasts.NewID(now)
 	}

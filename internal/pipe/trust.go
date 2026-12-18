@@ -77,7 +77,7 @@ type Resolver struct {
 
 // MaxCache bounds how long a positive answer is kept before DNS is asked
 // again. The policy itself is kept for its max_age and fetched again only
-// when the TXT id changes, as RFC 8461 section 5.1 does for MTA-STS.
+// when the TXT id changes, as RFC 8461 sections 3.2 and 3.3 do for MTA-STS.
 const MaxCache = time.Hour
 
 type entry struct {
@@ -232,7 +232,7 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 				pol = p
 				e.stale = now.Add(p.MaxAge)
 			case had && old.policy != nil && now.Before(old.stale):
-				// RFC 8461 section 5.1 keeps using a cached policy
+				// RFC 8461 section 3.3 keeps using a cached policy
 				// when a new one can't be fetched, so blocking the fetch
 				// does not turn sealing off.
 				pol, e.stale = old.policy, old.stale
