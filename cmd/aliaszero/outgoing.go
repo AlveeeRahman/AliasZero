@@ -163,7 +163,11 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 		exitPTRCheck(cfg.EHLOName, ehloIPs, cfg.ExitIPs, "ALIASZERO_EXIT_IP", al, say)
 	}
 	if cfg.DANEResolver != "" {
-		say("ok", "DANE TLSA records are checked through %s, which must be a DNSSEC-validating resolver on this machine", cfg.DANEResolver)
+		if h, _, _ := net.SplitHostPort(cfg.DANEResolver); h != "localhost" && !net.ParseIP(h).IsLoopback() {
+			say("WARN", "DANE TLSA records are checked through %s, which is not on this machine (ALIASZERO_DANE_RESOLVER_REMOTE=on): its DNSSEC answers are trusted only as far as the path to it is secured", cfg.DANEResolver)
+		} else {
+			say("ok", "DANE TLSA records are checked through %s, which must be a DNSSEC-validating resolver on this machine", cfg.DANEResolver)
+		}
 	}
 	if cfg.ForwardTo == "" {
 		return

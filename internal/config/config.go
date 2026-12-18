@@ -191,6 +191,8 @@ type Config struct {
 	ExitIPs []string
 	// DANEResolver is ALIASZERO_DANE_RESOLVER: a local DNSSEC-validating
 	// resolver (host:port) used to check DANE TLSA records. Empty is off.
+	// An address off this machine is refused unless
+	// ALIASZERO_DANE_RESOLVER_REMOTE is on.
 	DANEResolver string
 	// TLSRPT is ALIASZERO_TLSRPT, off by default: with direct sending, send
 	// SMTP TLS Reporting reports (RFC 8460) once a day to recipient domains
@@ -345,8 +347,19 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	c.DANEResolver = get("ALIASZERO_DANE_RESOLVER", "")
 	if c.DANEResolver != "" {
-		if _, _, err := net.SplitHostPort(c.DANEResolver); err != nil {
+		if h, _, err := net.SplitHostPort(c.DANEResolver); err != nil {
 			errs = append(errs, errors.New("ALIASZERO_DANE_RESOLVER must be host:port, such as 127.0.0.1:53"))
+		} else if ip := net.ParseIP(h); h != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			// RFC 7672 section 2.1.1 and RFC 4035 section 4.9.3: the AD bit
+			// is only worth trusting from a resolver reached over a secure
+			// path, in practice one on this machine.
+			switch strings.ToLower(get("ALIASZERO_DANE_RESOLVER_REMOTE", "off")) {
+			case "on", "true", "1", "yes":
+			case "off", "false", "0", "no":
+				errs = append(errs, errors.New("ALIASZERO_DANE_RESOLVER must be a resolver on this machine, such as 127.0.0.1:53, since its DNSSEC answers travel unprotected; set ALIASZERO_DANE_RESOLVER_REMOTE=on only if the path to it is secured"))
+			default:
+				errs = append(errs, errors.New("ALIASZERO_DANE_RESOLVER_REMOTE must be on or off"))
+			}
 		}
 	}
 	switch v := strings.ToLower(get("ALIASZERO_TLSRPT", "off")); v {

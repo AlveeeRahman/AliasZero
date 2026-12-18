@@ -102,7 +102,8 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_QUEUE_GIVE_UP` | empty | Direct only. How long a reply to a customer is tried before it is given up and the owners get a failure report. Mail to your own owner mailboxes is never given up. Leave it unset for the usual mail server timing. |
 | `ALIASZERO_EXIT_IP` | empty | Direct only. The public IPs mail leaves from when they are not the EHLO name's own address, such as an exit server or a NAT, comma separated. `aliaszero doctor` checks that each has reverse DNS naming `ALIASZERO_EHLO_NAME` and that the name resolves back to it. |
 | `ALIASZERO_SOCKS5` | empty | Direct only. Send port 25 through a SOCKS5 proxy on an exit server: `host:port` or `socks5://user:password@host:port`. Not needed with a WireGuard tunnel. |
-| `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. |
+| `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. An address that is not loopback is refused, since the resolver's DNSSEC answers would cross the network unprotected. |
+| `ALIASZERO_DANE_RESOLVER_REMOTE` | `off` | `on` accepts an `ALIASZERO_DANE_RESOLVER` address off this machine. Use it only when the path to that resolver is secured, such as a private tunnel you control. |
 | `ALIASZERO_TLSRPT` | `off` | `on` sends a daily SMTP TLS Reporting report (RFC 8460) to each receiving domain that asks for one. Own server and exit server sending only. |
 | `ALIASZERO_TLSRPT_CONTACT` | empty | Contact named in each TLS report. Empty uses `tls-reports@` your domain. |
 | `ALIASZERO_DKIM_SELECTOR` | `aliaszero` | The selector, so the record goes at `aliaszero._domainkey.DOMAIN`. |

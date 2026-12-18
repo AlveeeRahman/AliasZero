@@ -230,6 +230,8 @@ Some receiving domains sign their DNS with DNSSEC and publish TLSA records for t
 ALIASZERO_DANE_RESOLVER=127.0.0.1:53
 ```
 
+The resolver must be on the same machine (a loopback address), because AliasZero trusts its "validated" flag and that flag is not protected on the network (RFC 7672 section 2.1.1). Another address is refused unless `ALIASZERO_DANE_RESOLVER_REMOTE=on` says the path to it is secured.
+
 AliasZero then asks it for the MX and TLSA records with the DNSSEC bit set. Where the answer is validated and has usable records (DANE-EE or DANE-TA), that host's certificate must match them, and an MTA-STS policy never overrides a failed DANE check (RFC 8461 section 2). The domain's MTA-STS policy is still read: an MX host without TLSA records must pass its CA-checked certificate rule, and under `enforce` only the hosts the policy lists are tried, the way Stalwart's own delivery does it. A failed DNSSEC check is a temporary failure, so that mail waits in the queue.
 
 ## 7. TLS reports (optional)
