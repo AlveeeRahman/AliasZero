@@ -462,7 +462,7 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_KEEP_DAYS` | How long a quiet conversation is kept. Default `180`. |
 | `ALIASZERO_LEAK_POLICY` | Your address in reply text: `rewrite` (default), `block` or `off`. |
 | `ALIASZERO_OWNER_NAMES` | Extra names your mail apps put in quote lines, separated by `,`. The name in your reply's From is always covered. |
-| `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` | Per-customer and daily limits. Default `20` and `90`, `0` is off. Keep the daily limit within your sending service's daily allowance. Over it, mail waits at the sender's server and you get one note a day. |
+| `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DOMAIN_RATE_PER_HOUR`, `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` | Hourly limits per customer, per sender domain and per sender domain for mail that failed DMARC, and the daily limit. Default `20`, `60`, `5` and `90`, `0` is off. Keep the daily limit within your sending service's daily allowance. Over it, mail waits at the sender's server and you get one note a day. |
 | `ALIASZERO_SENDER_NOTICE` | Show the sender's real address on forwards. Default `on`. |
 | `ALIASZERO_REPLY_CC` | `on` sends replies to the other To and Cc addresses of the customer's mail too, when it passed DMARC. Default `off`. |
 | `ALIASZERO_MORE_DOMAINS` | More domains on the same install, separated by commas. Support addresses may be on any of them. Default none. |

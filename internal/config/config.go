@@ -110,6 +110,11 @@ type Config struct {
 	LeakPolicy string
 	// RatePerHour caps new messages from one customer address per hour.
 	RatePerHour int
+	// DomainRatePerHour and DMARCFailRatePerHour cap forwarded messages per
+	// hour from one envelope sender domain, all of them and those that
+	// failed DMARC.
+	DomainRatePerHour    int
+	DMARCFailRatePerHour int
 	// DailySendLimit caps what the relay sends in 24 hours: forwards of
 	// customer mail and the owner's replies and starts share one total, with
 	// a small part kept for the owner's replies. 0 turns the cap off.
@@ -433,6 +438,16 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, errors.New("ALIASZERO_RATE_PER_HOUR must be a whole number, 0 turns it off"))
 	} else {
 		c.RatePerHour = n
+	}
+	if n, err := strconv.Atoi(get("ALIASZERO_DOMAIN_RATE_PER_HOUR", "60")); err != nil || n < 0 {
+		errs = append(errs, errors.New("ALIASZERO_DOMAIN_RATE_PER_HOUR must be a whole number, 0 turns it off"))
+	} else {
+		c.DomainRatePerHour = n
+	}
+	if n, err := strconv.Atoi(get("ALIASZERO_DMARC_FAIL_RATE_PER_HOUR", "5")); err != nil || n < 0 {
+		errs = append(errs, errors.New("ALIASZERO_DMARC_FAIL_RATE_PER_HOUR must be a whole number, 0 turns it off"))
+	} else {
+		c.DMARCFailRatePerHour = n
 	}
 	if n, err := strconv.Atoi(get("ALIASZERO_DAILY_SEND_LIMIT", "90")); err != nil || n < 0 {
 		errs = append(errs, errors.New("ALIASZERO_DAILY_SEND_LIMIT must be a whole number, 0 turns it off"))

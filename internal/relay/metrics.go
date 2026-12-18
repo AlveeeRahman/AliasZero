@@ -72,7 +72,10 @@ func (r *Relay) WriteMetrics(ctx context.Context, w io.Writer) error {
 			ev[k] = 0
 		}
 	}
-	delete(ev, eventInbound) // the per-customer rate counter, the same mail as sent
+	// Rate counters count the same mail as sent.
+	delete(ev, eventInbound)
+	delete(ev, eventDomain)
+	delete(ev, eventDMARCFail)
 	held, err := r.store.QuarantineCounts(ctx)
 	if err != nil {
 		return err

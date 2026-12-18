@@ -70,7 +70,7 @@ AliasZero blocks only what a real mail app would never send. Anything that depen
 | Your address in your reply text | rewrites by default | `ALIASZERO_LEAK_POLICY` (rewrite, block, off) |
 | Your name in quote lines, contact cards and calendar files | rewrites by default | `ALIASZERO_LEAK_POLICY`, `ALIASZERO_OWNER_NAMES` |
 | Your address inside a signed reply or its S/MIME certificate | blocks, the bounce says which | always on |
-| Per-customer hourly limit (counts forwarded messages only) and one daily send total (forwards and your replies together, with part of it kept for your replies) | asks the sender to retry later | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` |
+| Per-customer and per-sender-domain hourly limits, lower for mail that failed DMARC (count forwarded messages only) and one daily send total (forwards and your replies together, with part of it kept for your replies) | asks the sender to retry later | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DOMAIN_RATE_PER_HOUR`, `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` |
 | Sender address and DMARC label on forwards | warns | `ALIASZERO_SENDER_NOTICE` |
 | Worker fallback when the relay is down | tells the sender to retry (raw forward only with `forward-unsafe`) | `ALIASZERO_FALLBACK`, `ALIASES` |
 | Owner PGP key that expires later | forwards go out plain with a note, the doctor warns ahead | `ALIASZERO_PGP` |

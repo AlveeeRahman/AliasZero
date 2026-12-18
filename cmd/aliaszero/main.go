@@ -212,7 +212,7 @@ func main() {
 		for _, k := range cfg.Retired {
 			fmt.Printf("%s is set but no longer used (it was for an earlier 2.0 build), you can remove it\n", k)
 		}
-		fmt.Printf("private address in replies: %s, at most %d new messages per customer per hour, %d sends per day in all, forwards and replies together (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DailySendLimit)
+		fmt.Printf("private address in replies: %s, at most %d new messages per customer and %d per sender domain (%d when DMARC failed) per hour, %d sends per day in all, forwards and replies together (0 means no cap)\n", cfg.LeakPolicy, cfg.RatePerHour, cfg.DomainRatePerHour, cfg.DMARCFailRatePerHour, cfg.DailySendLimit)
 		switch {
 		case cfg.DataKey != "":
 			fmt.Println("database key: from ALIASZERO_DATA_KEY")
@@ -646,6 +646,7 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		ReplyPrefix: cfg.ReplyPrefix, RequireDKIM: cfg.RequireDKIM, AllowUnsignedTo: cfg.AllowUnsignedTo,
 		RefuseOutlook: !cfg.AllowOutlook, OutlookStart: cfg.OutlookStart, ConfirmDailyLimit: cfg.ConfirmDailyLimit,
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
+		DomainRatePerHour: cfg.DomainRatePerHour, DMARCFailRatePerHour: cfg.DMARCFailRatePerHour,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
 		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup, BounceAddress: delivers(base),

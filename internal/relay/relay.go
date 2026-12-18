@@ -144,6 +144,12 @@ type Config struct {
 	// RatePerHour caps new messages from one customer address per hour.
 	// Zero means no cap.
 	RatePerHour int
+	// DomainRatePerHour caps forwarded messages per hour from one envelope
+	// sender domain, so many made-up addresses at one domain can't get
+	// round RatePerHour. DMARCFailRatePerHour is the lower cap for mail
+	// from that domain that failed DMARC. Zero means no cap.
+	DomainRatePerHour    int
+	DMARCFailRatePerHour int
 	// DailySendLimit caps the messages the relay sends in 24 hours, as a
 	// brake on abuse and on provider bills. Forwards of customer mail and
 	// the owner's replies and starts share this one total, and forwards
@@ -271,10 +277,12 @@ func (r *Relay) replyAddress(token, alias string) string {
 
 // Event kinds counted in the store.
 const (
-	eventInbound     = "inbound"      // a customer's message that was forwarded, keyed by customer
-	eventSent        = "sent"         // a forward of customer mail to the owner
-	eventOwnerSent   = "owner-sent"   // an owner's reply or start that went to a customer
-	eventConfirmNote = "confirm-note" // a note asking the owner to confirm a held start
+	eventInbound     = "inbound"            // a customer's message that was forwarded, keyed by customer
+	eventSent        = "sent"               // a forward of customer mail to the owner
+	eventOwnerSent   = "owner-sent"         // an owner's reply or start that went to a customer
+	eventConfirmNote = "confirm-note"       // a note asking the owner to confirm a held start
+	eventDomain      = "inbound-domain"     // a forwarded message, keyed by the envelope sender's domain
+	eventDMARCFail   = "inbound-dmarc-fail" // a forwarded message that failed DMARC, keyed by that domain
 )
 
 // ownerReserve is the share of the daily cap kept for the owner's replies
@@ -618,6 +626,10 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			return "", ErrBusy
 		}
 	}
+	domainKey, dmarcFailed := r.senderDomainKey(envFrom, from.Address), dmarcResult(msg) == "fail"
+	if err := r.underDomainLimit(ctx, domainKey, dmarcFailed); err != nil {
+		return "", err
+	}
 	if err := r.underDailyLimit(ctx, eventSent, alias); err != nil {
 		return "", err
 	}
@@ -801,6 +813,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			r.log.Error("count customer message", "err", redact.Err(err))
 		}
 	}
+	r.countDomain(ctx, domainKey, dmarcFailed)
 	if len(newCc) > 0 {
 		if _, err := r.store.AddThreadCc(ctx, token, newCc, maxCc); err != nil {
 			r.log.Error("forward sent but its Cc not kept", "thread", redact.Token(token), "err", redact.Err(err))
@@ -1489,4 +1502,54 @@ func deliveryReport(msg *Message) bool {
 		return true
 	}
 	return false
+}
+
+// senderDomainKey is the blind index of the envelope sender's domain, or of
+// the From domain when the envelope sender has none.
+func (r *Relay) senderDomainKey(envFrom, from string) string {
+	e := strings.ToLower(strings.Trim(strings.TrimSpace(envFrom), "<>"))
+	_, d, ok := strings.Cut(e, "@")
+	if !ok || d == "" {
+		_, d, _ = strings.Cut(strings.ToLower(from), "@")
+	}
+	return r.store.Index("sender-domain", strings.TrimSuffix(d, "."))
+}
+
+// underDomainLimit applies the hourly caps per envelope sender domain. Like
+// the per-customer cap it is temporary (ErrBusy), so the sending server tries
+// again later and nothing is lost.
+func (r *Relay) underDomainLimit(ctx context.Context, key string, dmarcFailed bool) error {
+	check := func(kind string, limit int, what string) error {
+		if limit <= 0 {
+			return nil
+		}
+		n, err := r.store.CountEvents(ctx, kind, key, r.now().Add(-time.Hour))
+		if err != nil {
+			return err
+		}
+		if n >= limit {
+			r.log.Warn("sender domain over hourly limit", "which", what, "limit", limit)
+			return ErrBusy
+		}
+		return nil
+	}
+	if dmarcFailed {
+		if err := check(eventDMARCFail, r.cfg.DMARCFailRatePerHour, "dmarc-fail"); err != nil {
+			return err
+		}
+	}
+	return check(eventDomain, r.cfg.DomainRatePerHour, "all")
+}
+
+func (r *Relay) countDomain(ctx context.Context, key string, dmarcFailed bool) {
+	if r.cfg.DomainRatePerHour > 0 {
+		if err := r.store.AddEvent(ctx, eventDomain, key); err != nil {
+			r.log.Error("count sender domain message", "err", redact.Err(err))
+		}
+	}
+	if dmarcFailed && r.cfg.DMARCFailRatePerHour > 0 {
+		if err := r.store.AddEvent(ctx, eventDMARCFail, key); err != nil {
+			r.log.Error("count sender domain message", "err", redact.Err(err))
+		}
+	}
 }
