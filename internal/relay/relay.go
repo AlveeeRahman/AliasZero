@@ -62,6 +62,14 @@ var ErrBusy = errors.New("too many messages from this address, try again later")
 // first send recorded instead of sending the mail twice.
 var ErrInFlight = errors.New("this message is being handled now, try again later")
 
+// ErrSendingService means the service that sends the relay's mail refused
+// the relay itself before any message was offered: a 5xx to the greeting,
+// EHLO, STARTTLS, AUTH or MAIL FROM, such as a revoked key or an unverified
+// sending domain. That says nothing about the message, so it stays
+// temporary: the server answers 503 and the sender's server tries again
+// once the setup is fixed, instead of the customer's mail bouncing for good.
+var ErrSendingService = errors.New("the sending service refused the relay, try again later")
+
 // Result says what the relay did with a message.
 type Result string
 
@@ -315,6 +323,10 @@ func (r *Relay) sent(ctx context.Context, kind string) {
 // addresses masked. A customer's bounce carries only the status codes,
 // because the provider's text could name the owner's mailbox.
 func sendFailed(what string, err error, toOwner bool) error {
+	var sf interface{ SendingServiceFault() bool }
+	if errors.As(err, &sf) && sf.SendingServiceFault() {
+		return fmt.Errorf("%s: %w: %s", what, ErrSendingService, redact.Err(err))
+	}
 	var te *textproto.Error
 	if errors.As(err, &te) && te.Code >= 500 {
 		reason := fmt.Sprintf("the mail provider refused the message: %d", te.Code)
@@ -353,6 +365,15 @@ func rawKey(raw []byte) string {
 // envelope recipient rcpt. The server has checked both against the Worker's
 // signature.
 func (r *Relay) Handle(ctx context.Context, from, rcpt string, raw []byte) (Result, error) {
+	res, err := r.handle(ctx, from, rcpt, raw)
+	if errors.Is(err, ErrSendingService) {
+		r.log.Error("the sending service refused the relay", "err", redact.Err(err))
+		r.noteSendingService(ctx, strings.ToLower(strings.TrimSpace(rcpt)))
+	}
+	return res, err
+}
+
+func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Result, error) {
 	rcpt = strings.ToLower(strings.TrimSpace(rcpt))
 	r.refresh(ctx)
 	local, domain, ok := strings.Cut(rcpt, "@")

@@ -3,6 +3,7 @@ package smtpout
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net"
 	"strings"
 	"testing"
@@ -78,5 +79,18 @@ func TestAStalledServerTimesOutPerCommand(t *testing.T) {
 	}
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("the send waited %v for a stalled server", d)
+	}
+}
+
+// A 5xx before any message is offered marks the sending service, not the
+// message, so callers can keep the mail instead of bouncing it.
+func TestARefusalBeforeTheMessageIsASetupError(t *testing.T) {
+	port, _ := fakeServer(t, "554 5.7.1 relay access denied\r\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	err := Relay{Host: "127.0.0.1", Port: port, HelloName: "example.com"}.Send(ctx, "support@example.org", "x@customer.example", []byte("Subject: x\r\n\r\nx\r\n"))
+	var se SetupError
+	if !errors.As(err, &se) || !se.SendingServiceFault() {
+		t.Fatalf("got %v, want a SetupError", err)
 	}
 }

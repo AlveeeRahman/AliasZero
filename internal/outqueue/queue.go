@@ -95,6 +95,10 @@ func Gap(n int) time.Duration {
 // Permanent reports a refusal that another try would not change: a 5xx
 // SMTP answer.
 func Permanent(err error) bool {
+	var sf interface{ SendingServiceFault() bool }
+	if errors.As(err, &sf) && sf.SendingServiceFault() {
+		return false
+	}
 	var te *textproto.Error
 	return errors.As(err, &te) && te.Code >= 500
 }

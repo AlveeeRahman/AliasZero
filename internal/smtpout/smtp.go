@@ -119,6 +119,20 @@ var (
 	dataTimeout    = 5 * time.Minute
 )
 
+// SetupError is a failure before any message was offered: the connection,
+// the greeting, EHLO, STARTTLS, AUTH or MAIL FROM. A 5xx here says the
+// sending service won't take mail from this relay at all, for example a
+// revoked API key or an unverified sending domain. It says nothing about the
+// message, so the message must not bounce for it.
+type SetupError struct{ Err error }
+
+func (e SetupError) Error() string { return e.Err.Error() }
+func (e SetupError) Unwrap() error { return e.Err }
+
+// SendingServiceFault marks the error for callers that don't import this
+// package.
+func (e SetupError) SendingServiceFault() bool { return true }
+
 // Send delivers raw, an already built message, to rcpt.
 func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 	_, err := r.SendTo(ctx, from, []string{rcpt}, raw)
@@ -135,13 +149,13 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	}
 	c, deadline, err := r.open(ctx, from)
 	if err != nil {
-		return nil, err
+		return nil, SetupError{err}
 	}
 	defer c.Close()
 	if r.Username != "" {
 		deadline(commandTimeout)
 		if err := c.Auth(smtp.PlainAuth("", r.Username, r.Password, r.Host)); err != nil {
-			return nil, fmt.Errorf("smtp auth: %w", err)
+			return nil, SetupError{fmt.Errorf("smtp auth: %w", err)}
 		}
 	}
 	// RFC 6531 section 3.2: without SMTPUTF8 a message to or from an
@@ -159,7 +173,7 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	}
 	deadline(commandTimeout)
 	if err := c.Mail(from); err != nil {
-		return nil, fmt.Errorf("smtp mail from: %w", err)
+		return nil, SetupError{fmt.Errorf("smtp mail from: %w", err)}
 	}
 	for i, rcpt := range rcpts {
 		if !utf8OK && !ascii(rcpt) {

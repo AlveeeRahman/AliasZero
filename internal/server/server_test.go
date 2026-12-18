@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -219,5 +220,21 @@ func TestOversizeAndMalformedRequestsAreRefusedBeforeTheBodyIsRead(t *testing.T)
 	s.Routes().ServeHTTP(w, req)
 	if w.Code != 401 || fr.calls != 0 {
 		t.Fatalf("short signature: status %d calls %d", w.Code, fr.calls)
+	}
+}
+
+// The sending service refusing the relay itself says nothing about the
+// message, so the Worker must ask the sending server to try again later.
+func TestASendingServiceRefusalAsksTheWorkerToTryLater(t *testing.T) {
+	secret := newTestSecret()
+	good := func(ts, body string) string {
+		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
+	}
+	now := time.Unix(1_800_000_000, 0)
+	err := fmt.Errorf("forward: %w: smtp auth: 535", relay.ErrSendingService)
+	s := &Server{Secret: secret, Relay: &fakeRelay{err: err}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	res := post(t, s, now, good, "From: a@b.example\r\n\r\nhi")
+	if res.StatusCode != 503 || res.Header.Get("Retry-After") == "" {
+		t.Fatalf("status %d, Retry-After %q, want 503 with Retry-After", res.StatusCode, res.Header.Get("Retry-After"))
 	}
 }
