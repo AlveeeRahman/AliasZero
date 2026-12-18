@@ -133,3 +133,40 @@ func TestOnlyReportsOnOwnerMailArePassedOn(t *testing.T) {
 		t.Fatalf("%d notes sent for reports not about owner mail", len(f.sender.out)-before)
 	}
 }
+
+// A mail system between the reporting server and the relay may put a
+// mailer-daemon or postmaster address in place of the null sender. The
+// report still reaches the owner. Any other sender at a bounce address is
+// dropped, report or not.
+func TestABounceWithARewrittenNullSenderReachesTheOwner(t *testing.T) {
+	for _, tc := range []struct {
+		envFrom string
+		passed  bool
+	}{
+		{"", true},
+		{"<>", true},
+		{"MAILER-DAEMON@mx.customer.example", true},
+		{"<postmaster@customer.example>", true},
+		{"jane@customer.example", false},
+		{"mailer-daemon", false},
+	} {
+		t.Run(tc.envFrom, func(t *testing.T) {
+			f := newFixture(t)
+			f.relay.cfg.BounceAddress = true
+			token := f.forward(t)
+			if _, err := f.reply(t, token, f.sign(t, ownerReply(token))); err != nil {
+				t.Fatal(err)
+			}
+			out := f.sender.out[len(f.sender.out)-1]
+			origID := header(t, out.raw).Header.Get("Message-Id")
+			before := len(f.sender.out)
+			res, err := f.relay.Handle(context.Background(), tc.envFrom, out.from, dsnFor("jane@customer.example", origID, "failed", "5.1.1"))
+			if err != nil || res != Dropped {
+				t.Fatalf("report: %v %v", res, err)
+			}
+			if got := len(f.sender.out) - before; (got == 1) != tc.passed {
+				t.Fatalf("envelope sender %q: %d notes sent", tc.envFrom, got)
+			}
+		})
+	}
+}

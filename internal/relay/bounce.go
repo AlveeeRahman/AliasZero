@@ -63,8 +63,7 @@ type recipientStatus struct {
 // the conversation's owner. Anything else to the address is dropped, because
 // no person writes to it.
 func (r *Relay) ownerBounce(ctx context.Context, envFrom, token string, msg *Message, raw []byte) (Result, error) {
-	e := strings.TrimSpace(envFrom)
-	if (e != "" && e != "<>") || !deliveryReport(msg) {
+	if !reportSender(envFrom) || !deliveryReport(msg) {
 		r.log.Info("mail to a bounce address that is not a delivery report dropped")
 		return Dropped, nil
 	}
@@ -124,6 +123,21 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token string, msg *Mes
 	}
 	r.passReport(ctx, alias, token, statuses, raw)
 	return Dropped, nil
+}
+
+// reportSender reports whether envFrom is an envelope sender a delivery
+// report can come from. RFC 5321 section 4.5.5 says reports use the null
+// sender, which arrives empty or as "<>". A mail system in between may put a
+// mailer-daemon or postmaster address there instead, so those count too. The
+// gate that matters is the bounce address: its token is unguessable and only
+// the receiving server saw it.
+func reportSender(envFrom string) bool {
+	e := strings.ToLower(strings.Trim(strings.TrimSpace(envFrom), "<>"))
+	if e == "" {
+		return true
+	}
+	local, domain, ok := strings.Cut(e, "@")
+	return ok && domain != "" && (local == "mailer-daemon" || local == "postmaster")
 }
 
 // passReport sends the owner of alias a short note on a report about their
