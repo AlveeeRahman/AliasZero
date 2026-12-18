@@ -30,6 +30,8 @@ import (
 	"time"
 	"unicode"
 
+	"golang.org/x/net/idna"
+
 	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
@@ -475,16 +477,38 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 // recipient. Go unquotes a quoted local part, so "a> ORCPT=x"@b.example comes
 // back as a> ORCPT=x@b.example, which net/smtp would write into RCPT TO as is
 // and so send the reply to an address nobody sees in the thread.
+//
+// A hidden rune anywhere refuses the address, with one exception: ZWNJ and
+// ZWJ in the domain. IDNA2008 allows them in a U-label under the CONTEXTJ
+// rules (RFC 5892 appendix A.1 and A.2), which Persian and Indic names need.
+// They are taken there only when the IDNA Lookup profile, which applies
+// those rules (RFC 5891 section 5), accepts the whole domain. The local part
+// gets no such exception.
 func plainAddress(addr string) bool {
-	return strings.Count(addr, "@") == 1 && !strings.ContainsAny(addr, "<>\"\\ \t\r\n,;:()[]") &&
-		!strings.ContainsFunc(addr, hiddenRune)
+	if strings.Count(addr, "@") != 1 || strings.ContainsAny(addr, "<>\"\\ \t\r\n,;:()[]") {
+		return false
+	}
+	at := strings.LastIndexByte(addr, '@')
+	local, domain := addr[:at], addr[at+1:]
+	if strings.ContainsFunc(local, hiddenRune) {
+		return false
+	}
+	joiner := func(r rune) bool { return r == '\u200c' || r == '\u200d' }
+	if strings.ContainsFunc(domain, func(r rune) bool { return hiddenRune(r) && !joiner(r) }) {
+		return false
+	}
+	if strings.ContainsFunc(domain, joiner) {
+		_, err := idna.Lookup.ToASCII(domain)
+		return err == nil
+	}
+	return true
 }
 
 // hiddenRune reports a rune that has no place in an address the owner reads:
 // format characters such as bidi overrides and zero width spaces, controls,
 // line and paragraph separators and spaces other than ASCII. An address that
 // holds one could read as another next to the real one (Unicode TR #36
-// section 2.1), so it is not taken as an address at all.
+// sections 2.4, 2.5 and 2.9.2), so it is not taken as an address at all.
 func hiddenRune(r rune) bool {
 	return unicode.In(r, unicode.Cf, unicode.Cc, unicode.Zl, unicode.Zp, unicode.Zs)
 }
@@ -985,7 +1009,7 @@ func dmarcFailed(msg *Message) bool {
 
 // dmarcPassed reports whether Cloudflare's topmost header says DMARC pass
 // for the domain of the From the owner sees. The result names the domain it
-// checked in header.from (RFC 8601 section 2.7.2, RFC 9989 section 4.4), and
+// checked in header.from (RFC 7489 section 11.2, RFC 9989 section 4.4), and
 // a pass for any other domain says nothing about this From.
 func dmarcPassed(msg *Message) bool {
 	v, checked := edgeResult(msg, "dmarc", "header.from")
@@ -996,8 +1020,19 @@ func dmarcPassed(msg *Message) bool {
 	if err != nil {
 		return false
 	}
-	d := domainOf(from.Address)
-	return d != "" && domainOf(checked) == d
+	d := asciiDomain(domainOf(from.Address))
+	return d != "" && asciiDomain(domainOf(checked)) == d
+}
+
+// asciiDomain is d in its ASCII (A-label) form, so a From with a UTF-8
+// domain (RFC 6532) matches a header.from the validator wrote in punycode.
+// RFC 5890 section 2.3.2.4 makes labels equal in that form. A name that does
+// not convert is kept as it is.
+func asciiDomain(d string) string {
+	if a, err := idna.Lookup.ToASCII(d); err == nil {
+		return strings.ToLower(a)
+	}
+	return d
 }
 
 // dmarcResult is the DMARC result in the topmost Authentication-Results

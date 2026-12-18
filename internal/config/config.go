@@ -956,11 +956,9 @@ func (c *Config) directSource(get func(k, def string) string) (errs []error) {
 		case c.DirectIPFamily == "ipv4" && ip.To4() == nil, c.DirectIPFamily == "ipv6" && ip.To4() != nil:
 			errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP %s is not an %s address, as ALIASZERO_DIRECT_IP_FAMILY asks", v, c.DirectIPFamily))
 		default:
-			if err := isLocalAddr(ip); err != nil {
-				errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP %s: %w", v, err))
-			} else {
-				c.DirectSourceIP = ip.String()
-			}
+			// Whether this machine has the address is checked by
+			// CheckDirectSource, when serve starts.
+			c.DirectSourceIP = ip.String()
 		}
 	}
 	if c.DirectIPFamily == "" && c.DirectSourceIP == "" {
@@ -972,6 +970,21 @@ func (c *Config) directSource(get func(k, def string) string) (errs []error) {
 		errs = append(errs, errors.New("ALIASZERO_DIRECT_IP_FAMILY and ALIASZERO_DIRECT_SOURCE_IP only apply to direct delivery, which needs ALIASZERO_DKIM_KEY"))
 	}
 	return errs
+}
+
+// CheckDirectSource checks that ALIASZERO_DIRECT_SOURCE_IP, when set, is
+// an address of this machine. Only the process that sends mail binds it
+// (bind(2) gives EADDRNOTAVAIL otherwise), so serve refuses to start when
+// it fails, while admin commands, which may run on another machine, only
+// warn. Load does not check it.
+func (c Config) CheckDirectSource() error {
+	if c.DirectSourceIP == "" {
+		return nil
+	}
+	if err := isLocalAddr(net.ParseIP(c.DirectSourceIP)); err != nil {
+		return fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP %s: %w", c.DirectSourceIP, err)
+	}
+	return nil
 }
 
 // interfaceAddrs lists the addresses of this machine's network

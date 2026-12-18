@@ -6,7 +6,7 @@ import (
 )
 
 // A DMARC pass counts only for the domain it checked. Cloudflare's result
-// names that domain in header.from (RFC 8601 section 2.7.2, RFC 9989 section
+// names that domain in header.from (RFC 7489 section 11.2, RFC 9989 section
 // 4.4). A pass for another domain says nothing about the From shown to the
 // owner, so it is treated as not verified.
 func TestDMARCPassCountsOnlyForTheFromDomain(t *testing.T) {
@@ -14,12 +14,14 @@ func TestDMARCPassCountsOnlyForTheFromDomain(t *testing.T) {
 		header, from string
 		pass, failed bool
 	}{
-		"same domain":      {"mx.cloudflare.net; dmarc=pass header.from=customer.example", "a@customer.example", true, false},
-		"same, upper case": {"mx.cloudflare.net; dmarc=pass header.from=Customer.Example", "a@CUSTOMER.example", true, false},
-		"other domain":     {"mx.cloudflare.net; dmarc=pass header.from=attacker.example", "a@customer.example", false, true},
-		"no header.from":   {"mx.cloudflare.net; dmarc=pass", "a@customer.example", false, true},
-		"plain fail":       {"mx.cloudflare.net; dmarc=fail header.from=customer.example", "a@customer.example", false, true},
-		"no result":        {"mx.cloudflare.net; spf=pass smtp.mailfrom=customer.example", "a@customer.example", false, false},
+		"same domain":          {"mx.cloudflare.net; dmarc=pass header.from=customer.example", "a@customer.example", true, false},
+		"same, upper case":     {"mx.cloudflare.net; dmarc=pass header.from=Customer.Example", "a@CUSTOMER.example", true, false},
+		"other domain":         {"mx.cloudflare.net; dmarc=pass header.from=attacker.example", "a@customer.example", false, true},
+		"no header.from":       {"mx.cloudflare.net; dmarc=pass", "a@customer.example", false, true},
+		"plain fail":           {"mx.cloudflare.net; dmarc=fail header.from=customer.example", "a@customer.example", false, true},
+		"no result":            {"mx.cloudflare.net; spf=pass smtp.mailfrom=customer.example", "a@customer.example", false, false},
+		"idn, punycode result": {"mx.cloudflare.net; dmarc=pass header.from=xn--bcher-kva.example", "a@b\u00fccher.example", true, false},
+		"idn, other domain":    {"mx.cloudflare.net; dmarc=pass header.from=xn--bcher-kva.example", "a@buecher.example", false, true},
 	}
 	for name, c := range cases {
 		m, err := Parse([]byte("Authentication-Results: " + c.header + "\r\nFrom: " + c.from + "\r\nSubject: x\r\n\r\nhi\r\n"))

@@ -7,7 +7,8 @@ import (
 	"testing"
 )
 
-// fakeInterfaces makes Load see addrs as this machine's addresses.
+// fakeInterfaces makes CheckDirectSource see addrs as this machine's
+// addresses.
 func fakeInterfaces(t *testing.T, addrs []net.Addr, err error) {
 	t.Helper()
 	old := interfaceAddrs
@@ -66,25 +67,59 @@ func TestDirectIPFamilyAndSourceIP(t *testing.T) {
 }
 
 // The source address must be one this machine has, and not loopback,
-// which can't reach another mail server. The error says which.
+// which can't reach another mail server. Loopback is wrong on any machine,
+// so Load refuses it. Whether this machine has the address is for serve,
+// through CheckDirectSource. The error says which.
 func TestDirectSourceIPMustBeAnAddressOfThisMachine(t *testing.T) {
 	fakeInterfaces(t, testInterfaces, nil)
-	for _, bad := range []struct{ ip, says string }{
-		{"127.0.0.1", "loopback"},
-		{"::1", "loopback"},
-		{"192.0.2.26", "is not an address of this machine"},
-		{"2001:db8::26", "is not an address of this machine"},
-	} {
+	for _, ip := range []string{"127.0.0.1", "::1"} {
 		m := base()
-		m["ALIASZERO_DIRECT_SOURCE_IP"] = bad.ip
-		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "ALIASZERO_DIRECT_SOURCE_IP") || !strings.Contains(err.Error(), bad.says) {
-			t.Fatalf("%s: %v, want an error that says %q", bad.ip, err, bad.says)
+		m["ALIASZERO_DIRECT_SOURCE_IP"] = ip
+		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "ALIASZERO_DIRECT_SOURCE_IP") || !strings.Contains(err.Error(), "loopback") {
+			t.Fatalf("%s: %v, want an error that says loopback", ip, err)
 		}
 	}
-	fakeInterfaces(t, nil, errors.New("no netlink"))
+	for _, ip := range []string{"192.0.2.26", "2001:db8::26"} {
+		m := base()
+		m["ALIASZERO_DIRECT_SOURCE_IP"] = ip
+		c, err := Load(env(m))
+		if err != nil {
+			t.Fatalf("%s: load: %v", ip, err)
+		}
+		if err := c.CheckDirectSource(); err == nil || !strings.Contains(err.Error(), "ALIASZERO_DIRECT_SOURCE_IP") || !strings.Contains(err.Error(), "is not an address of this machine") {
+			t.Fatalf("%s: %v, want an error that says it is not an address of this machine", ip, err)
+		}
+	}
 	m := base()
 	m["ALIASZERO_DIRECT_SOURCE_IP"] = "192.0.2.25"
-	if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "could not list") {
+	c, err := Load(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CheckDirectSource(); err != nil {
+		t.Fatalf("local address: %v", err)
+	}
+	if err := (Config{}).CheckDirectSource(); err != nil {
+		t.Fatalf("no source address: %v", err)
+	}
+	fakeInterfaces(t, nil, errors.New("no netlink"))
+	if err := c.CheckDirectSource(); err == nil || !strings.Contains(err.Error(), "could not list") {
 		t.Fatalf("listing failed: %v", err)
+	}
+}
+
+// Only serve binds the source address, so admin commands run on another
+// machine, or before the interface is up, must still load the settings.
+// Serve checks the address with CheckDirectSource and refuses to start.
+func TestDirectSourceIPNotOnThisMachineStillLoads(t *testing.T) {
+	fakeInterfaces(t, testInterfaces, nil)
+	m := base()
+	m["ALIASZERO_DIRECT_SOURCE_IP"] = "192.0.2.26"
+	c, err := Load(env(m))
+	if err != nil || c.DirectSourceIP != "192.0.2.26" {
+		t.Fatalf("load: %q %v", c.DirectSourceIP, err)
+	}
+	if err := c.CheckDirectSource(); err == nil {
+		t.Fatal("CheckDirectSource accepted an address this machine does not have, so serve would start and every bind would fail")
 	}
 }

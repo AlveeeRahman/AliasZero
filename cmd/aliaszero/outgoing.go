@@ -126,6 +126,9 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 	if len(sets) == 2 && rsaKey[0] && !rsaKey[1] {
 		say("WARN", "the current DKIM key is RSA but ALIASZERO_DKIM_KEY_NEXT is not. After the switch, forwards carry no ARC set and receivers that can't check Ed25519 see no valid signature. Rotate to a new RSA key instead")
 	}
+	if err := cfg.CheckDirectSource(); err != nil {
+		say("WARN", "%v. aliaszero serve refuses to start with it, so run serve on the machine that has this address", err)
+	}
 	dualStackCheck(cfg, say)
 	for _, dom := range domains {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

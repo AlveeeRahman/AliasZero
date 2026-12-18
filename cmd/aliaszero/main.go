@@ -449,6 +449,9 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if err := cfg.CheckDirectSource(); err != nil {
+		return err
+	}
 	creds, _ := keystore.DetectSystemd()
 	found, created, err := keystore.LoadForServe(keystore.Standard(cfg.DBPath, cfg.DataKey, cfg.DataKeyFile, creds))
 	if err != nil {

@@ -615,6 +615,8 @@ type client struct {
 	// no way to read the keywords in any case or take a reply line that
 	// is only a code.
 	tls *tls.Conn
+	// kw is the keyword reader under Text.R, which holds bytes too.
+	kw *upperKeywords
 }
 
 // startTLS sends STARTTLS and has TLS up over conn (RFC 3207). The commands
@@ -630,6 +632,16 @@ func (c *client) startTLS(ctx context.Context, conn net.Conn, cfg *tls.Config) e
 	c.Text.EndResponse(id)
 	if err != nil {
 		return err
+	}
+	// Bytes already read past the 220 came in plain text and would be
+	// taken as answers inside TLS. This response injection is shown in
+	// "Why TLS is better without STARTTLS" (Poddebniak et al., USENIX
+	// Security 2021), which is the basis for this check. RFC 3207 section
+	// 4.2 says to discard what the server said before TLS, which points the
+	// same way. Stop here: no TLS on top of them and nothing more in plain
+	// text.
+	if n := c.buffered(); n > 0 {
+		return fmt.Errorf("server sent %d bytes after its STARTTLS reply, before TLS", n)
 	}
 	tc := tls.Client(conn, cfg)
 	if err := tc.HandshakeContext(ctx); err != nil {
@@ -686,7 +698,18 @@ func (c *client) Extension(name string) (bool, string) {
 func (c *client) upperKeywords() *upperKeywords {
 	u := newUpperKeywords(c.Text.R)
 	c.Text.R = bufio.NewReader(u)
+	c.kw = u
 	return u
+}
+
+// buffered is the number of bytes read from the connection that no reply
+// has taken yet, in Text.R and in the keyword reader under it.
+func (c *client) buffered() int {
+	n := c.Text.R.Buffered()
+	if c.kw != nil {
+		n += len(c.kw.pending) + c.kw.r.Buffered()
+	}
+	return n
 }
 
 // ehlo sends EHLO and keeps the keywords of the answer upper-cased.
