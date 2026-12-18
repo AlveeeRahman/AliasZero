@@ -8,3 +8,6 @@
 # the generic-api-key rule. Commit 2b58b55 renamed it. This ignores only that
 # line in that one old commit.
 b7ed2627711d656562d4a6d4e88e7f52f71d494f:cmd/aliaszero/peer_test.go:generic-api-key:318
+# The same made-up test body shows again in merge commit 6d52f64, which brought
+# b7ed262 into feat/v2.1. This ignores only that line in that one merge commit.
+6d52f641920e9d8d2d2df386ce7c405a631260ec:cmd/aliaszero/peer_test.go:generic-api-key:318
