@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
+	"github.com/quic-go/quic-go"
 )
 
 // Test domains are made up. example.net sends, example.org receives.
@@ -690,5 +691,32 @@ func TestGuardIsNotAskedForMailToNonPeers(t *testing.T) {
 	}
 	if err := p.sender.Send(context.Background(), "relay@"+sendDomain, "jane@gmail.example", smimeMail); err != nil || p.smtp.n() != 1 {
 		t.Fatalf("err %v smtp %d", err, p.smtp.n())
+	}
+}
+
+// The server stops reading once it has answered. If that reaches the client
+// before the client closes its side of the stream, Close fails, but the
+// message was already accepted. The client must go by the 250, or the
+// queue sends the message a second time.
+func TestAnAnswerBeforeCloseStillCounts(t *testing.T) {
+	p := newPair(t, nil)
+	afterWrite = func(str *quic.Stream) {
+		// The write side's context ends when the server's STOP_SENDING
+		// arrives, which it sends right after its answer.
+		select {
+		case <-str.Context().Done():
+		case <-time.After(10 * time.Second):
+			t.Error("the server never stopped reading")
+		}
+	}
+	t.Cleanup(func() { afterWrite = nil })
+	if err := p.sender.Send(context.Background(), "relay@"+sendDomain, "owner@"+recvDomain, smimeMail); err != nil {
+		t.Fatalf("accepted message reported as failed: %v", err)
+	}
+	if n := len(p.h.all()); n != 1 {
+		t.Fatalf("delivered %d times", n)
+	}
+	if n := p.smtp.n(); n != 0 {
+		t.Fatalf("also sent by SMTP %d times", n)
 	}
 }

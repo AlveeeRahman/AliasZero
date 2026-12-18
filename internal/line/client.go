@@ -380,7 +380,16 @@ func (c *Client) Deliver(ctx context.Context, t Target, e Envelope) (Delivery, e
 	_ = str.SetWriteDeadline(time.Now().Add(transferDeadline(len(e.Raw))))
 	werr := writeEnvelope(str, e)
 	if werr == nil {
-		werr = str.Close()
+		if afterWrite != nil {
+			afterWrite(str)
+		}
+		// The server answers once it has read the whole message, and then
+		// stops reading, which can reach this side before Close and make
+		// Close fail. The message was handed over in full by then, so its
+		// fate is the answer read below, not the Close error. Taking the
+		// Close error as a failure turned an accepted message into a
+		// retry, and the retry into a second copy for the customer.
+		_ = str.Close()
 	}
 	if werr != nil {
 		// The peer may have refused the message before reading all of it
@@ -432,6 +441,10 @@ func replyError(rep Reply) error {
 	}
 	return rep
 }
+
+// afterWrite, when set by a test, runs between writing a message and
+// closing the stream, so a test can hold the client at that point.
+var afterWrite func(*quic.Stream)
 
 // earlyReplyTime is how long the client waits for an answer after the peer
 // stopped reading a message part way.
