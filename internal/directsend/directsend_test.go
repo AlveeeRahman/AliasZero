@@ -13,6 +13,7 @@ import (
 	"errors"
 	"math/big"
 	"net"
+	"net/mail"
 	"net/textproto"
 	"path/filepath"
 	"strings"
@@ -385,6 +386,36 @@ func TestOneMXDownAndOneRefusingIsNotFinal(t *testing.T) {
 	var te *textproto.Error
 	if errors.As(err, &te) && te.Code >= 500 && !(errors.As(err, &sf) && sf.SendingServiceFault()) {
 		t.Fatalf("a host that could not be reached made it final: %v", err)
+	}
+}
+
+func TestAddsOneReceivedLineForOurHop(t *testing.T) {
+	cert, pool := testCert(t)
+	m := newMX(t, cert, &mx{starttls: true})
+	s := &Sender{Resolver: oneMX(m.port), Port: m.port, RootCAs: pool, HelloName: "out.relay.example.", DKIM: dkimKey(t)}
+	in := "Received: from owner.example by mx.cloudflare.net; Wed, 16 Dec 2026 20:59:00 +0000\n" + msg
+	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(in)); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := m.received()
+	n := strings.Count(string(got), "Received: by out.relay.example (AliasZero); ")
+	if n != 1 {
+		t.Fatalf("want one Received line for our hop, got %d in:\n%s", n, got)
+	}
+	parsed, err := mail.ReadMessage(bytes.NewReader(got))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := strings.ToLower(parsed.Header.Get("DKIM-Signature"))
+	if sig == "" || strings.Contains(sig, "received") {
+		t.Fatalf("want a DKIM signature that leaves Received out, got %q", sig)
+	}
+}
+
+func TestReceivedNameFallsBack(t *testing.T) {
+	line := string((&Sender{HelloName: "bad name; x"}).received(time.Date(2026, 12, 18, 1, 2, 3, 0, time.UTC)))
+	if line != "Received: by localhost (AliasZero); Fri, 18 Dec 2026 01:02:03 +0000\r\n" {
+		t.Fatalf("got %q", line)
 	}
 }
 

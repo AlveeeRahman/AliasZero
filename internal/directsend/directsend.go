@@ -222,6 +222,7 @@ func (s *Sender) port() string {
 func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
 	data := crlf(smtpout.CanonicalLines(raw))
 	data, _ = mimefix.Fix(data, false)
+	data = append(s.received(time.Now()), data...)
 	if s.DKIM == nil {
 		return data, nil
 	}
@@ -240,6 +241,17 @@ func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
 		return nil, errors.New("directsend: the sender address has no domain to sign for")
 	}
 	return s.DKIM.sign(strings.ToLower(d), data)
+}
+
+// received is the one trace line for our own hop (RFC 5321 section 4.4,
+// RFC 5322 section 3.6.7). It names only this server, never the hops before
+// it, and it is not signed, so a later server may add its own above it.
+func (s *Sender) received(now time.Time) []byte {
+	name := strings.TrimSuffix(strings.TrimSpace(s.HelloName), ".")
+	if name == "" || strings.ContainsAny(name, " \t\r\n;()") {
+		name = "localhost"
+	}
+	return []byte("Received: by " + name + " (AliasZero); " + now.UTC().Format(time.RFC1123Z) + "\r\n")
 }
 
 // crlf turns every bare LF into CRLF.
