@@ -834,6 +834,14 @@ func (n netLookup) MX(ctx context.Context, name string) ([]string, error) {
 	return hosts, err
 }
 
+func (n netLookup) Host(ctx context.Context, name string) ([]string, error) {
+	return n.r.LookupHost(ctx, name)
+}
+
+func (n netLookup) Addr(ctx context.Context, ip string) ([]string, error) {
+	return n.r.LookupAddr(ctx, ip)
+}
+
 func (n netLookup) TXT(ctx context.Context, name string) ([]string, error) {
 	return n.r.LookupTXT(ctx, name)
 }

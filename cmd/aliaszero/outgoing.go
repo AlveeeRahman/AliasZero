@@ -68,6 +68,9 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 		cancel()
 	}
 	say("ok", "direct delivery says %s in EHLO. The IP mail leaves from (this server, or the WireGuard or SOCKS5 exit) must be in each domain's SPF record, and its reverse DNS must name %s", cfg.EHLOName, cfg.EHLOName)
+	if al, ok := lookup.(addrLookup); ok {
+		fcrdnsCheck(cfg.EHLOName, al, say)
+	}
 	if cfg.DANEResolver != "" {
 		say("ok", "DANE TLSA records are checked through %s, which must be a DNSSEC-validating resolver on this machine", cfg.DANEResolver)
 	}
@@ -194,4 +197,45 @@ func dkimKeyCmd(args []string, out io.Writer) error {
 	}
 	fmt.Fprintln(out, "Also list the public IP that mail leaves from (this server, or your exit server) in each domain's SPF record, and set that IP's reverse DNS to the EHLO name (ALIASZERO_EHLO_NAME, the domain by default).")
 	return nil
+}
+
+// addrLookup is the address part of DNS the reverse-DNS check needs.
+type addrLookup interface {
+	Host(ctx context.Context, name string) ([]string, error)
+	Addr(ctx context.Context, ip string) ([]string, error)
+}
+
+// fcrdnsCheck checks forward-confirmed reverse DNS for the EHLO name: each
+// address the name has must have a PTR record that names it again and
+// resolves back to that same address. Large mailbox providers refuse or
+// junk mail from an IP without it.
+func fcrdnsCheck(ehlo string, l addrLookup, say func(level, msg string, a ...any)) {
+	name := strings.ToLower(strings.TrimSuffix(ehlo, "."))
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ips, err := l.Host(ctx, name)
+	if err != nil || len(ips) == 0 {
+		say("WARN", "the EHLO name %s has no address in DNS, so its reverse DNS can't be checked. Give it an A record for the IP mail leaves from", name)
+		return
+	}
+	for _, ip := range ips {
+		ptrs, err := l.Addr(ctx, ip)
+		if err != nil || len(ptrs) == 0 {
+			say("WARN", "%s (the address of %s) has no reverse DNS. Ask whoever runs that IP to set its PTR record to %s", ip, name, name)
+			continue
+		}
+		named := false
+		for _, p := range ptrs {
+			if strings.ToLower(strings.TrimSuffix(p, ".")) == name {
+				named = true
+			}
+		}
+		// ip came from looking up name, so a PTR that names it again is
+		// forward-confirmed.
+		if !named {
+			say("WARN", "the reverse DNS of %s names %s, not the EHLO name %s. Set its PTR record to %s", ip, strings.TrimSuffix(ptrs[0], "."), name, name)
+			continue
+		}
+		say("ok", "reverse DNS of %s names %s and resolves back to it (forward-confirmed). If mail leaves through an exit server, its IP needs the same", ip, name)
+	}
 }
