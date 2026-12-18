@@ -424,7 +424,7 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 			return r.ownerStart(ctx, rcpt, spec, msg, raw)
 		}
 		if b, ok := strings.CutPrefix(token, BounceMarker); ok {
-			return r.ownerBounce(ctx, from, b, msg, raw)
+			return r.ownerBounce(ctx, from, b, msg, raw, true)
 		}
 		return r.ownerReply(ctx, token, domain, msg, raw)
 	}
@@ -544,7 +544,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// by the Message-ID it quotes and passed on to the owner.
 	if deliveryReport(msg) {
 		if tok := r.reportThread(ctx, msg); tok != "" {
-			return r.ownerBounce(ctx, "", tok, msg, raw)
+			return r.ownerBounce(ctx, "", tok, msg, raw, false)
 		}
 	}
 	if e := strings.TrimSpace(envFrom); e == "" || e == "<>" {

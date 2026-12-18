@@ -122,6 +122,12 @@ CREATE TABLE IF NOT EXISTS suppressed (
 	reason TEXT NOT NULL,          -- bounced, complained or suppressed
 	created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS bounce_failures (
+	addr_key TEXT PRIMARY KEY,     -- blind index of the lower-case address
+	first_at TEXT NOT NULL,        -- first failure report still counted
+	last_at TEXT NOT NULL,         -- newest failure report
+	n INTEGER NOT NULL             -- failure reports counted
+);
 CREATE TABLE IF NOT EXISTS quarantine (
 	id TEXT PRIMARY KEY,           -- random id the owner names in the commands
 	mail_key TEXT NOT NULL,        -- blind index of the mail's Message-ID, so a retry is held once
@@ -889,6 +895,7 @@ func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM quarantine WHERE created_at < ?`, time.Now().UTC().Add(-QuarantineKeep).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM failures WHERE created_at < ?`, time.Now().UTC().Add(-FailureKeep).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM sending WHERE created_at < ?`, time.Now().UTC().Add(-SendingKeep).Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM bounce_failures WHERE last_at < ?`, time.Now().UTC().Add(-BounceFailureKeep).Format(stamp))
 	return res.RowsAffected()
 }
 

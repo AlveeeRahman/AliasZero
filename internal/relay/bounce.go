@@ -33,6 +33,22 @@ const eventOwnerBounce = "owner-bounce"
 // of reports can't fill an owner's inbox.
 const ownerBounceDailyLimit = 50
 
+// eventReportStop counts customer addresses stopped by delivery reports.
+const eventReportStop = "report-stop"
+
+// reportStopDailyLimit caps the addresses delivery reports can stop in 24
+// hours across the relay, so even a run of reports that pass every other
+// check can't cut off many customers at once.
+const reportStopDailyLimit = 20
+
+// reportStopAfter is how long after a first failure report a later one for
+// the same address must come before the address is stopped. RFC 3464
+// appendix C recommends acting only on "the persistence of delivery failure
+// over a period of time", never on a single report, because section 4.1
+// notes that "DSNs may be forged as easily as ordinary Internet electronic
+// mail". Failures older than store.BounceFailureKeep no longer count.
+const reportStopAfter = 24 * time.Hour
+
 // envelopeFrom is the envelope sender of an owner's reply or start mail in
 // the conversation token from alias.
 func (r *Relay) envelopeFrom(token, alias string) string {
@@ -53,16 +69,38 @@ func (r *Relay) noteFrom(alias string) string {
 }
 
 // recipientStatus is one per-recipient block of a delivery-status report.
+// Recipient is Final-Recipient, or Original-Recipient when that is missing,
+// and Original is Original-Recipient (RFC 3464 sections 2.3.1 and 2.3.2).
 type recipientStatus struct {
-	Recipient, Action, Status, Diagnostic string
+	Recipient, Original, Action, Status, Diagnostic string
+	// addr is the conversation address the block is about, set once it is
+	// matched to one.
+	addr string
 }
 
-// ownerBounce handles mail to a bounce address. A delivery report there is
-// about an owner's reply or start mail: the customer's address is stopped
-// when the report says the mail failed for good, and the report goes on to
-// the conversation's owner. Anything else to the address is dropped, because
-// no person writes to it.
-func (r *Relay) ownerBounce(ctx context.Context, envFrom, token string, msg *Message, raw []byte) (Result, error) {
+// reportOutcome is what the relay did with a report's failures, for the
+// note to the owner.
+type reportOutcome struct {
+	verified bool     // the report came to the conversation's bounce address
+	stopped  []string // addresses stopped by this report
+	waiting  []string // addresses with a first failure, not stopped yet
+}
+
+// ownerBounce handles a delivery report about an owner's reply or start
+// mail. verified is set when it came to the conversation's own bounce
+// address, whose token only the receiving side saw, and is unset when it
+// came back to the support address and was matched by the Message-ID it
+// quotes, which anyone who got the mail can copy.
+//
+// Only the report's blocks about the conversation's own addresses, the
+// customer and the people kept on Cc, are used. Anyone can write a delivery
+// report (RFC 3464 section 4.1), so a report never stops an address on its
+// own: a verified report only records the failure, and the address is
+// stopped when a later verified report says it failed again at least a day
+// after the first (RFC 3464 appendix C). The report always goes on to the
+// owner, marked as the sending server's claim. Anything else to a bounce
+// address is dropped, because no person writes to it.
+func (r *Relay) ownerBounce(ctx context.Context, envFrom, token string, msg *Message, raw []byte, verified bool) (Result, error) {
 	if !reportSender(envFrom) || !deliveryReport(msg) {
 		r.log.Info("mail to a bounce address that is not a delivery report dropped", "sender", senderKind(envFrom))
 		return Dropped, nil
@@ -90,39 +128,86 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token string, msg *Mes
 	} else if !first {
 		return Dropped, nil
 	}
-	private := group{owners: r.privateAddresses()}
-	var statuses []recipientStatus
-	for _, s := range reportStatuses(msg) {
-		// A report on mail to an owner's own mailbox, such as a forward, is
-		// not about the owner's mail to a customer.
-		if !private.has(strings.ToLower(s.Recipient)) {
-			statuses = append(statuses, s)
-		}
+	statuses, err := r.threadStatuses(ctx, t, reportStatuses(msg))
+	if err != nil {
+		return "", err
 	}
 	if len(statuses) == 0 {
-		r.log.Info("delivery report with no customer recipient dropped", "thread", redact.Token(token))
+		r.log.Info("delivery report on no address of its conversation dropped", "thread", redact.Token(token))
 		return Dropped, nil
 	}
+	out := reportOutcome{verified: verified}
+	done := map[string]bool{}
 	for _, s := range statuses {
-		if s.Action != "failed" || !strings.HasPrefix(s.Status, "5") {
+		if s.Action != "failed" || !strings.HasPrefix(s.Status, "5") || done[s.addr] {
 			continue
 		}
-		addr := strings.ToLower(s.Recipient)
-		if addr == "" {
+		done[s.addr] = true
+		if !verified {
 			continue
 		}
-		if _, err := r.store.Suppressed(ctx, addr); err == nil {
+		if _, err := r.store.Suppressed(ctx, s.addr); err == nil {
 			continue
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return "", err
 		}
-		if err := r.store.Suppress(ctx, addr, store.SuppressBounced); err != nil {
+		first, err := r.store.RecordBounceFailure(ctx, s.addr, r.now())
+		if err != nil {
 			return "", err
 		}
-		r.log.Warn("customer address stopped by a delivery report", "thread", redact.Token(token), "status", s.Status)
+		if r.now().Sub(first) < reportStopAfter {
+			out.waiting = append(out.waiting, s.addr)
+			continue
+		}
+		n, err := r.store.CountEvents(ctx, eventReportStop, "", r.now().Add(-24*time.Hour))
+		if err != nil {
+			return "", err
+		}
+		if n >= reportStopDailyLimit {
+			r.log.Warn("daily limit of addresses stopped by delivery reports reached", "thread", redact.Token(token))
+			out.waiting = append(out.waiting, s.addr)
+			continue
+		}
+		if err := r.store.Suppress(ctx, s.addr, store.SuppressBounced); err != nil {
+			return "", err
+		}
+		r.sent(ctx, eventReportStop)
+		out.stopped = append(out.stopped, s.addr)
+		r.log.Warn("customer address stopped after repeated delivery reports", "thread", redact.Token(token), "status", s.Status)
 	}
-	r.passReport(ctx, alias, token, statuses, raw)
+	r.passReport(ctx, alias, token, statuses, out, raw)
 	return Dropped, nil
+}
+
+// threadStatuses keeps the report blocks about the conversation's own
+// addresses: its customer and the people kept on Cc. A block counts when
+// its Final-Recipient or its Original-Recipient is one of them, since a
+// receiving server that forwards the mail names the new address in
+// Final-Recipient and the one the relay sent to in Original-Recipient. A
+// block about any other address, such as an owner's own mailbox or an
+// address a forged report names, is left out.
+func (r *Relay) threadStatuses(ctx context.Context, t store.Thread, all []recipientStatus) ([]recipientStatus, error) {
+	addrs := map[string]bool{strings.ToLower(t.CustomerAddr): true}
+	cc, err := r.store.ThreadCc(ctx, t.Token)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range cc {
+		addrs[strings.ToLower(a)] = true
+	}
+	private := group{owners: r.privateAddresses()}
+	var out []recipientStatus
+	for _, s := range all {
+		for _, a := range []string{s.Recipient, s.Original} {
+			a = strings.ToLower(a)
+			if a != "" && addrs[a] && !private.has(a) {
+				s.addr = a
+				out = append(out, s)
+				break
+			}
+		}
+	}
+	return out, nil
 }
 
 // reportSender reports whether envFrom is an envelope sender a delivery
@@ -159,7 +244,7 @@ func senderKind(envFrom string) string {
 
 // passReport sends the owner of alias a short note on a report about their
 // mail, with the report itself attached. A failed note is only logged.
-func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token string, statuses []recipientStatus, raw []byte) {
+func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token string, statuses []recipientStatus, out reportOutcome, raw []byte) {
 	owner := r.groupFor(alias.Address).forwardTo
 	if owner == "" {
 		return
@@ -190,9 +275,17 @@ func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token strin
 		}
 		text.WriteString("\n")
 	}
-	if failed {
-		text.WriteString("AliasZero stopped replies and start mail to an address that failed for good. " +
-			"After fixing the address, `aliaszero unsuppress ADDRESS` allows it again.\n")
+	text.WriteString("This report is what the receiving side says. Delivery reports can be forged, so check it before you act on it.\n")
+	if failed && !out.verified {
+		text.WriteString("AliasZero did not act on it, because it came back to the support address and not to your reply's own bounce address.\n")
+	}
+	if len(out.waiting) > 0 {
+		fmt.Fprintf(&text, "AliasZero still sends to %s. It stops an address only when a later report says it failed again at least a day after the first.\n",
+			strings.Join(out.waiting, ", "))
+	}
+	if len(out.stopped) > 0 {
+		fmt.Fprintf(&text, "AliasZero stopped replies and start mail to %s, which failed again at least a day after an earlier report. "+
+			"After fixing the address, `aliaszero unsuppress ADDRESS` allows it again.\n", strings.Join(out.stopped, ", "))
 	}
 	text.WriteString("\nConversation: " + redact.Token(token) + "\n")
 	if err := r.send.Send(ctx, r.noteFrom(alias.Address), owner, r.reportNote(alias, owner, subject, text.String(), raw)); err != nil {
@@ -272,12 +365,14 @@ func parseStatusFields(data []byte) []recipientStatus {
 	for i := 0; i < 100; i++ {
 		h, err := tr.ReadMIMEHeader()
 		if len(h) > 0 {
-			rcpt := typedValue(h.Get("Final-Recipient"))
+			orig := clip(typedValue(h.Get("Original-Recipient")), 320)
+			rcpt := clip(typedValue(h.Get("Final-Recipient")), 320)
 			if rcpt == "" {
-				rcpt = typedValue(h.Get("Original-Recipient"))
+				rcpt = orig
 			}
 			out = append(out, recipientStatus{
 				Recipient:  rcpt,
+				Original:   orig,
 				Action:     strings.ToLower(strings.TrimSpace(h.Get("Action"))),
 				Status:     strings.TrimSpace(h.Get("Status")),
 				Diagnostic: clip(typedValue(h.Get("Diagnostic-Code")), 300),

@@ -68,14 +68,15 @@ func TestABounceOfAnOwnerReplyReachesTheOwner(t *testing.T) {
 	if note.rcpt != f.relay.cfg.ForwardTo || note.from != "" {
 		t.Fatalf("note %q -> %q, want the null sender to the owner", note.from, note.rcpt)
 	}
-	body := string(note.raw)
-	for _, want := range []string{"was not delivered", "550 5.1.1 user unknown", "message/rfc822"} {
+	body := noteText(t, note.raw)
+	for _, want := range []string{"was not delivered", "550 5.1.1 user unknown", "message/rfc822", "can be forged", "still sends to jane@customer.example"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("note lacks %q", want)
 		}
 	}
-	if _, err := f.relay.store.Suppressed(context.Background(), "jane@customer.example"); err != nil {
-		t.Fatalf("customer address not stopped: %v", err)
+	// One report never stops an address (RFC 3464 appendix C).
+	if _, err := f.relay.store.Suppressed(context.Background(), "jane@customer.example"); err == nil {
+		t.Fatal("a single report stopped the customer address")
 	}
 
 	// The same report again is passed on once.
