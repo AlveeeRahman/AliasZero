@@ -94,6 +94,35 @@ func (r *Relay) sendAll(ctx context.Context, from string, rcpts []string, raw []
 	return refused, nil
 }
 
+// sendTagged sends raw to each recipient in a transaction of its own, with
+// that recipient's own bounce address as the envelope sender, so a later
+// delivery report names the one recipient it is about. The first recipient
+// is the customer and must be taken. A later one that is refused is returned
+// in the map and does not stop the others.
+func (r *Relay) sendTagged(ctx context.Context, token, alias string, rcpts []string, raw []byte) (map[string]error, error) {
+	if len(rcpts) == 0 {
+		return nil, errors.New("no recipient")
+	}
+	var refused map[string]error
+	for i, rc := range rcpts {
+		from, err := r.envelopeFrom(ctx, token, alias, rc)
+		if err == nil {
+			err = r.send.Send(ctx, from, rc, raw)
+		}
+		if err == nil {
+			continue
+		}
+		if i == 0 {
+			return nil, err
+		}
+		if refused == nil {
+			refused = map[string]error{}
+		}
+		refused[rc] = err
+	}
+	return refused, nil
+}
+
 // replyCc lists the others an owner's reply goes to, leaving out addresses
 // that stopped taking mail.
 func (r *Relay) replyCc(ctx context.Context, token string) ([]*mail.Address, error) {

@@ -206,13 +206,17 @@ func TestOriginalRecipientAndCcCount(t *testing.T) {
 	if _, err := f.relay.store.AddThreadCc(ctx, token, []string{"bob@customer.example"}, 10); err != nil {
 		t.Fatal(err)
 	}
+	bobAddr, err := f.relay.envelopeFrom(ctx, token, "support@example.com", "bob@customer.example")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i, d := range []time.Duration{0, 25 * time.Hour} {
 		f.at(d)
 		id := "fw" + string(rune('a'+i))
 		if _, err := f.relay.Handle(ctx, "", bounceAddr, dsnWith(id, "jane@elsewhere.example", "jane@customer.example", origID, "failed", "5.1.1")); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.relay.Handle(ctx, "", bounceAddr, dsnWith("cc"+id, "bob@customer.example", "", origID, "failed", "5.1.1")); err != nil {
+		if _, err := f.relay.Handle(ctx, "", bobAddr, dsnWith("cc"+id, "bob@customer.example", "", origID, "failed", "5.1.1")); err != nil {
 			t.Fatal(err)
 		}
 	}

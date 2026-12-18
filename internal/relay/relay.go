@@ -451,11 +451,7 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 			return r.ownerStart(ctx, rcpt, spec, msg, raw)
 		}
 		if b, ok := strings.CutPrefix(token, BounceMarker); ok {
-			tok, err := r.bounceThread(ctx, b)
-			if err != nil {
-				return "", err
-			}
-			return r.ownerBounce(ctx, from, tok, msg, raw, true)
+			return r.bounceTo(ctx, from, b, msg, raw)
 		}
 		return r.ownerReply(ctx, token, domain, msg, raw)
 	}
@@ -578,7 +574,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// by the Message-ID it quotes and passed on to the owner.
 	if deliveryReport(msg) {
 		if tok := r.reportThread(ctx, msg); tok != "" {
-			return r.ownerBounce(ctx, "", tok, msg, raw, false)
+			return r.ownerBounce(ctx, "", tok, "", msg, raw)
 		}
 	}
 	if e := strings.TrimSpace(envFrom); e == "" || e == "<>" {
@@ -1267,12 +1263,12 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	for _, a := range cc {
 		rcpts = append(rcpts, a.Address)
 	}
-	envFrom, err := r.envelopeFrom(ctx, token, alias.Address)
-	if err != nil {
-		_ = r.store.Forget(ctx, reserve)
-		return "", err
+	var refused map[string]error
+	if r.cfg.BounceAddress {
+		refused, err = r.sendTagged(ctx, token, alias.Address, rcpts, out.Build(reply))
+	} else {
+		refused, err = r.sendAll(ctx, alias.Address, rcpts, out.Build(reply))
 	}
-	refused, err := r.sendAll(ctx, envFrom, rcpts, out.Build(reply))
 	if err != nil {
 		r.markMaybeSent(ctx, "reply", dedupe, err)
 		_ = r.store.Forget(ctx, reserve)

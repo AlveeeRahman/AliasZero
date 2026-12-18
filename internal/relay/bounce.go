@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
@@ -21,8 +22,10 @@ import (
 
 // BounceMarker starts the token part of a bounce address. With
 // Config.BounceAddress on, an owner's reply or start mail leaves with the
-// envelope sender reply+b.<bounce token>@domain (VERP), so a delivery report
-// that comes back later names its conversation. The receiving server copies
+// envelope sender reply+b.<bounce token>.<recipient tag>@domain, one
+// transaction per recipient (VERP, as Mailman does for its members), so a
+// delivery report that comes back later names its conversation and the one
+// recipient that copy went to. The receiving server copies
 // the envelope sender into the customer's copy as Return-Path (RFC 5321
 // section 4.4), so the bounce token is its own token, not the reply token:
 // it opens bounce handling and nothing else. A reply token never contains a
@@ -52,9 +55,14 @@ const reportStopDailyLimit = 20
 // mail". Failures older than store.BounceFailureKeep no longer count.
 const reportStopAfter = 24 * time.Hour
 
+// bounceTagLen is the length of the recipient tag in a bounce address: 40
+// bits in lower-case base32. It keeps the local part at 37 characters with
+// the default prefix, inside the 64 RFC 5321 section 4.5.3.1.1 allows.
+const bounceTagLen = 8
+
 // envelopeFrom is the envelope sender of an owner's reply or start mail in
-// the conversation token from alias.
-func (r *Relay) envelopeFrom(ctx context.Context, token, alias string) (string, error) {
+// the conversation token from alias, for the copy that goes to rcpt.
+func (r *Relay) envelopeFrom(ctx context.Context, token, alias, rcpt string) (string, error) {
 	if !r.cfg.BounceAddress || token == "" {
 		return alias, nil
 	}
@@ -62,20 +70,55 @@ func (r *Relay) envelopeFrom(ctx context.Context, token, alias string) (string, 
 	if err != nil {
 		return "", fmt.Errorf("bounce address: %w", err)
 	}
-	return r.cfg.ReplyPrefix + BounceMarker + bounce + "@" + r.domainOf(alias), nil
+	return r.cfg.ReplyPrefix + BounceMarker + bounce + "." + r.bounceTag(bounce, rcpt) + "@" + r.domainOf(alias), nil
 }
 
-// bounceThread returns the reply token of the conversation a bounce token
-// belongs to, or "" when it belongs to none.
-func (r *Relay) bounceThread(ctx context.Context, bounce string) (string, error) {
+// bounceTag names one recipient inside a bounce address. It is derived from
+// the bounce token and the address with the data key, so the customer, who
+// sees their own tag as Return-Path, can't work out the tag of anyone on Cc,
+// and a report sent to their bounce address can't act on someone else.
+func (r *Relay) bounceTag(bounce, rcpt string) string {
+	return r.store.Index("bounce-rcpt", strings.ToLower(bounce)+" "+strings.ToLower(rcpt))[:bounceTagLen]
+}
+
+// bounceRecipient returns the conversation address a recipient tag was made
+// for, or "" when it matches none of them.
+func (r *Relay) bounceRecipient(ctx context.Context, t store.Thread, bounce, tag string) (string, error) {
+	addrs := []string{t.CustomerAddr}
+	cc, err := r.store.ThreadCc(ctx, t.Token)
+	if err != nil {
+		return "", err
+	}
+	addrs = append(addrs, cc...)
+	for _, a := range addrs {
+		if subtle.ConstantTimeCompare([]byte(r.bounceTag(bounce, a)), []byte(strings.ToLower(tag))) == 1 {
+			return strings.ToLower(a), nil
+		}
+	}
+	return "", nil
+}
+
+// bounceTo handles mail to a bounce address, local part b.<bounce>.<tag>
+// after the reply prefix. A report acts only on the recipient its tag was
+// made for. One to an address without a tag, or with a tag that matches no
+// one in the conversation, is still passed on to the owner but acts on no
+// one.
+func (r *Relay) bounceTo(ctx context.Context, envFrom, spec string, msg *Message, raw []byte) (Result, error) {
+	bounce, tag, _ := strings.Cut(spec, ".")
 	t, err := r.store.BounceThread(ctx, bounce)
 	if errors.Is(err, store.ErrNotFound) {
-		return "", nil
+		return r.ownerBounce(ctx, envFrom, "", "", msg, raw)
 	}
 	if err != nil {
 		return "", err
 	}
-	return t.Token, nil
+	rcpt := ""
+	if tag != "" {
+		if rcpt, err = r.bounceRecipient(ctx, t, bounce, tag); err != nil {
+			return "", err
+		}
+	}
+	return r.ownerBounce(ctx, envFrom, t.Token, rcpt, msg, raw)
 }
 
 // noteFrom is the envelope sender of a note that passes on a report. With
@@ -101,26 +144,33 @@ type recipientStatus struct {
 // reportOutcome is what the relay did with a report's failures, for the
 // note to the owner.
 type reportOutcome struct {
-	verified bool     // the report came to the conversation's bounce address
+	verified bool     // the report came to a recipient's own bounce address
 	stopped  []string // addresses stopped by this report
 	waiting  []string // addresses with a first failure, not stopped yet
+	other    []string // failed addresses the bounce address was not made for
 }
 
 // ownerBounce handles a delivery report about an owner's reply or start
-// mail. verified is set when it came to the conversation's own bounce
-// address, whose token only the receiving side saw, and is unset when it
-// came back to the support address and was matched by the Message-ID it
-// quotes, which anyone who got the mail can copy.
+// mail. rcpt is the address whose own bounce address the report came to:
+// only that copy's receiving side saw it. rcpt is "" when the report came
+// back to the support address and was matched by the Message-ID it quotes,
+// which anyone who got the mail can copy, or came to a bounce address
+// without a recipient tag.
 //
 // Only the report's blocks about the conversation's own addresses, the
-// customer and the people kept on Cc, are used. Anyone can write a delivery
-// report (RFC 3464 section 4.1), so a report never stops an address on its
-// own: a verified report only records the failure, and the address is
-// stopped when a later verified report says it failed again at least a day
-// after the first (RFC 3464 appendix C). The report always goes on to the
-// owner, marked as the sending server's claim. Anything else to a bounce
-// address is dropped, because no person writes to it.
-func (r *Relay) ownerBounce(ctx context.Context, envFrom, token string, msg *Message, raw []byte, verified bool) (Result, error) {
+// customer and the people kept on Cc, are used, and only the block about
+// rcpt can count against an address. A report sent to the customer's
+// bounce address that names someone on Cc is passed on and nothing more, so
+// a customer who sees their own Return-Path can't cut off the others.
+// Anyone can write a delivery report (RFC 3464 section 4.1), so a report
+// never stops an address on its own: a verified report only records the
+// failure, and the address is stopped when a later verified report says it
+// failed again at least a day after the first (RFC 3464 appendix C). The
+// report always goes on to the owner, marked as the sending server's claim.
+// Anything else to a bounce address is dropped, because no person writes to
+// it.
+func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, msg *Message, raw []byte) (Result, error) {
+	verified := rcpt != ""
 	if !reportSender(envFrom) || !deliveryReport(msg) {
 		r.log.Info("mail to a bounce address that is not a delivery report dropped", "sender", senderKind(envFrom))
 		return Dropped, nil
@@ -168,6 +218,10 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token string, msg *Mes
 		}
 		done[s.addr] = true
 		if !verified {
+			continue
+		}
+		if s.addr != rcpt {
+			out.other = append(out.other, s.addr)
 			continue
 		}
 		if _, err := r.store.Suppressed(ctx, s.addr); err == nil {
@@ -301,7 +355,11 @@ func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token strin
 	}
 	text.WriteString("This report is what the receiving side says. Delivery reports can be forged, so check it before you act on it.\n")
 	if failed && !out.verified {
-		text.WriteString("AliasZero did not act on it, because it came back to the support address and not to your reply's own bounce address.\n")
+		text.WriteString("AliasZero did not act on it, because it did not come back to a recipient's own bounce address.\n")
+	}
+	if len(out.other) > 0 {
+		fmt.Fprintf(&text, "AliasZero did not act on the part about %s, because the report came back to the bounce address of another recipient.\n",
+			strings.Join(out.other, ", "))
 	}
 	if len(out.waiting) > 0 {
 		fmt.Fprintf(&text, "AliasZero still sends to %s. It stops an address only when a later report says it failed again at least a day after the first.\n",

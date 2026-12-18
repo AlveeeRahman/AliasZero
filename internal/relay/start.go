@@ -279,7 +279,7 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 		_ = r.store.Forget(ctx, reserve)
 		return "", err
 	}
-	envFrom, err := r.envelopeFrom(ctx, token, alias.Address)
+	envFrom, err := r.envelopeFrom(ctx, token, alias.Address, customer)
 	if err != nil {
 		_ = r.store.Forget(ctx, reserve)
 		return "", err
