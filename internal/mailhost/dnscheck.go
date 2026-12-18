@@ -191,12 +191,17 @@ func checkSPF(ctx context.Context, r Resolver, rec Record) Check {
 	return c
 }
 
-// checkDMARC passes when the domain has exactly one DMARC record (RFC 7489
-// section 6.6.3 ignores the policy when there are more) with a p= policy.
-// The tag is read wherever it sits in the record. reject and quarantine pass
-// cleanly. p=none passes with a warning: it meets the large mailbox
-// providers' sender rules, but it only reports, so mail forged with the
-// customer's domain is still delivered. pct below 100 also warns.
+// checkDMARC passes when the domain has exactly one DMARC record with a
+// policy. It follows RFC 9989 (May 2026), which obsoletes RFC 7489: section
+// 4.10 discards every record when there is more than one, and section 4.7
+// treats a record with no valid p= as p=none when it names a valid rua=
+// report address, and as no DMARC at all otherwise. Tags are read wherever
+// they sit in the record. reject and quarantine pass cleanly. p=none passes
+// with a warning: it meets the large mailbox providers' sender rules, but it
+// only reports, so mail forged with the customer's domain is still
+// delivered. t=y (test mode, section 4.7) also warns, because receivers then
+// apply the policy one step lower. RFC 9989 dropped pct=, but receivers that
+// still follow RFC 7489 read it, so pct= below 100 warns too.
 func checkDMARC(ctx context.Context, r Resolver, rec Record) Check {
 	c := Check{Label: "Tells receivers what to do with mail that fails (DMARC)", Name: rec.Name, Type: "TXT", Want: rec.Value, Required: true}
 	txts, err := r.LookupTXT(ctx, rec.Name)
@@ -228,15 +233,37 @@ func checkDMARC(ctx context.Context, r Resolver, rec Record) Check {
 		c.OK = true
 	case "none":
 		c.OK = true
-		c.Warn = "The policy is p=none, which only reports. Mail forged with your domain still reaches inboxes until you change it to quarantine or reject."
+		c.Warn = noneWarn
 		return c
 	default:
+		if hasMailtoURI(tags["rua"]) {
+			c.OK = true
+			c.Warn = "The record has no valid p= policy, so receivers treat it as p=none, which only reports. Add p=quarantine or p=reject."
+		}
+		return c
+	}
+	if tags["t"] == "y" {
+		c.Warn = "The t=y tag turns on test mode: receivers apply the policy one step lower, so reject acts as quarantine and quarantine as none. Remove it, or set t=n, so the policy is applied as written."
 		return c
 	}
 	if pct, ok := tags["pct"]; ok && pct != "100" {
 		c.Warn = "The pct tag applies the policy to only part of the failing mail. Remove it, or set it to 100, so the policy covers all of it."
 	}
 	return c
+}
+
+const noneWarn = "The policy is p=none, which only reports. Mail forged with your domain still reaches inboxes until you change it to quarantine or reject."
+
+// hasMailtoURI reports whether a rua= value holds at least one mailto: URI
+// with an address in it.
+func hasMailtoURI(v string) bool {
+	for _, u := range strings.Split(v, ",") {
+		u = strings.TrimSpace(u)
+		if len(u) > len("mailto:") && strings.EqualFold(u[:len("mailto:")], "mailto:") && strings.Contains(u, "@") {
+			return true
+		}
+	}
+	return false
 }
 
 // dkimKey returns the p= value of a DKIM record, without spaces.

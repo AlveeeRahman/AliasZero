@@ -27,7 +27,11 @@ func TestDMARCPolicyIsReadAnywhereAndNoneWarns(t *testing.T) {
 		{"v=DMARC1; p=none; rua=mailto:d@example.test", true, true},
 		{"v=DMARC1; p=reject; pct=50", true, true},
 		{"v=DMARC1; p=reject; pct=100", true, false},
-		{"v=DMARC1; rua=mailto:d@example.test", false, false},
+		{"v=DMARC1; p=reject; t=y", true, true},
+		{"v=DMARC1; p=quarantine; t=n", true, false},
+		{"v=DMARC1; rua=mailto:d@example.test", true, true},
+		{"v=DMARC1; p=bogus; rua=mailto:d@example.test", true, true},
+		{"v=DMARC1; rua=https://example.test/", false, false},
 		{"v=DMARC1; p=bogus", false, false},
 		{"v=spf1 -all; p=reject", false, false},
 	} {

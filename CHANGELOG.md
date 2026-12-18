@@ -23,6 +23,8 @@ Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings toge
 - Each forward to the owner now has a Message-ID of its own, with the customer's id last in References. A mailbox that already held the customer's id, for example the same mail sent to two support addresses, no longer drops the second forward, and the owner's reply still answers the id the customer knows.
 - A forward's conversation is saved before the send. A database error now stops before anything goes out, so a retried delivery is never forwarded twice, and a failed send leaves nothing behind.
 - A delivery report about a forward is no longer taken for a report about the owner's own reply.
+- The DMARC check follows RFC 9989, which replaced RFC 7489. A record without a valid `p=` but with a `rua=` report address counts as `p=none` and gets a note, and test mode (`t=y`) gets the same kind of note as a `pct` below 100.
+- The setup guide says where a late bounce goes in each sending mode.
 - The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1 (2026-12-17)

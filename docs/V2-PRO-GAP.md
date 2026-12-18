@@ -82,7 +82,7 @@ How bad it is: smaller than it looks. Cloudflare Email Routing already rejects m
 Fix plan:
 - New setting with three choices: `label` (today), `hold`, `reject`. Default stays `label` so nothing changes for current users.
 - `hold` puts the message in the same quarantine as gap 1 and sends the owner a short note.
-- Base the check on DMARC as now published in RFC 9989, which replaced RFC 7489's `pct`, `rf` and `ri` tags and added `np` ([dmarc.org](https://dmarc.org/)).
+- Base the check on DMARC as now published in RFC 9989 (May 2026), which obsoletes RFC 7489 and RFC 9091, drops the `pct` tag for test mode `t`, and adds `np` and `psd` ([RFC 9989](https://www.rfc-editor.org/rfc/rfc9989.html)).
 
 ### 4. One domain per install (Missing)
 
@@ -191,4 +191,3 @@ Each step ships on its own branch with tests and `scripts/ci.sh` passing.
 - The exact format addy.io uses for its bounce addresses.
 - Whether SimpleLogin turns off an alias by itself after repeated bounces.
 - The return-path domain Resend uses for SMTP sends.
-- Whether RFC 9989 formally obsoletes RFC 7489. dmarc.org describes the change but the page read did not say "obsoletes".

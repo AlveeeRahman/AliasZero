@@ -244,7 +244,7 @@ The installer can set this up on the first run: give `--alias` once per address 
 
 ## Bounces and spam complaints
 
-A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers "try later" leaves the reply in the queue, tried again on the usual mail server timing. A bounce that arrives later, after the receiving server first took the mail, comes back to the support address as a normal bounce mail.
+A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers "try later" leaves the reply in the queue, tried again on the usual mail server timing. A bounce that arrives later, after the receiving server first took the mail, reaches you with own server or exit server. There each reply leaves with a bounce address for its conversation, and AliasZero passes the report on to you with the report attached. A report that comes to the support address instead and quotes your reply's Message-ID is passed on the same way. When the report says the mail failed for good, later replies to that address are held back until `aliaszero unsuppress ADDRESS`. With a sending service, the service sends from its own bounce address, so late bounces go to the service and are handled there. See [Sending](sending.md).
 
 `sudo aliaszero suppressed` lists addresses AliasZero itself stopped, and `sudo aliaszero unsuppress ADDRESS` allows mail to one again. `sudo aliaszero queue` lists the mail waiting to go out.
 
