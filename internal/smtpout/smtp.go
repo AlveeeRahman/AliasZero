@@ -232,6 +232,12 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 		eightBit, _ := c.Extension("8BITMIME")
 		data, _ = mimefix.Fix(folded, eightBit)
 	}
+	// RFC 6531 section 3.2 again: raw UTF-8 in the header section (RFC
+	// 6532) needs SMTPUTF8 just as an address does. 8BITMIME covers only
+	// the body, so such a message is refused rather than sent.
+	if !utf8OK && needsUTF8(from, rcpts[:1], data) {
+		return nil, &textproto.Error{Code: 553, Msg: "5.6.7 the mail provider does not take non-ASCII text in the header (it does not offer SMTPUTF8)"}
+	}
 	// RFC 1870: a server that names a size limit in EHLO is told the size in
 	// MAIL FROM, and a message over its limit is refused here as final,
 	// before any of it is sent.
