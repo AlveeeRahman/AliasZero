@@ -27,8 +27,10 @@ import (
 // Resolver should be one on the same machine, such as Unbound on
 // 127.0.0.1:53 (RFC 6698 section 1.3 and RFC 4035 section 4.9.3).
 //
-// What is done: the MX lookup of the recipient domain must be validated,
-// then the TLSA records at _25._tcp.<MX host> are looked up. When validated
+// What is done: the MX hosts are taken from the validating resolver's own
+// answer, since DANE authenticates delivery only when the MX records are
+// obtained securely (RFC 7672 section 2.2.1). When that answer is
+// validated, the TLSA records at _25._tcp.<MX host> are looked up. When validated
 // usable records exist, the certificate must match one of them, and DANE
 // takes the place of MTA-STS for that domain (RFC 8461 section 2).
 // DANE-EE (usage 3) matches the server's own certificate, with no name or
@@ -76,6 +78,22 @@ func (d *DANE) SecureMX(ctx context.Context, domain string) (bool, error) {
 		return false, fmt.Errorf("directsend: the DNSSEC check of the MX records of %s failed", domain)
 	}
 	return ad && rc == dnsmessage.RCodeSuccess, nil
+}
+
+// mx returns the MX records of domain from the validating resolver, whether
+// it validated them, and its answer code.
+func (d *DANE) mx(ctx context.Context, domain string) ([]*net.MX, bool, dnsmessage.RCode, error) {
+	ans, ad, rc, err := d.query(ctx, domain, dnsmessage.TypeMX)
+	if err != nil {
+		return nil, false, 0, err
+	}
+	var out []*net.MX
+	for _, a := range ans {
+		if m, ok := a.Body.(*dnsmessage.MXResource); ok && a.Header.Type == dnsmessage.TypeMX {
+			out = append(out, &net.MX{Host: m.MX.String(), Pref: m.Pref})
+		}
+	}
+	return out, ad, rc, nil
 }
 
 // Lookup returns the TLSA records for SMTP on host, and whether the resolver

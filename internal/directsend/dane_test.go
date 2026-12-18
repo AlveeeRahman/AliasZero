@@ -81,6 +81,13 @@ func fakeResolver(t *testing.T, ad bool, rcode dnsmessage.RCode, tlsa []byte) st
 // returns nil.
 func fakeResolverFor(t *testing.T, ad bool, rcode dnsmessage.RCode, tlsaFor func(name string) []byte) string {
 	t.Helper()
+	return fakeValidator(t, ad, rcode, tlsaFor, nil)
+}
+
+// fakeValidator also answers MX questions with mxFor(name), nothing when
+// mxFor is nil or returns nil.
+func fakeValidator(t *testing.T, ad bool, rcode dnsmessage.RCode, tlsaFor func(name string) []byte, mxFor func(name string) []*net.MX) string {
+	t.Helper()
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Skip("no UDP:", err)
@@ -107,8 +114,17 @@ func fakeResolverFor(t *testing.T, ad bool, rcode dnsmessage.RCode, tlsaFor func
 			b.StartQuestions()
 			b.Question(q)
 			b.StartAnswers()
-			if tlsa := tlsaFor(q.Name.String()); rcode == dnsmessage.RCodeSuccess && q.Type == typeTLSA && tlsa != nil {
+			var tlsa []byte
+			if tlsaFor != nil {
+				tlsa = tlsaFor(q.Name.String())
+			}
+			if rcode == dnsmessage.RCodeSuccess && q.Type == typeTLSA && tlsa != nil {
 				b.UnknownResource(dnsmessage.ResourceHeader{Name: q.Name, Type: typeTLSA, Class: dnsmessage.ClassINET, TTL: 60}, dnsmessage.UnknownResource{Type: typeTLSA, Data: tlsa})
+			}
+			if mxFor != nil && rcode == dnsmessage.RCodeSuccess && q.Type == dnsmessage.TypeMX {
+				for _, m := range mxFor(q.Name.String()) {
+					b.MXResource(dnsmessage.ResourceHeader{Name: q.Name, Type: dnsmessage.TypeMX, Class: dnsmessage.ClassINET, TTL: 60}, dnsmessage.MXResource{Pref: m.Pref, MX: dnsmessage.MustNewName(m.Host)})
+				}
 			}
 			out, err := b.Finish()
 			if err == nil {
@@ -180,12 +196,12 @@ func TestAHostWithoutTLSAStillMeetsTheMTASTSPolicy(t *testing.T) {
 			mx:  map[string][]*net.MX{"mail.example": {{Host: "a.mail.example.", Pref: 5}, {Host: "b.mail.example.", Pref: 10}}},
 			txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=9"}},
 		},
-		DANE: &DANE{Timeout: 2 * time.Second, Resolver: fakeResolverFor(t, true, dnsmessage.RCodeSuccess, func(name string) []byte {
+		DANE: &DANE{Timeout: 2 * time.Second, Resolver: fakeValidator(t, true, dnsmessage.RCodeSuccess, func(name string) []byte {
 			if strings.HasPrefix(name, "_25._tcp.a.mail.example") {
 				return tlsa
 			}
 			return nil
-		})},
+		}, mxOf("mail.example", &net.MX{Host: "a.mail.example.", Pref: 5}, &net.MX{Host: "b.mail.example.", Pref: 10}))},
 		policies: map[string]cached{"mail.example": {id: "9", policy: mtasts.Policy{Mode: mtasts.ModeEnforce, MX: []string{"*.mail.example"}, MaxAge: time.Hour}, expires: time.Now().Add(time.Hour)}},
 		Dial: func(ctx context.Context, network, hostport string) (net.Conn, error) {
 			h, _, _ := net.SplitHostPort(hostport)
