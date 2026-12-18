@@ -55,9 +55,11 @@ type mx struct {
 	starttls bool
 	rcptCode string // answer to RCPT, "250 ok" by default
 	mailCode string // answer to MAIL FROM, "250 ok" by default
+	dropQuit bool   // close on QUIT without an answer
 	mu       sync.Mutex
 	data     []byte
 	got      bool
+	takes    int // messages accepted with 250 after DATA
 }
 
 func startMX(t *testing.T, cert tls.Certificate, ln net.Listener, m *mx) {
@@ -139,10 +141,13 @@ func (m *mx) serve(c net.Conn, cert tls.Certificate) {
 			}
 			m.mu.Lock()
 			m.data, m.got = b.Bytes(), true
+			m.takes++
 			m.mu.Unlock()
 			w("250 queued\r\n")
 		case cmd == "QUIT":
-			w("221 bye\r\n")
+			if !m.dropQuit {
+				w("221 bye\r\n")
+			}
 			return
 		default:
 			w("502 no\r\n")

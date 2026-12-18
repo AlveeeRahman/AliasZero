@@ -62,6 +62,8 @@ type tlsServer struct {
 	data       []byte   // the last message sent with DATA, dot-stuffing kept
 	// refuse is a recipient the server turns away at RCPT.
 	refuse string
+	// dropQuit closes the connection on QUIT without an answer.
+	dropQuit bool
 }
 
 func (s *tlsServer) after() []string {
@@ -162,7 +164,9 @@ func (s *tlsServer) serveTLS(c net.Conn) {
 			s.mu.Unlock()
 			c.Write([]byte("354 go\r\n"))
 		case u == "QUIT":
-			c.Write([]byte("221 bye\r\n"))
+			if !s.dropQuit {
+				c.Write([]byte("221 bye\r\n"))
+			}
 			return
 		case s.mailAnswer != "" && strings.HasPrefix(u, "MAIL"):
 			c.Write([]byte(s.mailAnswer + "\r\n"))

@@ -230,8 +230,24 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	if err := w.Close(); err != nil {
 		return nil, fmt.Errorf("smtp send: %w", err)
 	}
-	deadline(commandTimeout)
-	return refused, c.Quit()
+	// The 250 to the end of DATA means the server has taken the message
+	// (RFC 5321 section 6.1), and closing the connection now does not undo a
+	// finished transaction (section 4.1.1.10). So QUIT is a courtesy: its
+	// answer, or a dropped connection, must not turn a delivery into a
+	// failure the caller would send again. Stalwart does the same: its quit
+	// waits at most 10 seconds and ignores the outcome
+	// (crates/smtp/src/outbound/client.rs).
+	quit(c, deadline)
+	return refused, nil
+}
+
+// quitTimeout bounds the courtesy QUIT after the work is done.
+var quitTimeout = 10 * time.Second
+
+// quit sends QUIT and reads the answer, ignoring any failure.
+func quit(c *smtp.Client, deadline func(time.Duration)) {
+	deadline(quitTimeout)
+	_ = c.Quit()
 }
 
 func addRefused(m map[string]error, rcpt string, err error) map[string]error {
@@ -264,12 +280,15 @@ func (r Relay) Probe(ctx context.Context) (TLSInfo, error) {
 			next(i)
 		}
 	}
-	c, _, err := r.open(ctx, "")
+	c, deadline, err := r.open(ctx, "")
 	if err != nil {
 		return info, err
 	}
 	defer c.Close()
-	return info, c.Quit()
+	// TLS is up and checked, which is all a probe asks. A failed QUIT
+	// says nothing about that.
+	quit(c, deadline)
+	return info, nil
 }
 
 // open dials the relay, greets it and has TLS up and checked. Nothing is
