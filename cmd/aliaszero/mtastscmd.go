@@ -35,7 +35,10 @@ func mtaSTS(args []string, out io.Writer, lookup dnsLookup, now time.Time) error
 		}
 		*domain = cfg.Domain
 	}
-	d := strings.ToLower(strings.TrimSuffix(*domain, "."))
+	d, err := mtasts.Host(*domain)
+	if err != nil {
+		return fmt.Errorf("%q is not a domain name", *domain)
+	}
 	if *mode != mtasts.ModeTesting && *mode != mtasts.ModeEnforce {
 		return fmt.Errorf("--mode must be testing or enforce, not %q", *mode)
 	}

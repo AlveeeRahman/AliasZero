@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AlveeeRahman/AliasZero/internal/authctx"
+	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 )
 
 // Message is a raw email split into its top-level header and its body. The
@@ -217,7 +218,7 @@ func formatAddress(a *mail.Address) string {
 		return ""
 	}
 	if a.Name == "" {
-		return "<" + a.Address + ">"
+		return "<" + smtpout.QuoteAddress(a.Address) + ">"
 	}
 	return a.String()
 }

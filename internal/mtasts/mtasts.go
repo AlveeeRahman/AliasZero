@@ -15,12 +15,15 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/safenet"
+	"golang.org/x/net/idna"
 )
 
 // Modes a policy can have. Testing asks senders to report failures and
@@ -241,9 +244,67 @@ func checkRUA(u string) error {
 	return fmt.Errorf("report address %q must be mailto:ADDRESS or an https:// URL", u)
 }
 
-// URL is where senders fetch the policy for domain.
+// URL is where senders fetch the policy for domain. It is "" when domain
+// is not a host name (see Host), so nothing is fetched for it.
 func URL(domain string) string {
-	return "https://mta-sts." + strings.TrimSuffix(domain, ".") + "/.well-known/mta-sts.txt"
+	h, err := Host(domain)
+	if err != nil {
+		return ""
+	}
+	u := url.URL{Scheme: "https", Host: "mta-sts." + h, Path: "/.well-known/mta-sts.txt"}
+	return u.String()
+}
+
+// ErrNotAHostName is returned for a domain that is not a host name. A
+// domain comes from the mail being sent, so it is checked before it is
+// written into a URL: anything else could name another host, a port or a
+// path. Senders treat it as a domain with no policy.
+var ErrNotAHostName = errors.New("the domain is not a host name, so it has no MTA-STS policy")
+
+// Host returns domain as an ASCII host name, or ErrNotAHostName. One
+// trailing dot (the root) is dropped. A Unicode name is written as its
+// A-labels (IDNA2008, RFC 5891). The result must then be a host name in
+// letters, digits and hyphens (RFC 1123 section 2.1, RFC 5890 section
+// 2.3.1): at least two labels, each 1 to 63 octets with no hyphen at either
+// end, 253 octets at most, and not an IP address. So it holds no '@', ':',
+// '/', '?', '#', '%', '[' or white space, and the URL built from it names
+// that host and nothing else.
+func Host(domain string) (string, error) {
+	d := strings.TrimSuffix(domain, ".")
+	if d == "" || len(d) > 253*4 {
+		return "", ErrNotAHostName
+	}
+	a, err := idna.Lookup.ToASCII(d)
+	if err != nil {
+		return "", ErrNotAHostName
+	}
+	a = strings.ToLower(a)
+	if len(a) > 253 || net.ParseIP(a) != nil {
+		return "", ErrNotAHostName
+	}
+	labels := strings.Split(a, ".")
+	if len(labels) < 2 {
+		return "", ErrNotAHostName
+	}
+	for _, l := range labels {
+		if len(l) == 0 || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return "", ErrNotAHostName
+		}
+		for i := 0; i < len(l); i++ {
+			c := l[i]
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return "", ErrNotAHostName
+			}
+		}
+	}
+	// A top-level label of digits only would make the name read as an
+	// IPv4 address in some parsers (RFC 3696 section 2).
+	// So would one that starts with 0x, which the WHATWG URL parser takes
+	// as a number.
+	if top := labels[len(labels)-1]; strings.Trim(top, "0123456789") == "" || strings.HasPrefix(top, "0x") {
+		return "", ErrNotAHostName
+	}
+	return a, nil
 }
 
 // ErrRedirect is returned when the policy URL answers with a redirect.
@@ -261,7 +322,12 @@ func Fetch(ctx context.Context, client *http.Client, domain string) (Policy, err
 		c = *client
 	}
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrRedirect }
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, URL(domain), nil)
+	host, err := Host(domain)
+	if err != nil {
+		return Policy{}, err
+	}
+	u := url.URL{Scheme: "https", Host: "mta-sts." + host, Path: "/.well-known/mta-sts.txt"}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return Policy{}, err
 	}
@@ -274,17 +340,17 @@ func Fetch(ctx context.Context, client *http.Client, domain string) (Policy, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return Policy{}, fmt.Errorf("%s answered %s", URL(domain), resp.Status)
+		return Policy{}, fmt.Errorf("%s answered %s", u.String(), resp.Status)
 	}
 	if mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err != nil || mt != "text/plain" {
-		return Policy{}, fmt.Errorf("%s is served as %q, senders want text/plain", URL(domain), resp.Header.Get("Content-Type"))
+		return Policy{}, fmt.Errorf("%s is served as %q, senders want text/plain", u.String(), resp.Header.Get("Content-Type"))
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxPolicySize+1))
 	if err != nil {
 		return Policy{}, err
 	}
 	if len(b) > maxPolicySize {
-		return Policy{}, fmt.Errorf("%s is larger than %d bytes", URL(domain), maxPolicySize)
+		return Policy{}, fmt.Errorf("%s is larger than %d bytes", u.String(), maxPolicySize)
 	}
 	return Parse(b)
 }
