@@ -785,9 +785,13 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	}
 	shown += " via " + aliasName(alias)
 	forwardID := NewMessageID(r.domainOf(alias.Address))
-	refs := MessageIDs(msg.Header.Get("References"))
+	refs := r.ownerIDs(ctx, MessageIDs(msg.Header.Get("References")))
 	if !slices.Contains(refs, msgID) {
 		refs = append(refs, msgID)
+	}
+	inReplyTo := msg.Header.Get("In-Reply-To")
+	if ids := r.ownerIDs(ctx, MessageIDs(inReplyTo)); len(ids) > 0 {
+		inReplyTo = strings.Join(ids, " ")
 	}
 	out := Outgoing{
 		From:       &mail.Address{Name: shown, Address: r.replyAddress(token, alias.Address)},
@@ -796,7 +800,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		Subject:    msg.Header.Get("Subject"),
 		Date:       date,
 		MessageID:  forwardID,
-		InReplyTo:  msg.Header.Get("In-Reply-To"),
+		InReplyTo:  inReplyTo,
 		References: refs,
 		Extra: [][2]string{
 			{"X-AliasZero-From", customer.Address},
@@ -930,6 +934,23 @@ func (r *Relay) senderName(from, customer *mail.Address, msg *Message) string {
 // cloudflareAuthServ is the authserv-id Cloudflare Email Routing puts on the
 // Authentication-Results header it adds.
 const cloudflareAuthServ = "mx.cloudflare.net"
+
+// maxMappedIDs bounds the store lookups for one forward's References.
+const maxMappedIDs = 20
+
+// ownerIDs swaps each id the relay gave an owner's mail for the id that
+// mail had in the owner's mailbox, so a customer's answer threads under the
+// owner's own sent mail (RFC 5322 section 3.6.4). Other ids stay. Only the
+// last maxMappedIDs are looked up, the end of References being the newest.
+func (r *Relay) ownerIDs(ctx context.Context, ids []string) []string {
+	out := slices.Clone(ids)
+	for i := max(0, len(out)-maxMappedIDs); i < len(out); i++ {
+		if own, err := r.store.OwnerID(ctx, out[i]); err == nil {
+			out[i] = own
+		}
+	}
+	return out
+}
 
 // dmarcFailed reads the topmost Authentication-Results header, which is the
 // one the receiving server added last. Lower ones may come from the sender

@@ -78,7 +78,8 @@ CREATE TABLE IF NOT EXISTS messages (
 	thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
 	created_at TEXT NOT NULL,
 	owner_sent INTEGER NOT NULL DEFAULT 0, -- 1 for mail the relay sent for an owner
-	state TEXT NOT NULL DEFAULT 'sent'     -- 'pending' while a forward is being sent
+	state TEXT NOT NULL DEFAULT 'sent',    -- 'pending' while a forward is being sent
+	owner_id TEXT NOT NULL DEFAULT ''      -- sealed, the id an owner's own mail had
 );
 CREATE INDEX IF NOT EXISTS messages_outward ON messages(outward_key);
 CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread_id, created_at);
@@ -320,6 +321,14 @@ func addMessageColumns(ctx context.Context, db queryExecer) error {
 			return fmt.Errorf("add state: %w", err)
 		}
 	}
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('messages') WHERE name = 'owner_id'`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE messages ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("add owner_id: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -422,9 +431,38 @@ func (s *Store) insertThread(ctx context.Context, x execer, t Thread, created, u
 
 func (s *Store) insertMessage(ctx context.Context, x execer, token, messageID, outwardID, created string, ownerSent bool) error {
 	key := s.msgKey(messageID)
-	_, err := x.ExecContext(ctx, `INSERT OR IGNORE INTO messages (message_key, outward_key, outward_id, thread_id, created_at, owner_sent) VALUES (?, ?, ?, ?, ?, ?)`,
-		key, s.msgKey(outwardID), s.seal.Seal(outwardID, "message:"+key+":outward_id"), s.threadID(token), created, ownerSent)
+	ownerID := ""
+	if ownerSent && isMessageID(messageID) {
+		ownerID = s.seal.Seal(messageID, "message:"+key+":owner_id")
+	}
+	_, err := x.ExecContext(ctx, `INSERT OR IGNORE INTO messages (message_key, outward_key, outward_id, thread_id, created_at, owner_sent, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		key, s.msgKey(outwardID), s.seal.Seal(outwardID, "message:"+key+":outward_id"), s.threadID(token), created, ownerSent, ownerID)
 	return err
+}
+
+// isMessageID reports whether v is one <id> as mail carries it, and not a
+// key the relay made up for mail that had no Message-ID.
+func isMessageID(v string) bool {
+	return len(v) > 2 && v[0] == '<' && v[len(v)-1] == '>' &&
+		strings.Count(v, "<") == 1 && strings.Count(v, ">") == 1 && !strings.ContainsAny(v, " \t")
+}
+
+// OwnerID is the id an owner's own mail had, for the id the relay gave it
+// when it went to the customer. A customer who answers names the second
+// one, and the owner's mailbox only knows the first (RFC 5322 section
+// 3.6.4). ErrNotFound when outwardID is not mail sent for an owner or the
+// owner's mail had no id.
+func (s *Store) OwnerID(ctx context.Context, outwardID string) (string, error) {
+	var key, sealed string
+	err := s.db.QueryRowContext(ctx, `SELECT message_key, owner_id FROM messages WHERE outward_key = ? AND owner_sent = 1 AND owner_id <> '' AND state = 'sent' LIMIT 1`, s.msgKey(outwardID)).
+		Scan(&key, &sealed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return s.seal.Open(sealed, "message:"+key+":owner_id")
 }
 
 // CreateThread stores a new conversation.
