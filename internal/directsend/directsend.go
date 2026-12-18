@@ -50,6 +50,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/tlsrpt"
 	"golang.org/x/net/dns/dnsmessage"
+	"golang.org/x/net/idna"
 )
 
 // TLS modes.
@@ -87,7 +88,11 @@ type Sender struct {
 	Resolver Resolver     // nil uses net.DefaultResolver
 	HTTP     *http.Client // MTA-STS policy fetches, nil uses a 30s public-only client
 	Port     string       // tests only, empty means 25
-	RootCAs  *x509.CertPool
+	// LocalOK lets the plain dialer reach loopback and private addresses.
+	// Tests only: otherwise an MX record, which the recipient's domain
+	// chooses, could point delivery at this server's own network.
+	LocalOK bool
+	RootCAs *x509.CertPool
 	// DANE, when set, checks TLSA records through a validating resolver.
 	DANE *DANE
 	// Dial, when set, opens connections to mail servers, for example
@@ -137,15 +142,38 @@ func (s *Sender) resolver() Resolver {
 	return net.DefaultResolver
 }
 
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+// maxMXHosts is how many MX hosts one delivery tries.
+const maxMXHosts = 5
+
 func permanent(code int, msg string) error { return &textproto.Error{Code: code, Msg: msg} }
 
 // Send signs raw for the sender's domain and delivers it to rcpt.
 func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error {
-	_, domain, ok := strings.Cut(rcpt, "@")
-	if !ok || domain == "" {
+	at := strings.LastIndexByte(rcpt, '@')
+	if at < 0 || at == len(rcpt)-1 {
 		return permanent(553, "5.1.3 the recipient address has no domain")
 	}
-	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
+	// A domain in Unicode is looked up in its ASCII form (RFC 5890).
+	domain, err := idna.Lookup.ToASCII(strings.TrimSuffix(rcpt[at+1:], "."))
+	if err != nil || domain == "" {
+		return permanent(553, "5.1.3 the recipient's domain is not a valid domain name")
+	}
+	domain = strings.ToLower(domain)
+	// When only the domain is non-ASCII, the address goes out with the
+	// domain's ASCII form, which every server takes (RFC 6531 section 3.2).
+	// A non-ASCII local part still needs a server that offers SMTPUTF8.
+	if local := rcpt[:at]; isASCII(local) && !isASCII(rcpt[at+1:]) {
+		rcpt = local + "@" + domain
+	}
 	data, err := s.prepare(from, raw)
 	if err != nil {
 		return err
@@ -176,6 +204,11 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	// host without TLSA records still gets the policy's CA-checked
 	// certificate (RFC 8461 section 4.2), and under "enforce" only hosts the
 	// policy lists are tried (RFC 8461 sections 4.1 and 5.1).
+	policy, fetchFailed, err := s.policy(ctx, domain)
+	if err != nil {
+		return err
+	}
+	enforce := policy.Mode == mtasts.ModeEnforce
 	dane := map[string][]TLSA{}
 	if s.DANE != nil {
 		if secure {
@@ -185,28 +218,34 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 			// when every host fails does the mail wait.
 			var reachable []string
 			var lookupErr error
+			looked := 0
 			for _, h := range hosts {
+				if looked == maxMXHosts {
+					break // only that many are tried, so no more lookups
+				}
+				if enforce && !policy.Covers(h) {
+					// Dropped below without a try, so it needs no lookup
+					// and does not count toward the hosts that are tried.
+					reachable = append(reachable, h)
+					continue
+				}
 				recs, ok, err := s.DANE.Lookup(ctx, h)
 				if err != nil {
 					lookupErr = err
 					continue
 				}
 				reachable = append(reachable, h)
+				looked++
 				if u := usable(recs); ok && len(u) > 0 {
 					dane[h] = u
 				}
 			}
-			if len(reachable) == 0 {
+			if looked == 0 && lookupErr != nil {
 				return lookupErr
 			}
 			hosts = reachable
 		}
 	}
-	policy, fetchFailed, err := s.policy(ctx, domain)
-	if err != nil {
-		return err
-	}
-	enforce := policy.Mode == mtasts.ModeEnforce
 	if enforce {
 		var ok []string
 		for _, h := range hosts {
@@ -224,8 +263,19 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		}
 		hosts = ok
 	}
+	// Like Postfix (smtp_mx_address_limit), only the first few MX hosts are
+	// tried, so a domain with a long list of dead or slow hosts can't hold
+	// one delivery for hours. The rest wait for the next try.
+	if len(hosts) > maxMXHosts {
+		hosts = hosts[:maxMXHosts]
+	}
 	skipVerify := s.TLS == Encrypt && !enforce
-	var last error
+	// last is the error from the last host tried. answered is the first
+	// SMTP reply any host gave. When one host answered and a later one
+	// could not be reached, the answer is what is handed back, so the
+	// queue does not treat the whole domain as down (Postfix throttles a
+	// site only when no host could be reached at all).
+	var last, answered error
 	// RFC 5321 section 5.1: a host that can't be reached or won't open a
 	// session (a 5xx greeting, EHLO or MAIL FROM) is skipped for the next MX.
 	// Only a 5xx to RCPT or DATA is an answer about this message.
@@ -236,7 +286,7 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		c := smtpout.Relay{
 			Host: h, Port: s.port(), HelloName: s.HelloName, Prepared: true,
 			SkipVerify: skipVerify, RootCAs: s.RootCAs, Dial: s.Dial,
-			IPFamily: s.IPFamily, SourceIP: s.SourceIP,
+			IPFamily: s.IPFamily, SourceIP: s.SourceIP, PublicOnly: !s.LocalOK,
 		}
 		if recs, ok := dane[h]; ok {
 			c.SkipVerify = true // the TLSA records replace the CA check
@@ -301,6 +351,12 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 			s.Log("delivery to an MX host failed under an MTA-STS testing policy", "host", h, "err", redact.Err(err))
 		}
 		last = err
+		// A reply about this mail (RCPT or DATA) outranks a refusal of the
+		// session, so a 421 greeting from one host can't mark the domain
+		// down when another host answered for the mail.
+		if errors.As(err, &te) && (answered == nil || isSetup(answered) && !isSetup(err)) {
+			answered = err
+		}
 		if ctx.Err() != nil {
 			break
 		}
@@ -310,7 +366,15 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		// plain SMTP error, so the queue treats it as final and bounces it.
 		return HostError{Host: setupRefusalHost, Err: &textproto.Error{Code: setupRefusal.Code, Msg: setupRefusal.Msg}}
 	}
+	if answered != nil {
+		last = answered
+	}
 	return fmt.Errorf("directsend: no mail server of %s took the message: %w", domain, last)
+}
+
+func isSetup(err error) bool {
+	var se smtpout.SetupError
+	return errors.As(err, &se)
 }
 
 // HostError is a delivery failure at one MX host. It names the host, so a
@@ -350,7 +414,9 @@ func (s *Sender) port() string {
 // prepare makes raw final: CRLF line ends, 7-bit safe (so no server can
 // re-encode it and break the signature), then DKIM-signed.
 func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
-	data, err := mimefix.FoldHeader(crlf(smtpout.CanonicalLines(raw)))
+	// Domains go to A-labels before folding, since an A-label is longer
+	// and the folded lines must stay within 998 octets (RFC 5322 2.1.1).
+	data, err := mimefix.FoldHeader(asciiDomains(crlf(smtpout.CanonicalLines(raw))))
 	if err != nil {
 		return nil, smtpout.ErrLongHeader
 	}
@@ -360,18 +426,19 @@ func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
 	if s.DKIM == nil {
 		return data, nil
 	}
+	// The signature is for the domain in the From field, since that is the
+	// domain DMARC checks it against (RFC 7489 section 3.1.1). The relay
+	// writes From with its own addresses, so this is a domain it has a key
+	// for. The envelope sender is used only when From can't be read.
 	signAs := from
-	if signAs == "" {
-		// A bounce or delivery notice goes with MAIL FROM:<> (RFC 5321
-		// section 4.5.5), so it is signed for the domain in its From.
-		if m, err := mail.ReadMessage(bytes.NewReader(data)); err == nil {
-			if a, err := mail.ParseAddress(m.Header.Get("From")); err == nil {
-				signAs = a.Address
-			}
+	if m, err := mail.ReadMessage(bytes.NewReader(data)); err == nil {
+		if a, err := mail.ParseAddress(m.Header.Get("From")); err == nil {
+			signAs = a.Address
 		}
 	}
-	_, d, ok := strings.Cut(signAs, "@")
-	if !ok || d == "" {
+	at := strings.LastIndexByte(signAs, '@')
+	d := signAs[at+1:]
+	if at < 0 || d == "" {
 		return nil, errors.New("directsend: the sender address has no domain to sign for")
 	}
 	d = strings.ToLower(d)
@@ -536,10 +603,17 @@ func (s *Sender) policy(ctx context.Context, domain string) (p mtasts.Policy, fe
 	id := ""
 	txt, err := s.resolver().LookupTXT(ctx, "_mta-sts."+domain)
 	if err == nil {
+		// RFC 8461 section 3.1: the TXT records that begin with "v=STSv1;"
+		// must be exactly one, and valid, or the domain has no policy here.
+		var recs []string
 		for _, t := range txt {
-			if v, err := mtasts.RecordID(t); err == nil {
+			if isSTSRecord(t) {
+				recs = append(recs, t)
+			}
+		}
+		if len(recs) == 1 {
+			if v, err := mtasts.RecordID(recs[0]); err == nil {
 				id = v
-				break
 			}
 		}
 	}
@@ -615,4 +689,93 @@ func ProbePort25(ctx context.Context, dial func(ctx context.Context, network, ad
 	}
 	_, _ = conn.Write([]byte("QUIT\r\n"))
 	return nil
+}
+
+// isSTSRecord reports whether t begins with "v=STSv1;", with the optional
+// spaces or tabs before the ";" that the record's grammar allows (RFC 8461
+// section 3.1).
+func isSTSRecord(t string) bool {
+	rest, ok := strings.CutPrefix(t, "v=STSv1")
+	return ok && strings.HasPrefix(strings.TrimLeft(rest, " \t"), ";")
+}
+
+// addressFields are the header fields whose address domains are written
+// in their ASCII form before signing.
+var addressFields = map[string]bool{"from": true, "sender": true, "reply-to": true, "to": true, "cc": true}
+
+// asciiDomains writes each Unicode domain after an '@' in the address
+// fields of the header section in its ASCII form (RFC 5890), so a message
+// to a Unicode domain with an ASCII local part needs no SMTPUTF8 (RFC 6531
+// section 3.2, RFC 6532). A domain that is not a valid name is left alone.
+func asciiDomains(data []byte) []byte {
+	end := bytes.Index(data, []byte("\r\n\r\n"))
+	if end < 0 || isASCII(string(data[:end])) {
+		return data
+	}
+	var out bytes.Buffer
+	var field strings.Builder // one header field, its folded lines included
+	name := ""
+	flush := func() {
+		if addressFields[name] && !isASCII(field.String()) {
+			out.WriteString(asciiAfterAt(field.String()))
+		} else {
+			out.WriteString(field.String())
+		}
+		field.Reset()
+	}
+	for _, line := range bytes.SplitAfter(data[:end+2], []byte("\n")) {
+		if len(line) > 0 && line[0] != ' ' && line[0] != '\t' {
+			flush()
+			name = ""
+			if i := bytes.IndexByte(line, ':'); i > 0 {
+				name = strings.ToLower(strings.TrimSpace(string(line[:i])))
+			}
+		}
+		field.Write(line)
+	}
+	flush()
+	out.Write(data[end+2:])
+	return out.Bytes()
+}
+
+// asciiAfterAt writes each domain after an '@' in a header field as its
+// A-label (RFC 5890). An '@' inside a quoted string or a comment (RFC 5322
+// section 3.2) is display text, not an address, and is left as it is.
+func asciiAfterAt(f string) string {
+	var b strings.Builder
+	quoted, depth := false, 0
+	for i := 0; i < len(f); i++ {
+		c := f[i]
+		switch {
+		case c == '\\' && (quoted || depth > 0) && i+1 < len(f):
+			b.WriteByte(c)
+			i++
+			b.WriteByte(f[i])
+			continue
+		case c == '"' && depth == 0:
+			quoted = !quoted
+		case c == '(' && !quoted:
+			depth++
+		case c == ')' && !quoted && depth > 0:
+			depth--
+		case c == '@' && !quoted && depth == 0:
+			b.WriteByte(c)
+			rest := f[i+1:]
+			j := strings.IndexAny(rest, " \t\r\n>,;)\"(")
+			if j < 0 {
+				j = len(rest)
+			}
+			d := rest[:j]
+			if !isASCII(d) {
+				if a, err := idna.Lookup.ToASCII(d); err == nil {
+					d = a
+				}
+			}
+			b.WriteString(d)
+			i += j
+			continue
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
 }

@@ -153,8 +153,16 @@ func (d *DANE) query(ctx context.Context, name string, typ dnsmessage.Type) ([]d
 	if h.ID != id || !h.Response {
 		return nil, false, 0, errors.New("directsend: DNS answer does not match the question")
 	}
-	if err := p.SkipAllQuestions(); err != nil {
+	// The answer must echo the one question asked, name and type, as a
+	// stub resolver checks (RFC 5452 section 3), so a reply meant for
+	// another query is not taken.
+	qs, err := p.AllQuestions()
+	if err != nil {
 		return nil, false, 0, err
+	}
+	if len(qs) != 1 || qs[0].Type != typ || qs[0].Class != dnsmessage.ClassINET ||
+		!strings.EqualFold(strings.TrimSuffix(qs[0].Name.String(), "."), strings.TrimSuffix(name, ".")) {
+		return nil, false, 0, errors.New("directsend: DNS answer does not match the question")
 	}
 	ans, err := p.AllAnswers()
 	if err != nil {

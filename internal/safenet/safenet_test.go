@@ -53,3 +53,17 @@ func TestClientFollowsNoRedirect(t *testing.T) {
 		t.Fatal("the client uses a proxy, which would hide the dialled address")
 	}
 }
+
+// A NAT64 address is judged by the IPv4 address it holds (RFC 6052).
+func TestNAT64IsJudgedByItsIPv4Address(t *testing.T) {
+	for a, want := range map[string]bool{
+		"64:ff9b::808:808":   true,  // 8.8.8.8
+		"64:ff9b::7f00:1":    false, // 127.0.0.1
+		"64:ff9b::a00:1":     false, // 10.0.0.1
+		"64:ff9b::a9fe:a9fe": false, // 169.254.169.254
+	} {
+		if got := Public(netip.MustParseAddr(a)); got != want {
+			t.Errorf("Public(%s) = %v, want %v", a, got, want)
+		}
+	}
+}

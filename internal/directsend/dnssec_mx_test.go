@@ -4,8 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net"
 	"net/textproto"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -108,5 +111,36 @@ func TestDANEBogusMXWaits(t *testing.T) {
 	}
 	if _, ok := m.received(); ok {
 		t.Fatal("sent although the DNSSEC check failed")
+	}
+}
+
+// With DANE on, TLSA records are looked up only for the hosts that will be
+// tried, so a domain with a long MX list can't cause a long run of lookups.
+func TestDANELooksUpOnlyTheHostsThatAreTried(t *testing.T) {
+	var mu sync.Mutex
+	asked := 0
+	var list []*net.MX
+	for i := 0; i < 3*maxMXHosts; i++ {
+		list = append(list, &net.MX{Host: fmt.Sprintf("mx%d.mail.example.", i), Pref: uint16(i)})
+	}
+	s := &Sender{
+		TLS: Encrypt,
+		DANE: &DANE{Timeout: 2 * time.Second, Resolver: fakeValidator(t, true, dnsmessage.RCodeSuccess, func(name string) []byte {
+			if strings.HasPrefix(name, "_25._tcp.") {
+				mu.Lock()
+				asked++
+				mu.Unlock()
+			}
+			return nil
+		}, mxOf("mail.example", list...))},
+		Dial: func(context.Context, string, string) (net.Conn, error) {
+			return nil, errors.New("no network in this test")
+		},
+	}
+	_ = s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	mu.Lock()
+	defer mu.Unlock()
+	if asked != maxMXHosts {
+		t.Fatalf("TLSA lookups: %d, want %d", asked, maxMXHosts)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"net/textproto"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
@@ -40,7 +41,7 @@ func DSN(domain, to string, q store.Queued, n Notice, err error, now time.Time) 
 	var b bytes.Buffer
 	w := func(format string, a ...any) { fmt.Fprintf(&b, format, a...); b.WriteString("\r\n") }
 	w("From: Mail Delivery System <mailer-daemon@%s>", domain)
-	w("To: <%s>", to)
+	w("To: <%s>", oneLine(to))
 	w("Subject: %s", subject)
 	w("Date: %s", date)
 	w("Message-ID: <dsn.%s.%s@%s>", q.ID, randHex(6), domain)
@@ -51,7 +52,7 @@ func DSN(domain, to string, q store.Queued, n Notice, err error, now time.Time) 
 	w("--%s", boundary)
 	w("Content-Type: text/plain; charset=utf-8")
 	w("")
-	w("A message from %s to %s could not be delivered since %s, after %d tries.", q.From, q.Rcpt, q.Created.UTC().Format(time.RFC1123Z), q.Tries+1)
+	w("A message from %s to %s could not be delivered since %s, after %d tries.", oneLine(q.From), oneLine(q.Rcpt), q.Created.UTC().Format(time.RFC1123Z), q.Tries+1)
 	w("")
 	w("The last answer was: %s", diag)
 	w("")
@@ -63,7 +64,14 @@ func DSN(domain, to string, q store.Queued, n Notice, err error, now time.Time) 
 	w("Reporting-MTA: dns; %s", domain)
 	w("Arrival-Date: %s", q.Created.UTC().Format(time.RFC1123Z))
 	w("")
-	w("Final-Recipient: rfc822; %s", q.Rcpt)
+	// An address with non-ASCII letters uses the utf-8 address type in its
+	// 7-bit utf-8-addr-xtext form, which a message/delivery-status part
+	// must use (RFC 6533 section 3, item 3), since rfc822 takes ASCII only.
+	if strings.IndexFunc(q.Rcpt, func(r rune) bool { return r >= 0x80 }) >= 0 {
+		w("Final-Recipient: utf-8; %s", utf8AddrXtext(oneLine(q.Rcpt)))
+	} else {
+		w("Final-Recipient: rfc822; %s", oneLine(q.Rcpt))
+	}
 	w("Action: %s", action)
 	w("Status: %s", status)
 	// RFC 3464 section 2.3.5: Remote-MTA names the MTA that gave the answer.
@@ -129,6 +137,14 @@ func oneLine(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) > 400 {
 		s = s[:400]
+		// Cut on a character boundary, so no half character is left at
+		// the end. Bad bytes earlier on are left as they are.
+		for i := 0; i < utf8.UTFMax-1 && len(s) > 0; i++ {
+			if r, n := utf8.DecodeLastRuneInString(s); r != utf8.RuneError || n > 1 {
+				break
+			}
+			s = s[:len(s)-1]
+		}
 	}
 	return s
 }
@@ -153,4 +169,26 @@ func randHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// utf8AddrXtext writes a in the utf-8-addr-xtext form of RFC 6533 section 3:
+// printable ASCII stays as it is, except '\', '+' and '=', and every other
+// character, space and controls included, becomes \x{HEXPOINT}, its code
+// point in at least two upper-case hex digits.
+func utf8AddrXtext(a string) string {
+	var b strings.Builder
+	for _, r := range a {
+		if r > 0x20 && r < 0x7f && r != '\\' && r != '+' && r != '=' {
+			b.WriteRune(r)
+			continue
+		}
+		if r < 0x20 {
+			// No control code point belongs in an address, and HEXPOINT
+			// has no form for some of them (RFC 6533 section 3), so they
+			// are written as the replacement character.
+			r = utf8.RuneError
+		}
+		fmt.Fprintf(&b, "\\x{%02X}", r)
+	}
+	return b.String()
 }

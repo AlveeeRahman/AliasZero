@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -57,6 +58,7 @@ type mx struct {
 	mailCode string // answer to MAIL FROM, "250 ok" by default
 	dropQuit bool   // close on QUIT without an answer
 	dropDot  bool   // close after the end-of-data dot without an answer
+	greet    string // the greeting line, "220 mx ESMTP" when empty
 	mu       sync.Mutex
 	data     []byte
 	got      bool
@@ -93,6 +95,10 @@ func (m *mx) serve(c net.Conn, cert tls.Certificate) {
 	var conn net.Conn = c
 	r := bufio.NewReader(conn)
 	w := func(s string) { conn.Write([]byte(s)) }
+	if m.greet != "" {
+		w(m.greet + "\r\n")
+		return
+	}
 	w("220 mx ESMTP\r\n")
 	inTLS := false
 	for {
@@ -213,7 +219,7 @@ func TestDeliversSignedOverVerifiedTLS(t *testing.T) {
 	cert, pool := testCert(t)
 	m := newMX(t, cert, &mx{starttls: true})
 	d := dkimKey(t)
-	s := &Sender{HelloName: "relay.example", DKIM: d, Resolver: oneMX(m.port), Port: m.port, RootCAs: pool}
+	s := &Sender{HelloName: "relay.example", DKIM: d, Resolver: oneMX(m.port), Port: m.port, LocalOK: true, RootCAs: pool}
 	if err := s.Send(context.Background(), "reply+abc@relay.example", "someone@mail.example", []byte(msg)); err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +247,7 @@ func TestDeliversSignedOverVerifiedTLS(t *testing.T) {
 func TestNoSTARTTLSIsNeverPlain(t *testing.T) {
 	cert, _ := testCert(t)
 	m := newMX(t, cert, &mx{starttls: false})
-	s := &Sender{Resolver: oneMX(m.port), Port: m.port}
+	s := &Sender{Resolver: oneMX(m.port), Port: m.port, LocalOK: true}
 	err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
 	var te *textproto.Error
 	if err == nil || (errors.As(err, &te) && te.Code >= 500) {
@@ -255,7 +261,7 @@ func TestNoSTARTTLSIsNeverPlain(t *testing.T) {
 func TestCertificateChecks(t *testing.T) {
 	cert, _ := testCert(t) // not trusted: no RootCAs given
 	m := newMX(t, cert, &mx{starttls: true})
-	s := &Sender{Resolver: oneMX(m.port), Port: m.port}
+	s := &Sender{Resolver: oneMX(m.port), Port: m.port, LocalOK: true}
 	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err == nil {
 		t.Fatal("verify mode sent to a server with an untrusted certificate")
 	}
@@ -275,7 +281,7 @@ func TestCertificateChecks(t *testing.T) {
 func TestEnforcedPolicyLimitsHosts(t *testing.T) {
 	cert, pool := testCert(t)
 	m := newMX(t, cert, &mx{starttls: true})
-	s := &Sender{Port: m.port, RootCAs: pool,
+	s := &Sender{Port: m.port, LocalOK: true, RootCAs: pool,
 		Resolver: fakeDNS{mx: oneMX(m.port).mx, txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=7"}}},
 		policies: map[string]cached{"mail.example": {id: "7", policy: mtasts.Policy{Mode: mtasts.ModeEnforce, MX: []string{"mx.mail.example"}, MaxAge: time.Hour}, expires: time.Now().Add(time.Hour)}},
 	}
@@ -290,7 +296,7 @@ func TestEnforcedPolicyLimitsHosts(t *testing.T) {
 func TestPermanentRefusalStops(t *testing.T) {
 	cert, pool := testCert(t)
 	m := newMX(t, cert, &mx{starttls: true, rcptCode: "550 5.1.1 no such user"})
-	s := &Sender{Resolver: oneMX(m.port), Port: m.port, RootCAs: pool}
+	s := &Sender{Resolver: oneMX(m.port), Port: m.port, LocalOK: true, RootCAs: pool}
 	err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
 	var te *textproto.Error
 	if !errors.As(err, &te) || te.Code != 550 {
@@ -317,7 +323,7 @@ func TestNextMXWhenFirstIsDown(t *testing.T) {
 	cert, pool := testCert(t)
 	m := newMX(t, cert, &mx{starttls: true})
 	// The first host name does not resolve, the second is the working one.
-	s := &Sender{Port: m.port, RootCAs: pool, Resolver: fakeDNS{mx: map[string][]*net.MX{"mail.example": {
+	s := &Sender{Port: m.port, LocalOK: true, RootCAs: pool, Resolver: fakeDNS{mx: map[string][]*net.MX{"mail.example": {
 		{Host: "down.invalid.", Pref: 5}, {Host: "localhost.", Pref: 10},
 	}}}}
 	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err != nil {
@@ -403,7 +409,7 @@ func TestOneMXDownAndOneRefusingIsNotFinal(t *testing.T) {
 func TestAddsOneReceivedLineForOurHop(t *testing.T) {
 	cert, pool := testCert(t)
 	m := newMX(t, cert, &mx{starttls: true})
-	s := &Sender{Resolver: oneMX(m.port), Port: m.port, RootCAs: pool, HelloName: "out.relay.example.", DKIM: dkimKey(t)}
+	s := &Sender{Resolver: oneMX(m.port), Port: m.port, LocalOK: true, RootCAs: pool, HelloName: "out.relay.example.", DKIM: dkimKey(t)}
 	in := "Received: from owner.example by mx.cloudflare.net; Wed, 16 Dec 2026 20:59:00 +0000\n" + msg
 	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(in)); err != nil {
 		t.Fatal(err)
@@ -463,7 +469,7 @@ func TestStoredPolicyStillAppliesAfterARestart(t *testing.T) {
 		id: "7", policy: mtasts.Policy{Mode: mtasts.ModeEnforce, MX: []string{"mx.mail.example"}, MaxAge: time.Hour},
 		expires: time.Now().Add(time.Hour),
 	}}}
-	s := &Sender{Port: m.port, RootCAs: pool, Resolver: oneMX(m.port), Policies: store}
+	s := &Sender{Port: m.port, LocalOK: true, RootCAs: pool, Resolver: oneMX(m.port), Policies: store}
 	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err == nil {
 		t.Fatal("the stored enforce policy was ignored after a restart")
 	}
@@ -602,5 +608,96 @@ func TestAFailureNamesTheMXHost(t *testing.T) {
 	err = twoMX(&mx{port: "1"}, &mx{port: "1"}).Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
 	if !errors.As(err, &rm) || rm.RemoteMTA() != "b.mail.example" {
 		t.Fatalf("no host reachable: want the last host tried, got %v", err)
+	}
+}
+
+// An MX record that points at this server's own network is not dialled.
+func TestALoopbackMXIsRefused(t *testing.T) {
+	cert, pool := testCert(t)
+	m := newMX(t, cert, &mx{starttls: true})
+	s := &Sender{Resolver: oneMX(m.port), Port: m.port, RootCAs: pool}
+	err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	if err == nil || !strings.Contains(err.Error(), "not a public address") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+	if _, ok := m.received(); ok {
+		t.Fatal("mail reached a loopback MX")
+	}
+}
+
+// A Unicode domain is looked up in its ASCII form, and the domain is taken
+// after the last @, so a quoted local part with an @ still works.
+func TestUnicodeDomainAndQuotedLocalPart(t *testing.T) {
+	cert, pool := testCert(t)
+	m := newMX(t, cert, &mx{starttls: true})
+	s := &Sender{Port: m.port, LocalOK: true, RootCAs: pool, Resolver: fakeDNS{mx: map[string][]*net.MX{
+		"xn--bcher-kva.example": {{Host: "localhost.", Pref: 10}},
+	}}}
+	for _, rcpt := range []string{"someone@bücher.example", `"a@b"@xn--bcher-kva.example`} {
+		if err := s.Send(context.Background(), "a@relay.example", rcpt, []byte(msg)); err != nil {
+			t.Fatalf("%s: %v", rcpt, err)
+		}
+	}
+}
+
+// Only the first maxMXHosts hosts are tried.
+func TestOnlyTheFirstMXHostsAreTried(t *testing.T) {
+	cert, pool := testCert(t)
+	m := newMX(t, cert, &mx{starttls: true})
+	var list []*net.MX
+	for i := 0; i < maxMXHosts; i++ {
+		list = append(list, &net.MX{Host: fmt.Sprintf("down%d.invalid.", i), Pref: uint16(i)})
+	}
+	list = append(list, &net.MX{Host: "localhost.", Pref: 99})
+	s := &Sender{Port: m.port, LocalOK: true, RootCAs: pool, Resolver: fakeDNS{mx: map[string][]*net.MX{"mail.example": list}}}
+	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err == nil {
+		t.Fatal("a host past the limit was used")
+	}
+	if _, ok := m.received(); ok {
+		t.Fatal("a host past the limit was used")
+	}
+}
+
+// Two STSv1 records mean no policy (RFC 8461 section 3.1), so nothing is
+// fetched.
+func TestTwoPolicyRecordsMeanNoPolicy(t *testing.T) {
+	s := &Sender{Resolver: fakeDNS{txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=8", "v=STSv1; id=9"}}},
+		HTTP: &http.Client{Transport: failingTransport{t}}}
+	p, _, err := s.policy(context.Background(), "mail.example")
+	if err != nil || p.Mode != mtasts.ModeNone {
+		t.Fatalf("%+v %v", p, err)
+	}
+}
+
+// When one host answered and a later one could not be reached, the answer
+// is handed back, so the queue does not take the whole domain as down.
+func TestAnAnswerOutranksALaterHostThatIsDown(t *testing.T) {
+	cert, _ := testCert(t)
+	a := newMX(t, cert, &mx{starttls: true, rcptCode: "451 4.2.2 mailbox full"})
+	b := &mx{port: "1"} // nothing listens there
+	err := twoMX(a, b).Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	var te *textproto.Error
+	if !errors.As(err, &te) || te.Code != 451 {
+		t.Fatalf("want the 451 from the host that answered, got %v", err)
+	}
+	var ne net.Error
+	if errors.As(err, &ne) {
+		t.Fatalf("the unreachable host's error is still in the chain: %v", err)
+	}
+}
+
+// A reply about the mail from one host outranks a 421 greeting from
+// another, so the domain is not taken as down.
+func TestAReplyAboutTheMailOutranksABusyGreeting(t *testing.T) {
+	cert, _ := testCert(t)
+	a := newMX(t, cert, &mx{greet: "421 4.3.2 busy, try later"})
+	b := newMX(t, cert, &mx{starttls: true, rcptCode: "451 4.2.2 mailbox full"})
+	err := twoMX(a, b).Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	var te *textproto.Error
+	if !errors.As(err, &te) || te.Code != 451 {
+		t.Fatalf("want the 451 about the mail, got %v", err)
+	}
+	if isSetup(err) {
+		t.Fatalf("the session refusal is still what is handed back: %v", err)
 	}
 }

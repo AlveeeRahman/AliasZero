@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/mimefix"
+	"github.com/AlveeeRahman/AliasZero/internal/safenet"
 )
 
 // Relay is one SMTP account. Username empty means no authentication.
@@ -57,6 +58,11 @@ type Relay struct {
 	// Dial, when set, opens the TCP connection instead of a plain dialer,
 	// for example through a SOCKS5 proxy.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// PublicOnly makes the plain dialer refuse every address that is not an
+	// ordinary public one (loopback, private, link-local and the like).
+	// internal/directsend sets it, since a stranger's DNS picks the address
+	// of an MX host. A Dial of its own does its own check.
+	PublicOnly bool
 	// Plain sends without STARTTLS. Only internal/directsend sets it, and
 	// only to deliver a TLS report (RFC 8460 section 3 says reports MUST be
 	// delivered despite TLS failures) to a server whose TLS just failed.
@@ -392,7 +398,11 @@ func (r Relay) open(ctx context.Context, from string) (*client, func(time.Durati
 	tlsCfg := r.tlsConfig()
 	dial := r.Dial
 	if dial == nil {
-		dial = (&net.Dialer{Timeout: 10 * time.Second, LocalAddr: r.localAddr()}).DialContext
+		d := &net.Dialer{Timeout: 10 * time.Second, LocalAddr: r.localAddr()}
+		if r.PublicOnly {
+			d.Control = safenet.PublicOnly
+		}
+		dial = d.DialContext
 	}
 	conn, err := dial(ctx, r.network(), addr)
 	if err == nil && r.Port == "465" {
@@ -426,12 +436,17 @@ func (r Relay) open(ctx context.Context, from string) (*client, func(time.Durati
 		_ = conn.SetDeadline(dl)
 	}
 	deadline(commandTimeout)
-	sc, err := smtp.NewClient(conn, r.Host)
+	sc, err := smtp.NewClient(&replyLimit{Conn: conn}, r.Host)
 	if err != nil {
 		conn.Close()
 		return nil, nil, fmt.Errorf("smtp greeting: %w", err)
 	}
 	c := &client{Client: sc}
+	// On port 465 net/smtp sees only the reply limit, not the *tls.Conn
+	// under it, so client is told of the TLS, as after startTLS.
+	if tc, ok := conn.(*tls.Conn); ok {
+		c.tls = tc
+	}
 	c.upperKeywords()
 	fail := func(err error) (*client, func(time.Duration), error) {
 		c.Close()
@@ -648,7 +663,7 @@ func (c *client) startTLS(ctx context.Context, conn net.Conn, cfg *tls.Config) e
 		return err
 	}
 	c.tls = tc
-	c.Text = textproto.NewConn(tc)
+	c.Text = textproto.NewConn(&replyLimit{Conn: tc})
 	c.ext = map[string]string{} // nothing from before TLS counts
 	c.upperKeywords()
 	return nil
@@ -804,4 +819,49 @@ func codeOnly(line []byte) bool {
 		}
 	}
 	return true
+}
+
+// Reply limits. RFC 5321 section 4.5.3.1.5 sets 512 octets for a reply
+// line, and a reply of a few lines is all any command gets. The limits
+// leave room for servers that go past 512 and stop a hostile one from
+// filling memory: net/textproto reads a line of any length.
+const (
+	maxReplyLine = 4096
+	maxReply     = 64 << 10
+)
+
+// ErrLongReply is a server answer past the reply limits.
+var ErrLongReply = errors.New("smtp: the server's answer is longer than any SMTP reply")
+
+// replyLimit is the text side of an SMTP session. It fails a read once a
+// line passes maxReplyLine or the bytes read since the last command pass
+// maxReply. Only plain text goes through it: TLS reads the bare
+// connection underneath.
+type replyLimit struct {
+	net.Conn
+	line, total int
+}
+
+func (l *replyLimit) Read(p []byte) (int, error) {
+	n, err := l.Conn.Read(p)
+	l.total += n
+	for _, b := range p[:n] {
+		if b == '\n' {
+			l.line = 0
+			continue
+		}
+		l.line++
+		if l.line > maxReplyLine {
+			return 0, ErrLongReply
+		}
+	}
+	if l.total > maxReply {
+		return 0, ErrLongReply
+	}
+	return n, err
+}
+
+func (l *replyLimit) Write(p []byte) (int, error) {
+	l.total = 0
+	return l.Conn.Write(p)
 }

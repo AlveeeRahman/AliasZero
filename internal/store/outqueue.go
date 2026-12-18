@@ -86,6 +86,17 @@ func (s *Store) Requeue(ctx context.Context, id, lastErr string, next time.Time,
 	return err
 }
 
+// Postpone moves a mail's next try to next without counting a try, for a
+// mail that was not tried because its destination did not answer.
+func (s *Store) Postpone(ctx context.Context, id string, next time.Time, notified bool) error {
+	n := 0
+	if notified {
+		n = 1
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE outqueue SET next_at = ?, notified = ? WHERE id = ?`, next.UTC().Format(stamp), n, id)
+	return err
+}
+
 // Dequeue removes a mail that was delivered or given up.
 func (s *Store) Dequeue(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM outqueue WHERE id = ?`, id)

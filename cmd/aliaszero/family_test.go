@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
+	"github.com/AlveeeRahman/AliasZero/internal/safenet"
 )
 
 func addrs(cidrs ...string) func() ([]net.Addr, error) {
@@ -76,6 +79,13 @@ func TestOutDialerKeepsToTheFamily(t *testing.T) {
 		t.Fatal("an IPv6-only dial reached an IPv4 address")
 	}
 	dial, _ = outDialer(config.Config{DirectIPFamily: "ipv4", DirectSourceIP: "127.0.0.2"})
+	if c, err := dial(ctx, "tcp", ln.Addr().String()); !errors.Is(err, safenet.ErrNotPublic) {
+		if c != nil {
+			c.Close()
+		}
+		t.Fatalf("delivery dialed a loopback address: %v", err)
+	}
+	dial = familyDialerWith(config.Config{DirectIPFamily: "ipv4", DirectSourceIP: "127.0.0.2"}, nil)
 	c, err := dial(ctx, "tcp", ln.Addr().String())
 	if err != nil {
 		t.Fatal(err)
@@ -83,5 +93,32 @@ func TestOutDialerKeepsToTheFamily(t *testing.T) {
 	defer c.Close()
 	if ip := c.LocalAddr().(*net.TCPAddr).IP.String(); ip != "127.0.0.2" {
 		t.Fatalf("left from %s", ip)
+	}
+}
+
+// An MX that points at the exit server's own network is refused before the
+// proxy sees it, and only public addresses are passed on.
+func TestSOCKS5GetsOnlyPublicAddresses(t *testing.T) {
+	var asked []string
+	dial := publicThrough(func(_ context.Context, _, addr string) (net.Conn, error) {
+		asked = append(asked, addr)
+		return nil, errors.New("stop")
+	}, func(_ context.Context, _, host string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("10.8.0.1"), netip.MustParseAddr("169.254.169.254"), netip.MustParseAddr("1.1.1.1")}, nil
+	})
+	if _, err := dial(context.Background(), "tcp", "mx.example:25"); err == nil {
+		t.Fatal("want the proxy's error")
+	}
+	if len(asked) != 1 || asked[0] != "1.1.1.1:25" {
+		t.Fatalf("proxy was asked for %v, want only 1.1.1.1:25", asked)
+	}
+	only := publicThrough(func(context.Context, string, string) (net.Conn, error) {
+		t.Fatal("a private address reached the proxy")
+		return nil, nil
+	}, func(context.Context, string, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("::1")}, nil
+	})
+	if _, err := only(context.Background(), "tcp", "mx.example:25"); !errors.Is(err, safenet.ErrNotPublic) {
+		t.Fatalf("want ErrNotPublic, got %v", err)
 	}
 }

@@ -34,8 +34,8 @@ type DKIM struct {
 // signedHeaders are the fields a signature covers when the message has
 // them, following RFC 6376 section 5.4.1. A TLS report must have its
 // TLS-Report-Domain and TLS-Report-Submitter covered (RFC 8460 section
-// 5.3). From is listed once more than it appears (see sign), so a From
-// added later breaks the signature.
+// 5.3). The fields in oversigned are listed once more than they appear
+// (see sign), so one added later breaks the signature.
 var signedHeaders = []string{
 	"From", "Reply-To", "Subject", "Date", "To", "Cc", "Message-ID",
 	"In-Reply-To", "References", "MIME-Version", "Content-Type",
@@ -43,6 +43,13 @@ var signedHeaders = []string{
 	"List-Unsubscribe-Post", "TLS-Report-Domain", "TLS-Report-Submitter",
 	"Auto-Submitted",
 }
+
+// oversigned are the fields a replayer would add or add again to change
+// what a reader sees: who it is from, who it was sent to, where replies go
+// and what it is about. Each is signed once more than it appears, even when
+// it is absent, so a copy of the field added later fails the check (RFC
+// 6376 sections 5.4.2 and 8.15).
+var oversigned = map[string]bool{"from": true, "reply-to": true, "subject": true, "to": true, "cc": true}
 
 // sign returns raw with a DKIM-Signature header in front, signed for
 // domain with relaxed header and body canonicalization (RFC 6376 section
@@ -71,11 +78,14 @@ func (d *DKIM) sign(domain string, raw []byte) ([]byte, error) {
 	}
 	keys := []string{}
 	for _, k := range signedHeaders {
-		for i := 0; i < present[strings.ToLower(k)]; i++ {
+		n := present[strings.ToLower(k)]
+		if oversigned[strings.ToLower(k)] {
+			n++
+		}
+		for i := 0; i < n; i++ {
 			keys = append(keys, k)
 		}
 	}
-	keys = append(keys, "From")
 	bh := sha256.Sum256(relaxedBody(body))
 	sig := "DKIM-Signature: v=1; a=" + alg + "; c=relaxed/relaxed; d=" + domain +
 		"; s=" + d.Selector + "; t=" + strconv.FormatInt(time.Now().Unix(), 10) +

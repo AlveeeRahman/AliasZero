@@ -41,6 +41,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -58,6 +59,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/pipe"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
+	"github.com/AlveeeRahman/AliasZero/internal/safenet"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
@@ -817,7 +819,44 @@ func outDialer(cfg config.Config) (func(ctx context.Context, network, addr strin
 	if !ok {
 		return nil, errors.New("the SOCKS5 dialer can't take a context")
 	}
-	return cd.DialContext, nil
+	return publicThrough(cd.DialContext, net.DefaultResolver.LookupNetIP), nil
+}
+
+// publicThrough resolves the mail server's name here and hands the proxy
+// only public addresses. A proxy that resolved the name itself would reach
+// the exit server's own loopback or LAN wherever an MX record points there.
+func publicThrough(dial func(ctx context.Context, network, addr string) (net.Conn, error),
+	lookup func(ctx context.Context, network, host string) ([]netip.Addr, error)) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		family := "ip"
+		switch network {
+		case "tcp4":
+			family = "ip4"
+		case "tcp6":
+			family = "ip6"
+		}
+		ips, err := lookup(ctx, family, host)
+		if err != nil {
+			return nil, err
+		}
+		last := fmt.Errorf("no address for %s", host)
+		for _, ip := range ips {
+			if !safenet.Public(ip) {
+				last = fmt.Errorf("%w: %s", safenet.ErrNotPublic, ip.Unmap())
+				continue
+			}
+			c, err := dial(ctx, "tcp", net.JoinHostPort(ip.Unmap().String(), port))
+			if err == nil {
+				return c, nil
+			}
+			last = err
+		}
+		return nil, last
+	}
 }
 
 // inboxOwner is the mailbox that mail to the support address alias reaches,
@@ -848,10 +887,16 @@ func inboxOwner(cfg config.Config, alias, skip string) string {
 // cfg.DirectSourceIP, or is nil when neither is set. doctor's port 25 test
 // then goes the same way as direct delivery.
 func familyDialer(cfg config.Config) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return familyDialerWith(cfg, safenet.PublicOnly)
+}
+
+// familyDialerWith is familyDialer with the address check as a parameter,
+// so tests can reach a server on loopback.
+func familyDialerWith(cfg config.Config, control func(network, address string, c syscall.RawConn) error) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	if cfg.DirectIPFamily == "" && cfg.DirectSourceIP == "" {
 		return nil
 	}
-	d := &net.Dialer{Timeout: 10 * time.Second}
+	d := &net.Dialer{Timeout: 10 * time.Second, Control: control}
 	if ip := net.ParseIP(cfg.DirectSourceIP); ip != nil {
 		d.LocalAddr = &net.TCPAddr{IP: ip}
 	}

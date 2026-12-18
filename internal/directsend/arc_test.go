@@ -452,3 +452,23 @@ func TestTheARCSetIsFolded(t *testing.T) {
 		}
 	}
 }
+
+// Fields a replayer could add to mislead the reader are signed once more
+// than they appear, so adding one later breaks the signature.
+func TestOversignedFieldsAreListedOnceMore(t *testing.T) {
+	d := &DKIM{Selector: "az", Key: arcKeys(t)["ed25519"]}
+	out, err := d.sign("relay.example", []byte("From: a@relay.example\r\nTo: b@mail.example\r\nSubject: hi\r\n\r\nbody\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := strings.ToLower(strings.Join(strings.Fields(ttags(fieldOf(string(out), "dkim-signature"))["h"]), ""))
+	count := map[string]int{}
+	for _, n := range strings.Split(h, ":") {
+		count[n]++
+	}
+	for f, want := range map[string]int{"from": 2, "to": 2, "subject": 2, "reply-to": 1, "cc": 1, "date": 0} {
+		if count[f] != want {
+			t.Fatalf("h= lists %s %d times, want %d: %q", f, count[f], want, h)
+		}
+	}
+}

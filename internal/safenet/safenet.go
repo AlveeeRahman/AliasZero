@@ -41,11 +41,12 @@ var notPublic = []netip.Prefix{
 	netip.MustParsePrefix("198.51.100.0/24"),
 	netip.MustParsePrefix("203.0.113.0/24"),
 	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
 	netip.MustParsePrefix("64:ff9b:1::/48"),
 	netip.MustParsePrefix("100::/64"),
 	netip.MustParsePrefix("2001:db8::/32"),
 }
+
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 
 // Public reports whether a is an ordinary public internet address. It is
 // false for loopback, private (RFC 1918 and fc00::/7), link-local
@@ -53,6 +54,13 @@ var notPublic = []netip.Prefix{
 // multicast and the ranges in notPublic.
 func Public(a netip.Addr) bool {
 	a = a.Unmap()
+	// A NAT64 address (RFC 6052) holds the IPv4 address it reaches in its
+	// last four bytes, so an IPv6-only host behind DNS64 can still reach an
+	// IPv4-only server. It is judged by that IPv4 address.
+	if nat64.Contains(a) {
+		b := a.As16()
+		a = netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]})
+	}
 	if !a.IsValid() || a.Zone() != "" || a.IsLoopback() || a.IsPrivate() || a.IsUnspecified() ||
 		a.IsMulticast() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast() {
 		return false
