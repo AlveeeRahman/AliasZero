@@ -295,22 +295,19 @@ func fold(line string) string {
 const maxNameRunes = 64
 
 // DisplayName decodes an RFC 2047 name for showing in another header. Format
-// characters (bidi overrides and isolates, zero width characters), line and
-// paragraph separators and control characters are dropped, because they can
-// make the name read as something else beside the real address (Unicode TR
-// #36 section 2.1). The name is cut to maxNameRunes runes. A name with
-// nothing left shows the address.
+// characters (bidi overrides and isolates, zero width spaces) are dropped,
+// because they can make the name read as something else beside the real
+// address (Unicode TR #36 section 2.1). ZWJ and ZWNJ stay between two
+// letters or symbols, where Persian, Indic and emoji text need them
+// (RFC 5892 appendix A.1 and A.2, UTS #39). Line and paragraph separators
+// and controls become a space. The name is cut to maxNameRunes runes. A name
+// with nothing left shows the address.
 func DisplayName(a *mail.Address) string {
 	name := a.Name
 	if dec, err := new(mime.WordDecoder).DecodeHeader(name); err == nil {
 		name = dec
 	}
-	name = strings.Map(func(r rune) rune {
-		if unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Cc) {
-			return -1
-		}
-		return r
-	}, name)
+	name = cleanName(name)
 	if utf8.RuneCountInString(name) > maxNameRunes {
 		name = string([]rune(name)[:maxNameRunes])
 	}
@@ -318,4 +315,32 @@ func DisplayName(a *mail.Address) string {
 		return a.Address
 	}
 	return name
+}
+
+// cleanName drops format characters, keeps a joiner between two visible
+// runes, turns separators and controls into a space and squeezes spaces.
+func cleanName(name string) string {
+	rs := []rune(name)
+	visible := func(i int) bool {
+		return i >= 0 && i < len(rs) && !unicode.IsSpace(rs[i]) &&
+			!unicode.In(rs[i], unicode.Cf, unicode.Cc, unicode.Zl, unicode.Zp)
+	}
+	var b strings.Builder
+	space := false
+	for i, r := range rs {
+		switch {
+		case (r == '\u200c' || r == '\u200d') && visible(i-1) && visible(i+1):
+		case unicode.In(r, unicode.Cf):
+			continue
+		case unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp) || unicode.IsSpace(r):
+			if !space {
+				b.WriteByte(' ')
+				space = true
+			}
+			continue
+		}
+		b.WriteRune(r)
+		space = false
+	}
+	return b.String()
 }
