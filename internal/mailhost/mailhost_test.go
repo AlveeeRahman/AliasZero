@@ -181,6 +181,7 @@ func (f *fakeBackend) CreateMailbox(_ context.Context, local, domainID, _ string
 }
 
 type panelFixture struct {
+	p     *Panel
 	t     *testing.T
 	srv   *httptest.Server
 	store *Store
@@ -205,6 +206,7 @@ func newPanel(t *testing.T) *panelFixture {
 	}
 	p := &Panel{Store: st, Backend: f.be, Resolver: f.dns, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Now: func() time.Time { return f.clock }, SendsPerHour: 20}
+	f.p = p
 	f.srv = httptest.NewServer(p.Handler())
 	t.Cleanup(f.srv.Close)
 	return f

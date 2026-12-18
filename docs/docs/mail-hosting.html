@@ -597,6 +597,7 @@
 <li><p>Once that record is in DNS, AliasZero adds the domain to Stalwart, which makes its DKIM keys. The panel then lists every record the domain needs.</p></li>
 <li><p>The customer adds the records and presses Check. When every required record is right, the domain is ready.</p></li>
 <li><p>The customer makes mailboxes, each with its own password, and signs in to them from any mail app.</p></li>
+<li><p>Once a day AliasZero checks the records of every ready domain again. Receivers look the records up for each message, so one removed after setup can send the domain’s mail to spam. If a required record has gone or changed, the panel marks the domain “Records missing”, names the records and asks the customer to put them back, and the log warns the operator. The domain’s mailboxes keep working in the meantime.</p></li>
 </ol>
 <p>A domain is never added to Stalwart before its owner is proven, so nobody can claim a domain they don’t control. Until then a domain is only a claim. Two customers can claim the same name, and the first to publish their ownership record wins it, so a stranger who types your domain first can’t lock you out. A claim nobody proves is dropped after a while.</p>
 </section>

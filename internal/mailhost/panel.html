@@ -16,7 +16,8 @@
 {{$t := .Token}}
 {{range .Domains}}
 <section class="card">
-<h2>{{.Domain.Name}} {{if .Verified}}<span class="ok">Ready</span>{{else}}<span class="bad">Waiting for DNS</span>{{end}}</h2>
+<h2>{{.Domain.Name}} {{if and .Verified .Missing}}<span class="bad">Records missing</span>{{else if .Verified}}<span class="ok">Ready</span>{{else}}<span class="bad">Waiting for DNS</span>{{end}}</h2>
+{{if and .Verified .Missing}}<p class="note err" role="alert">The check on {{.CheckedAt.Format "2 January 2006"}} found {{len .Missing}} required record{{if gt (len .Missing) 1}}s{{end}} missing or changed: {{range $i, $m := .Missing}}{{if $i}}, {{end}}<code>{{$m}}</code>{{end}}. Until {{if gt (len .Missing) 1}}they are{{else}}it is{{end}} back, mail from this domain may go to spam or be refused, and mail to it may not arrive. Put {{if gt (len .Missing) 1}}them{{else}}it{{end}} back as shown below, then press Check DNS.</p>{{end}}
 <h3>Records to add at your DNS provider</h3>
 <table>
 <thead><tr><th>Status</th><th>For</th><th>Name</th><th>Type</th><th>Value</th></tr></thead>

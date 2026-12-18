@@ -75,7 +75,26 @@ func startMailhost(ctx context.Context, getenv func(string) string, relayDB stri
 		}
 	}()
 	log.Info("mail hosting panel listening", "addr", mc.Listen, "backend", "stalwart")
+	// Each hour, check again the DNS records of every ready domain not
+	// checked in the last day, so a customer whose record went missing
+	// sees it on their panel and the operator sees it in the log.
+	recheckCtx, stopRecheck := context.WithCancel(context.Background())
+	go func() {
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-recheckCtx.Done():
+				return
+			case <-t.C:
+				if _, err := panel.Recheck(recheckCtx); err != nil && recheckCtx.Err() == nil {
+					log.Error("mail hosting: daily DNS check", "err", err)
+				}
+			}
+		}
+	}()
 	return func(shut context.Context) {
+		stopRecheck()
 		_ = srv.Shutdown(shut)
 		_ = st.Close()
 	}

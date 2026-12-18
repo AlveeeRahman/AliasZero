@@ -44,6 +44,19 @@ type Panel struct {
 // checkEvery is the least time between two DNS checks of one domain.
 const checkEvery = 5 * time.Second
 
+// RecheckEvery is how often the records of a ready domain are checked again.
+// A domain stays ready after a record goes, because its mailboxes already
+// exist, but receivers look the records up for every message: the SPF
+// record (RFC 7208 section 4), the DKIM key (RFC 6376 section 6.1.2), the
+// DMARC policy (RFC 7489 section 6.6.3) and the MX for each delivery (RFC
+// 5321 section 5.1). So a record removed after setup quietly sends the
+// customer's mail to spam or stops it arriving, and the panel says so.
+const RecheckEvery = 24 * time.Hour
+
+// recheckBatch caps how many domains one pass checks, so a large list is
+// spread over several passes rather than sent to DNS at once.
+const recheckBatch = 200
+
 // Handler returns the panel's routes.
 func (p *Panel) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -97,6 +110,10 @@ type domainView struct {
 	Ownership Check
 	Checks    []Check
 	Mailboxes []Mailbox
+	// Missing lists the required records the last check of a ready domain
+	// found missing or wrong, and CheckedAt is when that was.
+	Missing   []string
+	CheckedAt time.Time
 	// MailHost is the mail server's host name for mail app settings, read
 	// from the MX record (or the _imaps._tcp SRV record) Stalwart gave for
 	// the domain. Empty until the DNS records have been checked.
@@ -164,7 +181,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, c Customer, msg, 
 	}
 	p.mu.Lock()
 	for _, dom := range domains {
-		v := domainView{Domain: dom, Verified: !dom.VerifiedAt.IsZero(), Ownership: Check{
+		v := domainView{Domain: dom, Verified: !dom.VerifiedAt.IsZero(), Missing: dom.DNSMissing, CheckedAt: dom.DNSCheckedAt, Ownership: Check{
 			Label: "Proves you own the domain", Name: VerifyName(dom.Name), Type: "TXT", Want: VerifyValue(dom.VerifyToken), Required: true,
 			OK: !dom.ProvenAt.IsZero(),
 		}}
@@ -252,9 +269,7 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.mu.Lock()
-	if p.lastCheck == nil {
-		p.lastCheck, p.results = map[int64]time.Time{}, map[int64][]Check{}
-	}
+	p.initMaps()
 	wait := p.now().Sub(p.lastCheck[d.ID]) < checkEvery
 	if !wait {
 		p.lastCheck[d.ID] = p.now()
@@ -277,6 +292,14 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	p.results[d.ID] = checks
 	p.mu.Unlock()
+	if d.VerifiedAt.IsZero() && ready {
+		d.VerifiedAt = p.now()
+	}
+	if !d.VerifiedAt.IsZero() && conclusive(checks) {
+		if err := p.Store.SetDNSState(r.Context(), d.ID, p.now(), missingRecords(checks)); err != nil {
+			p.Log.Error("mailhost: record DNS state", "err", err)
+		}
+	}
 	msg := "Some records are missing or different. Add the ones marked Missing, then check again. DNS changes can take a while to show."
 	if ready {
 		msg = "Everything is in place. You can make mailboxes now."
@@ -284,6 +307,85 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 		msg = "The ownership record isn't there yet. Add it at your DNS provider, then check again."
 	}
 	p.render(w, r, c, msg, "")
+}
+
+func (p *Panel) initMaps() {
+	if p.lastCheck == nil {
+		p.lastCheck, p.results = map[int64]time.Time{}, map[int64][]Check{}
+	}
+}
+
+// missingRecords names each required record a check found missing or wrong.
+func missingRecords(checks []Check) []string {
+	var out []string
+	for _, c := range checks {
+		if c.Required && !c.OK {
+			if c.Name == "" {
+				out = append(out, c.Type+" "+c.Label)
+			} else {
+				out = append(out, c.Type+" "+c.Name)
+			}
+		}
+	}
+	return out
+}
+
+// conclusive reports whether every DNS lookup behind the checks got an
+// answer. A lookup that failed (a timeout, or a server error rather than "no
+// such record") says nothing about the record, so it is never reported to
+// the customer as missing.
+func conclusive(checks []Check) bool {
+	for _, c := range checks {
+		if len(c.Found) == 1 && c.Found[0] == lookupFailed {
+			return false
+		}
+	}
+	return true
+}
+
+// Recheck checks again the records of every ready domain not checked in the
+// last RecheckEvery, and records what is missing so the customer's panel
+// shows it. It logs a warning for the operator when a domain loses a record
+// and a note when the records are back. A domain whose check could not finish
+// (the mail server or DNS didn't answer) keeps its last state and is tried on
+// the next pass. It returns how many domains it checked.
+func (p *Panel) Recheck(ctx context.Context) (int, error) {
+	due, err := p.Store.DueForRecheck(ctx, p.now().Add(-RecheckEvery), recheckBatch)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, d := range due {
+		if ctx.Err() != nil {
+			return n, ctx.Err()
+		}
+		checks, _, err := p.runCheck(ctx, d)
+		if err != nil {
+			p.Log.Warn("mail hosting: daily DNS check could not finish", "domain", d.Name, "err", err)
+			continue
+		}
+		if !conclusive(checks) {
+			p.Log.Warn("mail hosting: daily DNS check got no answer from DNS, trying again later", "domain", d.Name)
+			continue
+		}
+		missing := missingRecords(checks)
+		if err := p.Store.SetDNSState(ctx, d.ID, p.now(), missing); err != nil {
+			return n, err
+		}
+		p.mu.Lock()
+		p.initMaps()
+		p.results[d.ID] = checks
+		p.mu.Unlock()
+		n++
+		switch {
+		case len(missing) > 0 && strings.Join(missing, "\n") != strings.Join(d.DNSMissing, "\n"):
+			p.Log.Warn("mail hosting: a ready domain is missing DNS records, its mail may go to spam or not arrive",
+				"domain", d.Name, "customer", d.CustomerID, "missing", strings.Join(missing, ", "))
+		case len(missing) == 0 && len(d.DNSMissing) > 0:
+			p.Log.Info("mail hosting: a domain's DNS records are back", "domain", d.Name, "customer", d.CustomerID)
+		}
+	}
+	return n, nil
 }
 
 // runCheck checks ownership first. Only a proven domain is added to the mail

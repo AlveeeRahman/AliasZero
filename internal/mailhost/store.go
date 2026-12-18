@@ -42,6 +42,11 @@ type Domain struct {
 	CreatedAt   time.Time
 	ProvenAt    time.Time
 	VerifiedAt  time.Time
+	// DNSCheckedAt is when the records of a ready domain were last checked,
+	// by the daily recheck or by the customer. DNSMissing lists the required
+	// records that check found missing or wrong, empty when all were there.
+	DNSCheckedAt time.Time
+	DNSMissing   []string
 }
 
 // ClaimTTL is how long an unproven domain claim is kept. After that it is
@@ -74,6 +79,8 @@ const storeDomainsDDL = `CREATE TABLE IF NOT EXISTS domains (
 	created_at TEXT NOT NULL DEFAULT '',
 	proven_at TEXT NOT NULL DEFAULT '',
 	verified_at TEXT NOT NULL DEFAULT '',
+	dns_checked_at TEXT NOT NULL DEFAULT '',
+	dns_missing TEXT NOT NULL DEFAULT '',
 	UNIQUE(customer_id, name)
 );`
 
@@ -101,6 +108,27 @@ CREATE TABLE IF NOT EXISTS mailboxes (
 // A name is unique only among proven domains, so an unproven claim can't
 // block the real owner.
 const domainIndex = `CREATE UNIQUE INDEX IF NOT EXISTS domains_proven_name ON domains(name) WHERE proven_at <> '';`
+
+// addRecheckColumns adds the daily DNS recheck's columns to a domains table
+// made before they existed.
+func addRecheckColumns(db *sql.DB) error {
+	var ddl string
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'domains'`).Scan(&ddl); err != nil {
+		return err
+	}
+	if strings.Contains(ddl, "dns_checked_at") {
+		return nil
+	}
+	for _, q := range []string{
+		`ALTER TABLE domains ADD COLUMN dns_checked_at TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE domains ADD COLUMN dns_missing TEXT NOT NULL DEFAULT ''`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // Before 2.2.0 the domains table made every name unique on its own, which
 // let a claim nobody proved lock the name. migrateDomains rebuilds an old
@@ -153,6 +181,10 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := migrateDomains(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := addRecheckColumns(db); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -328,12 +360,12 @@ func (s *Store) Proven(ctx context.Context, name string) (bool, error) {
 	return n > 0, err
 }
 
-const domainCols = `id, customer_id, name, verify_token, backend_id, created_at, proven_at, verified_at`
+const domainCols = `id, customer_id, name, verify_token, backend_id, created_at, proven_at, verified_at, dns_checked_at, dns_missing`
 
 func scanDomain(sc interface{ Scan(...any) error }) (Domain, error) {
 	var d Domain
-	var created, proven, verified string
-	if err := sc.Scan(&d.ID, &d.CustomerID, &d.Name, &d.VerifyToken, &d.BackendID, &created, &proven, &verified); err != nil {
+	var created, proven, verified, checked, missing string
+	if err := sc.Scan(&d.ID, &d.CustomerID, &d.Name, &d.VerifyToken, &d.BackendID, &created, &proven, &verified, &checked, &missing); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return d, ErrNotFound
 		}
@@ -342,6 +374,10 @@ func scanDomain(sc interface{ Scan(...any) error }) (Domain, error) {
 	d.CreatedAt, _ = time.Parse(stamp, created)
 	d.ProvenAt, _ = time.Parse(stamp, proven)
 	d.VerifiedAt, _ = time.Parse(stamp, verified)
+	d.DNSCheckedAt, _ = time.Parse(stamp, checked)
+	if missing != "" {
+		d.DNSMissing = strings.Split(missing, "\n")
+	}
 	return d, nil
 }
 
@@ -377,6 +413,35 @@ func (s *Store) SetBackendID(ctx context.Context, domainID int64, id string) err
 // SetVerified marks a domain's required DNS records as published.
 func (s *Store) SetVerified(ctx context.Context, domainID int64, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE domains SET verified_at = ? WHERE id = ?`, at.UTC().Format(stamp), domainID)
+	return err
+}
+
+// DueForRecheck lists up to limit ready domains whose records were last
+// checked before the given time, or never, the longest waiting first.
+func (s *Store) DueForRecheck(ctx context.Context, before time.Time, limit int) ([]Domain, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+domainCols+` FROM domains
+		WHERE verified_at <> '' AND (dns_checked_at = '' OR dns_checked_at < ?)
+		ORDER BY dns_checked_at, id LIMIT ?`, before.UTC().Format(stamp), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Domain
+	for rows.Next() {
+		d, err := scanDomain(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// SetDNSState records when a ready domain's records were checked and which
+// required ones were missing or wrong.
+func (s *Store) SetDNSState(ctx context.Context, domainID int64, at time.Time, missing []string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE domains SET dns_checked_at = ?, dns_missing = ? WHERE id = ?`,
+		at.UTC().Format(stamp), strings.Join(missing, "\n"), domainID)
 	return err
 }
 

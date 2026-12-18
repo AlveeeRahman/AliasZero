@@ -26,6 +26,10 @@ type Check struct {
 	Warn     string // set when the record passes but leaves something open
 }
 
+// lookupFailed stands in Check.Found when the DNS lookup itself failed, as
+// opposed to finding no record. Such a check proves nothing either way.
+const lookupFailed = "lookup failed"
+
 // VerifyName is where the ownership record goes.
 func VerifyName(domain string) string { return "_aliaszero-verify." + domain }
 
@@ -101,7 +105,7 @@ func checkMX(ctx context.Context, r Resolver, rec Record) Check {
 	host := trimDot(strings.ToLower(f[len(f)-1]))
 	mxs, err := r.LookupMX(ctx, rec.Name)
 	if err != nil && !isNotFound(err) {
-		c.Found = []string{"lookup failed"}
+		c.Found = []string{lookupFailed}
 		return c
 	}
 	ours, found := uint16(0), false
@@ -137,7 +141,7 @@ func checkTXT(ctx context.Context, r Resolver, rec Record, label string, match f
 	c := Check{Label: label, Name: rec.Name, Type: "TXT", Want: rec.Value, Required: true}
 	txts, err := r.LookupTXT(ctx, rec.Name)
 	if err != nil && !isNotFound(err) {
-		c.Found = []string{"lookup failed"}
+		c.Found = []string{lookupFailed}
 		return c
 	}
 	c.Found = txts
@@ -157,7 +161,7 @@ func checkSPF(ctx context.Context, r Resolver, rec Record) Check {
 	c := Check{Label: "Lets the mail server send for the domain (SPF)", Name: rec.Name, Type: "TXT", Want: rec.Value, Required: true}
 	txts, err := r.LookupTXT(ctx, rec.Name)
 	if err != nil && !isNotFound(err) {
-		c.Found = []string{"lookup failed"}
+		c.Found = []string{lookupFailed}
 		return c
 	}
 	var spf []string
@@ -206,7 +210,7 @@ func checkDMARC(ctx context.Context, r Resolver, rec Record) Check {
 	c := Check{Label: "Tells receivers what to do with mail that fails (DMARC)", Name: rec.Name, Type: "TXT", Want: rec.Value, Required: true}
 	txts, err := r.LookupTXT(ctx, rec.Name)
 	if err != nil && !isNotFound(err) {
-		c.Found = []string{"lookup failed"}
+		c.Found = []string{lookupFailed}
 		return c
 	}
 	var dmarc []string
