@@ -174,15 +174,27 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	dane := map[string][]TLSA{}
 	if s.DANE != nil {
 		if secure {
+			// RFC 7672 section 2.1.1: a host whose TLSA lookup fails is
+			// treated as unreachable and the other MX hosts are tried, as
+			// Stalwart does (crates/smtp/src/outbound/delivery.rs). Only
+			// when every host fails does the mail wait.
+			var reachable []string
+			var lookupErr error
 			for _, h := range hosts {
 				recs, ok, err := s.DANE.Lookup(ctx, h)
 				if err != nil {
-					return err
+					lookupErr = err
+					continue
 				}
+				reachable = append(reachable, h)
 				if u := usable(recs); ok && len(u) > 0 {
 					dane[h] = u
 				}
 			}
+			if len(reachable) == 0 {
+				return lookupErr
+			}
+			hosts = reachable
 		}
 	}
 	policy, fetchFailed, err := s.policy(ctx, domain)
