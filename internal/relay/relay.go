@@ -481,9 +481,31 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 // recipient. Go unquotes a quoted local part, so "a> ORCPT=x"@b.example comes
 // back as a> ORCPT=x@b.example, which net/smtp would write into RCPT TO as is
 // and so send the reply to an address nobody sees in the thread.
+//
+// A hidden rune anywhere refuses the address, with one exception: ZWNJ and
+// ZWJ in the domain. IDNA2008 allows them in a U-label under the CONTEXTJ
+// rules (RFC 5892 appendix A.1 and A.2), which Persian and Indic names need.
+// They are taken there only when the IDNA Lookup profile, which applies
+// those rules (RFC 5891 section 5), accepts the whole domain. The local part
+// gets no such exception.
 func plainAddress(addr string) bool {
-	return strings.Count(addr, "@") == 1 && !strings.ContainsAny(addr, "<>\"\\ \t\r\n,;:()[]") &&
-		!strings.ContainsFunc(addr, hiddenRune)
+	if strings.Count(addr, "@") != 1 || strings.ContainsAny(addr, "<>\"\\ \t\r\n,;:()[]") {
+		return false
+	}
+	at := strings.LastIndexByte(addr, '@')
+	local, domain := addr[:at], addr[at+1:]
+	if strings.ContainsFunc(local, hiddenRune) {
+		return false
+	}
+	joiner := func(r rune) bool { return r == '\u200c' || r == '\u200d' }
+	if strings.ContainsFunc(domain, func(r rune) bool { return hiddenRune(r) && !joiner(r) }) {
+		return false
+	}
+	if strings.ContainsFunc(domain, joiner) {
+		_, err := idna.Lookup.ToASCII(domain)
+		return err == nil
+	}
+	return true
 }
 
 // hiddenRune reports a rune that has no place in an address the owner reads:

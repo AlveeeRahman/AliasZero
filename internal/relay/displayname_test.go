@@ -64,3 +64,31 @@ func TestAddressesWithHiddenCharactersAreNotTaken(t *testing.T) {
 		}
 	}
 }
+
+// IDNA2008 allows ZWNJ and ZWJ in a domain U-label where the CONTEXTJ rules
+// of RFC 5892 appendix A.1 and A.2 hold, as in Persian and Indic names, and
+// the IDNA Lookup profile checks them (RFC 5891 section 5). Such a domain is
+// taken. A joiner the rules refuse, or one in the local part, is not.
+func TestAddressJoinersOnlyInValidIDNDomains(t *testing.T) {
+	good := []string{
+		"jane@\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.example", // ZWNJ after a Persian dual-joining letter
+		"jane@\u0915\u094d\u200d\u0937.example",                         // ZWJ after a Devanagari virama
+	}
+	for _, a := range good {
+		if !plainAddress(a) {
+			t.Errorf("%q refused", a)
+		}
+	}
+	bad := []string{
+		"jane@a\u200cb.example",       // ZWNJ between two Latin letters
+		"jane@ab\u200d.example",       // ZWJ with no virama before it
+		"ja\u200dne@customer.example", // ZWJ in the local part
+		"ja\u200cne@\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.example",
+		"jane@\u0645\u06cc\u200c\u062e\u200b.example", // a joiner does not let other hidden runes in
+	}
+	for _, a := range bad {
+		if plainAddress(a) {
+			t.Errorf("%q taken as a plain address", a)
+		}
+	}
+}
