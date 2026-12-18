@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -86,8 +87,11 @@ func (r *Relay) holdStart(ctx context.Context, alias *mail.Address, rcpt, custom
 		}
 		if n >= r.cfg.ConfirmDailyLimit {
 			release()
+			// Temporary, like the daily sending limit: the owner's provider
+			// keeps the start and tries again, so it goes out once the count
+			// for the last 24 hours drops, instead of bouncing for good.
 			r.log.Warn("daily limit of confirmation notes reached", "limit", r.cfg.ConfirmDailyLimit)
-			return "", Rejected{"too many start mails were held for confirmation today, try again tomorrow"}
+			return "", fmt.Errorf("confirmation notes: %w", ErrQuota)
 		}
 	}
 	token := newConfirmToken()
