@@ -22,6 +22,7 @@ import (
 	"mime"
 	"net/mail"
 	"net/textproto"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -657,9 +658,12 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		date = r.now()
 	}
 	inbox := r.groupFor(alias.Address).forwardTo
-	// The forward keeps the customer's Message-ID and references, so the
-	// owner's mail app threads it, and the owner's reply refers to ids the
-	// customer knows.
+	// The forward is a new message, so it gets a Message-ID of our own
+	// (RFC 5322 section 3.6.4). Reusing the customer's id made a mailbox that
+	// already held that id, for example the same mail sent to two support
+	// addresses of one owner, drop the second copy. The customer's id goes
+	// last in References, so the owner's mail app threads the forward and the
+	// owner's reply still answers the id the customer knows.
 	// From and Reply-To are both the conversation's reply address, like a
 	// reverse alias: Reply, Reply all and a mail app that ignores Reply-To
 	// all answer the relay, never the customer directly. The display name
@@ -696,15 +700,20 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		others = append(others, a)
 	}
 	shown := r.senderName(from, customer, msg) + " via " + aliasName(alias)
+	forwardID := NewMessageID(r.domainOf(alias.Address))
+	refs := MessageIDs(msg.Header.Get("References"))
+	if !slices.Contains(refs, msgID) {
+		refs = append(refs, msgID)
+	}
 	out := Outgoing{
 		From:       &mail.Address{Name: shown, Address: r.replyAddress(token, alias.Address)},
 		To:         &mail.Address{Address: inbox},
 		ReplyTo:    &mail.Address{Name: shown, Address: r.replyAddress(token, alias.Address)},
 		Subject:    msg.Header.Get("Subject"),
 		Date:       date,
-		MessageID:  msgID,
+		MessageID:  forwardID,
 		InReplyTo:  msg.Header.Get("In-Reply-To"),
-		References: MessageIDs(msg.Header.Get("References")),
+		References: refs,
 		Extra: [][2]string{
 			{"X-AliasZero-From", customer.Address},
 			{"X-AliasZero-To", alias.Address},
@@ -753,31 +762,44 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	}
 	out.Extra = append(out.Extra, r.listHeaders(msg, raw, from)...)
 	verdict.label(&out)
+	// The conversation and the forward's ids are written as pending before
+	// the send. A database error then stops before anything went out, so a
+	// retried delivery is never forwarded twice, and the owner's answer
+	// always finds its conversation. A failed send removes the pending rows,
+	// so the retried delivery is forwarded and not taken for a duplicate.
+	// Both rows give the customer's id as the outward id: one is found by
+	// the dedupe key, the other by the forward's own id that the owner's
+	// reply quotes.
+	ids := []store.ForwardID{{Key: dedupe, Outward: msgID}, {Key: forwardID, Outward: msgID}}
+	var created *store.Thread
+	if newThread {
+		created = &store.Thread{
+			Token: token, Alias: alias.String(), CustomerName: DisplayName(customer), CustomerAddr: strings.ToLower(customer.Address),
+		}
+	}
+	if err := r.store.ReserveForward(ctx, created, token, ids); errors.Is(err, store.ErrDuplicate) {
+		r.log.Info("duplicate delivery ignored", "alias", alias.Address)
+		return Dropped, nil
+	} else if err != nil {
+		return "", fmt.Errorf("record forward: %w", err)
+	}
 	if err := r.send.Send(ctx, alias.Address, inbox, out.Build(src)); err != nil {
+		if rerr := r.store.ReleaseForward(ctx, token, ids, newThread); rerr != nil {
+			r.log.Error("failed forward not released", "thread", redact.Token(token), "err", redact.Err(rerr))
+		}
 		r.failed(ctx, FailedForward, inbox, err)
 		return "", sendFailed("forward", err, false)
+	}
+	// A row left pending is found by nothing, so a retry sends again: a rare
+	// duplicate rather than lost mail.
+	if err := r.store.ForwardSent(ctx, ids); err != nil {
+		r.log.Error("forward sent but not marked sent", "thread", redact.Token(token), "err", redact.Err(err))
 	}
 	r.sent(ctx, eventSent)
 	if r.cfg.RatePerHour > 0 {
 		if err := r.store.AddEvent(ctx, eventInbound, customerKey); err != nil {
 			r.log.Error("count customer message", "err", redact.Err(err))
 		}
-	}
-	// The thread and the message are recorded only after the forward went out.
-	// Recorded before, a failed send made the retried delivery look like a
-	// duplicate, so the customer's mail was answered 200 and never forwarded.
-	if newThread {
-		err := r.store.CreateThread(ctx, store.Thread{
-			Token: token, Alias: alias.String(), CustomerName: DisplayName(customer), CustomerAddr: strings.ToLower(customer.Address),
-		})
-		if err != nil {
-			return "", fmt.Errorf("create thread: %w", err)
-		}
-	}
-	// Recorded under the dedupe key, with the id the owner sees as the
-	// outward id, so both find this message.
-	if err := r.store.AddMessage(ctx, token, dedupe, msgID); err != nil {
-		r.log.Error("forward sent but not recorded", "thread", redact.Token(token), "err", redact.Err(err))
 	}
 	if len(newCc) > 0 {
 		if _, err := r.store.AddThreadCc(ctx, token, newCc, maxCc); err != nil {
@@ -1065,7 +1087,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 		r.log.Warn("reply not taken for one Cc", "thread", redact.Token(token), "to", redact.Email(addr), "err", redact.Err(err))
 	}
 	r.sent(ctx, eventOwnerSent)
-	if err := r.store.AddMessage(ctx, token, ownerID, outID); err != nil {
+	if err := r.store.AddOwnerSent(ctx, token, ownerID, outID); err != nil {
 		r.log.Error("reply sent but not recorded", "thread", redact.Token(token), "err", redact.Err(err))
 	}
 	_ = r.store.Touch(ctx, token)

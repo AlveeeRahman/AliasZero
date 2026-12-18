@@ -177,8 +177,13 @@ func TestCustomerMailIsForwardedWithAReplyAddress(t *testing.T) {
 	if replyAddr.FindString(m.Header.Get("From")) != replyAddr.FindString(m.Header.Get("Reply-To")) {
 		t.Fatalf("From and Reply-To name different conversations")
 	}
-	if m.Header.Get("Message-Id") != "<c1@customer.example>" {
-		t.Fatalf("Message-ID %q", m.Header.Get("Message-Id"))
+	// The forward is a new message with an id of our own, and the
+	// customer's id goes last in References so the owner's app threads it.
+	if id := m.Header.Get("Message-Id"); id == "<c1@customer.example>" || !strings.HasSuffix(id, "@example.com>") {
+		t.Fatalf("Message-ID %q", id)
+	}
+	if refs := MessageIDs(m.Header.Get("References")); len(refs) == 0 || refs[len(refs)-1] != "<c1@customer.example>" {
+		t.Fatalf("References %q", m.Header.Get("References"))
 	}
 	if m.Header.Get("X-AliasZero-From") != "jane@customer.example" {
 		t.Fatalf("X-AliasZero-From %q", m.Header.Get("X-AliasZero-From"))

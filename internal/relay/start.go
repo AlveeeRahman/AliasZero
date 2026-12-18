@@ -283,7 +283,7 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 	if _, _, err := r.store.Lookup(ctx, dedupe); err == nil {
 		key = perCustomer // the same mail already went to another customer
 	}
-	if err := r.store.AddMessage(ctx, token, key, outID); err != nil {
+	if err := r.store.AddOwnerSent(ctx, token, key, outID); err != nil {
 		r.log.Error("start sent but not recorded", "thread", redact.Token(token), "err", redact.Err(err))
 	}
 	_ = r.store.Touch(ctx, token)

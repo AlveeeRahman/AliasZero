@@ -228,3 +228,85 @@ func TestHeldStartIsClaimedOnceAndDropsTheMailWhenSent(t *testing.T) {
 		t.Fatal("Forget did not free the key")
 	}
 }
+
+// A 2.1 database has no owner_sent or state column. Opening it adds both,
+// and marks the rows whose two ids differ, which were always mail sent for
+// an owner, so bounces of those still find their conversation.
+func TestMessagesColumnsAreAddedToAnOlderDatabase(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v21.db")
+	s := sealer(t)
+	st, err := Open(path, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	th := Thread{Token: "abcdefghijklmnopqrst", Alias: "Support <support@example.com>", CustomerName: "Jane", CustomerAddr: "jane@customer.example"}
+	if err := st.CreateThread(ctx, th); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddMessage(ctx, th.Token, "<c1@customer.example>", "<c1@customer.example>"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddMessage(ctx, th.Token, "<owner1@gmail.example>", "<out1@example.com>"); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`ALTER TABLE messages DROP COLUMN owner_sent`, `ALTER TABLE messages DROP COLUMN state`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	db.Close()
+	st, err = Open(path, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if tok, err := st.OwnerSentThread(ctx, "<out1@example.com>"); err != nil || tok != th.Token {
+		t.Fatalf("owner reply after the upgrade: %q %v", tok, err)
+	}
+	if _, err := st.OwnerSentThread(ctx, "<c1@customer.example>"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("customer mail taken as owner-sent: %v", err)
+	}
+	if tok, _, err := st.Lookup(ctx, "<c1@customer.example>"); err != nil || tok != th.Token {
+		t.Fatalf("old rows count as sent: %q %v", tok, err)
+	}
+}
+
+// A forward is pending until it is sent: Lookup does not see it, a second
+// reservation of a sent id is a duplicate, and a release drops the empty
+// conversation.
+func TestForwardReservation(t *testing.T) {
+	ctx := context.Background()
+	st := open(t, filepath.Join(t.TempDir(), "f.db"))
+	th := Thread{Token: "abcdefghijklmnopqrst", Alias: "Support <support@example.com>", CustomerName: "Jane", CustomerAddr: "jane@customer.example"}
+	ids := []ForwardID{{Key: "support@example.com <c1@x>", Outward: "<c1@x>"}, {Key: "<fwd1@example.com>", Outward: "<c1@x>"}}
+	if err := st.ReserveForward(ctx, &th, th.Token, ids); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Lookup(ctx, "<fwd1@example.com>"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("pending row seen: %v", err)
+	}
+	if err := st.ReleaseForward(ctx, th.Token, ids, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Thread(ctx, th.Token); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("released conversation kept: %v", err)
+	}
+	if err := st.ReserveForward(ctx, &th, th.Token, ids); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ForwardSent(ctx, ids); err != nil {
+		t.Fatal(err)
+	}
+	if tok, out, err := st.Lookup(ctx, "<fwd1@example.com>"); err != nil || tok != th.Token || out != "<c1@x>" {
+		t.Fatalf("sent forward: %q %q %v", tok, out, err)
+	}
+	if err := st.ReserveForward(ctx, nil, th.Token, ids); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("second reservation of a sent forward: %v", err)
+	}
+}

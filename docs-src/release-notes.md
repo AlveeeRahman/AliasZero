@@ -20,6 +20,9 @@ Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings toge
 - Duplicate checks now go by support address and Message-ID together. One message sent to both `support@` and `founder@` reaches both owners, and a repeat to the same address is still dropped.
 - Mail hosting: a domain name is only reserved once its owner is proven. Two customers can claim the same name, the first to publish the ownership record wins, and an unproven claim is dropped after a while. Databases from earlier versions are updated by themselves on first start.
 - Mail hosting DNS check: the mail server must have the lowest MX number on its own (a backup MX passes with a note), the DMARC policy is read wherever `p=` sits in the record, and `p=none` now passes with a note instead of holding the domain back.
+- Each forward to the owner now has a Message-ID of its own, with the customer's id last in References. A mailbox that already held the customer's id, for example the same mail sent to two support addresses, no longer drops the second forward, and the owner's reply still answers the id the customer knows.
+- A forward's conversation is saved before the send. A database error now stops before anything goes out, so a retried delivery is never forwarded twice, and a failed send leaves nothing behind.
+- A delivery report about a forward is no longer taken for a report about the owner's own reply.
 - The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1

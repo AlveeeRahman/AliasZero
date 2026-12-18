@@ -43,6 +43,9 @@ type Thread struct {
 // ErrNotFound means no row matched.
 var ErrNotFound = errors.New("not found")
 
+// ErrDuplicate means a forward with this id was already sent.
+var ErrDuplicate = errors.New("already sent")
+
 // ErrAmbiguous means a short id matched more than one conversation.
 var ErrAmbiguous = errors.New("more than one conversation matches, use more characters of the id")
 
@@ -73,7 +76,9 @@ CREATE TABLE IF NOT EXISTS messages (
 	outward_key TEXT NOT NULL,     -- blind index of the id the customer sees
 	outward_id TEXT NOT NULL,      -- sealed
 	thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
-	created_at TEXT NOT NULL
+	created_at TEXT NOT NULL,
+	owner_sent INTEGER NOT NULL DEFAULT 0, -- 1 for mail the relay sent for an owner
+	state TEXT NOT NULL DEFAULT 'sent'     -- 'pending' while a forward is being sent
 );
 CREATE INDEX IF NOT EXISTS messages_outward ON messages(outward_key);
 CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread_id, created_at);
@@ -231,8 +236,10 @@ func (s *Store) migrate(ctx context.Context) error {
 		return fmt.Errorf("database was written by a newer AliasZero (schema %d), upgrade the binary", v)
 	}
 	if v == schemaVersion {
-		_, err := s.db.ExecContext(ctx, schema)
-		return err
+		if _, err := s.db.ExecContext(ctx, schema); err != nil {
+			return err
+		}
+		return addMessageColumns(ctx, s.db)
 	}
 	var legacy int
 	_ = s.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'customer_addr'`).Scan(&legacy)
@@ -250,10 +257,47 @@ func (s *Store) migrate(ctx context.Context) error {
 	} else if _, err := tx.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("schema: %w", err)
 	}
+	if err := addMessageColumns(ctx, tx); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+type queryExecer interface {
+	execer
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// addMessageColumns adds the owner_sent and state columns to a messages
+// table written before 2.2.0. Before then a row whose two ids differed was
+// always mail sent for an owner, so those rows are marked as such.
+func addMessageColumns(ctx context.Context, db queryExecer) error {
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('messages') WHERE name = 'owner_sent'`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		for _, q := range []string{
+			`ALTER TABLE messages ADD COLUMN owner_sent INTEGER NOT NULL DEFAULT 0`,
+			`UPDATE messages SET owner_sent = 1 WHERE message_key <> outward_key`,
+		} {
+			if _, err := db.ExecContext(ctx, q); err != nil {
+				return fmt.Errorf("add owner_sent: %w", err)
+			}
+		}
+	}
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('messages') WHERE name = 'state'`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE messages ADD COLUMN state TEXT NOT NULL DEFAULT 'sent'`); err != nil {
+			return fmt.Errorf("add state: %w", err)
+		}
+	}
+	return nil
 }
 
 // convertV1 seals the plain text columns of a first version database.
@@ -305,7 +349,7 @@ func (s *Store) convertV1(ctx context.Context, tx *sql.Tx) error {
 	}
 	mrows.Close()
 	for _, m := range msgs {
-		if err := s.insertMessage(ctx, tx, m.token, m.id, m.out, m.c); err != nil {
+		if err := s.insertMessage(ctx, tx, m.token, m.id, m.out, m.c, m.id != m.out); err != nil {
 			return err
 		}
 	}
@@ -353,10 +397,10 @@ func (s *Store) insertThread(ctx context.Context, x execer, t Thread, created, u
 	return err
 }
 
-func (s *Store) insertMessage(ctx context.Context, x execer, token, messageID, outwardID, created string) error {
+func (s *Store) insertMessage(ctx context.Context, x execer, token, messageID, outwardID, created string, ownerSent bool) error {
 	key := s.msgKey(messageID)
-	_, err := x.ExecContext(ctx, `INSERT OR IGNORE INTO messages (message_key, outward_key, outward_id, thread_id, created_at) VALUES (?, ?, ?, ?, ?)`,
-		key, s.msgKey(outwardID), s.seal.Seal(outwardID, "message:"+key+":outward_id"), s.threadID(token), created)
+	_, err := x.ExecContext(ctx, `INSERT OR IGNORE INTO messages (message_key, outward_key, outward_id, thread_id, created_at, owner_sent) VALUES (?, ?, ?, ?, ?, ?)`,
+		key, s.msgKey(outwardID), s.seal.Seal(outwardID, "message:"+key+":outward_id"), s.threadID(token), created, ownerSent)
 	return err
 }
 
@@ -405,10 +449,81 @@ func (s *Store) Touch(ctx context.Context, token string) error {
 }
 
 // AddMessage records a message of a conversation. messageID is the id the
-// message arrived with, outwardID the id the customer sees, which differs
-// only for the owner's replies.
+// message arrived with, outwardID the id the customer sees.
 func (s *Store) AddMessage(ctx context.Context, token, messageID, outwardID string) error {
-	return s.insertMessage(ctx, s.db, token, messageID, outwardID, now())
+	return s.insertMessage(ctx, s.db, token, messageID, outwardID, now(), false)
+}
+
+// AddOwnerSent records a mail the relay sent for an owner, a reply or a
+// start. messageID is the id the owner's mail arrived with, outwardID the
+// new id the customer sees. OwnerSentThread finds only these rows.
+func (s *Store) AddOwnerSent(ctx context.Context, token, messageID, outwardID string) error {
+	return s.insertMessage(ctx, s.db, token, messageID, outwardID, now(), true)
+}
+
+// ForwardID is one id a forward to an owner is known by: Key is the id to
+// look it up by, Outward the id the customer sees.
+type ForwardID struct{ Key, Outward string }
+
+// ReserveForward records a forward before it is sent: the conversation, when
+// newThread is set, and each id of the forward as pending, in one
+// transaction. A pending row is not seen by Lookup, so a delivery retried
+// after a failed send is forwarded again, and the conversation already
+// exists when the owner answers. A pending row left by an earlier try that
+// died during the send moves to this try's conversation. ErrDuplicate means
+// the first id was already sent.
+func (s *Store) ReserveForward(ctx context.Context, newThread *Thread, token string, ids []ForwardID) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	n := now()
+	if newThread != nil {
+		if err := s.insertThread(ctx, tx, *newThread, n, n); err != nil {
+			return fmt.Errorf("create thread: %w", err)
+		}
+	}
+	for i, id := range ids {
+		key := s.msgKey(id.Key)
+		res, err := tx.ExecContext(ctx, `INSERT INTO messages (message_key, outward_key, outward_id, thread_id, created_at, state) VALUES (?, ?, ?, ?, ?, 'pending')
+			ON CONFLICT(message_key) DO UPDATE SET outward_key = excluded.outward_key, outward_id = excluded.outward_id, thread_id = excluded.thread_id, created_at = excluded.created_at
+			WHERE messages.state = 'pending'`,
+			key, s.msgKey(id.Outward), s.seal.Seal(id.Outward, "message:"+key+":outward_id"), s.threadID(token), n)
+		if err != nil {
+			return err
+		}
+		if c, _ := res.RowsAffected(); c == 0 && i == 0 {
+			return ErrDuplicate
+		}
+	}
+	return tx.Commit()
+}
+
+// ForwardSent marks the ids of a forward as sent.
+func (s *Store) ForwardSent(ctx context.Context, ids []ForwardID) error {
+	for _, id := range ids {
+		if _, err := s.db.ExecContext(ctx, `UPDATE messages SET state = 'sent' WHERE message_key = ?`, s.msgKey(id.Key)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ReleaseForward removes the pending ids of a forward whose send failed, and
+// the conversation too when dropThread is set and nothing else is in it.
+func (s *Store) ReleaseForward(ctx context.Context, token string, ids []ForwardID, dropThread bool) error {
+	for _, id := range ids {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM messages WHERE message_key = ? AND state = 'pending'`, s.msgKey(id.Key)); err != nil {
+			return err
+		}
+	}
+	if !dropThread {
+		return nil
+	}
+	tid := s.threadID(token)
+	_, err := s.db.ExecContext(ctx, `DELETE FROM threads WHERE id = ? AND NOT EXISTS (SELECT 1 FROM messages WHERE thread_id = ?)`, tid, tid)
+	return err
 }
 
 // Lookup finds the conversation and outward id of a message id, matching
@@ -416,7 +531,7 @@ func (s *Store) AddMessage(ctx context.Context, token, messageID, outwardID stri
 func (s *Store) Lookup(ctx context.Context, id string) (token, outwardID string, err error) {
 	k := s.msgKey(id)
 	var key, sealedOut, sealedTok, tid string
-	err = s.db.QueryRowContext(ctx, `SELECT m.message_key, m.outward_id, t.token, t.id FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.message_key = ? OR m.outward_key = ? LIMIT 1`, k, k).
+	err = s.db.QueryRowContext(ctx, `SELECT m.message_key, m.outward_id, t.token, t.id FROM messages m JOIN threads t ON t.id = m.thread_id WHERE (m.message_key = ? OR m.outward_key = ?) AND m.state = 'sent' LIMIT 1`, k, k).
 		Scan(&key, &sealedOut, &sealedTok, &tid)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", ErrNotFound
@@ -449,7 +564,7 @@ func (s *Store) LatestThread(ctx context.Context, alias, customerAddr string) (s
 // LastOutwardID is the newest id of a conversation as the customer sees it.
 func (s *Store) LastOutwardID(ctx context.Context, token string) (string, error) {
 	var key, out string
-	err := s.db.QueryRowContext(ctx, `SELECT message_key, outward_id FROM messages WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1`, s.threadID(token)).Scan(&key, &out)
+	err := s.db.QueryRowContext(ctx, `SELECT message_key, outward_id FROM messages WHERE thread_id = ? AND state = 'sent' ORDER BY rowid DESC LIMIT 1`, s.threadID(token)).Scan(&key, &out)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
@@ -766,12 +881,12 @@ func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 }
 
 // OwnerSentThread finds the conversation of a mail the relay sent for an
-// owner (a reply or a start) by the id the customer saw. A forward to the
-// owner is recorded under the id it arrived with, so it never matches.
+// owner (a reply or a start) by the id the customer saw. Only rows recorded
+// with AddOwnerSent match, never a forward to the owner.
 func (s *Store) OwnerSentThread(ctx context.Context, outwardID string) (string, error) {
 	k := s.msgKey(outwardID)
 	var sealedTok, tid string
-	err := s.db.QueryRowContext(ctx, `SELECT t.token, t.id FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.outward_key = ? AND m.message_key <> m.outward_key LIMIT 1`, k).
+	err := s.db.QueryRowContext(ctx, `SELECT t.token, t.id FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.outward_key = ? AND m.owner_sent = 1 LIMIT 1`, k).
 		Scan(&sealedTok, &tid)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
