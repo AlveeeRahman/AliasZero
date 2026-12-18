@@ -739,11 +739,11 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN_RATE_PER_HOUR</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">60</span></code></p></td>
-<td><p>New messages from all addresses at one sender domain in an hour, so many made-up addresses at one domain can’t get round the per-customer limit. Over the limit, the sender’s server is asked to try again later. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns it off.</p></td>
+<td><p>New messages from all addresses at one sender domain in an hour, so many made-up addresses at one domain can’t get round the per-customer limit. The domain is the From domain when DMARC passed, or the envelope sender’s domain when SPF passed for it, so a sender can’t use up another domain’s hour by naming it. Over the limit, the sender’s server is asked to try again later. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns it off.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DMARC_FAIL_RATE_PER_HOUR</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">5</span></code></p></td>
-<td><p>The same, for mail from one domain that failed DMARC. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns it off.</p></td>
+<td><p>The same, for mail that passed neither DMARC nor SPF, counted by the domain it claims and apart from mail that did pass. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns it off.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">90</span></code></p></td>

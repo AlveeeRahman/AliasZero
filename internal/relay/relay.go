@@ -145,10 +145,11 @@ type Config struct {
 	// RatePerHour caps new messages from one customer address per hour.
 	// Zero means no cap.
 	RatePerHour int
-	// DomainRatePerHour caps forwarded messages per hour from one envelope
-	// sender domain, so many made-up addresses at one domain can't get
-	// round RatePerHour. DMARCFailRatePerHour is the lower cap for mail
-	// from that domain that failed DMARC. Zero means no cap.
+	// DomainRatePerHour caps forwarded messages per hour from one sender
+	// domain, so many made-up addresses at one domain can't get round
+	// RatePerHour. The domain is the one DMARC or SPF proved, see
+	// senderDomainKey. DMARCFailRatePerHour is the lower cap for mail that
+	// proved no domain. Zero means no cap.
 	DomainRatePerHour    int
 	DMARCFailRatePerHour int
 	// DailySendLimit caps the messages the relay sends in 24 hours, as a
@@ -632,8 +633,8 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			return "", ErrBusy
 		}
 	}
-	domainKey, dmarcFailed := r.senderDomainKey(envFrom, from.Address), dmarcResult(msg) == "fail"
-	if err := r.underDomainLimit(ctx, domainKey, dmarcFailed); err != nil {
+	domainKey, unproven := r.senderDomainKey(msg, envFrom, from.Address)
+	if err := r.underDomainLimit(ctx, domainKey, unproven); err != nil {
 		return "", err
 	}
 	if err := r.underDailyLimit(ctx, eventSent, alias); err != nil {
@@ -824,7 +825,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			r.log.Error("count customer message", "err", redact.Err(err))
 		}
 	}
-	r.countDomain(ctx, domainKey, dmarcFailed)
+	r.countDomain(ctx, domainKey, unproven)
 	if len(newCc) > 0 {
 		if _, err := r.store.AddThreadCc(ctx, token, newCc, maxCc); err != nil {
 			r.log.Error("forward sent but its Cc not kept", "thread", redact.Token(token), "err", redact.Err(err))
@@ -881,32 +882,48 @@ func dmarcPassed(msg *Message) bool { return dmarcResult(msg) == "pass" }
 // should remove headers that claim its own authserv-id. The topmost one can
 // then not be trusted either, so the result is "fail".
 func dmarcResult(msg *Message) string {
+	v, _ := edgeResult(msg, "dmarc", "")
+	return v
+}
+
+// edgeResult reads one method's result from the topmost
+// Authentication-Results header when Cloudflare added it, with the value
+// of the named property (such as smtp.mailfrom for spf). It returns "" when
+// the header is missing, is another server's or has no such method. When
+// more than one header claims Cloudflare's authserv-id the result is
+// "fail", as dmarcResult explains.
+func edgeResult(msg *Message, method, prop string) (string, string) {
 	vals := msg.Header.Values("Authentication-Results")
-	if len(vals) == 0 {
-		return ""
+	if len(vals) == 0 || authServID(vals[0]) != cloudflareAuthServ {
+		return "", ""
 	}
-	claims := 0
-	for _, v := range vals {
+	for _, v := range vals[1:] {
 		if authServID(v) == cloudflareAuthServ {
-			claims++
+			return "fail", ""
 		}
 	}
 	parts := strings.Split(strings.ToLower(vals[0]), ";")
-	if authServID(vals[0]) != cloudflareAuthServ {
-		return ""
-	}
-	if claims > 1 {
-		return "fail"
-	}
 	for _, p := range parts[1:] {
-		p = strings.TrimSpace(p)
-		if v, ok := strings.CutPrefix(p, "dmarc="); ok {
-			if f := strings.FieldsFunc(v, func(c rune) bool { return c == ' ' || c == '\t' || c == '(' }); len(f) > 0 {
-				return f[0]
+		v, ok := strings.CutPrefix(strings.TrimSpace(p), method+"=")
+		if !ok {
+			continue
+		}
+		f := strings.Fields(dropComments(v))
+		if len(f) == 0 {
+			return "", ""
+		}
+		got := ""
+		if prop != "" {
+			for _, w := range f[1:] {
+				if pv, ok := strings.CutPrefix(w, prop+"="); ok {
+					got = pv
+					break
+				}
 			}
 		}
+		return f[0], got
 	}
-	return ""
+	return "", ""
 }
 
 // authServID is the authserv-id that opens an Authentication-Results value,
@@ -1532,21 +1549,70 @@ func deliveryReport(msg *Message) bool {
 	return false
 }
 
-// senderDomainKey is the blind index of the envelope sender's domain, or of
-// the From domain when the envelope sender has none.
-func (r *Relay) senderDomainKey(envFrom, from string) string {
-	e := strings.ToLower(strings.Trim(strings.TrimSpace(envFrom), "<>"))
-	_, d, ok := strings.Cut(e, "@")
-	if !ok || d == "" {
-		_, d, _ = strings.Cut(strings.ToLower(from), "@")
+// senderDomainKey picks the domain whose hourly limit a message counts
+// against, and reports whether the message is unauthenticated. Only a
+// domain the edge proved may hold a shared count, or a sender could name
+// a big provider's domain and use up that provider's hour for everyone:
+//   - DMARC pass proves the From domain (RFC 9989), so that is the key.
+//   - Else SPF pass proves the envelope sender's domain (RFC 7208), but
+//     only when the smtp.mailfrom Cloudflare checked is that same domain.
+//   - Anything else is unauthenticated. It is keyed by the domain it
+//     claims in a separate count, so it never touches a proven domain's
+//     hour, and it gets the lower DMARC-fail limit.
+func (r *Relay) senderDomainKey(msg *Message, envFrom, from string) (string, bool) {
+	if dmarcResult(msg) == "pass" {
+		if d := domainOf(from); d != "" {
+			return r.store.Index("sender-domain", d), false
+		}
 	}
-	return r.store.Index("sender-domain", strings.TrimSuffix(d, "."))
+	env := domainOf(strings.Trim(strings.TrimSpace(envFrom), "<>"))
+	if spf, checked := edgeResult(msg, "spf", "smtp.mailfrom"); spf == "pass" && env != "" {
+		if domainOf(checked) == env {
+			return r.store.Index("sender-domain", env), false
+		}
+	}
+	d := domainOf(from)
+	if d == "" {
+		d = env
+	}
+	return r.store.Index("sender-domain-unproven", d), true
 }
 
-// underDomainLimit applies the hourly caps per envelope sender domain. Like
+// dropComments removes RFC 5322 comments, nested ones too, so text the
+// sender controls (such as the address in Cloudflare's "domain of ..."
+// note) can't pose as a property.
+func dropComments(v string) string {
+	var b strings.Builder
+	depth := 0
+	for i := 0; i < len(v); i++ {
+		switch c := v[i]; {
+		case c == '\\' && depth > 0:
+			i++
+		case c == '(':
+			depth++
+			b.WriteByte(' ')
+		case c == ')' && depth > 0:
+			depth--
+		case depth == 0:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+// domainOf is the lower-case domain of an address, or of a bare domain.
+func domainOf(addr string) string {
+	addr = strings.ToLower(strings.TrimSpace(addr))
+	if _, d, ok := strings.Cut(addr, "@"); ok {
+		addr = d
+	}
+	return strings.TrimSuffix(addr, ".")
+}
+
+// underDomainLimit applies the hourly caps per sender domain. Like
 // the per-customer cap it is temporary (ErrBusy), so the sending server tries
 // again later and nothing is lost.
-func (r *Relay) underDomainLimit(ctx context.Context, key string, dmarcFailed bool) error {
+func (r *Relay) underDomainLimit(ctx context.Context, key string, unproven bool) error {
 	check := func(kind string, limit int, what string) error {
 		if limit <= 0 {
 			return nil
@@ -1561,7 +1627,7 @@ func (r *Relay) underDomainLimit(ctx context.Context, key string, dmarcFailed bo
 		}
 		return nil
 	}
-	if dmarcFailed {
+	if unproven {
 		if err := check(eventDMARCFail, r.cfg.DMARCFailRatePerHour, "dmarc-fail"); err != nil {
 			return err
 		}
@@ -1569,13 +1635,13 @@ func (r *Relay) underDomainLimit(ctx context.Context, key string, dmarcFailed bo
 	return check(eventDomain, r.cfg.DomainRatePerHour, "all")
 }
 
-func (r *Relay) countDomain(ctx context.Context, key string, dmarcFailed bool) {
+func (r *Relay) countDomain(ctx context.Context, key string, unproven bool) {
 	if r.cfg.DomainRatePerHour > 0 {
 		if err := r.store.AddEvent(ctx, eventDomain, key); err != nil {
 			r.log.Error("count sender domain message", "err", redact.Err(err))
 		}
 	}
-	if dmarcFailed && r.cfg.DMARCFailRatePerHour > 0 {
+	if unproven && r.cfg.DMARCFailRatePerHour > 0 {
 		if err := r.store.AddEvent(ctx, eventDMARCFail, key); err != nil {
 			r.log.Error("count sender domain message", "err", redact.Err(err))
 		}

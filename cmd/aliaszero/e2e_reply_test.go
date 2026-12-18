@@ -312,8 +312,11 @@ func (e *e2e) sign(t *testing.T, raw string) []byte {
 
 var e2eReplyAddr = regexp.MustCompile(`reply\+([a-z2-7]{20})@example\.com`)
 
+// customerMailN is customer mail as the Worker posts it, with the
+// Authentication-Results header Cloudflare Email Routing adds on top.
 func customerMailN(n int) []byte {
-	return []byte(strings.ReplaceAll(fmt.Sprintf(`From: Jane Doe <jane%d@customer.example>
+	return []byte(strings.ReplaceAll(fmt.Sprintf(`Authentication-Results: mx.cloudflare.net; dkim=pass header.d=customer.example; spf=pass smtp.mailfrom=bounces@customer.example; dmarc=pass header.from=customer.example
+From: Jane Doe <jane%d@customer.example>
 To: support@example.com
 Subject: Question %d
 Date: Thu, 17 Dec 2026 07:00:00 +0000
