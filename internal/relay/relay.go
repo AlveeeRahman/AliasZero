@@ -779,7 +779,11 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		others = append(others, a)
 	}
-	shown := r.senderName(from, customer, msg) + " via " + aliasName(alias)
+	shown := r.senderName(from, customer, msg)
+	if len(others) > 0 {
+		shown += ", " + alsoTo(others)
+	}
+	shown += " via " + aliasName(alias)
 	forwardID := NewMessageID(r.domainOf(alias.Address))
 	refs := MessageIDs(msg.Header.Get("References"))
 	if !slices.Contains(refs, msgID) {
