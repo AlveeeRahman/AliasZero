@@ -40,7 +40,7 @@ type Store interface {
 	Enqueue(ctx context.Context, from, rcpt string, raw []byte, lastErr string, next time.Time) (string, error)
 	DueQueued(ctx context.Context, t time.Time, limit int) ([]store.Queued, error)
 	Requeue(ctx context.Context, id, lastErr string, next time.Time, notified bool) error
-	Postpone(ctx context.Context, id string, next time.Time) error
+	Postpone(ctx context.Context, id string, next time.Time, notified bool) error
 	Dequeue(ctx context.Context, id string) error
 }
 
@@ -285,7 +285,7 @@ func (q *Queue) runDomain(ctx context.Context, domain string, ms []store.Queued)
 				// as if it had been tried (bounced, or the owner told it
 				// is late), as Postfix does with maximal_queue_lifetime
 				// for mail it defers without a try.
-				if serr := q.settle(ctx, m, downErr); serr != nil {
+				if serr := q.settle(ctx, m, downErr, false); serr != nil {
 					return sent, serr
 				}
 				continue
@@ -293,7 +293,7 @@ func (q *Queue) runDomain(ctx context.Context, domain string, ms []store.Queued)
 			// Not tried, so no try is counted: the mail waits as long as
 			// the one that was tried.
 			q.log("queued mail not tried, its destination did not answer", "id", m.ID, "domain", domain)
-			if perr := q.Store.Postpone(ctx, m.ID, downUntil); perr != nil {
+			if perr := q.Store.Postpone(ctx, m.ID, downUntil, m.Notified); perr != nil {
 				return sent, perr
 			}
 			continue
@@ -309,7 +309,7 @@ func (q *Queue) runDomain(ctx context.Context, domain string, ms []store.Queued)
 			}
 			continue
 		}
-		if serr := q.settle(ctx, m, err); serr != nil {
+		if serr := q.settle(ctx, m, err, true); serr != nil {
 			return sent, serr
 		}
 		if Unreachable(err) {
@@ -356,7 +356,14 @@ func (q *Queue) due(m store.Queued) bool {
 }
 
 // settle records a failed try of m: given up, stopped and kept, or due again.
-func (q *Queue) settle(ctx context.Context, m store.Queued, err error) error {
+// tried is false for a mail settled for its age without a try of its own,
+// so no try is counted for it.
+func (q *Queue) settle(ctx context.Context, m store.Queued, err error, tried bool) error {
+	if !tried {
+		// The notice and the log count the try they report on as m.Tries+1,
+		// and this mail had none.
+		m.Tries--
+	}
 	keep := q.Keep != nil && q.Keep(m.Rcpt)
 	old := q.clock().Sub(m.Created) >= q.giveUp()
 	switch {
@@ -378,6 +385,9 @@ func (q *Queue) settle(ctx context.Context, m store.Queued, err error) error {
 	case keep && old:
 		if !m.Notified && q.Late != nil {
 			q.Late(ctx, m, Delayed, err)
+		}
+		if !tried {
+			return q.Store.Postpone(ctx, m.ID, q.clock().Add(q.maxGap()), true)
 		}
 		return q.Store.Requeue(ctx, m.ID, redact.Err(err), q.clock().Add(q.maxGap()), true)
 	default:

@@ -351,7 +351,10 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 			s.Log("delivery to an MX host failed under an MTA-STS testing policy", "host", h, "err", redact.Err(err))
 		}
 		last = err
-		if answered == nil && errors.As(err, &te) {
+		// A reply about this mail (RCPT or DATA) outranks a refusal of the
+		// session, so a 421 greeting from one host can't mark the domain
+		// down when another host answered for the mail.
+		if errors.As(err, &te) && (answered == nil || isSetup(answered) && !isSetup(err)) {
 			answered = err
 		}
 		if ctx.Err() != nil {
@@ -367,6 +370,11 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		last = answered
 	}
 	return fmt.Errorf("directsend: no mail server of %s took the message: %w", domain, last)
+}
+
+func isSetup(err error) bool {
+	var se smtpout.SetupError
+	return errors.As(err, &se)
 }
 
 // HostError is a delivery failure at one MX host. It names the host, so a

@@ -137,8 +137,12 @@ func oneLine(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) > 400 {
 		s = s[:400]
-		// Cut on a character boundary, so no half character is left.
-		for len(s) > 0 && !utf8.ValidString(s) {
+		// Cut on a character boundary, so no half character is left at
+		// the end. Bad bytes earlier on are left as they are.
+		for i := 0; i < utf8.UTFMax-1 && len(s) > 0; i++ {
+			if r, n := utf8.DecodeLastRuneInString(s); r != utf8.RuneError || n > 1 {
+				break
+			}
 			s = s[:len(s)-1]
 		}
 	}
@@ -179,9 +183,9 @@ func utf8AddrXtext(a string) string {
 			continue
 		}
 		if r < 0x20 {
-			// HEXPOINT has no form for most control code points (RFC 6533
-			// section 3), and none belongs in an address, so they are
-			// written as the replacement character.
+			// No control code point belongs in an address, and HEXPOINT
+			// has no form for some of them (RFC 6533 section 3), so they
+			// are written as the replacement character.
 			r = utf8.RuneError
 		}
 		fmt.Fprintf(&b, "\\x{%02X}", r)

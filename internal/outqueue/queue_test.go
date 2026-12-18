@@ -59,10 +59,10 @@ func (s *memStore) Requeue(_ context.Context, id, lastErr string, next time.Time
 	q.Next, q.LastError, q.Notified = next, lastErr, notified
 	return nil
 }
-func (s *memStore) Postpone(_ context.Context, id string, next time.Time) error {
+func (s *memStore) Postpone(_ context.Context, id string, next time.Time, notified bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.m[id].Next = next
+	s.m[id].Next, s.m[id].Notified = next, notified
 	return nil
 }
 func (s *memStore) Dequeue(_ context.Context, id string) error {

@@ -58,6 +58,7 @@ type mx struct {
 	mailCode string // answer to MAIL FROM, "250 ok" by default
 	dropQuit bool   // close on QUIT without an answer
 	dropDot  bool   // close after the end-of-data dot without an answer
+	greet    string // the greeting line, "220 mx ESMTP" when empty
 	mu       sync.Mutex
 	data     []byte
 	got      bool
@@ -94,6 +95,10 @@ func (m *mx) serve(c net.Conn, cert tls.Certificate) {
 	var conn net.Conn = c
 	r := bufio.NewReader(conn)
 	w := func(s string) { conn.Write([]byte(s)) }
+	if m.greet != "" {
+		w(m.greet + "\r\n")
+		return
+	}
 	w("220 mx ESMTP\r\n")
 	inTLS := false
 	for {
@@ -678,5 +683,21 @@ func TestAnAnswerOutranksALaterHostThatIsDown(t *testing.T) {
 	var ne net.Error
 	if errors.As(err, &ne) {
 		t.Fatalf("the unreachable host's error is still in the chain: %v", err)
+	}
+}
+
+// A reply about the mail from one host outranks a 421 greeting from
+// another, so the domain is not taken as down.
+func TestAReplyAboutTheMailOutranksABusyGreeting(t *testing.T) {
+	cert, _ := testCert(t)
+	a := newMX(t, cert, &mx{greet: "421 4.3.2 busy, try later"})
+	b := newMX(t, cert, &mx{starttls: true, rcptCode: "451 4.2.2 mailbox full"})
+	err := twoMX(a, b).Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	var te *textproto.Error
+	if !errors.As(err, &te) || te.Code != 451 {
+		t.Fatalf("want the 451 about the mail, got %v", err)
+	}
+	if isSetup(err) {
+		t.Fatalf("the session refusal is still what is handed back: %v", err)
 	}
 }

@@ -213,6 +213,15 @@ func TestAnOldMailIsSettledEvenWhenItsDomainIsSkipped(t *testing.T) {
 		if m := st.m["c@dead.example"]; m == nil || !m.Next.After(time.Now()) {
 			t.Fatalf("the new mail must wait for its next try: %+v", m)
 		}
+		if kept {
+			tries := 0
+			for _, m := range st.m {
+				tries += m.Tries - 1
+			}
+			if tries != 1 {
+				t.Fatalf("only the mail that was tried counts a try, counted %d", tries)
+			}
+		}
 	}
 }
 
@@ -223,5 +232,9 @@ func TestXtextHasNoBareControlsAndNoHalfCharacters(t *testing.T) {
 	long := strings.Repeat("a", 399) + "ü@x.example"
 	if s := oneLine(long); len(s) != 399 {
 		t.Fatalf("cut inside a character: %q", s[390:])
+	}
+	latin1 := "550 Empf\xe4nger unbekannt " + strings.Repeat("x", 450)
+	if s := oneLine(latin1); len(s) != 400 {
+		t.Fatalf("a bad byte early on cut the answer to %d bytes", len(s))
 	}
 }
