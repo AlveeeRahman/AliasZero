@@ -249,9 +249,48 @@ func encodeText(v string) string {
 		return v
 	}
 	if dec, err := new(mime.WordDecoder).DecodeHeader(v); err == nil {
-		v = dec
+		return mime.QEncoding.Encode("utf-8", strings.ToValidUTF8(dec, "\uFFFD"))
 	}
-	return mime.QEncoding.Encode("utf-8", strings.ToValidUTF8(v, "\uFFFD"))
+	// An encoded word in a charset Go does not know stays as it is, so the
+	// owner's mail program can still decode it (RFC 2047 section 6). Only the
+	// runs of words with raw 8-bit bytes are encoded, each run as one word so
+	// the spaces inside it survive (RFC 2047 section 6.2 drops the space
+	// between two encoded words). A run after an encoded word carries its
+	// leading space inside, for the same reason.
+	words := strings.Split(v, " ")
+	var out []string
+	for i := 0; i < len(words); {
+		if isASCII(words[i]) {
+			out = append(out, words[i])
+			i++
+			continue
+		}
+		j := i
+		for j < len(words) && !isASCII(words[j]) {
+			j++
+		}
+		run := strings.ToValidUTF8(strings.Join(words[i:j], " "), "\uFFFD")
+		if len(out) > 0 && isEncodedWord(out[len(out)-1]) {
+			out[len(out)-1] += " " + mime.QEncoding.Encode("utf-8", " "+run)
+		} else {
+			out = append(out, mime.QEncoding.Encode("utf-8", run))
+		}
+		i = j
+	}
+	return strings.Join(out, " ")
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func isEncodedWord(w string) bool {
+	return strings.HasPrefix(w, "=?") && strings.HasSuffix(w, "?=") && strings.Count(w, "?") >= 4
 }
 
 // clean removes line breaks so a value cannot start a new header.
