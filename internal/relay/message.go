@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 )
 
 // Message is a raw email split into its top-level header and its body. The
@@ -152,6 +154,9 @@ func (o Outgoing) Build(src *Message) []byte {
 		if v == "" {
 			return
 		}
+		if unstructured(k) {
+			v = encodeText(clean(v))
+		}
 		b.WriteString(fold(k + ": " + clean(v)))
 		b.WriteString("\r\n")
 	}
@@ -205,6 +210,38 @@ func formatAddress(a *mail.Address) string {
 		return "<" + a.Address + ">"
 	}
 	return a.String()
+}
+
+// unstructured reports whether the field k, as Build writes it, holds free
+// text: Subject, and the X- fields the relay adds (RFC 5322 sections 3.6.5
+// and 3.6.8). The trace field authctx.Header is read back by our own sender,
+// so it is left as it is.
+func unstructured(k string) bool {
+	return strings.EqualFold(k, "Subject") ||
+		len(k) > 2 && strings.EqualFold(k[:2], "X-") && !strings.EqualFold(k, authctx.Header)
+}
+
+// encodeText RFC 2047 encodes free header text that is not ASCII. RFC 6531
+// section 3.2: a message with raw UTF-8 in its header may not go to a server
+// that does not offer SMTPUTF8, and Build runs before the server is known.
+// Encoded words already in v are decoded first, so none is encoded twice. An
+// ASCII value is returned as it is. The words come from Go's mime package,
+// as mail.Address.String does for a display name.
+func encodeText(v string) string {
+	ascii := true
+	for i := 0; i < len(v); i++ {
+		if v[i] >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return v
+	}
+	if dec, err := new(mime.WordDecoder).DecodeHeader(v); err == nil {
+		v = dec
+	}
+	return mime.QEncoding.Encode("utf-8", strings.ToValidUTF8(v, "\uFFFD"))
 }
 
 // clean removes line breaks so a value cannot start a new header.
