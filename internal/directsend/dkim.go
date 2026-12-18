@@ -32,13 +32,16 @@ type DKIM struct {
 }
 
 // signedHeaders are the fields a signature covers when the message has
-// them, following RFC 6376 section 5.4.1. From is listed once more than it
-// appears (see sign), so a From added later breaks the signature.
+// them, following RFC 6376 section 5.4.1. A TLS report must have its
+// TLS-Report-Domain and TLS-Report-Submitter covered (RFC 8460 section
+// 5.3). From is listed once more than it appears (see sign), so a From
+// added later breaks the signature.
 var signedHeaders = []string{
 	"From", "Reply-To", "Subject", "Date", "To", "Cc", "Message-ID",
 	"In-Reply-To", "References", "MIME-Version", "Content-Type",
 	"Content-Transfer-Encoding", "Autocrypt", "List-Id", "List-Unsubscribe",
-	"List-Unsubscribe-Post",
+	"List-Unsubscribe-Post", "TLS-Report-Domain", "TLS-Report-Submitter",
+	"Auto-Submitted",
 }
 
 // sign returns raw with a DKIM-Signature header in front, signed for

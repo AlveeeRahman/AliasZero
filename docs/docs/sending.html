@@ -846,6 +846,14 @@ ALIASZERO_DKIM_SELECTOR_NEXT=aliaszero-202612
 </div>
 <p>AliasZero then asks it for the MX and TLSA records with the DNSSEC bit set. Where the answer is validated and has usable records (DANE-EE or DANE-TA), that host’s certificate must match them, and an MTA-STS policy never overrides a failed DANE check (RFC 8461 section 2). The domain’s MTA-STS policy is still read: an MX host without TLSA records must pass its CA-checked certificate rule, and under <code class="docutils literal notranslate"><span class="pre">enforce</span></code> only the hosts the policy lists are tried, the way Stalwart’s own delivery does it. A failed DNSSEC check is a temporary failure, so that mail waits in the queue.</p>
 </section>
+<section id="tls-reports-optional">
+<span id="7-tls-reports-optional"></span><h2>7. TLS reports (optional)<a class="headerlink" href="#tls-reports-optional" title="Link to this heading">#</a></h2>
+<p>A receiving domain can ask senders for a daily report on how their TLS connections went, through a <code class="docutils literal notranslate"><span class="pre">_smtp._tls</span></code> TXT record (SMTP TLS Reporting, RFC 8460). With own server or exit server sending, turn the reports on with:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>ALIASZERO_TLSRPT=on
+</pre></div>
+</div>
+<p>AliasZero then counts each delivery to such a domain as a success or a failure with its RFC 8460 result type, such as <code class="docutils literal notranslate"><span class="pre">starttls-not-supported</span></code> or <code class="docutils literal notranslate"><span class="pre">certificate-expired</span></code>, under the MTA-STS or DANE policy it used. Once a UTC day is over, it sends that domain one report: by HTTPS POST where the record lists an <code class="docutils literal notranslate"><span class="pre">https</span></code> address, and by mail to every <code class="docutils literal notranslate"><span class="pre">mailto</span></code> address otherwise. Report mail comes from <code class="docutils literal notranslate"><span class="pre">tls-reports&#64;</span></code> your domain, carries the DKIM signature over the <code class="docutils literal notranslate"><span class="pre">TLS-Report-Domain</span></code> and <code class="docutils literal notranslate"><span class="pre">TLS-Report-Submitter</span></code> fields, and goes out even where the receiving server’s TLS fails, as RFC 8460 section 3 asks. Counts are kept sealed in the database until a report goes out, and a report that cannot be delivered is retried for a few days and then dropped. Set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_TLSRPT_CONTACT</span></code> to the contact you want in each report. Unset, it is the reports’ own From address.</p>
+</section>
 <section id="moving-from-1-x">
 <span id="moving-from-1x"></span><h2>Moving from 1.x<a class="headerlink" href="#moving-from-1-x" title="Link to this heading">#</a></h2>
 <p>A 1.x settings file keeps sending through its SMTP relay, since it has no DKIM key. To add own server or exit server, do steps 1 to 5 first, then add <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code> and restart. With the SMTP lines kept, the relay is the fallback. Set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SEND=direct</span></code> to never use it. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_IDEMPOTENCY</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SECRET</span></code> from earlier 2.0 builds are ignored, and the doctor lists them so you can remove them.</p>
@@ -916,6 +924,7 @@ ALIASZERO_DKIM_SELECTOR_NEXT=aliaszero-202612
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#dane-optional">6. DANE (optional)</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tls-reports-optional">7. TLS reports (optional)</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#moving-from-1-x">Moving from 1.x</a></li>
 </ul>
   </nav></div>

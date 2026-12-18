@@ -232,6 +232,16 @@ ALIASZERO_DANE_RESOLVER=127.0.0.1:53
 
 AliasZero then asks it for the MX and TLSA records with the DNSSEC bit set. Where the answer is validated and has usable records (DANE-EE or DANE-TA), that host's certificate must match them, and an MTA-STS policy never overrides a failed DANE check (RFC 8461 section 2). The domain's MTA-STS policy is still read: an MX host without TLSA records must pass its CA-checked certificate rule, and under `enforce` only the hosts the policy lists are tried, the way Stalwart's own delivery does it. A failed DNSSEC check is a temporary failure, so that mail waits in the queue.
 
+## 7. TLS reports (optional)
+
+A receiving domain can ask senders for a daily report on how their TLS connections went, through a `_smtp._tls` TXT record (SMTP TLS Reporting, RFC 8460). With own server or exit server sending, turn the reports on with:
+
+```text
+ALIASZERO_TLSRPT=on
+```
+
+AliasZero then counts each delivery to such a domain as a success or a failure with its RFC 8460 result type, such as `starttls-not-supported` or `certificate-expired`, under the MTA-STS or DANE policy it used. Once a UTC day is over, it sends that domain one report: by HTTPS POST where the record lists an `https` address, and by mail to every `mailto` address otherwise. Report mail comes from `tls-reports@` your domain, carries the DKIM signature over the `TLS-Report-Domain` and `TLS-Report-Submitter` fields, and goes out even where the receiving server's TLS fails, as RFC 8460 section 3 asks. Counts are kept sealed in the database until a report goes out, and a report that cannot be delivered is retried for a few days and then dropped. Set `ALIASZERO_TLSRPT_CONTACT` to the contact you want in each report. Unset, it is the reports' own From address.
+
 ## Moving from 1.x
 
 A 1.x settings file keeps sending through its SMTP relay, since it has no DKIM key. To add own server or exit server, do steps 1 to 5 first, then add `ALIASZERO_DKIM_KEY` and restart. With the SMTP lines kept, the relay is the fallback. Set `ALIASZERO_SEND=direct` to never use it. `ALIASZERO_SMTP_IDEMPOTENCY` and `ALIASZERO_EVENTS_SECRET` from earlier 2.0 builds are ignored, and the doctor lists them so you can remove them.

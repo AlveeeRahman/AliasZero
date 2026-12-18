@@ -200,6 +200,13 @@ CREATE TABLE IF NOT EXISTS mtasts_cache (
 	policy TEXT NOT NULL,          -- sealed: the record id and the policy, as JSON
 	expires TEXT NOT NULL          -- when max_age runs out (RFC 8461 section 3.2)
 );
+CREATE TABLE IF NOT EXISTS tlsrpt_counts (
+	id TEXT PRIMARY KEY,           -- keyed index of the day and the session
+	day TEXT NOT NULL,             -- UTC day, YYYY-MM-DD (RFC 8460 section 4.1)
+	session TEXT NOT NULL,         -- sealed: recipient domain, policy, MX and result, as JSON
+	n INTEGER NOT NULL             -- sessions counted
+);
+CREATE INDEX IF NOT EXISTS tlsrpt_counts_day ON tlsrpt_counts(day);
 CREATE TABLE IF NOT EXISTS key_check (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	value TEXT NOT NULL            -- sealed: a fixed text, so a wrong key is caught at once

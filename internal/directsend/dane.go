@@ -245,6 +245,10 @@ func matches(r TLSA, cert *x509.Certificate) bool {
 	return len(data) == len(r.Data) && subtle.ConstantTimeCompare(data, r.Data) == 1
 }
 
+// errDANE marks a certificate that fails the TLSA records, which TLS
+// reporting counts as tlsa-invalid (RFC 8460 section 4.3.1).
+var errDANE = errors.New("directsend: DANE check failed")
+
 // daneVerify returns a TLS check that passes when the server's certificate
 // matches one of recs, as the type comment above says.
 func daneVerify(recs []TLSA, host string) func(tls.ConnectionState) error {
@@ -252,7 +256,7 @@ func daneVerify(recs []TLSA, host string) func(tls.ConnectionState) error {
 	return func(cs tls.ConnectionState) error {
 		certs := cs.PeerCertificates
 		if len(certs) == 0 {
-			return errors.New("directsend: the server sent no certificate for DANE")
+			return fmt.Errorf("%w: the server sent no certificate", errDANE)
 		}
 		for _, r := range recs {
 			switch r.Usage {
@@ -277,6 +281,6 @@ func daneVerify(recs []TLSA, host string) func(tls.ConnectionState) error {
 				}
 			}
 		}
-		return fmt.Errorf("directsend: the certificate of %s matches none of its DANE TLSA records", host)
+		return fmt.Errorf("%w: the certificate of %s matches none of its TLSA records", errDANE, host)
 	}
 }

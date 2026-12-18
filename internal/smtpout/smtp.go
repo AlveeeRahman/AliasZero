@@ -54,6 +54,11 @@ type Relay struct {
 	// Dial, when set, opens the TCP connection instead of a plain dialer,
 	// for example through a SOCKS5 proxy.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// Plain sends without STARTTLS. Only internal/directsend sets it, and
+	// only to deliver a TLS report (RFC 8460 section 3 says reports MUST be
+	// delivered despite TLS failures) to a server whose TLS just failed.
+	// It is refused with a Username, so no password ever goes in clear.
+	Plain bool
 
 	roots *x509.CertPool // tests only: trust this pool instead of the system's
 }
@@ -119,6 +124,18 @@ var (
 	commandTimeout = time.Minute
 	dataTimeout    = 5 * time.Minute
 )
+
+// ErrNoSTARTTLS means the server did not offer STARTTLS, so nothing was
+// sent: this package only talks over TLS.
+var ErrNoSTARTTLS = errors.New("smtp server does not offer STARTTLS")
+
+// TLSError is a failure while setting up TLS: the handshake, the
+// certificate check, or the protocol and key exchange the relay asks for.
+// TLS reporting (RFC 8460) tells these apart from other failures.
+type TLSError struct{ Err error }
+
+func (e TLSError) Error() string { return e.Err.Error() }
+func (e TLSError) Unwrap() error { return e.Err }
 
 // SetupError is a failure before any message was offered: the connection,
 // the greeting, EHLO, STARTTLS, AUTH or MAIL FROM. A 5xx here says the
@@ -274,6 +291,7 @@ func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.D
 		cancel()
 		if err != nil {
 			conn.Close()
+			err = TLSError{err}
 		}
 		conn = tc
 	}
@@ -312,16 +330,22 @@ func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.D
 			return fail(fmt.Errorf("smtp hello: %w", err))
 		}
 	}
+	if r.Plain {
+		if r.Username != "" || r.Port == "465" {
+			return fail(errors.New("smtp: plain text is only for TLS reports, never with a login"))
+		}
+		return c, deadline, nil
+	}
 	if r.Port != "465" {
 		deadline(commandTimeout)
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return fail(errors.New("smtp server does not offer STARTTLS"))
+			return fail(ErrNoSTARTTLS)
 		}
 		if err := c.StartTLS(tlsCfg); err != nil {
 			if r.RequirePQ {
-				return fail(fmt.Errorf("smtp starttls, post-quantum key exchange required: %w", err))
+				return fail(TLSError{fmt.Errorf("smtp starttls, post-quantum key exchange required: %w", err)})
 			}
-			return fail(fmt.Errorf("smtp starttls: %w", err))
+			return fail(TLSError{fmt.Errorf("smtp starttls: %w", err)})
 		}
 	}
 	st, ok := c.TLSConnectionState()
@@ -329,7 +353,7 @@ func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.D
 		return fail(errors.New("smtp: no TLS connection"))
 	}
 	if err := r.checkTLS(st); err != nil {
-		return fail(err)
+		return fail(TLSError{err})
 	}
 	return c, deadline, nil
 }

@@ -41,6 +41,8 @@ Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings toge
 - Delivery notices follow RFC 3464 more closely: Diagnostic-Code is written only when the receiving server sent an SMTP reply, and a new Remote-MTA field names the mail server that failed. A connection or TLS failure is described in the notice text instead.
 - The mail hosting panel shows the settings a customer types into a mail app for each verified domain: IMAP on 993 and sending on 465 with SSL/TLS, or 587 with STARTTLS, and the full address as user name. The mail hosting guide lists the same, with the SRV records that let mail apps find them.
 - Mail hosting: each hosted mailbox has its own sending limit, so one mailbox can't use up the server's sending name. AliasZero keeps one throttle in Stalwart keyed on the signed-in account, which Stalwart checks at MAIL FROM for SMTP and for JMAP sends. The panel makes no mailbox until that throttle is in place. Set it with `ALIASZERO_MAILHOST_SENDS_PER_HOUR`.
+- Own server and exit server sending can send SMTP TLS Reporting reports (RFC 8460), off by default. With `ALIASZERO_TLSRPT=on`, each delivery to a domain that publishes a `_smtp._tls` record is counted under its MTA-STS or DANE policy, and one report a day goes to that domain by HTTPS or DKIM-signed mail, the way Stalwart sends its own.
+- A Line message the peer had already accepted could be reported as failed when the peer's stop-reading signal arrived before the client closed the stream, so the queue sent it again. The client now goes by the peer's answer once the whole message is written.
 - The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1

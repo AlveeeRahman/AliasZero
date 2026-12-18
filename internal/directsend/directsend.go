@@ -27,6 +27,7 @@ package directsend
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -43,6 +44,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/mtasts"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
+	"github.com/AlveeeRahman/AliasZero/internal/tlsrpt"
 )
 
 // TLS modes.
@@ -71,6 +73,11 @@ type Sender struct {
 	// Log, if set, is told about MTA-STS testing-mode failures, which are
 	// reported but do not stop delivery.
 	Log func(msg string, args ...any)
+	// Report, if set, is told about each session for SMTP TLS Reporting
+	// (RFC 8460): the policy it was checked against, the MX host, and
+	// whether TLS worked or why it failed. Sessions that never got as far
+	// as TLS are not reported.
+	Report func(tlsrpt.Session)
 
 	Resolver Resolver     // nil uses net.DefaultResolver
 	HTTP     *http.Client // MTA-STS policy fetches, nil uses a 30s client
@@ -89,6 +96,8 @@ type Sender struct {
 
 	mu       sync.Mutex
 	policies map[string]cached
+
+	forReports bool // see ForReports
 }
 
 // PolicyCache stores MTA-STS policies, for example in the database.
@@ -161,7 +170,7 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 			}
 		}
 	}
-	policy, err := s.policy(ctx, domain)
+	policy, fetchFailed, err := s.policy(ctx, domain)
 	if err != nil {
 		return err
 	}
@@ -171,6 +180,11 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		for _, h := range hosts {
 			if policy.Covers(h) {
 				ok = append(ok, h)
+			} else if s.Report != nil {
+				s.Report(tlsrpt.Session{
+					Policy: reportPolicy(domain, h, dane, policy, false), MX: h,
+					Result: tlsrpt.ValidationFailure, Detail: "MX host not listed in the MTA-STS policy",
+				})
 			}
 		}
 		if len(ok) == 0 {
@@ -195,11 +209,34 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 			c.SkipVerify = true // the TLSA records replace the CA check
 			c.VerifyConnection = daneVerify(recs, h)
 		}
-		if s.OnTLS != nil {
+		tlsUp := false
+		var testingErr error
+		if s.Report != nil && skipVerify && policy.Mode == mtasts.ModeTesting && c.VerifyConnection == nil {
+			// Under a testing policy the certificate is checked and the
+			// result reported, but delivery goes ahead (RFC 8461 section 5).
 			host := h
-			c.OnTLS = func(i smtpout.TLSInfo) { s.OnTLS(host, i) }
+			c.VerifyConnection = func(cs tls.ConnectionState) error {
+				testingErr = checkCert(cs, host, s.RootCAs)
+				return nil
+			}
+		}
+		host := h
+		c.OnTLS = func(i smtpout.TLSInfo) {
+			tlsUp = true
+			if s.OnTLS != nil {
+				s.OnTLS(host, i)
+			}
 		}
 		err := c.Send(ctx, from, rcpt, data)
+		if s.forReports && err != nil {
+			if res, _ := tlsResult(err); res != "" {
+				// RFC 8460 section 3: a report goes out despite TLS failures.
+				err = s.sendPlain(ctx, h, from, rcpt, data)
+			}
+		}
+		if s.Report != nil {
+			s.report(domain, h, dane, policy, fetchFailed, tlsUp, testingErr, err)
+		}
 		if err == nil {
 			return nil
 		}
@@ -380,8 +417,15 @@ func (s *Sender) mxHosts(ctx context.Context, domain string) ([]string, error) {
 // record's id changes, and, as section 3.3 suggests, once a day before it
 // runs out. A failed refresh keeps the cached policy and is logged, unless
 // its mode is none.
-func (s *Sender) policy(ctx context.Context, domain string) (mtasts.Policy, error) {
+//
+// fetchFailed is true when the domain publishes an MTA-STS TXT record, no
+// cached policy is left and the fetch failed, which TLS reporting counts
+// as sts-policy-fetch-error.
+func (s *Sender) policy(ctx context.Context, domain string) (p mtasts.Policy, fetchFailed bool, err error) {
 	none := mtasts.Policy{Mode: mtasts.ModeNone}
+	if s.forReports {
+		return none, false, nil
+	}
 	now := time.Now()
 	s.mu.Lock()
 	c, have := s.policies[domain]
@@ -417,9 +461,9 @@ func (s *Sender) policy(ctx context.Context, domain string) (mtasts.Policy, erro
 	due := have && now.Sub(c.fetched()) >= policyRefresh
 	if !due && (id == "" || (have && c.id == id)) {
 		if have {
-			return c.policy, nil
+			return c.policy, false, nil
 		}
-		return none, nil
+		return none, false, nil
 	}
 	if id == "" {
 		// A refresh with the TXT record gone keeps the id the policy came with.
@@ -429,18 +473,18 @@ func (s *Sender) policy(ctx context.Context, domain string) (mtasts.Policy, erro
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
-	p, err := mtasts.Fetch(ctx, client, domain)
+	p, err = mtasts.Fetch(ctx, client, domain)
 	if err != nil {
 		if have {
 			if c.policy.Mode != mtasts.ModeNone && s.Log != nil {
 				s.Log("the MTA-STS policy could not be refreshed, using the cached one until it runs out", "expires", c.expires.UTC().Format(time.RFC3339), "err", redact.Err(err))
 			}
-			return c.policy, nil
+			return c.policy, false, nil
 		}
 		if s.Log != nil {
 			s.Log("an MTA-STS policy could not be fetched, delivering as if there were none", "err", redact.Err(err))
 		}
-		return none, nil
+		return none, true, nil
 	}
 	exp := now.Add(p.MaxAge)
 	s.mu.Lock()
@@ -459,7 +503,7 @@ func (s *Sender) policy(ctx context.Context, domain string) (mtasts.Policy, erro
 			s.Log("the MTA-STS policy could not be stored", "err", redact.Err(err))
 		}
 	}
-	return p, nil
+	return p, false, nil
 }
 
 // ProbePort25 opens a TCP connection to port 25 of host and reads its

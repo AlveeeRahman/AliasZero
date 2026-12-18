@@ -103,6 +103,8 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_EXIT_IP` | empty | Direct only. The public IPs mail leaves from when they are not the EHLO name's own address, such as an exit server or a NAT, comma separated. `aliaszero doctor` checks that each has reverse DNS naming `ALIASZERO_EHLO_NAME` and that the name resolves back to it. |
 | `ALIASZERO_SOCKS5` | empty | Direct only. Send port 25 through a SOCKS5 proxy on an exit server: `host:port` or `socks5://user:password@host:port`. Not needed with a WireGuard tunnel. |
 | `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. |
+| `ALIASZERO_TLSRPT` | `off` | `on` sends a daily SMTP TLS Reporting report (RFC 8460) to each receiving domain that asks for one. Own server and exit server sending only. |
+| `ALIASZERO_TLSRPT_CONTACT` | empty | Contact named in each TLS report. Empty uses `tls-reports@` your domain. |
 | `ALIASZERO_DKIM_SELECTOR` | `aliaszero` | The selector, so the record goes at `aliaszero._domainkey.DOMAIN`. |
 | `ALIASZERO_DKIM_KEY_NEXT`, `ALIASZERO_DKIM_SELECTOR_NEXT` | empty | During a key rotation, the new key and its selector. Set both or neither. While set, every mail is signed with both keys. See [Rotate the DKIM key](sending.md#rotate-the-dkim-key). |
 | `ALIASZERO_DIRECT_TLS` | `verify` | `verify` checks the receiving server's certificate on every delivery. `encrypt` checks it only where the domain's MTA-STS policy is `enforce`, and still never sends in plain text. |

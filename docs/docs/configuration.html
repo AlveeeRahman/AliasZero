@@ -897,6 +897,14 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <td><p>empty</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">host:port</span></code> of a DNSSEC-validating resolver on this machine, such as Unbound at <code class="docutils literal notranslate"><span class="pre">127.0.0.1:53</span></code>. Turns on DANE TLSA checks.</p></td>
 </tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_TLSRPT</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> sends a daily SMTP TLS Reporting report (RFC 8460) to each receiving domain that asks for one. Own server and exit server sending only.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_TLSRPT_CONTACT</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>Contact named in each TLS report. Empty uses <code class="docutils literal notranslate"><span class="pre">tls-reports&#64;</span></code> your domain.</p></td>
+</tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_SELECTOR</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span></code></p></td>
 <td><p>The selector, so the record goes at <code class="docutils literal notranslate"><span class="pre">aliaszero._domainkey.DOMAIN</span></code>.</p></td>

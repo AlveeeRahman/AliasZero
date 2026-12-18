@@ -63,6 +63,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/spam"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
+	"github.com/AlveeeRahman/AliasZero/internal/tlsrpt"
 	"golang.org/x/net/proxy"
 )
 
@@ -517,6 +518,12 @@ func serve(log *slog.Logger) error {
 		}
 		if ds, ok := direct.(*directsend.Sender); ok {
 			ds.Policies = st
+			if cfg.TLSRPT {
+				rep := tlsReporter(cfg, st, ds, log)
+				ds.Report = rep.Record
+				go runTLSReports(ctx, rep, log)
+				log.Info("TLS reports on: one a day to each domain that asks for them")
+			}
 		}
 		oq := &outqueue.Queue{
 			Next: direct, Store: st, Keep: ownerMailbox(cfg), Late: lateNotice(cfg, direct, log),
@@ -727,6 +734,44 @@ func outSender(cfg config.Config, log *slog.Logger) (relay.Sender, error) {
 		},
 		Log: func(msg string, args ...any) { log.Warn(msg, args...) },
 	}, nil
+}
+
+// tlsReporter counts direct deliveries for SMTP TLS Reporting (RFC 8460)
+// and sends the reports from tls-reports@ the relay's domain, signed with
+// its DKIM key, through a sender that falls back to plain text, since a
+// report must be delivered despite TLS failures (section 3).
+func tlsReporter(cfg config.Config, st *store.Store, ds *directsend.Sender, log *slog.Logger) *tlsrpt.Reporter {
+	from := "tls-reports@" + cfg.Domain
+	contact := cfg.TLSRPTContact
+	if contact == "" {
+		contact = from
+	}
+	rs := ds.ForReports()
+	return &tlsrpt.Reporter{
+		Store: st, Org: cfg.Domain, Contact: contact, Submitter: cfg.Domain, From: from,
+		LookupTXT: net.DefaultResolver.LookupTXT,
+		Mail: func(ctx context.Context, from, to string, msg []byte) error {
+			return rs.Send(ctx, from, to, msg)
+		},
+		Log: func(msg string, args ...any) { log.Info(msg, args...) },
+	}
+}
+
+// runTLSReports sends the reports for finished days once an hour, so
+// each goes out early on the next UTC day and failed ones are retried.
+func runTLSReports(ctx context.Context, rep *tlsrpt.Reporter, log *slog.Logger) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		if err := rep.SendDue(ctx); err != nil {
+			log.Warn("TLS reports", "err", redact.Err(err))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // spamChecker is rspamd when ALIASZERO_SPAM_URL is set, and nil otherwise.

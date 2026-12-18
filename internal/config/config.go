@@ -192,6 +192,13 @@ type Config struct {
 	// DANEResolver is ALIASZERO_DANE_RESOLVER: a local DNSSEC-validating
 	// resolver (host:port) used to check DANE TLSA records. Empty is off.
 	DANEResolver string
+	// TLSRPT is ALIASZERO_TLSRPT, off by default: with direct sending, send
+	// SMTP TLS Reporting reports (RFC 8460) once a day to recipient domains
+	// that ask for them in a _smtp._tls TXT record.
+	TLSRPT bool
+	// TLSRPTContact is ALIASZERO_TLSRPT_CONTACT, the contact-info in each
+	// report. Empty uses the reports' own From address.
+	TLSRPTContact string
 
 	// Line is ALIASZERO_LINE: off, prefer or require. With prefer, mail to
 	// a configured peer goes over QUIC and falls back to SMTP for the
@@ -341,6 +348,17 @@ func Load(getenv func(string) string) (Config, error) {
 		if _, _, err := net.SplitHostPort(c.DANEResolver); err != nil {
 			errs = append(errs, errors.New("ALIASZERO_DANE_RESOLVER must be host:port, such as 127.0.0.1:53"))
 		}
+	}
+	switch v := strings.ToLower(get("ALIASZERO_TLSRPT", "off")); v {
+	case "on", "true", "1", "yes":
+		c.TLSRPT = true
+	case "off", "false", "0", "no":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_TLSRPT must be on or off"))
+	}
+	c.TLSRPTContact = get("ALIASZERO_TLSRPT_CONTACT", "")
+	if strings.ContainsAny(c.TLSRPTContact, "\r\n\"") {
+		errs = append(errs, errors.New("ALIASZERO_TLSRPT_CONTACT must be one line with no quotes"))
 	}
 	switch c.Send {
 	case "relay", "direct":

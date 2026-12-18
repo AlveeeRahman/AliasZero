@@ -467,7 +467,7 @@ func TestAFetchedPolicyIsStored(t *testing.T) {
 	store := &memPolicies{}
 	s := &Sender{Log: func(m string, a ...any) { t.Log(m, a) }, Policies: store, Resolver: fakeDNS{txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=8"}}},
 		HTTP: &http.Client{Transport: policyServer("version: STSv1\nmode: testing\nmx: mx.mail.example\nmax_age: 86400\n")}}
-	p, err := s.policy(context.Background(), "mail.example")
+	p, _, err := s.policy(context.Background(), "mail.example")
 	if err != nil || p.Mode != mtasts.ModeTesting {
 		t.Fatalf("%+v %v", p, err)
 	}
@@ -487,7 +487,7 @@ func TestACachedPolicyIsRefreshedDaily(t *testing.T) {
 	dns := fakeDNS{txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=8"}}}
 	s := &Sender{Policies: store, Resolver: dns,
 		HTTP: &http.Client{Transport: policyServer("version: STSv1\nmode: enforce\nmx: mx.mail.example\nmax_age: 604800\n")}}
-	p, err := s.policy(context.Background(), "mail.example")
+	p, _, err := s.policy(context.Background(), "mail.example")
 	if err != nil || p.Mode != mtasts.ModeEnforce {
 		t.Fatalf("a day-old policy was not refreshed: %+v %v", p, err)
 	}
@@ -498,7 +498,7 @@ func TestACachedPolicyIsRefreshedDaily(t *testing.T) {
 	// A policy fetched an hour ago is used as is, with no fetch.
 	fresh := &memPolicies{rows: map[string]cached{"mail.example": {id: "8", policy: old, expires: time.Now().Add(old.MaxAge - time.Hour)}}}
 	s = &Sender{Policies: fresh, Resolver: dns, HTTP: &http.Client{Transport: failingTransport{t}}}
-	if p, _ := s.policy(context.Background(), "mail.example"); p.Mode != mtasts.ModeTesting {
+	if p, _, _ := s.policy(context.Background(), "mail.example"); p.Mode != mtasts.ModeTesting {
 		t.Fatalf("fresh policy: %+v", p)
 	}
 
@@ -507,7 +507,7 @@ func TestACachedPolicyIsRefreshedDaily(t *testing.T) {
 	var logged []string
 	s = &Sender{Policies: stale, Resolver: dns, HTTP: &http.Client{Transport: refusing{}},
 		Log: func(m string, a ...any) { logged = append(logged, m) }}
-	if p, _ := s.policy(context.Background(), "mail.example"); p.Mode != mtasts.ModeTesting {
+	if p, _, _ := s.policy(context.Background(), "mail.example"); p.Mode != mtasts.ModeTesting {
 		t.Fatalf("failed refresh dropped the cached policy: %+v", p)
 	}
 	if len(logged) != 1 || !strings.Contains(logged[0], "could not be refreshed") {
@@ -521,7 +521,7 @@ func TestAZeroMaxAgePolicyIsUsedButNotKept(t *testing.T) {
 	store := &memPolicies{}
 	s := &Sender{Policies: store, Resolver: fakeDNS{txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=9"}}},
 		HTTP: &http.Client{Transport: policyServer("version: STSv1\nmode: enforce\nmx: mx.mail.example\nmax_age: 0\n")}}
-	p, err := s.policy(context.Background(), "mail.example")
+	p, _, err := s.policy(context.Background(), "mail.example")
 	if err != nil || p.Mode != mtasts.ModeEnforce || p.MaxAge != 0 {
 		t.Fatalf("%+v %v", p, err)
 	}
