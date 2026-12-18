@@ -1,7 +1,9 @@
 package relay
 
 import (
+	"bufio"
 	"bytes"
+	"mime"
 	"net/mail"
 	"net/textproto"
 	"strings"
@@ -45,26 +47,52 @@ func TestASCIIContentHeadersAreCopiedAsIs(t *testing.T) {
 	}
 }
 
-// A name whose RFC 2231 form would be longer than fold lets one word be is
-// kept as it came, not cut in the middle of a %XX.
-func TestLongUTF8FileNameIsNotCut(t *testing.T) {
-	name := strings.Repeat("\u6587", 120) + ".pdf"
-	cd := `attachment; filename="` + name + `"`
-	src := &Message{Header: textproto.MIMEHeader{"Content-Disposition": {cd}}, Body: []byte("b\r\n")}
-	out := Outgoing{To: &mail.Address{Address: "you@mail.example"}}.Build(src)
-	h := string(headerBlock(t, out))
-	if !strings.Contains(h, name) || strings.Contains(h, "filename*=") {
-		t.Fatalf("long file name was rewritten or cut:\n%s", h)
+// A name whose encoded form would be longer than fold lets one word be is
+// split into RFC 2231 section 3 continuations, so it is never cut. That holds
+// for a long raw UTF-8 name and for a long ASCII one.
+func TestLongFileNamesGoAsRFC2231Continuations(t *testing.T) {
+	for label, name := range map[string]string{
+		"utf-8": strings.Repeat("\u6587", 400) + ".pdf",
+		"ascii": strings.Repeat("a", 1200) + ".pdf",
+	} {
+		cd := `attachment; filename="` + name + `"`
+		src := &Message{Header: textproto.MIMEHeader{"Content-Disposition": {cd}}, Body: []byte("b\r\n")}
+		out := Outgoing{To: &mail.Address{Address: "you@mail.example"}}.Build(src)
+		h := string(headerBlock(t, out))
+		for _, line := range strings.Split(h, "\r\n") {
+			if len(line) > 998 {
+				t.Fatalf("%s: a header line is %d bytes", label, len(line))
+			}
+		}
+		for i := 0; i < len(h); i++ {
+			if h[i] >= 0x80 {
+				t.Fatalf("%s: header has a non-ASCII byte", label)
+			}
+		}
+		tp := textproto.NewReader(bufio.NewReader(strings.NewReader(h + "\r\n")))
+		mh, err := tp.ReadMIMEHeader()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, params, err := mime.ParseMediaType(mh.Get("Content-Disposition"))
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", label, err, h)
+		}
+		if params["filename"] != name {
+			t.Errorf("%s: file name came back as %d bytes, want %d\n%s", label, len(params["filename"]), len(name), h)
+		}
 	}
 }
 
 // ParseMediaType drops an RFC 2231 parameter in a charset it does not know,
 // so a value that already has one is kept as it came.
 func TestExistingRFC2231ParameterIsKept(t *testing.T) {
-	cd := `attachment; title="Grüße"; filename*=iso-8859-1''Gr%FC%DFe.pdf`
-	src := &Message{Header: textproto.MIMEHeader{"Content-Disposition": {cd}}, Body: []byte("b\r\n")}
-	out := Outgoing{To: &mail.Address{Address: "you@mail.example"}}.Build(src)
-	if !strings.Contains(string(headerBlock(t, out)), "filename*=iso-8859-1''Gr%FC%DFe.pdf") {
-		t.Fatalf("the iso-8859-1 file name was lost:\n%s", out)
+	for _, eq := range []string{"*=", "* =", "*\t="} {
+		cd := `attachment; title="Grüße"; filename` + eq + `iso-8859-1''Gr%FC%DFe.pdf`
+		src := &Message{Header: textproto.MIMEHeader{"Content-Disposition": {cd}}, Body: []byte("b\r\n")}
+		out := Outgoing{To: &mail.Address{Address: "you@mail.example"}}.Build(src)
+		if !strings.Contains(string(headerBlock(t, out)), "iso-8859-1''Gr%FC%DFe.pdf") {
+			t.Fatalf("%q: the iso-8859-1 file name was lost:\n%s", eq, out)
+		}
 	}
 }

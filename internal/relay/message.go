@@ -10,6 +10,8 @@ import (
 	"mime"
 	"net/mail"
 	"net/textproto"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -211,34 +213,97 @@ func (o Outgoing) Build(src *Message) []byte {
 }
 
 // asciiParams rewrites a Content-Type or Content-Disposition value whose
-// parameters hold raw UTF-8, such as a filename from an RFC 6532 sender, with
-// RFC 2231 encoded parameters. Without that the forward could not go to a
-// server that has no SMTPUTF8 (RFC 6531 section 3.2), and smtpout refuses
-// it. A value that is ASCII, or that does not parse, is kept as it is.
-// So is one that already has an RFC 2231 parameter, because ParseMediaType
-// drops one in a charset it does not know. And so is one whose encoded form
-// has a word longer than maxWord: percent encoding makes a long name about
-// three times longer, fold would cut it, and RFC 2231 section 3
-// continuations are not written here. Such a value goes as before, to
-// servers that offer SMTPUTF8.
+// parameters hold raw UTF-8, such as a filename from an RFC 6532 sender, or
+// a word too long for fold, into RFC 2231 parameters. Without that the
+// forward could not go to a server that has no SMTPUTF8 (RFC 6531 section
+// 3.2), and smtpout refuses it, or fold would cut the name. A long value is
+// split into RFC 2231 section 3 continuations, so no word passes maxWord.
+// A value that needs neither, does not parse, or already has an RFC 2231
+// parameter is kept as it is: mime.ParseMediaType drops a parameter in a
+// charset it does not know.
 func asciiParams(k, v string) string {
-	if isASCII(v) || (k != "Content-Type" && k != "Content-Disposition") || strings.Contains(v, "*=") {
+	if k != "Content-Type" && k != "Content-Disposition" {
+		return v
+	}
+	if isASCII(v) && !hasLongWord(v) {
+		return v
+	}
+	if rfc2231Param.MatchString(v) {
 		return v
 	}
 	mt, params, err := mime.ParseMediaType(v)
 	if err != nil || !isASCII(mt) {
 		return v
 	}
-	out := mime.FormatMediaType(mt, params)
-	if out == "" {
-		return v
-	}
-	for _, w := range strings.Fields(out) {
-		if len(w) > maxWord {
+	names := make([]string, 0, len(params))
+	for n := range params {
+		if !isASCII(n) || strings.ContainsAny(n, " \t*'%=;\"") {
 			return v
 		}
+		names = append(names, n)
 	}
-	return out
+	sort.Strings(names)
+	var b strings.Builder
+	b.WriteString(mt)
+	for _, n := range names {
+		val := params[n]
+		if one := mime.FormatMediaType("a/b", map[string]string{n: val}); isASCII(val) && one != "" && !hasLongWord(one) {
+			b.WriteString(strings.TrimPrefix(one, "a/b"))
+			continue
+		}
+		parts := rfc2231Parts(val)
+		if len(parts) == 1 {
+			fmt.Fprintf(&b, "; %s*=utf-8''%s", n, parts[0])
+			continue
+		}
+		for i, part := range parts {
+			if i == 0 {
+				fmt.Fprintf(&b, "; %s*0*=utf-8''%s", n, part)
+			} else {
+				fmt.Fprintf(&b, "; %s*%d*=%s", n, i, part)
+			}
+		}
+	}
+	return b.String()
+}
+
+// rfc2231Param finds a parameter already in RFC 2231 form. Whitespace may
+// stand before the =, and ParseMediaType allows it.
+var rfc2231Param = regexp.MustCompile(`\*[ \t]*=`)
+
+// hasLongWord reports whether fold would cut a word of v.
+func hasLongWord(v string) bool {
+	for _, w := range strings.Fields(v) {
+		if len(w) > maxWord {
+			return true
+		}
+	}
+	return false
+}
+
+// rfc2231PartLen is how many bytes of a percent encoded value go in one
+// continuation, well under maxWord with the name and charset around it.
+const rfc2231PartLen = 600
+
+// rfc2231Parts percent encodes v as RFC 2231 section 4 asks, keeping the
+// attribute-char set of RFC 5987 section 3.2.1 as it is, and splits it into
+// parts that never break a %XX (RFC 2231 section 3).
+func rfc2231Parts(v string) []string {
+	var parts []string
+	var b strings.Builder
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		tok := string(c)
+		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.IndexByte("!#$&+-.^_`|~", c) >= 0) {
+			tok = fmt.Sprintf("%%%02X", c)
+		}
+		if b.Len()+len(tok) > rfc2231PartLen {
+			parts = append(parts, b.String())
+			b.Reset()
+		}
+		b.WriteString(tok)
+	}
+	return append(parts, b.String())
 }
 
 // formatAddress encodes a non-ASCII display name, unlike mail.Address.String
