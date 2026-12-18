@@ -123,7 +123,8 @@ func (r Relay) checkTLS(st tls.ConnectionState) error {
 // (4.5.3.2.6), since the server may scan the mail before it answers.
 // Stalwart sets the same steps apart (crates/smtp/src/outbound/session.rs,
 // timeout_mail, timeout_rcpt and timeout_data). A deadline of the caller's
-// context still applies when it is sooner.
+// context still applies when it is sooner, except to the wait after the
+// end of the data.
 var (
 	commandTimeout   = 5 * time.Minute
 	dataInitTimeout  = 2 * time.Minute
@@ -285,7 +286,11 @@ func sendData(c *smtp.Client, deadline func(time.Duration), data []byte) error {
 	if err := w.Close(); err != nil {
 		return AfterDataError{fmt.Errorf("smtp send, no answer after the end of the data: %w", err)}
 	}
-	deadline(dataTimeout)
+	// The server may be checking the message before it answers. Giving up
+	// early, even at the caller's own deadline, leaves a message that may
+	// arrive and then be sent again, the duplicate section 4.5.3.2.6 warns
+	// of. So this wait keeps its full time.
+	deadline(-dataTimeout)
 	if _, _, err := c.Text.ReadResponse(250); err != nil {
 		var te *textproto.Error
 		if errors.As(err, &te) {
@@ -373,8 +378,15 @@ func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.D
 		return nil, nil, fmt.Errorf("smtp dial: %w", err)
 	}
 	// deadline sets the time the next step may take. A TLS connection made
-	// by StartTLS reads and writes through conn, so it follows too.
+	// by StartTLS reads and writes through conn, so it follows too. A
+	// negative d is the wait for the answer after the end of the data: the
+	// server may have the message by then, so it gets its full -d whatever
+	// the caller's deadline says (RFC 5321 section 4.5.3.2.6).
 	deadline := func(d time.Duration) {
+		if d < 0 {
+			_ = conn.SetDeadline(time.Now().Add(-d))
+			return
+		}
 		dl := time.Now().Add(d)
 		if c, ok := ctx.Deadline(); ok && c.Before(dl) {
 			dl = c

@@ -97,3 +97,20 @@ func TestAnAnswerAfterTheDotIsNotMaybeDelivered(t *testing.T) {
 		t.Fatal("a 451 is a clear answer, not maybe delivered")
 	}
 }
+
+// The caller's own deadline runs out while the server is still checking the
+// message after the dot. The server has the whole message by then, so giving
+// up would leave a message that may arrive and then be sent again. The wait
+// for the final answer keeps its full RFC 5321 section 4.5.3.2.6 time.
+func TestTheWaitAfterTheDotOutlastsTheCallersDeadline(t *testing.T) {
+	scaledTimeouts(t, 3*time.Second, 3*time.Second, 3*time.Second)
+	cert, pool := testCert(t)
+	srv := startTLSServer(t, serverConfig(cert, 0))
+	srv.endPause = 1500 * time.Millisecond
+	r := Relay{Host: "localhost", Port: srv.port, HelloName: "example.com", roots: pool}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if _, err := r.SendTo(ctx, "reply+t@example.com", []string{"jane@customer.example"}, []byte("Subject: x\r\n\r\nx\r\n")); err != nil {
+		t.Fatalf("the server answered 250 within the RFC wait, but the send failed: %v", err)
+	}
+}
