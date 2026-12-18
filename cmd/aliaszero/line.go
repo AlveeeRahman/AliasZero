@@ -55,7 +55,9 @@ func lineSender(cfg config.Config, smtp relay.Sender, pr *pipeRun, log *slog.Log
 		Discover: pr.lineDiscover(),
 	}
 	if !cfg.LineFallbackAny {
-		s.Guard = (&mxsec.Checker{}).Protected
+		// DANE counts only through the validating resolver that direct
+		// sending trusts; without one, only MTA-STS enforce does.
+		s.Guard = (&mxsec.Checker{Server: cfg.DANEResolver}).Protected
 		if pr != nil {
 			// A fallback to a domain with a trusted sealing key goes out
 			// sealed (internal encryption), so it is protected too.
@@ -220,7 +222,11 @@ func lineDoctor(cfg config.Config, say func(level, msg string, a ...any)) {
 		if cfg.LineFallbackAny {
 			say("WARN", "ALIASZERO_LINE_FALLBACK=any: when Line can't be used, mail to a peer goes by SMTP even when that peer's domain has no MTA-STS enforce or DANE, so someone who blocks UDP can push it onto opportunistic TLS")
 		} else {
-			say("ok", "Line falls back to SMTP only for peers whose domain has MTA-STS in enforce mode or DANE (ALIASZERO_LINE_FALLBACK=protected)")
+			if cfg.DANEResolver != "" {
+				say("ok", "Line falls back to SMTP only for peers whose domain has MTA-STS in enforce mode or DANE (ALIASZERO_LINE_FALLBACK=protected)")
+			} else {
+				say("ok", "Line falls back to SMTP only for peers whose domain has MTA-STS in enforce mode (ALIASZERO_LINE_FALLBACK=protected); DANE counts too once ALIASZERO_DANE_RESOLVER is set")
+			}
 		}
 	}
 	say("ok", "Line %s, %d peer(s), %s, this instance's pin %s", cfg.Line, len(cfg.LinePeers), pq, id.Pin)
