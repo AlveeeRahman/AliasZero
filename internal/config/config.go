@@ -179,6 +179,10 @@ type Config struct {
 	// socks5://user:password@host:port) that outgoing port 25 connections
 	// go through. Empty dials directly.
 	SOCKS5 string
+	// ExitIPs is ALIASZERO_EXIT_IP: the public IPs that outgoing mail
+	// leaves from, when they are not the EHLO name's own addresses (an exit
+	// server, or a NAT). doctor checks their reverse DNS. Empty is none.
+	ExitIPs []string
 	// DANEResolver is ALIASZERO_DANE_RESOLVER: a local DNSSEC-validating
 	// resolver (host:port) used to check DANE TLSA records. Empty is off.
 	DANEResolver string
@@ -298,6 +302,18 @@ func Load(getenv func(string) string) (Config, error) {
 		if _, _, err := SOCKS5Parts(c.SOCKS5); err != nil {
 			errs = append(errs, fmt.Errorf("ALIASZERO_SOCKS5: %w", err))
 		}
+	}
+	for _, v := range strings.Split(get("ALIASZERO_EXIT_IP", ""), ",") {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		ip := net.ParseIP(v)
+		if ip == nil {
+			errs = append(errs, fmt.Errorf("ALIASZERO_EXIT_IP: %q is not an IP address", v))
+			continue
+		}
+		c.ExitIPs = append(c.ExitIPs, ip.String())
 	}
 	c.DANEResolver = get("ALIASZERO_DANE_RESOLVER", "")
 	if c.DANEResolver != "" {

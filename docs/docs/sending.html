@@ -684,7 +684,11 @@ sudo<span class="w"> </span>chown<span class="w"> </span>root:aliaszero<span cla
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>ALIASZERO_EHLO_NAME=mail.example.com
 </pre></div>
 </div>
-<p>Run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code>. It checks the DKIM record, the SPF record and port 25.</p>
+<p>When mail leaves from another IP than the EHLO name’s own address, such as an exit server or a NAT, list that IP too. Receiving servers look up the PTR of the IP that connects to them:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>ALIASZERO_EXIT_IP=203.0.113.25
+</pre></div>
+</div>
+<p>Run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code>. It checks the DKIM record, the SPF record, port 25 and reverse DNS. For reverse DNS it checks the EHLO name’s addresses, each <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EXIT_IP</span></code>, and the IP the probed mail server reports seeing, when it reports one.</p>
 </section>
 <section id="exit-server">
 <span id="5-exit-server"></span><h2>5. Exit server<a class="headerlink" href="#exit-server" title="Link to this heading">#</a></h2>

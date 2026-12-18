@@ -170,3 +170,44 @@ func TestAutoFallsBackToTheRelayWhenPort25IsBlocked(t *testing.T) {
 		t.Fatalf("ALIASZERO_SEND=direct always delivers itself, got %s", mode)
 	}
 }
+
+// dnsWithPTR adds the address lookups the reverse-DNS checks need.
+type dnsWithPTR struct {
+	fakeDNS
+	fakeAddr
+}
+
+// doctor checks the reverse DNS of the IP the receiving server saw, which is
+// the exit server's when mail leaves through one, not only the EHLO name's.
+func TestDoctorChecksTheExitServersReverseDNS(t *testing.T) {
+	env, rec := directSetup(t)
+	stubPort25(t, nil)
+	old := seenIP
+	t.Cleanup(func() { seenIP = old })
+	seenIP = func(context.Context, func(context.Context, string, string) (net.Conn, error), string, string) (string, error) {
+		return "198.51.100.9", nil
+	}
+	var out bytes.Buffer
+	doctor([]string{"--env", env}, &out, quiet, dnsWithPTR{
+		fakeDNS{
+			mx:  []string{"mx1.mail.example."},
+			txt: map[string][]string{"aliaszero._domainkey.example.com": {rec}},
+		},
+		fakeAddr{
+			host: map[string][]string{"example.com": {"192.0.2.7"}},
+			ptr: map[string][]string{
+				"192.0.2.7":    {"example.com."},
+				"198.51.100.9": {"vps-9.host.example."},
+			},
+		},
+	})
+	got := out.String()
+	for _, want := range []string{
+		"ok   reverse DNS of 192.0.2.7 names example.com",
+		"WARN the reverse DNS of 198.51.100.9 (mx1.mail.example reports that mail leaves from it) names vps-9.host.example, not the EHLO name example.com",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in:\n%s", want, got)
+		}
+	}
+}

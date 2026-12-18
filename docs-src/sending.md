@@ -79,7 +79,13 @@ Large mailbox providers refuse or bury mail from an IP address without reverse D
 ALIASZERO_EHLO_NAME=mail.example.com
 ```
 
-Run `sudo aliaszero doctor`. It checks the DKIM record, the SPF record and port 25.
+When mail leaves from another IP than the EHLO name's own address, such as an exit server or a NAT, list that IP too. Receiving servers look up the PTR of the IP that connects to them:
+
+```text
+ALIASZERO_EXIT_IP=203.0.113.25
+```
+
+Run `sudo aliaszero doctor`. It checks the DKIM record, the SPF record, port 25 and reverse DNS. For reverse DNS it checks the EHLO name's addresses, each `ALIASZERO_EXIT_IP`, and the IP the probed mail server reports seeing, when it reports one.
 
 ## 5. Exit server
 

@@ -8,6 +8,9 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
+	"net/textproto"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +21,62 @@ import (
 
 // probePort25 checks that port 25 of a host answers. Tests replace it.
 var probePort25 = directsend.ProbePort25
+
+// seenIP asks a mail server which IP our connection came from. Tests
+// replace it.
+var seenIP = askSeenIP
+
+// askSeenIP opens port 25 to host, says EHLO and reads the address the
+// server reports seeing. Gmail, Microsoft and Exim put it in brackets in
+// the EHLO reply ("[192.0.2.7]"). It returns "" when the reply names none.
+// It sends nothing but EHLO and QUIT.
+func askSeenIP(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), host, ehlo string) (string, error) {
+	if dial == nil {
+		dial = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
+	}
+	conn, err := dial(ctx, "tcp", net.JoinHostPort(host, "25"))
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+	tp := textproto.NewConn(conn)
+	if _, _, err := tp.ReadResponse(220); err != nil {
+		return "", err
+	}
+	if err := tp.PrintfLine("EHLO %s", ehlo); err != nil {
+		return "", err
+	}
+	_, msg, err := tp.ReadResponse(250)
+	_ = tp.PrintfLine("QUIT")
+	if err != nil {
+		return "", err
+	}
+	return bracketIP(msg), nil
+}
+
+// bracketIP finds the first [address] in an EHLO reply that is an IP.
+func bracketIP(msg string) string {
+	for {
+		i := strings.IndexByte(msg, '[')
+		if i < 0 {
+			return ""
+		}
+		msg = msg[i+1:]
+		j := strings.IndexByte(msg, ']')
+		if j < 0 {
+			return ""
+		}
+		v := msg[:j]
+		if len(v) > 5 && strings.EqualFold(v[:5], "IPv6:") {
+			v = v[5:]
+		}
+		if ip := net.ParseIP(v); ip != nil {
+			return ip.String()
+		}
+		msg = msg[j+1:]
+	}
+}
 
 // relayDoctor checks TLS to the SMTP relay without sending anything.
 func relayDoctor(cfg config.Config, log *slog.Logger, say func(level, msg string, a ...any)) {
@@ -68,8 +127,11 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 		cancel()
 	}
 	say("ok", "direct delivery says %s in EHLO. The IP mail leaves from (this server, or the WireGuard or SOCKS5 exit) must be in each domain's SPF record, and its reverse DNS must name %s", cfg.EHLOName, cfg.EHLOName)
-	if al, ok := lookup.(addrLookup); ok {
-		fcrdnsCheck(cfg.EHLOName, al, say)
+	al, canPTR := lookup.(addrLookup)
+	var ehloIPs []string
+	if canPTR {
+		ehloIPs = fcrdnsCheck(cfg.EHLOName, al, say)
+		exitPTRCheck(cfg.EHLOName, ehloIPs, cfg.ExitIPs, "ALIASZERO_EXIT_IP", al, say)
 	}
 	if cfg.DANEResolver != "" {
 		say("ok", "DANE TLSA records are checked through %s, which must be a DNSSEC-validating resolver on this machine", cfg.DANEResolver)
@@ -94,6 +156,68 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 		say("WARN", "port 25 to %s did not answer%s (%v). Many clouds block it. Incoming mail is not affected, and replies wait in the queue for up to 4 days. Send port 25 through an exit server, over WireGuard or ALIASZERO_SOCKS5, or set up an SMTP relay such as Resend, see the docs page Sending mail", host, via, err)
 	default:
 		say("ok", "port 25 to %s answers%s, so direct delivery can leave this machine", host, via)
+		if !canPTR {
+			return
+		}
+		// The receiving server reports the IP it saw, which is the real
+		// exit even when nobody set ALIASZERO_EXIT_IP.
+		dial, _ := outDialer(cfg)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ip, err := seenIP(ctx, dial, host, cfg.EHLOName)
+		cancel()
+		switch {
+		case err != nil || ip == "":
+			say("ok", "%s did not say which IP it saw, so only the EHLO name's own addresses and ALIASZERO_EXIT_IP were checked for reverse DNS", host)
+		case slices.Contains(ehloIPs, ip) || slices.Contains(cfg.ExitIPs, ip):
+			say("ok", "%s saw this server's mail come from %s, which was checked above", host, ip)
+		default:
+			exitPTRCheck(cfg.EHLOName, ehloIPs, []string{ip}, host+" reports that mail leaves from it", al, say)
+		}
+	}
+}
+
+// exitPTRCheck checks the reverse DNS of the IPs mail really leaves from
+// when they differ from the EHLO name's own addresses, as with an exit
+// server or a NAT. Receiving servers look up the PTR of the connecting IP,
+// so each must name the EHLO name, and that name must resolve back to the
+// same IP (forward-confirmed reverse DNS). why says where the IP came from.
+func exitPTRCheck(ehlo string, ehloIPs, exits []string, why string, l addrLookup, say func(level, msg string, a ...any)) {
+	name := strings.ToLower(strings.TrimSuffix(ehlo, "."))
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	for _, ip := range exits {
+		if slices.Contains(ehloIPs, ip) {
+			continue
+		}
+		ptrs, err := l.Addr(ctx, ip)
+		if err != nil || len(ptrs) == 0 {
+			say("WARN", "%s (%s) has no reverse DNS. Ask whoever runs that IP to set its PTR record to %s, and give %s an A or AAAA record for it", ip, why, name, name)
+			continue
+		}
+		named := false
+		for _, p := range ptrs {
+			if strings.ToLower(strings.TrimSuffix(p, ".")) == name {
+				named = true
+			}
+		}
+		if !named {
+			say("WARN", "the reverse DNS of %s (%s) names %s, not the EHLO name %s. Set its PTR record to %s", ip, why, strings.TrimSuffix(ptrs[0], "."), name, name)
+			continue
+		}
+		// The PTR names the EHLO name, but it is only confirmed when the
+		// name also resolves to this IP.
+		back, _ := l.Host(ctx, name)
+		confirmed := false
+		for _, v := range back {
+			if p := net.ParseIP(v); p != nil && p.String() == ip {
+				confirmed = true
+			}
+		}
+		if !confirmed {
+			say("WARN", "the reverse DNS of %s (%s) names %s, but %s does not resolve back to %s, so it is not forward-confirmed. Add an A or AAAA record for %s on %s", ip, why, name, name, ip, ip, name)
+			continue
+		}
+		say("ok", "reverse DNS of %s (%s) names %s and resolves back to it (forward-confirmed)", ip, why, name)
 	}
 }
 
@@ -209,14 +333,22 @@ type addrLookup interface {
 // address the name has must have a PTR record that names it again and
 // resolves back to that same address. Large mailbox providers refuse or
 // junk mail from an IP without it.
-func fcrdnsCheck(ehlo string, l addrLookup, say func(level, msg string, a ...any)) {
+//
+// It returns the EHLO name's addresses, normalised.
+func fcrdnsCheck(ehlo string, l addrLookup, say func(level, msg string, a ...any)) []string {
 	name := strings.ToLower(strings.TrimSuffix(ehlo, "."))
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	ips, err := l.Host(ctx, name)
-	if err != nil || len(ips) == 0 {
+	raw, err := l.Host(ctx, name)
+	if err != nil || len(raw) == 0 {
 		say("WARN", "the EHLO name %s has no address in DNS, so its reverse DNS can't be checked. Give it an A record for the IP mail leaves from", name)
-		return
+		return nil
+	}
+	ips := make([]string, 0, len(raw))
+	for _, v := range raw {
+		if ip := net.ParseIP(v); ip != nil {
+			ips = append(ips, ip.String())
+		}
 	}
 	for _, ip := range ips {
 		ptrs, err := l.Addr(ctx, ip)
@@ -236,6 +368,7 @@ func fcrdnsCheck(ehlo string, l addrLookup, say func(level, msg string, a ...any
 			say("WARN", "the reverse DNS of %s names %s, not the EHLO name %s. Set its PTR record to %s", ip, strings.TrimSuffix(ptrs[0], "."), name, name)
 			continue
 		}
-		say("ok", "reverse DNS of %s names %s and resolves back to it (forward-confirmed). If mail leaves through an exit server, its IP needs the same", ip, name)
+		say("ok", "reverse DNS of %s names %s and resolves back to it (forward-confirmed). If mail leaves through an exit server or a NAT, list that IP in ALIASZERO_EXIT_IP so it is checked too", ip, name)
 	}
+	return ips
 }

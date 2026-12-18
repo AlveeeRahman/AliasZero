@@ -100,6 +100,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_QUEUE_FIRST_RETRY` | empty | Direct only. The gap before the second try of a queued mail, as a Go duration such as `10m`. Leave it unset for the usual mail server timing. |
 | `ALIASZERO_QUEUE_MAX_RETRY_GAP` | empty | Direct only. The longest gap between tries. Gaps grow from the first one up to this. Leave it unset for the usual mail server timing. |
 | `ALIASZERO_QUEUE_GIVE_UP` | empty | Direct only. How long a reply to a customer is tried before it is given up and the owners get a failure report. Mail to your own owner mailboxes is never given up. Leave it unset for the usual mail server timing. |
+| `ALIASZERO_EXIT_IP` | empty | Direct only. The public IPs mail leaves from when they are not the EHLO name's own address, such as an exit server or a NAT, comma separated. `aliaszero doctor` checks that each has reverse DNS naming `ALIASZERO_EHLO_NAME` and that the name resolves back to it. |
 | `ALIASZERO_SOCKS5` | empty | Direct only. Send port 25 through a SOCKS5 proxy on an exit server: `host:port` or `socks5://user:password@host:port`. Not needed with a WireGuard tunnel. |
 | `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. |
 | `ALIASZERO_DKIM_SELECTOR` | `aliaszero` | The selector, so the record goes at `aliaszero._domainkey.DOMAIN`. |

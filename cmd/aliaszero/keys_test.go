@@ -65,6 +65,11 @@ func TestMain(m *testing.M) {
 	probePort25 = func(context.Context, func(context.Context, string, string) (net.Conn, error), string) error {
 		return nil
 	}
+	// doctor asks the probed server which IP it saw. Tests have no
+	// network, so it names none.
+	seenIP = func(context.Context, func(context.Context, string, string) (net.Conn, error), string, string) (string, error) {
+		return "", nil
+	}
 	// doctor fetches the MTA-STS policy over HTTPS. Tests answer with a
 	// testing-mode policy for Cloudflare's MX hosts.
 	fetchPolicy = func(context.Context, string) (mtasts.Policy, error) {
