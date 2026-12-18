@@ -266,6 +266,11 @@ func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if s.DKIM.Next != nil {
+		if signed, err = s.DKIM.Next.sign(d, signed); err != nil {
+			return nil, err
+		}
+	}
 	// A forward carries the receiving edge's result in an ARC set, so the
 	// owner's mailbox can see how the original message checked out before
 	// the relay rewrote it.

@@ -61,6 +61,30 @@ It prints a TXT record for `aliaszero._domainkey` on each of your domains. Add i
 
 With an RSA key, each forward of customer mail also carries an ARC set (RFC 8617), signed with the same key. It records how the incoming mail checked out at your inbound edge (DKIM, SPF and DMARC) before AliasZero rewrote it, so your mailbox provider can see that result. Nothing extra is needed in DNS. An Ed25519 key signs DKIM only, since common ARC checkers take RSA only. Mail sent through an SMTP relay has no ARC set, because the relay signs it.
 
+### Rotate the DKIM key
+
+M3AAWG's DKIM key rotation practice asks for a new key at least every six months. AliasZero rotates with a second selector, so no mail goes out with a signature that nobody can check:
+
+1. Make the new key under a new selector and publish the TXT record it prints:
+
+   ```sh
+   sudo aliaszero dkim-key --selector aliaszero2 /etc/aliaszero/dkim2.pem
+   sudo chown root:aliaszero /etc/aliaszero/dkim2.pem && sudo chmod 0640 /etc/aliaszero/dkim2.pem
+   ```
+
+2. Add both lines to the settings file and restart. Every mail now carries two DKIM signatures, one per key (RFC 6376 section 5.4 allows more than one), so it passes whichever record a receiving server sees:
+
+   ```text
+   ALIASZERO_DKIM_KEY_NEXT=/etc/aliaszero/dkim2.pem
+   ALIASZERO_DKIM_SELECTOR_NEXT=aliaszero2
+   ```
+
+3. Run `sudo aliaszero doctor` until it says the record for `aliaszero2` matches on every domain.
+4. Make the new key the current one: set `ALIASZERO_DKIM_KEY=/etc/aliaszero/dkim2.pem` and `ALIASZERO_DKIM_SELECTOR=aliaszero2`, remove the two `_NEXT` lines and restart.
+5. Keep the old record in DNS for 7 to 30 days, since mail signed with it may still be checked. Then empty its key so it can't be used again, and keep the name: publish `v=DKIM1; p=` at `aliaszero._domainkey` (RFC 6376 section 3.6.1). Delete the old key file.
+
+The next rotation goes back to `aliaszero` the same way.
+
 ## 3. Publish SPF
 
 The SPF record of each domain must list the public IP that mail leaves from: this machine for an own server, the exit VPS for an exit server. With nothing else sending for the domain:

@@ -669,6 +669,28 @@ sudo<span class="w"> </span>chown<span class="w"> </span>root:aliaszero<span cla
 </div>
 <p>It prints a TXT record for <code class="docutils literal notranslate"><span class="pre">aliaszero._domainkey</span></code> on each of your domains. Add it at your DNS provider.</p>
 <p>With an RSA key, each forward of customer mail also carries an ARC set (RFC 8617), signed with the same key. It records how the incoming mail checked out at your inbound edge (DKIM, SPF and DMARC) before AliasZero rewrote it, so your mailbox provider can see that result. Nothing extra is needed in DNS. An Ed25519 key signs DKIM only, since common ARC checkers take RSA only. Mail sent through an SMTP relay has no ARC set, because the relay signs it.</p>
+<section id="rotate-the-dkim-key">
+<h3>Rotate the DKIM key<a class="headerlink" href="#rotate-the-dkim-key" title="Link to this heading">#</a></h3>
+<p>M3AAWG’s DKIM key rotation practice asks for a new key at least every six months. AliasZero rotates with a second selector, so no mail goes out with a signature that nobody can check:</p>
+<ol class="arabic">
+<li><p>Make the new key under a new selector and publish the TXT record it prints:</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>dkim-key<span class="w"> </span>--selector<span class="w"> </span>aliaszero2<span class="w"> </span>/etc/aliaszero/dkim2.pem
+sudo<span class="w"> </span>chown<span class="w"> </span>root:aliaszero<span class="w"> </span>/etc/aliaszero/dkim2.pem<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>chmod<span class="w"> </span><span class="m">0640</span><span class="w"> </span>/etc/aliaszero/dkim2.pem
+</pre></div>
+</div>
+</li>
+<li><p>Add both lines to the settings file and restart. Every mail now carries two DKIM signatures, one per key (RFC 6376 section 5.4 allows more than one), so it passes whichever record a receiving server sees:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>ALIASZERO_DKIM_KEY_NEXT=/etc/aliaszero/dkim2.pem
+ALIASZERO_DKIM_SELECTOR_NEXT=aliaszero2
+</pre></div>
+</div>
+</li>
+<li><p>Run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> until it says the record for <code class="docutils literal notranslate"><span class="pre">aliaszero2</span></code> matches on every domain.</p></li>
+<li><p>Make the new key the current one: set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY=/etc/aliaszero/dkim2.pem</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_SELECTOR=aliaszero2</span></code>, remove the two <code class="docutils literal notranslate"><span class="pre">_NEXT</span></code> lines and restart.</p></li>
+<li><p>Keep the old record in DNS for 7 to 30 days, since mail signed with it may still be checked. Then empty its key so it can’t be used again, and keep the name: publish <code class="docutils literal notranslate"><span class="pre">v=DKIM1;</span> <span class="pre">p=</span></code> at <code class="docutils literal notranslate"><span class="pre">aliaszero._domainkey</span></code> (RFC 6376 section 3.6.1). Delete the old key file.</p></li>
+</ol>
+<p>The next rotation goes back to <code class="docutils literal notranslate"><span class="pre">aliaszero</span></code> the same way.</p>
+</section>
 </section>
 <section id="publish-spf">
 <span id="3-publish-spf"></span><h2>3. Publish SPF<a class="headerlink" href="#publish-spf" title="Link to this heading">#</a></h2>
@@ -879,7 +901,10 @@ sudo<span class="w"> </span>chown<span class="w"> </span>root:aliaszero<span cla
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#smtp-relay-the-default">SMTP relay (the default)</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#own-server-and-exit-server">Own server and exit server</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#check-port-25">1. Check port 25</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#make-the-dkim-key">2. Make the DKIM key</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#make-the-dkim-key">2. Make the DKIM key</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#rotate-the-dkim-key">Rotate the DKIM key</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#publish-spf">3. Publish SPF</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#set-reverse-dns-and-the-ehlo-name">4. Set reverse DNS and the EHLO name</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#exit-server">5. Exit server</a><ul class="pst-show_toc_level nav section-nav flex-column">

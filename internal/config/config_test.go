@@ -38,6 +38,8 @@ func TestBadValuesNameTheVariable(t *testing.T) {
 		"bad ehlo name":       {"ALIASZERO_EHLO_NAME", "not a name"},
 		"bad socks5":          {"ALIASZERO_SOCKS5", "ftp://x:1"},
 		"bad exit ip":         {"ALIASZERO_EXIT_IP", "192.0.2.7, exit.example"},
+		"next key alone":      {"ALIASZERO_DKIM_KEY_NEXT", "/etc/aliaszero/dkim2.pem"},
+		"next selector alone": {"ALIASZERO_DKIM_SELECTOR_NEXT", "aliaszero2"},
 		"bad dane resolver":   {"ALIASZERO_DANE_RESOLVER", "127.0.0.1"},
 		"bad dkim switch":     {"ALIASZERO_REQUIRE_DKIM", "maybe"},
 		"bad unsigned to":     {"ALIASZERO_ALLOW_UNSIGNED_TO", "maybe"},

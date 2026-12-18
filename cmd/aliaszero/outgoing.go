@@ -100,28 +100,48 @@ func relayDoctor(cfg config.Config, log *slog.Logger, say func(level, msg string
 // directDoctor checks what direct delivery needs: the DKIM key, its DNS
 // record on every domain, and an open port 25.
 func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say func(level, msg string, a ...any)) {
-	key, err := directsend.LoadKey(cfg.DKIMKey)
-	if err != nil {
-		say("FAIL", "ALIASZERO_DKIM_KEY: %v. Make one with: aliaszero dkim-key %s", err, cfg.DKIMKey)
-		return
+	type dkimSet struct{ setting, file, selector string }
+	sets := []dkimSet{{"ALIASZERO_DKIM_KEY", cfg.DKIMKey, cfg.DKIMSelector}}
+	if cfg.DKIMKeyNext != "" {
+		sets = append(sets, dkimSet{"ALIASZERO_DKIM_KEY_NEXT", cfg.DKIMKeyNext, cfg.DKIMSelectorNext})
 	}
-	rec, err := directsend.Record(key)
-	if err != nil {
-		say("FAIL", "ALIASZERO_DKIM_KEY: %v", err)
-		return
+	recs := make([]string, len(sets))
+	for i, ks := range sets {
+		key, err := directsend.LoadKey(ks.file)
+		if err != nil {
+			say("FAIL", "%s: %v. Make one with: aliaszero dkim-key --selector %s %s", ks.setting, err, ks.selector, ks.file)
+			return
+		}
+		if recs[i], err = directsend.Record(key); err != nil {
+			say("FAIL", "%s: %v", ks.setting, err)
+			return
+		}
 	}
-	want := rec[strings.Index(rec, "p=")+2:]
 	for _, dom := range domains {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		name := cfg.DKIMSelector + "._domainkey." + dom
-		got, err := dkimKey(ctx, lookup, name)
-		switch {
-		case err != nil || got == nil:
-			say("WARN", "no DKIM record at %s, replies will fail DKIM. Add TXT %q", name, rec)
-		case *got != want:
-			say("WARN", "the DKIM record at %s is not the key in %s, replies will fail DKIM. Publish TXT %q", name, cfg.DKIMKey, rec)
-		default:
-			say("ok", "DKIM record at %s matches %s", name, cfg.DKIMKey)
+		for i, ks := range sets {
+			rec := recs[i]
+			want := rec[strings.Index(rec, "p=")+2:]
+			name := ks.selector + "._domainkey." + dom
+			got, err := dkimKey(ctx, lookup, name)
+			// During a rotation the next key's signature is extra: mail
+			// still passes on the current one, so a missing next record
+			// only means the switch can't happen yet.
+			next := i > 0
+			switch {
+			case (err != nil || got == nil) && next:
+				say("WARN", "no DKIM record at %s yet. Publish TXT %q, and wait for it to show before you make it ALIASZERO_DKIM_KEY", name, rec)
+			case err != nil || got == nil:
+				say("WARN", "no DKIM record at %s, replies will fail DKIM. Add TXT %q", name, rec)
+			case *got != want && next:
+				say("WARN", "the DKIM record at %s is not the key in %s. Publish TXT %q before you make it ALIASZERO_DKIM_KEY", name, ks.file, rec)
+			case *got != want:
+				say("WARN", "the DKIM record at %s is not the key in %s, replies will fail DKIM. Publish TXT %q", name, ks.file, rec)
+			case next:
+				say("ok", "DKIM record at %s matches %s, so the rotation can move to it: see the docs page Sending mail, Rotate the DKIM key", name, ks.file)
+			default:
+				say("ok", "DKIM record at %s matches %s", name, ks.file)
+			}
 		}
 		spfRecordCheck(ctx, dom, sendingProvider{}, false, lookup, say)
 		cancel()

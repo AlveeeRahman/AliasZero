@@ -901,7 +901,11 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span></code></p></td>
 <td><p>The selector, so the record goes at <code class="docutils literal notranslate"><span class="pre">aliaszero._domainkey.DOMAIN</span></code>.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DIRECT_TLS</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY_NEXT</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_SELECTOR_NEXT</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>During a key rotation, the new key and its selector. Set both or neither. While set, every mail is signed with both keys. See <a class="reference internal" href="sending.html#rotate-the-dkim-key"><span class="std std-ref">Rotate the DKIM key</span></a>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DIRECT_TLS</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">verify</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">verify</span></code> checks the receiving server’s certificate on every delivery. <code class="docutils literal notranslate"><span class="pre">encrypt</span></code> checks it only where the domain’s MTA-STS policy is <code class="docutils literal notranslate"><span class="pre">enforce</span></code>, and still never sends in plain text.</p></td>
 </tr>

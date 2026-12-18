@@ -104,6 +104,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_SOCKS5` | empty | Direct only. Send port 25 through a SOCKS5 proxy on an exit server: `host:port` or `socks5://user:password@host:port`. Not needed with a WireGuard tunnel. |
 | `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. |
 | `ALIASZERO_DKIM_SELECTOR` | `aliaszero` | The selector, so the record goes at `aliaszero._domainkey.DOMAIN`. |
+| `ALIASZERO_DKIM_KEY_NEXT`, `ALIASZERO_DKIM_SELECTOR_NEXT` | empty | During a key rotation, the new key and its selector. Set both or neither. While set, every mail is signed with both keys. See [Rotate the DKIM key](sending.md#rotate-the-dkim-key). |
 | `ALIASZERO_DIRECT_TLS` | `verify` | `verify` checks the receiving server's certificate on every delivery. `encrypt` checks it only where the domain's MTA-STS policy is `enforce`, and still never sends in plain text. |
 
 ## Reply checks

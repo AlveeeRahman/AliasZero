@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -209,5 +211,40 @@ func TestDoctorChecksTheExitServersReverseDNS(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in:\n%s", want, got)
 		}
+	}
+}
+
+// During a DKIM rotation doctor checks both records. The next key's record
+// missing only holds up the switch, since mail still passes on the current
+// one.
+func TestDoctorChecksBothKeysDuringARotation(t *testing.T) {
+	env, rec := directSetup(t)
+	dir := filepath.Dir(env)
+	nextPath := filepath.Join(dir, "dkim2.pem")
+	next, err := directsend.NewKey(nextPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextRec, _ := directsend.Record(next)
+	f, err := os.OpenFile(env, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(f, "ALIASZERO_DKIM_KEY_NEXT=%s\nALIASZERO_DKIM_SELECTOR_NEXT=aliaszero2\n", nextPath)
+	f.Close()
+	stubPort25(t, nil)
+	run := func(txt map[string][]string) (bool, string) {
+		var out bytes.Buffer
+		failed := doctor([]string{"--env", env}, &out, quiet, fakeDNS{mx: []string{"mx1.mail.example."}, txt: txt})
+		return failed, out.String()
+	}
+	failed, got := run(map[string][]string{"aliaszero._domainkey.example.com": {rec}})
+	if failed || !strings.Contains(got, "ok   DKIM record at aliaszero._domainkey.example.com matches") ||
+		!strings.Contains(got, "WARN no DKIM record at aliaszero2._domainkey.example.com yet") {
+		t.Fatalf("next record not published yet, failed=%v:\n%s", failed, got)
+	}
+	failed, got = run(map[string][]string{"aliaszero._domainkey.example.com": {rec}, "aliaszero2._domainkey.example.com": {nextRec}})
+	if failed || !strings.Contains(got, "ok   DKIM record at aliaszero2._domainkey.example.com matches "+nextPath+", so the rotation can move to it") {
+		t.Fatalf("both published, failed=%v:\n%s", failed, got)
 	}
 }

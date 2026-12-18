@@ -168,6 +168,12 @@ type Config struct {
 	// DKIMKey is the private key file that signs direct deliveries, from
 	// ALIASZERO_DKIM_KEY, published at DKIMSelector._domainkey.DOMAIN.
 	DKIMKey, DKIMSelector string
+	// DKIMKeyNext and DKIMSelectorNext are ALIASZERO_DKIM_KEY_NEXT and
+	// ALIASZERO_DKIM_SELECTOR_NEXT: the key a rotation moves to. While both
+	// are set, each mail carries a second DKIM signature made with it
+	// (RFC 6376 section 5.4 lets a signer add more than one), so mail
+	// verifies under either selector during the switch. Empty is off.
+	DKIMKeyNext, DKIMSelectorNext string
 	// DirectTLS is verify or encrypt, from ALIASZERO_DIRECT_TLS. See
 	// internal/directsend.
 	DirectTLS string
@@ -292,6 +298,21 @@ func Load(getenv func(string) string) (Config, error) {
 	c.Send = strings.ToLower(get("ALIASZERO_SEND", "auto"))
 	c.DKIMKey = get("ALIASZERO_DKIM_KEY", "")
 	c.DKIMSelector = strings.ToLower(get("ALIASZERO_DKIM_SELECTOR", "aliaszero"))
+	c.DKIMKeyNext = get("ALIASZERO_DKIM_KEY_NEXT", "")
+	c.DKIMSelectorNext = strings.ToLower(get("ALIASZERO_DKIM_SELECTOR_NEXT", ""))
+	switch {
+	case (c.DKIMKeyNext == "") != (c.DKIMSelectorNext == ""):
+		errs = append(errs, errors.New("ALIASZERO_DKIM_KEY_NEXT and ALIASZERO_DKIM_SELECTOR_NEXT go together: set both to sign with a second key during a rotation, or neither"))
+	case c.DKIMKeyNext == "":
+	case c.DKIMKey == "":
+		errs = append(errs, errors.New("ALIASZERO_DKIM_KEY_NEXT needs ALIASZERO_DKIM_KEY, the key it rotates from"))
+	case !dkimSelector(c.DKIMSelectorNext):
+		errs = append(errs, errors.New("ALIASZERO_DKIM_SELECTOR_NEXT must be letters, digits and hyphens, such as aliaszero2"))
+	case c.DKIMSelectorNext == c.DKIMSelector:
+		errs = append(errs, errors.New("ALIASZERO_DKIM_SELECTOR_NEXT must differ from ALIASZERO_DKIM_SELECTOR, so the old record stays in DNS while mail signed with it is still in flight"))
+	case c.DKIMKeyNext == c.DKIMKey:
+		errs = append(errs, errors.New("ALIASZERO_DKIM_KEY_NEXT must be a new key file, not ALIASZERO_DKIM_KEY"))
+	}
 	c.DirectTLS = strings.ToLower(get("ALIASZERO_DIRECT_TLS", "verify"))
 	c.EHLOName = strings.ToLower(strings.TrimSuffix(get("ALIASZERO_EHLO_NAME", c.Domain), "."))
 	if c.EHLOName != "" && !domainName(c.EHLOName) {

@@ -200,6 +200,9 @@ func main() {
 		}
 		if cfg.CanDirect() {
 			fmt.Printf("outgoing mail: delivered directly to each recipient's mail servers on port 25, DKIM selector %s, TLS %s, EHLO name %s (ALIASZERO_SEND=%s)\n", cfg.DKIMSelector, cfg.DirectTLS, cfg.EHLOName, cfg.Send)
+			if cfg.DKIMKeyNext != "" {
+				fmt.Printf("DKIM rotation: every mail is also signed with %s under selector %s\n", cfg.DKIMKeyNext, cfg.DKIMSelectorNext)
+			}
 			if cfg.SOCKS5 != "" {
 				host, _, _ := config.SOCKS5Parts(cfg.SOCKS5)
 				fmt.Printf("port 25 goes through the SOCKS5 proxy at %s\n", host)
@@ -705,11 +708,19 @@ func outSender(cfg config.Config, log *slog.Logger) (relay.Sender, error) {
 	if cfg.DANEResolver != "" {
 		dane = &directsend.DANE{Resolver: cfg.DANEResolver}
 	}
+	signer := &directsend.DKIM{Selector: cfg.DKIMSelector, Key: key}
+	if cfg.DKIMKeyNext != "" {
+		next, err := directsend.LoadKey(cfg.DKIMKeyNext)
+		if err != nil {
+			return nil, fmt.Errorf("ALIASZERO_DKIM_KEY_NEXT: %w", err)
+		}
+		signer.Next = &directsend.DKIM{Selector: cfg.DKIMSelectorNext, Key: next}
+	}
 	return &directsend.Sender{
 		HelloName: cfg.EHLOName,
 		Dial:      dial,
 		DANE:      dane,
-		DKIM:      &directsend.DKIM{Selector: cfg.DKIMSelector, Key: key},
+		DKIM:      signer,
 		TLS:       cfg.DirectTLS,
 		OnTLS: func(host string, i smtpout.TLSInfo) {
 			log.Debug("direct delivery tls", "host", host, "tls", i.String(), "post_quantum", i.PostQuantum())

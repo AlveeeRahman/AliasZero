@@ -1,6 +1,7 @@
 package directsend
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -16,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/AlveeeRahman/AliasZero/internal/authctx"
+	"github.com/emersion/go-msgauth/dkim"
 )
 
 // The checks below verify an ARC set with code written apart from arc.go
@@ -322,5 +324,49 @@ func TestARCSealPassesAnOutsideVerifier(t *testing.T) {
 	t.Logf("%s", res)
 	if err != nil {
 		t.Fatalf("dkimpy did not pass the chain: %v", err)
+	}
+}
+
+// During a DKIM key rotation every mail carries a signature from each key
+// (RFC 6376 section 5.4), so it passes under the old selector and the new
+// one. A verifier that sees either record gets a pass, and the ARC set is
+// still made with the current key.
+func TestARotationSignsWithBothKeys(t *testing.T) {
+	keys := arcKeys(t)
+	s := &Sender{DKIM: &DKIM{Selector: "az", Key: keys["rsa"], Next: &DKIM{Selector: "az2", Key: keys["ed25519"]}}}
+	out, err := s.prepare("bounce@example.net", forward(edgeResults))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recOld, _ := Record(keys["rsa"])
+	recNew, _ := Record(keys["ed25519"])
+	for _, published := range []map[string]string{
+		{"az._domainkey.example.net": recOld, "az2._domainkey.example.net": recNew},
+		{"az._domainkey.example.net": recOld},
+		{"az2._domainkey.example.net": recNew},
+	} {
+		verifs, err := dkim.VerifyWithOptions(bytes.NewReader(out), &dkim.VerifyOptions{
+			LookupTXT: func(name string) ([]string, error) {
+				if r, ok := published[name]; ok {
+					return []string{r}, nil
+				}
+				return nil, notFound(name)
+			},
+		})
+		if err != nil || len(verifs) != 2 {
+			t.Fatalf("want two signatures: %v %+v", err, verifs)
+		}
+		pass := 0
+		for _, v := range verifs {
+			if v.Err == nil && v.Domain == "example.net" {
+				pass++
+			}
+		}
+		if pass != len(published) {
+			t.Fatalf("with %v published, %d of 2 signatures pass, want %d", published, pass, len(published))
+		}
+	}
+	if _, err := verifyARC(t, string(out), keys["rsa"].Public()); err != nil {
+		t.Fatalf("the current RSA key should still seal a valid ARC set: %v", err)
 	}
 }
