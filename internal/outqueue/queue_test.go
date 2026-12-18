@@ -4,15 +4,21 @@ import (
 	"context"
 	"errors"
 	"net/textproto"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
-type fakeSender struct{ errs []error }
+type fakeSender struct {
+	mu   sync.Mutex
+	errs []error
+}
 
 func (f *fakeSender) Send(context.Context, string, string, []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if len(f.errs) == 0 {
 		return nil
 	}
@@ -21,14 +27,21 @@ func (f *fakeSender) Send(context.Context, string, string, []byte) error {
 	return err
 }
 
-type memStore struct{ m map[string]*store.Queued }
+type memStore struct {
+	mu sync.Mutex
+	m  map[string]*store.Queued
+}
 
 func (s *memStore) Enqueue(_ context.Context, from, rcpt string, raw []byte, lastErr string, next time.Time) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	id := rcpt
 	s.m[id] = &store.Queued{ID: id, From: from, Rcpt: rcpt, Raw: raw, Created: next.Add(-FirstGap), Next: next, Tries: 1, LastError: lastErr}
 	return id, nil
 }
 func (s *memStore) DueQueued(_ context.Context, t time.Time, _ int) ([]store.Queued, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var out []store.Queued
 	for _, q := range s.m {
 		if !q.Next.After(t) {
@@ -38,12 +51,19 @@ func (s *memStore) DueQueued(_ context.Context, t time.Time, _ int) ([]store.Que
 	return out, nil
 }
 func (s *memStore) Requeue(_ context.Context, id, lastErr string, next time.Time, notified bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	q := s.m[id]
 	q.Tries++
 	q.Next, q.LastError, q.Notified = next, lastErr, notified
 	return nil
 }
-func (s *memStore) Dequeue(_ context.Context, id string) error { delete(s.m, id); return nil }
+func (s *memStore) Dequeue(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.m, id)
+	return nil
+}
 
 var (
 	busy    = &textproto.Error{Code: 421, Msg: "try later"}
@@ -74,11 +94,14 @@ func TestRetriesThenGivesUpAfterFourDaysButKeepsOwnerMail(t *testing.T) {
 	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	st := &memStore{m: map[string]*store.Queued{}}
 	var late []string
+	var lateMu sync.Mutex
 	q := &Queue{
 		Next:  &fakeSender{errs: []error{busy, busy}},
 		Store: st,
 		Keep:  func(r string) bool { return r == "owner@mail.example" },
 		Late: func(_ context.Context, m store.Queued, n Notice, _ error) {
+			lateMu.Lock()
+			defer lateMu.Unlock()
 			late = append(late, m.Rcpt+map[Notice]string{Failed: " final", Delayed: " kept", StoppedKept: " stopped"}[n])
 		},
 		now: func() time.Time { return now },

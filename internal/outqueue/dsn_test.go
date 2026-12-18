@@ -117,3 +117,16 @@ func TestDiagnosticCodeOnlyForAnSMTPReply(t *testing.T) {
 		}
 	}
 }
+
+// Addresses go into the notice on one line, and one with non-ASCII letters
+// uses the utf-8 address type.
+func TestDSNAddressesStayOnOneLine(t *testing.T) {
+	q := store.Queued{ID: "q1", From: "a@relay.example", Rcpt: "jösé@mail.example\r\nBcc: x@evil.example", Raw: []byte("Subject: x\r\n\r\nhi\r\n"), Created: time.Now()}
+	out := string(DSN("relay.example", "owner@relay.example\r\nCc: y@evil.example", q, Failed, errors.New("timeout"), time.Now()))
+	if strings.Contains(out, "\r\nBcc:") || strings.Contains(out, "\r\nCc:") {
+		t.Fatalf("a field was injected:\n%s", out)
+	}
+	if !strings.Contains(out, "Final-Recipient: utf-8; jösé@mail.example Bcc: x@evil.example") {
+		t.Fatalf("want the utf-8 address type:\n%s", out)
+	}
+}

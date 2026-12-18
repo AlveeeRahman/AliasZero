@@ -40,7 +40,7 @@ func DSN(domain, to string, q store.Queued, n Notice, err error, now time.Time) 
 	var b bytes.Buffer
 	w := func(format string, a ...any) { fmt.Fprintf(&b, format, a...); b.WriteString("\r\n") }
 	w("From: Mail Delivery System <mailer-daemon@%s>", domain)
-	w("To: <%s>", to)
+	w("To: <%s>", oneLine(to))
 	w("Subject: %s", subject)
 	w("Date: %s", date)
 	w("Message-ID: <dsn.%s.%s@%s>", q.ID, randHex(6), domain)
@@ -51,7 +51,7 @@ func DSN(domain, to string, q store.Queued, n Notice, err error, now time.Time) 
 	w("--%s", boundary)
 	w("Content-Type: text/plain; charset=utf-8")
 	w("")
-	w("A message from %s to %s could not be delivered since %s, after %d tries.", q.From, q.Rcpt, q.Created.UTC().Format(time.RFC1123Z), q.Tries+1)
+	w("A message from %s to %s could not be delivered since %s, after %d tries.", oneLine(q.From), oneLine(q.Rcpt), q.Created.UTC().Format(time.RFC1123Z), q.Tries+1)
 	w("")
 	w("The last answer was: %s", diag)
 	w("")
@@ -63,7 +63,13 @@ func DSN(domain, to string, q store.Queued, n Notice, err error, now time.Time) 
 	w("Reporting-MTA: dns; %s", domain)
 	w("Arrival-Date: %s", q.Created.UTC().Format(time.RFC1123Z))
 	w("")
-	w("Final-Recipient: rfc822; %s", q.Rcpt)
+	// An address with non-ASCII letters uses the utf-8 address type (RFC
+	// 6533 section 3), since rfc822 takes ASCII only.
+	addrType := "rfc822"
+	if strings.IndexFunc(q.Rcpt, func(r rune) bool { return r >= 0x80 }) >= 0 {
+		addrType = "utf-8"
+	}
+	w("Final-Recipient: %s; %s", addrType, oneLine(q.Rcpt))
 	w("Action: %s", action)
 	w("Status: %s", status)
 	// RFC 3464 section 2.3.5: Remote-MTA names the MTA that gave the answer.

@@ -221,3 +221,45 @@ func TestAHostWithoutTLSAStillMeetsTheMTASTSPolicy(t *testing.T) {
 		t.Fatalf("a trusted certificate on the second host should pass the policy: %v", err)
 	}
 }
+
+// An answer whose question is not the one asked is refused, even with the
+// right ID and the AD bit set.
+func TestADANEAnswerToAnotherQuestionIsRefused(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Skip("no UDP:", err)
+	}
+	t.Cleanup(func() { pc.Close() })
+	go func() {
+		buf := make([]byte, 1500)
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			var p dnsmessage.Parser
+			h, err := p.Start(buf[:n])
+			if err != nil {
+				continue
+			}
+			q, err := p.Question()
+			if err != nil {
+				continue
+			}
+			q.Name = dnsmessage.MustNewName("_25._tcp.other.example.")
+			b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: h.ID, Response: true, AuthenticData: true})
+			b.StartQuestions()
+			b.Question(q)
+			b.StartAnswers()
+			b.UnknownResource(dnsmessage.ResourceHeader{Name: q.Name, Type: typeTLSA, Class: dnsmessage.ClassINET, TTL: 60},
+				dnsmessage.UnknownResource{Type: typeTLSA, Data: append([]byte{3, 1, 1}, make([]byte, 32)...)})
+			if out, err := b.Finish(); err == nil {
+				pc.WriteTo(out, from)
+			}
+		}
+	}()
+	d := &DANE{Resolver: pc.LocalAddr().String(), Timeout: 2 * time.Second}
+	if recs, _, err := d.Lookup(context.Background(), "mx.example.org."); err == nil {
+		t.Fatalf("took an answer to another question: %v", recs)
+	}
+}

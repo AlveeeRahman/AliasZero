@@ -652,3 +652,14 @@ func TestOnlyTheFirstMXHostsAreTried(t *testing.T) {
 		t.Fatal("a host past the limit was used")
 	}
 }
+
+// Two STSv1 records mean no policy (RFC 8461 section 3.1), so nothing is
+// fetched.
+func TestTwoPolicyRecordsMeanNoPolicy(t *testing.T) {
+	s := &Sender{Resolver: fakeDNS{txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=8", "v=STSv1; id=9"}}},
+		HTTP: &http.Client{Transport: failingTransport{t}}}
+	p, _, err := s.policy(context.Background(), "mail.example")
+	if err != nil || p.Mode != mtasts.ModeNone {
+		t.Fatalf("%+v %v", p, err)
+	}
+}

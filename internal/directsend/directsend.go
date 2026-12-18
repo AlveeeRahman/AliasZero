@@ -394,18 +394,19 @@ func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
 	if s.DKIM == nil {
 		return data, nil
 	}
+	// The signature is for the domain in the From field, since that is the
+	// domain DMARC checks it against (RFC 7489 section 3.1.1). The relay
+	// writes From with its own addresses, so this is a domain it has a key
+	// for. The envelope sender is used only when From can't be read.
 	signAs := from
-	if signAs == "" {
-		// A bounce or delivery notice goes with MAIL FROM:<> (RFC 5321
-		// section 4.5.5), so it is signed for the domain in its From.
-		if m, err := mail.ReadMessage(bytes.NewReader(data)); err == nil {
-			if a, err := mail.ParseAddress(m.Header.Get("From")); err == nil {
-				signAs = a.Address
-			}
+	if m, err := mail.ReadMessage(bytes.NewReader(data)); err == nil {
+		if a, err := mail.ParseAddress(m.Header.Get("From")); err == nil {
+			signAs = a.Address
 		}
 	}
-	_, d, ok := strings.Cut(signAs, "@")
-	if !ok || d == "" {
+	at := strings.LastIndexByte(signAs, '@')
+	d := signAs[at+1:]
+	if at < 0 || d == "" {
 		return nil, errors.New("directsend: the sender address has no domain to sign for")
 	}
 	d = strings.ToLower(d)
@@ -570,10 +571,17 @@ func (s *Sender) policy(ctx context.Context, domain string) (p mtasts.Policy, fe
 	id := ""
 	txt, err := s.resolver().LookupTXT(ctx, "_mta-sts."+domain)
 	if err == nil {
+		// RFC 8461 section 3.1: the TXT records that start with "v=STSv1"
+		// must be exactly one, and valid, or the domain has no policy here.
+		var recs []string
 		for _, t := range txt {
-			if v, err := mtasts.RecordID(t); err == nil {
+			if strings.HasPrefix(t, "v=STSv1") {
+				recs = append(recs, t)
+			}
+		}
+		if len(recs) == 1 {
+			if v, err := mtasts.RecordID(recs[0]); err == nil {
 				id = v
-				break
 			}
 		}
 	}

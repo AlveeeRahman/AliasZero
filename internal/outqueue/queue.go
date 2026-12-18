@@ -18,7 +18,10 @@ package outqueue
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/textproto"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
@@ -83,13 +86,29 @@ type Queue struct {
 	Keep func(rcpt string) bool
 	// Late is told once when a customer's mail is given up, when a kept
 	// mail passes GiveUp and when a kept mail is refused for good. It
-	// should tell the owners.
+	// should tell the owners. RunOnce serves several domains at once, so
+	// Keep and Late may be called from more than one goroutine.
 	Late func(ctx context.Context, q store.Queued, n Notice, err error)
 	// Log, if set, is told what the queue does.
 	Log func(msg string, args ...any)
+	// FirstTry bounds the try that Send makes before it queues the mail, so
+	// a slow or silent server can't hold the inbound request. Zero means
+	// DefaultFirstTry. The wait for the answer after the end of the data is
+	// never cut short (RFC 5321 section 4.5.3.2.6).
+	FirstTry time.Duration
+	// Workers is how many destination domains RunOnce serves at once. Zero
+	// means DefaultWorkers.
+	Workers int
 
 	now func() time.Time
 }
+
+// DefaultFirstTry and DefaultWorkers are the defaults of Queue.FirstTry and
+// Queue.Workers.
+const (
+	DefaultFirstTry = 90 * time.Second
+	DefaultWorkers  = 4
+)
 
 func (q *Queue) clock() time.Time {
 	if q.now != nil {
@@ -173,7 +192,13 @@ func Permanent(err error) bool {
 // mail can't be queued, the delivery error comes back too, so the inbound
 // side tries again and nothing is lost.
 func (q *Queue) Send(ctx context.Context, from, rcpt string, raw []byte) error {
-	err := q.Next.Send(ctx, from, rcpt, raw)
+	first := q.FirstTry
+	if first <= 0 {
+		first = DefaultFirstTry
+	}
+	tctx, cancel := context.WithTimeout(ctx, first)
+	err := q.Next.Send(tctx, from, rcpt, raw)
+	cancel()
 	if err == nil || Permanent(err) {
 		return err
 	}
@@ -187,63 +212,127 @@ func (q *Queue) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 }
 
 // RunOnce tries every queued mail that is due and returns how many went out.
+// Mail is grouped by the recipient's domain. A few domains are served at
+// once, so one slow destination can't hold up the rest, and within a domain
+// the mails go one after another. When a domain's servers don't answer, its
+// other mails wait for their next try without another connection, as
+// Postfix does for a dead destination.
 func (q *Queue) RunOnce(ctx context.Context) (int, error) {
 	due, err := q.Store.DueQueued(ctx, q.clock(), 50)
 	if err != nil {
 		return 0, err
 	}
-	sent := 0
+	groups := map[string][]store.Queued{}
+	var order []string
 	for _, m := range due {
+		d := strings.ToLower(m.Rcpt[strings.LastIndexByte(m.Rcpt, '@')+1:])
+		if _, ok := groups[d]; !ok {
+			order = append(order, d)
+		}
+		groups[d] = append(groups[d], m)
+	}
+	workers := q.Workers
+	if workers <= 0 {
+		workers = DefaultWorkers
+	}
+	var (
+		mu    sync.Mutex
+		sent  int
+		first error
+		wg    sync.WaitGroup
+	)
+	sem := make(chan struct{}, workers)
+	for _, d := range order {
+		if ctx.Err() != nil {
+			break
+		}
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(d string, ms []store.Queued) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			n, err := q.runDomain(ctx, d, ms)
+			mu.Lock()
+			sent += n
+			if err != nil && first == nil {
+				first = err
+			}
+			mu.Unlock()
+		}(d, groups[d])
+	}
+	wg.Wait()
+	if first == nil {
+		first = ctx.Err()
+	}
+	return sent, first
+}
+
+// runDomain tries the due mails for one domain in turn.
+func (q *Queue) runDomain(ctx context.Context, domain string, ms []store.Queued) (int, error) {
+	sent := 0
+	var down error
+	for _, m := range ms {
 		if ctx.Err() != nil {
 			return sent, ctx.Err()
 		}
-		sctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-		err := q.Next.Send(sctx, m.From, m.Rcpt, m.Raw)
-		cancel()
-		if err == nil {
-			sent++
-			q.log("queued mail delivered", "id", m.ID, "tries", m.Tries+1)
-			if derr := q.Store.Dequeue(ctx, m.ID); derr != nil {
-				return sent, derr
+		var err error
+		if down != nil {
+			err = fmt.Errorf("not tried, the servers for %s did not answer just now: %w", domain, down)
+		} else {
+			sctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+			err = q.Next.Send(sctx, m.From, m.Rcpt, m.Raw)
+			cancel()
+			if err == nil {
+				sent++
+				q.log("queued mail delivered", "id", m.ID, "tries", m.Tries+1)
+				if derr := q.Store.Dequeue(ctx, m.ID); derr != nil {
+					return sent, derr
+				}
+				continue
 			}
-			continue
+			// An SMTP answer is about this mail. No answer at all, or an
+			// answer lost after the data, is about the destination.
+			var te *textproto.Error
+			var md interface{ MaybeDelivered() bool }
+			if !errors.As(err, &te) && !(errors.As(err, &md) && md.MaybeDelivered()) {
+				down = err
+			}
 		}
-		keep := q.Keep != nil && q.Keep(m.Rcpt)
-		old := q.clock().Sub(m.Created) >= q.giveUp()
-		switch {
-		case !keep && (Permanent(err) || old):
-			q.log("queued mail given up", "id", m.ID, "tries", m.Tries+1, "err", redact.Err(err))
-			if q.Late != nil {
-				q.Late(ctx, m, Failed, err)
-			}
-			if derr := q.Store.Dequeue(ctx, m.ID); derr != nil {
-				return sent, derr
-			}
-		case keep && Permanent(err):
-			// Another try would get the same answer, and retrying a 5xx
-			// forever only repeats the refusal. The copy stays so the owner
-			// can fix the cause and send it again.
-			q.log("queued owner mail refused for good, tries stopped, copy kept", "id", m.ID, "tries", m.Tries+1, "err", redact.Err(err))
-			if q.Late != nil {
-				q.Late(ctx, m, StoppedKept, err)
-			}
-			if rerr := q.Store.Requeue(ctx, m.ID, redact.Err(err), Stopped, true); rerr != nil {
-				return sent, rerr
-			}
-		case keep && old:
-			if !m.Notified && q.Late != nil {
-				q.Late(ctx, m, Delayed, err)
-			}
-			if rerr := q.Store.Requeue(ctx, m.ID, redact.Err(err), q.clock().Add(q.maxGap()), true); rerr != nil {
-				return sent, rerr
-			}
-		default:
-			if rerr := q.Store.Requeue(ctx, m.ID, redact.Err(err), q.clock().Add(q.retryGap(m.Tries+1, err)), m.Notified); rerr != nil {
-				return sent, rerr
-			}
+		if serr := q.settle(ctx, m, err); serr != nil {
+			return sent, serr
 		}
 	}
 	return sent, nil
+}
+
+// settle records a failed try of m: given up, stopped and kept, or due again.
+func (q *Queue) settle(ctx context.Context, m store.Queued, err error) error {
+	keep := q.Keep != nil && q.Keep(m.Rcpt)
+	old := q.clock().Sub(m.Created) >= q.giveUp()
+	switch {
+	case !keep && (Permanent(err) || old):
+		q.log("queued mail given up", "id", m.ID, "tries", m.Tries+1, "err", redact.Err(err))
+		if q.Late != nil {
+			q.Late(ctx, m, Failed, err)
+		}
+		return q.Store.Dequeue(ctx, m.ID)
+	case keep && Permanent(err):
+		// Another try would get the same answer, and retrying a 5xx
+		// forever only repeats the refusal. The copy stays so the owner
+		// can fix the cause and send it again.
+		q.log("queued owner mail refused for good, tries stopped, copy kept", "id", m.ID, "tries", m.Tries+1, "err", redact.Err(err))
+		if q.Late != nil {
+			q.Late(ctx, m, StoppedKept, err)
+		}
+		return q.Store.Requeue(ctx, m.ID, redact.Err(err), Stopped, true)
+	case keep && old:
+		if !m.Notified && q.Late != nil {
+			q.Late(ctx, m, Delayed, err)
+		}
+		return q.Store.Requeue(ctx, m.ID, redact.Err(err), q.clock().Add(q.maxGap()), true)
+	default:
+		return q.Store.Requeue(ctx, m.ID, redact.Err(err), q.clock().Add(q.retryGap(m.Tries+1, err)), m.Notified)
+	}
 }
 
 // Run calls RunOnce every minute until ctx ends.
