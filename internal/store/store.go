@@ -450,11 +450,13 @@ func isMessageID(v string) bool {
 // OwnerID is the id an owner's own mail had, for the id the relay gave it
 // when it went to the customer. A customer who answers names the second
 // one, and the owner's mailbox only knows the first (RFC 5322 section
-// 3.6.4). ErrNotFound when outwardID is not mail sent for an owner or the
+// 3.6.4). Only mail of the conversation token is looked at, so a customer
+// who names an id of another conversation learns nothing of it. ErrNotFound
+// when outwardID is not mail sent for an owner in that conversation or the
 // owner's mail had no id.
-func (s *Store) OwnerID(ctx context.Context, outwardID string) (string, error) {
+func (s *Store) OwnerID(ctx context.Context, token, outwardID string) (string, error) {
 	var key, sealed string
-	err := s.db.QueryRowContext(ctx, `SELECT message_key, owner_id FROM messages WHERE outward_key = ? AND owner_sent = 1 AND owner_id <> '' AND state = 'sent' LIMIT 1`, s.msgKey(outwardID)).
+	err := s.db.QueryRowContext(ctx, `SELECT message_key, owner_id FROM messages WHERE outward_key = ? AND thread_id = ? AND owner_sent = 1 AND owner_id <> '' AND state = 'sent' LIMIT 1`, s.msgKey(outwardID), s.threadID(token)).
 		Scan(&key, &sealed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound

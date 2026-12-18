@@ -785,13 +785,18 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	}
 	shown += " via " + aliasName(alias)
 	forwardID := NewMessageID(r.domainOf(alias.Address))
-	refs := r.ownerIDs(ctx, MessageIDs(msg.Header.Get("References")))
+	refs := MessageIDs(msg.Header.Get("References"))
+	if !newThread {
+		refs = r.ownerIDs(ctx, token, refs)
+	}
 	if !slices.Contains(refs, msgID) {
 		refs = append(refs, msgID)
 	}
 	inReplyTo := msg.Header.Get("In-Reply-To")
-	if ids := r.ownerIDs(ctx, MessageIDs(inReplyTo)); len(ids) > 0 {
-		inReplyTo = strings.Join(ids, " ")
+	if !newThread {
+		if ids := r.ownerIDs(ctx, token, MessageIDs(inReplyTo)); len(ids) > 0 {
+			inReplyTo = strings.Join(ids, " ")
+		}
 	}
 	out := Outgoing{
 		From:       &mail.Address{Name: shown, Address: r.replyAddress(token, alias.Address)},
@@ -942,10 +947,12 @@ const maxMappedIDs = 20
 // mail had in the owner's mailbox, so a customer's answer threads under the
 // owner's own sent mail (RFC 5322 section 3.6.4). Other ids stay. Only the
 // last maxMappedIDs are looked up, the end of References being the newest.
-func (r *Relay) ownerIDs(ctx context.Context, ids []string) []string {
+// Only ids of the conversation token are swapped: an id of another
+// conversation, another inbox's included, stays as the customer wrote it.
+func (r *Relay) ownerIDs(ctx context.Context, token string, ids []string) []string {
 	out := slices.Clone(ids)
 	for i := max(0, len(out)-maxMappedIDs); i < len(out); i++ {
-		if own, err := r.store.OwnerID(ctx, out[i]); err == nil {
+		if own, err := r.store.OwnerID(ctx, token, out[i]); err == nil {
 			out[i] = own
 		}
 	}

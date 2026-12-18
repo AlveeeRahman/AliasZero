@@ -38,3 +38,27 @@ func TestCustomerAnswerPointsAtTheOwnersOwnMessage(t *testing.T) {
 		t.Fatalf("References %q", fwd.Header.Get("References"))
 	}
 }
+
+// Someone else who names the id of the owner's reply to Jane starts a
+// conversation of their own, and the forward keeps the id as they wrote it:
+// the id the owner's mail had in Jane's conversation never leaves it.
+func TestStrangerNamingAnotherConversationsIDLearnsNothing(t *testing.T) {
+	f := newFixture(t)
+	token := f.forward(t)
+	out := f.ownerTo(t, token)
+	outward := header(t, out[0].raw).Header.Get("Message-Id")
+	other := strings.NewReplacer(
+		"From: Jane Doe <jane@customer.example>", "From: Sam Roe <sam@other.example>",
+		"Message-ID: <c1@customer.example>", "Message-ID: <s1@other.example>\nIn-Reply-To: "+outward+"\nReferences: "+outward,
+	).Replace(customerMail)
+	if _, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(crlf(other))); err != nil {
+		t.Fatal(err)
+	}
+	fwd := f.sender.out[len(f.sender.out)-1].raw
+	if strings.Contains(string(fwd), "CAowner2") {
+		t.Fatalf("the owner's id from Jane's conversation reached Sam's forward:\n%s", fwd)
+	}
+	if got := header(t, fwd).Header.Get("In-Reply-To"); got != outward {
+		t.Fatalf("In-Reply-To %q, want %q", got, outward)
+	}
+}
