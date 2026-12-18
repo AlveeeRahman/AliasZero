@@ -18,13 +18,14 @@ package outqueue
 import (
 	"context"
 	"errors"
-	"fmt"
+	"net"
 	"net/textproto"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
+	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -38,6 +39,7 @@ type Store interface {
 	Enqueue(ctx context.Context, from, rcpt string, raw []byte, lastErr string, next time.Time) (string, error)
 	DueQueued(ctx context.Context, t time.Time, limit int) ([]store.Queued, error)
 	Requeue(ctx context.Context, id, lastErr string, next time.Time, notified bool) error
+	Postpone(ctx context.Context, id string, next time.Time) error
 	Dequeue(ctx context.Context, id string) error
 }
 
@@ -270,39 +272,58 @@ func (q *Queue) RunOnce(ctx context.Context) (int, error) {
 // runDomain tries the due mails for one domain in turn.
 func (q *Queue) runDomain(ctx context.Context, domain string, ms []store.Queued) (int, error) {
 	sent := 0
-	var down error
+	var downUntil time.Time
 	for _, m := range ms {
 		if ctx.Err() != nil {
 			return sent, ctx.Err()
 		}
-		var err error
-		if down != nil {
-			err = fmt.Errorf("not tried, the servers for %s did not answer just now: %w", domain, down)
-		} else {
-			sctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-			err = q.Next.Send(sctx, m.From, m.Rcpt, m.Raw)
-			cancel()
-			if err == nil {
-				sent++
-				q.log("queued mail delivered", "id", m.ID, "tries", m.Tries+1)
-				if derr := q.Store.Dequeue(ctx, m.ID); derr != nil {
-					return sent, derr
-				}
-				continue
+		if !downUntil.IsZero() {
+			// Not tried, so no try is counted and nothing is given up:
+			// the mail waits as long as the one that was tried.
+			q.log("queued mail not tried, its destination did not answer", "id", m.ID, "domain", domain)
+			if perr := q.Store.Postpone(ctx, m.ID, downUntil); perr != nil {
+				return sent, perr
 			}
-			// An SMTP answer is about this mail. No answer at all, or an
-			// answer lost after the data, is about the destination.
-			var te *textproto.Error
-			var md interface{ MaybeDelivered() bool }
-			if !errors.As(err, &te) && !(errors.As(err, &md) && md.MaybeDelivered()) {
-				down = err
+			continue
+		}
+		sctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		err := q.Next.Send(sctx, m.From, m.Rcpt, m.Raw)
+		cancel()
+		if err == nil {
+			sent++
+			q.log("queued mail delivered", "id", m.ID, "tries", m.Tries+1)
+			if derr := q.Store.Dequeue(ctx, m.ID); derr != nil {
+				return sent, derr
 			}
+			continue
 		}
 		if serr := q.settle(ctx, m, err); serr != nil {
 			return sent, serr
 		}
+		if Unreachable(err) {
+			downUntil = q.clock().Add(q.retryGap(m.Tries+1, err))
+		}
 	}
 	return sent, nil
+}
+
+// Unreachable reports whether err says the destination could not be
+// reached at all (no answer, a network or DNS failure, a timeout, or no
+// TLS), which is true for every mail to it, as opposed to an answer about
+// one mail or a problem with the mail itself.
+func Unreachable(err error) bool {
+	var te *textproto.Error
+	if errors.As(err, &te) {
+		return false
+	}
+	var md interface{ MaybeDelivered() bool }
+	if errors.As(err, &md) && md.MaybeDelivered() {
+		return false
+	}
+	var ne net.Error
+	var tlsErr smtpout.TLSError
+	return errors.As(err, &ne) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, smtpout.ErrNoSTARTTLS) || errors.As(err, &tlsErr)
 }
 
 // settle records a failed try of m: given up, stopped and kept, or due again.

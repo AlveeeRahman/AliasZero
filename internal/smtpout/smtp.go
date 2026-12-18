@@ -436,18 +436,17 @@ func (r Relay) open(ctx context.Context, from string) (*client, func(time.Durati
 		_ = conn.SetDeadline(dl)
 	}
 	deadline(commandTimeout)
-	// On port 465 net/smtp must see the *tls.Conn itself to know the
-	// session is encrypted, so only the STARTTLS path gets the reply limit.
-	textConn := conn
-	if r.Port != "465" {
-		textConn = &replyLimit{Conn: conn}
-	}
-	sc, err := smtp.NewClient(textConn, r.Host)
+	sc, err := smtp.NewClient(&replyLimit{Conn: conn}, r.Host)
 	if err != nil {
 		conn.Close()
 		return nil, nil, fmt.Errorf("smtp greeting: %w", err)
 	}
 	c := &client{Client: sc}
+	// On port 465 net/smtp sees only the reply limit, not the *tls.Conn
+	// under it, so client is told of the TLS, as after startTLS.
+	if tc, ok := conn.(*tls.Conn); ok {
+		c.tls = tc
+	}
 	c.upperKeywords()
 	fail := func(err error) (*client, func(time.Duration), error) {
 		c.Close()

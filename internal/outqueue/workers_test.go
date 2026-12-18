@@ -2,12 +2,15 @@ package outqueue
 
 import (
 	"context"
+	"errors"
+	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -101,10 +104,51 @@ func TestADomainThatDoesNotAnswerIsTriedOncePerRun(t *testing.T) {
 	if dead.Load() != 1 || up.Load() != 1 {
 		t.Fatalf("connections: dead %d (want 1), up %d (want 1)", dead.Load(), up.Load())
 	}
+	tried := 0
 	for _, r := range []string{"a@dead.example", "b@dead.example", "c@dead.example"} {
 		m := st.m[r]
-		if m == nil || m.Tries != 2 || !m.Next.After(time.Now()) {
+		if m == nil || !m.Next.After(time.Now()) {
 			t.Fatalf("%s must wait for its next try: %+v", r, m)
+		}
+		tried += m.Tries - 1
+	}
+	if tried != 1 {
+		t.Fatalf("only the mail that was tried counts a try, counted %d", tried)
+	}
+}
+
+func TestAMailProblemDoesNotStopTheDomain(t *testing.T) {
+	st := dueStore("a@ok.example", "b@ok.example")
+	var calls atomic.Int32
+	send := funcSender(func(context.Context, string, string, []byte) error {
+		if calls.Add(1) == 1 {
+			return errors.New("directsend: the sender address has no domain to sign for")
+		}
+		return nil
+	})
+	q := &Queue{Next: send, Store: st}
+	if n, _ := q.RunOnce(context.Background()); n != 1 || calls.Load() != 2 {
+		t.Fatalf("an error about one mail must not skip the next: sent %d, calls %d", n, calls.Load())
+	}
+}
+
+func TestUnreachable(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{noTLS, true},
+		{&net.OpError{Op: "dial", Err: errors.New("connection refused")}, true},
+		{&net.DNSError{Err: "no such host", IsNotFound: true}, true},
+		{context.DeadlineExceeded, true},
+		{smtpout.TLSError{Err: errors.New("bad certificate")}, true},
+		{busy, false},
+		{refused, false},
+		{maybeDelivered{}, false},
+		{errors.New("directsend: the sender address has no domain to sign for"), false},
+	} {
+		if got := Unreachable(c.err); got != c.want {
+			t.Errorf("Unreachable(%v) = %v, want %v", c.err, got, c.want)
 		}
 	}
 }

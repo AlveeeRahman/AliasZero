@@ -126,7 +126,7 @@ func TestDSNAddressesStayOnOneLine(t *testing.T) {
 	if strings.Contains(out, "\r\nBcc:") || strings.Contains(out, "\r\nCc:") {
 		t.Fatalf("a field was injected:\n%s", out)
 	}
-	if !strings.Contains(out, "Final-Recipient: utf-8; jösé@mail.example Bcc: x@evil.example") {
+	if !strings.Contains(out, "Final-Recipient: utf-8; j\\x{F6}s\\x{E9}@mail.example\\x{20}Bcc:\\x{20}x@evil.example") {
 		t.Fatalf("want the utf-8 address type:\n%s", out)
 	}
 }

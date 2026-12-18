@@ -63,13 +63,14 @@ func DSN(domain, to string, q store.Queued, n Notice, err error, now time.Time) 
 	w("Reporting-MTA: dns; %s", domain)
 	w("Arrival-Date: %s", q.Created.UTC().Format(time.RFC1123Z))
 	w("")
-	// An address with non-ASCII letters uses the utf-8 address type (RFC
-	// 6533 section 3), since rfc822 takes ASCII only.
-	addrType := "rfc822"
+	// An address with non-ASCII letters uses the utf-8 address type in its
+	// 7-bit utf-8-addr-xtext form, which a message/delivery-status part
+	// must use (RFC 6533 section 3, item 3), since rfc822 takes ASCII only.
 	if strings.IndexFunc(q.Rcpt, func(r rune) bool { return r >= 0x80 }) >= 0 {
-		addrType = "utf-8"
+		w("Final-Recipient: utf-8; %s", utf8AddrXtext(oneLine(q.Rcpt)))
+	} else {
+		w("Final-Recipient: rfc822; %s", oneLine(q.Rcpt))
 	}
-	w("Final-Recipient: %s; %s", addrType, oneLine(q.Rcpt))
 	w("Action: %s", action)
 	w("Status: %s", status)
 	// RFC 3464 section 2.3.5: Remote-MTA names the MTA that gave the answer.
@@ -159,4 +160,20 @@ func randHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// utf8AddrXtext writes a in the utf-8-addr-xtext form of RFC 6533 section 3:
+// printable ASCII stays as it is, except '\', '+' and '=', and every other
+// character, space and controls included, becomes \x{HEXPOINT}, its code
+// point in at least two upper-case hex digits.
+func utf8AddrXtext(a string) string {
+	var b strings.Builder
+	for _, r := range a {
+		if r > 0x20 && r < 0x7f && r != '\\' && r != '+' && r != '=' {
+			b.WriteRune(r)
+			continue
+		}
+		fmt.Fprintf(&b, "\\x{%02X}", r)
+	}
+	return b.String()
 }

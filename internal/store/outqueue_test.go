@@ -33,6 +33,17 @@ func TestOutQueueKeepsMailSealedAndInOrder(t *testing.T) {
 	if len(due) != 2 || due[0].ID != later || due[1].Tries != 2 || !due[1].Notified || due[1].LastError != "450 later" {
 		t.Fatalf("both due, oldest next first: %+v", due)
 	}
+	if err := st.Postpone(ctx, first, t0.Add(5*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	due, _ = st.DueQueued(ctx, t0.Add(3*time.Hour), 10)
+	if len(due) != 1 || due[0].ID != later {
+		t.Fatalf("a postponed mail is not due yet: %+v", due)
+	}
+	due, _ = st.DueQueued(ctx, t0.Add(5*time.Hour), 10)
+	if len(due) != 2 || due[1].Tries != 2 {
+		t.Fatalf("postponing counts no try: %+v", due)
+	}
 	n, oldest, err := st.QueueStats(ctx)
 	if err != nil || n != 2 || oldest.IsZero() {
 		t.Fatalf("stats: %d %v %v", n, oldest, err)

@@ -214,6 +214,9 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 			var reachable []string
 			var lookupErr error
 			for _, h := range hosts {
+				if len(reachable) == maxMXHosts {
+					break // only that many are tried, so no more lookups
+				}
 				recs, ok, err := s.DANE.Lookup(ctx, h)
 				if err != nil {
 					lookupErr = err
@@ -389,6 +392,7 @@ func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
 		return nil, smtpout.ErrLongHeader
 	}
 	data, _ = mimefix.Fix(data, false)
+	data = asciiDomains(data)
 	results, data := authctx.Take(data)
 	data = append(s.received(time.Now()), data...)
 	if s.DKIM == nil {
@@ -571,11 +575,11 @@ func (s *Sender) policy(ctx context.Context, domain string) (p mtasts.Policy, fe
 	id := ""
 	txt, err := s.resolver().LookupTXT(ctx, "_mta-sts."+domain)
 	if err == nil {
-		// RFC 8461 section 3.1: the TXT records that start with "v=STSv1"
+		// RFC 8461 section 3.1: the TXT records that begin with "v=STSv1;"
 		// must be exactly one, and valid, or the domain has no policy here.
 		var recs []string
 		for _, t := range txt {
-			if strings.HasPrefix(t, "v=STSv1") {
+			if isSTSRecord(t) {
 				recs = append(recs, t)
 			}
 		}
@@ -657,4 +661,69 @@ func ProbePort25(ctx context.Context, dial func(ctx context.Context, network, ad
 	}
 	_, _ = conn.Write([]byte("QUIT\r\n"))
 	return nil
+}
+
+// isSTSRecord reports whether t begins with "v=STSv1;", with the optional
+// spaces or tabs before the ";" that the record's grammar allows (RFC 8461
+// section 3.1).
+func isSTSRecord(t string) bool {
+	rest, ok := strings.CutPrefix(t, "v=STSv1")
+	return ok && strings.HasPrefix(strings.TrimLeft(rest, " \t"), ";")
+}
+
+// addressFields are the header fields whose address domains are written
+// in their ASCII form before signing.
+var addressFields = map[string]bool{"from": true, "sender": true, "reply-to": true, "to": true, "cc": true}
+
+// asciiDomains writes each Unicode domain after an '@' in the address
+// fields of the header section in its ASCII form (RFC 5890), so a message
+// to a Unicode domain with an ASCII local part needs no SMTPUTF8 (RFC 6531
+// section 3.2, RFC 6532). A domain that is not a valid name is left alone.
+func asciiDomains(data []byte) []byte {
+	end := bytes.Index(data, []byte("\r\n\r\n"))
+	if end < 0 || isASCII(string(data[:end])) {
+		return data
+	}
+	var out bytes.Buffer
+	field := ""
+	for _, line := range bytes.SplitAfter(data[:end+2], []byte("\n")) {
+		if len(line) > 0 && line[0] != ' ' && line[0] != '\t' {
+			field = ""
+			if i := bytes.IndexByte(line, ':'); i > 0 {
+				field = strings.ToLower(strings.TrimSpace(string(line[:i])))
+			}
+		}
+		if !addressFields[field] || isASCII(string(line)) {
+			out.Write(line)
+			continue
+		}
+		out.WriteString(asciiAfterAt(string(line)))
+	}
+	out.Write(data[end+2:])
+	return out.Bytes()
+}
+
+func asciiAfterAt(line string) string {
+	var b strings.Builder
+	for {
+		i := strings.IndexByte(line, '@')
+		if i < 0 {
+			b.WriteString(line)
+			return b.String()
+		}
+		b.WriteString(line[:i+1])
+		line = line[i+1:]
+		j := strings.IndexAny(line, " \t\r\n>,;)\"(")
+		if j < 0 {
+			j = len(line)
+		}
+		d := line[:j]
+		if !isASCII(d) {
+			if a, err := idna.Lookup.ToASCII(d); err == nil {
+				d = a
+			}
+		}
+		b.WriteString(d)
+		line = line[j:]
+	}
 }

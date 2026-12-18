@@ -2,12 +2,13 @@ package outqueue
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"net/textproto"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -58,6 +59,12 @@ func (s *memStore) Requeue(_ context.Context, id, lastErr string, next time.Time
 	q.Next, q.LastError, q.Notified = next, lastErr, notified
 	return nil
 }
+func (s *memStore) Postpone(_ context.Context, id string, next time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.m[id].Next = next
+	return nil
+}
 func (s *memStore) Dequeue(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -68,7 +75,7 @@ func (s *memStore) Dequeue(_ context.Context, id string) error {
 var (
 	busy    = &textproto.Error{Code: 421, Msg: "try later"}
 	refused = &textproto.Error{Code: 550, Msg: "no such user"}
-	noTLS   = errors.New("mx.example: no STARTTLS offered")
+	noTLS   = fmt.Errorf("mx.example: %w", smtpout.ErrNoSTARTTLS)
 )
 
 func TestGap(t *testing.T) {
