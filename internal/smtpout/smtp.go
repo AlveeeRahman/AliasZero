@@ -204,6 +204,15 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	if len(rcpts) == 0 {
 		return nil, errors.New("smtp: no recipient")
 	}
+	// A header line that cannot be folded is the message's own fault, so
+	// it is refused before any connection is made.
+	folded := raw
+	if !r.Prepared {
+		var err error
+		if folded, err = mimefix.FoldHeader(CanonicalLines(raw)); err != nil {
+			return nil, ErrLongHeader
+		}
+	}
 	c, deadline, err := r.open(ctx, from)
 	if err != nil {
 		return nil, SetupError{err}
@@ -225,10 +234,6 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	}
 	data := raw
 	if !r.Prepared {
-		folded, err := mimefix.FoldHeader(CanonicalLines(raw))
-		if err != nil {
-			return nil, ErrLongHeader
-		}
 		eightBit, _ := c.Extension("8BITMIME")
 		data, _ = mimefix.Fix(folded, eightBit)
 	}

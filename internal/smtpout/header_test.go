@@ -2,7 +2,9 @@ package smtpout
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"net"
 	"net/textproto"
 	"strings"
 	"testing"
@@ -39,5 +41,24 @@ func TestAnUnfoldableHeaderLineIsRefused(t *testing.T) {
 	defer srv.mu.Unlock()
 	if strings.Contains(strings.Join(srv.lines, "\n"), "MAIL FROM") {
 		t.Fatalf("MAIL FROM was sent: %q", srv.lines)
+	}
+}
+
+// The unfoldable line is refused before any connection is opened, so no
+// server is dialled, greeted or logged in to for a message none would take.
+func TestAnUnfoldableHeaderLineIsRefusedWithoutConnecting(t *testing.T) {
+	dialled := false
+	r := Relay{Host: "localhost", Port: "587", Username: "u", Password: "p",
+		Dial: func(context.Context, string, string) (net.Conn, error) {
+			dialled = true
+			return nil, errors.New("dial not expected")
+		}}
+	raw := []byte("From: reply+t@example.com\r\nX-Long: " + strings.Repeat("a", 1200) + "\r\n\r\nx\r\n")
+	err := r.Send(context.Background(), "reply+t@example.com", "c@mail.example", raw)
+	if !errors.Is(err, ErrLongHeader) {
+		t.Fatalf("got %v, want ErrLongHeader", err)
+	}
+	if dialled {
+		t.Fatal("a connection was opened")
 	}
 }
