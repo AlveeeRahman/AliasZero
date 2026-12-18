@@ -122,8 +122,8 @@ func (r *Relay) replyCc(ctx context.Context, token string) ([]*mail.Address, err
 const shownCc = 3
 
 // alsoTo names, for the forward's From, the others the owner's reply will
-// reach, so the owner sees them in the line every mail program shows (RFC
-// 5322 section 3.6.3) and not only in the X-AliasZero-Cc header.
+// reach, so the owner sees them in the line every mail program shows and not
+// only in the X-AliasZero-Cc header.
 func alsoTo(others []string) string {
 	if len(others) > shownCc {
 		return fmt.Sprintf("replies also go to %s and %d more", strings.Join(others[:shownCc], ", "), len(others)-shownCc)
