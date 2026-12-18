@@ -51,7 +51,7 @@ func TestABounceOfAnOwnerReplyReachesTheOwner(t *testing.T) {
 		t.Fatalf("reply: %v %v", res, err)
 	}
 	out := f.sender.out[len(f.sender.out)-1]
-	if out.from != "reply+b."+token+"@example.com" {
+	if !strings.HasPrefix(out.from, "reply+b.") || !strings.HasSuffix(out.from, "@example.com") {
 		t.Fatalf("envelope sender %q", out.from)
 	}
 	origID := header(t, out.raw).Header.Get("Message-Id")
@@ -119,14 +119,18 @@ func TestOnlyReportsOnOwnerMailArePassedOn(t *testing.T) {
 	f.relay.cfg.BounceAddress = true
 	token := f.forward(t)
 	fwdID := header(t, f.sender.out[len(f.sender.out)-1].raw).Header.Get("Message-Id")
+	bounce, err := f.relay.store.BounceToken(context.Background(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
 	before := len(f.sender.out)
 	if _, err := f.relay.Handle(context.Background(), "", "support@example.com", dsnFor(f.relay.cfg.ForwardTo, fwdID, "failed", "5.1.1")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.relay.Handle(context.Background(), "", "reply+b."+token+"@example.com", dsnFor(f.relay.cfg.ForwardTo, fwdID, "failed", "5.1.1")); err != nil {
+	if _, err := f.relay.Handle(context.Background(), "", "reply+b."+bounce+"@example.com", dsnFor(f.relay.cfg.ForwardTo, fwdID, "failed", "5.1.1")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.relay.Handle(context.Background(), envFrom, "reply+b."+token+"@example.com", []byte(crlf(customerMail))); err != nil {
+	if _, err := f.relay.Handle(context.Background(), envFrom, "reply+b."+bounce+"@example.com", []byte(crlf(customerMail))); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.sender.out) != before {
@@ -179,5 +183,60 @@ func TestSenderKindNamesTheShapeOnly(t *testing.T) {
 		if got := senderKind(in); got != want {
 			t.Errorf("senderKind(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// The envelope sender of an owner's mail ends up in the customer's copy as
+// its Return-Path (RFC 5321 section 4.4). Its bounce token must not be the
+// reply token, and must not open the conversation as a reply address.
+func TestTheBounceAddressDoesNotShowTheReplyToken(t *testing.T) {
+	f := newFixture(t)
+	f.relay.cfg.BounceAddress = true
+	token := f.forward(t)
+	if res, err := f.reply(t, token, f.sign(t, ownerReply(token))); err != nil || res != Replied {
+		t.Fatalf("reply: %v %v", res, err)
+	}
+	from := f.sender.out[len(f.sender.out)-1].from
+	local, _, _ := strings.Cut(from, "@")
+	bounce := strings.TrimPrefix(local, "reply+b.")
+	if strings.Contains(from, token) {
+		t.Fatalf("envelope sender %q shows the reply token %q", from, token)
+	}
+	if bounce == "" || bounce == local {
+		t.Fatalf("envelope sender %q is not a bounce address", from)
+	}
+
+	// The same conversation always gets the same bounce address.
+	if res, err := f.reply(t, token, f.sign(t, strings.Replace(ownerReply(token), "<CAowner1@mail.gmail.example>", "<CAowner2@mail.gmail.example>", 1))); err != nil || res != Replied {
+		t.Fatalf("second reply: %v %v", res, err)
+	}
+	if again := f.sender.out[len(f.sender.out)-1].from; again != from {
+		t.Fatalf("second reply left as %q, first as %q", again, from)
+	}
+
+	// The bounce token is no reply address: a signed owner reply sent to
+	// reply+<bounce token>@ is refused like any unknown conversation.
+	before := len(f.sender.out)
+	res, err := f.reply(t, bounce, f.sign(t, strings.Replace(ownerReply(bounce), "<CAowner1@mail.gmail.example>", "<CAowner3@mail.gmail.example>", 1)))
+	if err == nil && res == Replied {
+		t.Fatal("the bounce token opened the conversation as a reply address")
+	}
+	for _, s := range f.sender.out[before:] {
+		if s.rcpt == "jane@customer.example" {
+			t.Fatal("mail to reply+<bounce token> reached the customer")
+		}
+	}
+
+	// And the reply token no longer opens bounce handling.
+	before = len(f.sender.out)
+	origID := header(t, f.sender.out[before-1].raw).Header.Get("Message-Id")
+	if _, err := f.relay.Handle(context.Background(), "", "reply+b."+token+"@example.com", dsnFor("jane@customer.example", origID, "failed", "5.1.1")); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sender.out) != before {
+		t.Fatal("a report to reply+b.<reply token> was passed on")
+	}
+	if _, err := f.relay.store.Suppressed(context.Background(), "jane@customer.example"); err == nil {
+		t.Fatal("a report to reply+b.<reply token> stopped the customer address")
 	}
 }

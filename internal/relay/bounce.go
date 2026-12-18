@@ -21,8 +21,11 @@ import (
 
 // BounceMarker starts the token part of a bounce address. With
 // Config.BounceAddress on, an owner's reply or start mail leaves with the
-// envelope sender reply+b.<token>@domain (VERP), so a delivery report that
-// comes back later names its conversation. A reply token never contains a
+// envelope sender reply+b.<bounce token>@domain (VERP), so a delivery report
+// that comes back later names its conversation. The receiving server copies
+// the envelope sender into the customer's copy as Return-Path (RFC 5321
+// section 4.4), so the bounce token is its own token, not the reply token:
+// it opens bounce handling and nothing else. A reply token never contains a
 // dot, so a bounce address can't be mistaken for a reply address.
 const BounceMarker = "b."
 
@@ -35,11 +38,28 @@ const ownerBounceDailyLimit = 50
 
 // envelopeFrom is the envelope sender of an owner's reply or start mail in
 // the conversation token from alias.
-func (r *Relay) envelopeFrom(token, alias string) string {
+func (r *Relay) envelopeFrom(ctx context.Context, token, alias string) (string, error) {
 	if !r.cfg.BounceAddress || token == "" {
-		return alias
+		return alias, nil
 	}
-	return r.cfg.ReplyPrefix + BounceMarker + token + "@" + r.domainOf(alias)
+	bounce, err := r.store.BounceToken(ctx, token)
+	if err != nil {
+		return "", fmt.Errorf("bounce address: %w", err)
+	}
+	return r.cfg.ReplyPrefix + BounceMarker + bounce + "@" + r.domainOf(alias), nil
+}
+
+// bounceThread returns the reply token of the conversation a bounce token
+// belongs to, or "" when it belongs to none.
+func (r *Relay) bounceThread(ctx context.Context, bounce string) (string, error) {
+	t, err := r.store.BounceThread(ctx, bounce)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return t.Token, nil
 }
 
 // noteFrom is the envelope sender of a note that passes on a report. With
@@ -65,6 +85,10 @@ type recipientStatus struct {
 func (r *Relay) ownerBounce(ctx context.Context, envFrom, token string, msg *Message, raw []byte) (Result, error) {
 	if !reportSender(envFrom) || !deliveryReport(msg) {
 		r.log.Info("mail to a bounce address that is not a delivery report dropped", "sender", senderKind(envFrom))
+		return Dropped, nil
+	}
+	if token == "" {
+		r.log.Info("delivery report for an unknown conversation dropped", "sender", senderKind(envFrom))
 		return Dropped, nil
 	}
 	t, err := r.store.Thread(ctx, token)

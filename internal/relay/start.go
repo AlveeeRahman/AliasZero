@@ -273,7 +273,12 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 		_ = r.store.Forget(ctx, reserve)
 		return "", err
 	}
-	if err := r.send.Send(ctx, r.envelopeFrom(token, alias.Address), customer, out.Build(start)); err != nil {
+	envFrom, err := r.envelopeFrom(ctx, token, alias.Address)
+	if err != nil {
+		_ = r.store.Forget(ctx, reserve)
+		return "", err
+	}
+	if err := r.send.Send(ctx, envFrom, customer, out.Build(start)); err != nil {
 		_ = r.store.Forget(ctx, reserve)
 		r.failed(ctx, FailedStart, customer, err)
 		return "", sendFailed("send start", err, true)

@@ -310,3 +310,29 @@ func TestForwardReservation(t *testing.T) {
 		t.Fatalf("second reservation of a sent forward: %v", err)
 	}
 }
+
+func TestBounceTokenIsStableAndFindsItsConversation(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "a.db"))
+	if err := s.CreateThread(ctx, Thread{Token: "abcdefghijklmnopqrst", Alias: "support@example.com", CustomerAddr: "jane@customer.example"}); err != nil {
+		t.Fatal(err)
+	}
+	b1, err := s.BounceToken(ctx, "abcdefghijklmnopqrst")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b2, err := s.BounceToken(ctx, "abcdefghijklmnopqrst")
+	if err != nil || b1 != b2 || len(b1) != 20 || b1 == "abcdefghijklmnopqrst" {
+		t.Fatalf("bounce tokens %q %q: %v", b1, b2, err)
+	}
+	th, err := s.BounceThread(ctx, b1)
+	if err != nil || th.Token != "abcdefghijklmnopqrst" {
+		t.Fatalf("thread %+v: %v", th, err)
+	}
+	if _, err := s.BounceThread(ctx, "abcdefghijklmnopqrst"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the reply token found a conversation as a bounce token: %v", err)
+	}
+	if _, err := s.BounceToken(ctx, "nosuchtokennosuchtok"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bounce token for an unknown conversation: %v", err)
+	}
+}

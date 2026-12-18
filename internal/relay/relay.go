@@ -97,7 +97,7 @@ type Config struct {
 	// address without one uses ForwardTo and Owners. See Inbox.
 	Inboxes []Inbox
 	// BounceAddress sends an owner's reply or start mail with the envelope
-	// sender reply+b.<token>@domain, so a delivery report that comes back
+	// sender reply+b.<bounce token>@domain, so a delivery report that comes back
 	// is matched to its conversation and passed on to the owner. On when
 	// the relay delivers mail itself. A relay service puts its own
 	// envelope sender on mail, so its reports come by webhook instead.
@@ -424,7 +424,11 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 			return r.ownerStart(ctx, rcpt, spec, msg, raw)
 		}
 		if b, ok := strings.CutPrefix(token, BounceMarker); ok {
-			return r.ownerBounce(ctx, from, b, msg, raw)
+			tok, err := r.bounceThread(ctx, b)
+			if err != nil {
+				return "", err
+			}
+			return r.ownerBounce(ctx, from, tok, msg, raw)
 		}
 		return r.ownerReply(ctx, token, domain, msg, raw)
 	}
@@ -1214,7 +1218,12 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	for _, a := range cc {
 		rcpts = append(rcpts, a.Address)
 	}
-	refused, err := r.sendAll(ctx, r.envelopeFrom(token, alias.Address), rcpts, out.Build(reply))
+	envFrom, err := r.envelopeFrom(ctx, token, alias.Address)
+	if err != nil {
+		_ = r.store.Forget(ctx, reserve)
+		return "", err
+	}
+	refused, err := r.sendAll(ctx, envFrom, rcpts, out.Build(reply))
 	if err != nil {
 		_ = r.store.Forget(ctx, reserve)
 		r.failed(ctx, FailedReply, t.CustomerAddr, err)
