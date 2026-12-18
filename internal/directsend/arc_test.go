@@ -337,6 +337,50 @@ func TestARCSealPassesAnOutsideVerifier(t *testing.T) {
 	}
 }
 
+// A reply that signs many headers has an h= list longer than one line. The
+// DKIM-Signature is folded at the spaces after the colons in h= (RFC 6376
+// section 3.5 allows them as FWS) and inside b= and bh=, so no line passes 78
+// characters (RFC 5322 section 2.1.1), and the folded field still verifies
+// for RSA (RFC 6376 section 3.3.1) and Ed25519 (RFC 8463).
+func TestTheDKIMSignatureIsFolded(t *testing.T) {
+	for name, key := range arcKeys(t) {
+		s := &Sender{DKIM: &DKIM{Selector: "az", Key: key}}
+		out, err := s.prepare("bounce@example.net", longForward())
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := fieldOf(string(out), "dkim-signature")
+		tags := ttags(f)
+		if len(tags["h"]) < 120 {
+			t.Fatalf("%s: the test needs an h= list longer than one line, got %d characters", name, len(tags["h"]))
+		}
+		if want := map[string]string{"rsa": "rsa-sha256", "ed25519": "ed25519-sha256"}[name]; tags["a"] != want {
+			t.Fatalf("%s: a=%s, want %s", name, tags["a"], want)
+		}
+		lines := strings.Split(f, "\r\n")
+		if len(lines) < 3 {
+			t.Fatalf("%s: the signature was not folded: %q", name, f)
+		}
+		for _, l := range lines {
+			if len(l) > 78 {
+				t.Fatalf("%s: a %d character line: %.60s", name, len(l), l)
+			}
+		}
+		rec, _ := Record(key)
+		verifs, err := dkim.VerifyWithOptions(bytes.NewReader(out), &dkim.VerifyOptions{
+			LookupTXT: func(n string) ([]string, error) {
+				if n == "az._domainkey.example.net" {
+					return []string{rec}, nil
+				}
+				return nil, notFound(n)
+			},
+		})
+		if err != nil || len(verifs) != 1 || verifs[0].Err != nil {
+			t.Fatalf("%s: folded signature does not verify: %v %+v", name, err, verifs)
+		}
+	}
+}
+
 // During a DKIM key rotation every mail carries a signature from each key
 // (RFC 6376 section 4.2), so it passes under the old selector and the new
 // one. A verifier that sees either record gets a pass, and the ARC set is

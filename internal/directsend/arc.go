@@ -3,6 +3,7 @@ package directsend
 import (
 	"bytes"
 	"crypto"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -89,10 +90,16 @@ func (d *DKIM) seal(domain string, raw []byte, results string, now time.Time) ([
 	return out.Bytes(), nil
 }
 
-// signDigest signs the SHA-256 of data with the RSA key as a b= value.
+// signDigest signs the SHA-256 of data as a b= value. RSA signs it as
+// RSASSA-PKCS1-v1_5 (RFC 6376 section 3.3.1). Ed25519 signs the 32-byte
+// hash itself with PureEdDSA (RFC 8463 section 3).
 func (d *DKIM) signDigest(data []byte) (string, error) {
 	h := sha256.Sum256(data)
-	sig, err := d.Key.Sign(rand.Reader, h[:], crypto.SHA256)
+	opts := crypto.Hash(crypto.SHA256)
+	if _, ok := d.Key.Public().(ed25519.PublicKey); ok {
+		opts = crypto.Hash(0)
+	}
+	sig, err := d.Key.Sign(rand.Reader, h[:], opts)
 	if err != nil {
 		return "", err
 	}
