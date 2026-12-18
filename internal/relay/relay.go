@@ -592,6 +592,12 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	if err := r.aliasDisabled(ctx, alias); err != nil {
 		return "", err
 	}
+	// A header line the reader could not parse hides the lines after it,
+	// such as a second From, from every check below, while the receiving
+	// edge may have read them. Such mail is refused, not decided on in part.
+	if msg.Incomplete {
+		return "", Rejected{"malformed header"}
+	}
 	from, err := mail.ParseAddress(msg.Header.Get("From"))
 	if err != nil || !plainAddress(from.Address) {
 		return "", Rejected{"no valid From address"}
