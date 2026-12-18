@@ -37,6 +37,15 @@
 <label>Password again<input name="password2" type="password" required minlength="12" autocomplete="new-password"></label>
 <button type="submit">Make mailbox</button>
 </form>
+<h3>Mail app settings</h3>
+<p>Use these in Gmail, Outlook, Apple Mail or any other mail app. Most apps find them by themselves from the optional records above.</p>
+<table>
+<tr><th scope="col">Setting</th><th scope="col">Value</th></tr>
+<tr><td>Incoming mail (IMAP) server</td><td><code>{{if .MailHost}}{{.MailHost}}{{else}}the host name in your MX record{{end}}</code>, port <code>993</code>, SSL/TLS</td></tr>
+<tr><td>Outgoing mail (SMTP) server</td><td><code>{{if .MailHost}}{{.MailHost}}{{else}}the same host{{end}}</code>, port <code>465</code>, SSL/TLS. If your app has no SSL/TLS choice for sending, use port <code>587</code> with STARTTLS</td></tr>
+<tr><td>User name</td><td>The full address, such as <code>support@{{.Domain.Name}}</code></td></tr>
+<tr><td>Password</td><td>The password set for that mailbox here</td></tr>
+</table>
 {{end}}
 </section>
 {{end}}

@@ -256,6 +256,16 @@ func TestPanelTakesADomainFromOwnershipToMailboxes(t *testing.T) {
 			t.Fatalf("mailbox %s: %d\n%s", local, code, body)
 		}
 	}
+	// RFC 8314 section 3 recommends implicit TLS between mail apps and the
+	// server: IMAP on 993 (3.2), submission on 465 (3.3), with STARTTLS on
+	// 587 kept for the transition (3.3). The host comes from the MX record.
+	_, page := f.post(base+"/domains/example.test/check", nil)
+	for _, want := range []string{"Mail app settings", "<code>mail.example.net</code>, port <code>993</code>, SSL/TLS",
+		"<code>mail.example.net</code>, port <code>465</code>, SSL/TLS", "<code>587</code> with STARTTLS", "<code>support@example.test</code>"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("mail app settings lack %q:\n%s", want, page)
+		}
+	}
 	if f.be.mailboxes["jane@dexample.test"] != 100<<20 {
 		t.Fatalf("quota not passed to the mail server: %v", f.be.mailboxes)
 	}

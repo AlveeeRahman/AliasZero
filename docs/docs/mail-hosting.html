@@ -640,9 +640,36 @@
 <li><p>Stalwart’s own host name set to that same name, so it uses it in <code class="docutils literal notranslate"><span class="pre">EHLO</span></code>.</p></li>
 <li><p>A TLS certificate for the host name. Stalwart can get one from Let’s Encrypt by itself.</p></li>
 <li><p>Port 25 open in both directions. Many cloud providers block outgoing port 25. If yours does, set Stalwart to send through a relay, and add the relay to the SPF record.</p></li>
-<li><p>Ports 465 or 587 (sending) and 993 (IMAP) open for mail apps.</p></li>
+<li><p>Ports 993 (IMAP), 465 (sending) and 587 (sending with STARTTLS) open for mail apps. RFC 8314 recommends implicit TLS, which is 993 and 465, and keeps 587 for apps that can’t use it yet.</p></li>
 <li><p>The server’s address not on a blocklist. Check it before you start.</p></li>
 </ul>
+</section>
+<section id="mail-app-settings">
+<h2>Mail app settings<a class="headerlink" href="#mail-app-settings" title="Link to this heading">#</a></h2>
+<p>Each verified domain on the customer panel shows the settings to type into a mail app. The server name is the host in the domain’s MX record.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Setting</p></th>
+<th class="head"><p>Value</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Incoming mail (IMAP)</p></td>
+<td><p>the mail server’s host name, port 993, SSL/TLS</p></td>
+</tr>
+<tr class="row-odd"><td><p>Outgoing mail (SMTP)</p></td>
+<td><p>the same host, port 465, SSL/TLS. Apps without an SSL/TLS choice for sending use port 587 with STARTTLS</p></td>
+</tr>
+<tr class="row-even"><td><p>User name</p></td>
+<td><p>the full mail address, such as <code class="docutils literal notranslate"><span class="pre">support&#64;their-domain.com</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Password</p></td>
+<td><p>the one set for that mailbox on the panel</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Most mail apps find these by themselves from SRV records (<a class="reference external" href="https://www.rfc-editor.org/rfc/rfc6186">RFC 6186</a>). Stalwart lists them with the domain’s other records, and the panel shows them as optional: <code class="docutils literal notranslate"><span class="pre">_imaps._tcp</span></code> for IMAP on 993 and <code class="docutils literal notranslate"><span class="pre">_submissions._tcp</span></code> for sending on 465 (<a class="reference external" href="https://www.rfc-editor.org/rfc/rfc8314">RFC 8314</a>, section 5.1). It also lists autoconfig and autodiscover names, which Thunderbird and Outlook read.</p>
 </section>
 <section id="settings">
 <h2>Settings<a class="headerlink" href="#settings" title="Link to this heading">#</a></h2>
@@ -779,6 +806,7 @@
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#how-it-works">How it works</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-dns-check-asks-for">What the DNS check asks for</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-your-stalwart-server-needs">What your Stalwart server needs</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mail-app-settings">Mail app settings</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#settings">Settings</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-customer-panel-behind-a-reverse-proxy">The customer panel behind a reverse proxy</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#commands">Commands</a></li>

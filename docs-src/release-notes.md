@@ -39,6 +39,7 @@ Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings toge
 - Own-server delivery checks DANE and MTA-STS per MX host. The MTA-STS policy is read even when some hosts have DANE records, so a host without them still needs a trusted certificate under an `enforce` policy (RFC 8461 sections 2 and 4.2).
 - The Authentication-Results reader skips comments and quoted strings before it splits the header at ";" (RFC 8601 section 2.2), so a sender's text inside a comment can't turn the edge's `dmarc=fail` into a pass.
 - Delivery notices follow RFC 3464 more closely: Diagnostic-Code is written only when the receiving server sent an SMTP reply, and a new Remote-MTA field names the mail server that failed. A connection or TLS failure is described in the notice text instead.
+- The mail hosting panel shows the settings a customer types into a mail app for each verified domain: IMAP on 993 and sending on 465 with SSL/TLS, or 587 with STARTTLS, and the full address as user name. The mail hosting guide lists the same, with the SRV records that let mail apps find them.
 - The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1

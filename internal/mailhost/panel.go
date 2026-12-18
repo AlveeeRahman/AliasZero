@@ -94,6 +94,31 @@ type domainView struct {
 	Ownership Check
 	Checks    []Check
 	Mailboxes []Mailbox
+	// MailHost is the mail server's host name for mail app settings, read
+	// from the MX record (or the _imaps._tcp SRV record) Stalwart gave for
+	// the domain. Empty until the DNS records have been checked.
+	MailHost string
+}
+
+// mailHost is the server host name in the checked records: the MX target,
+// or failing that the target of the _imaps._tcp SRV record (RFC 6186
+// section 3.2).
+func mailHost(checks []Check) string {
+	for _, c := range checks {
+		if c.Type == "MX" {
+			if f := strings.Fields(c.Want); len(f) == 2 {
+				return strings.TrimSuffix(f[1], ".")
+			}
+		}
+	}
+	for _, c := range checks {
+		if c.Type == "SRV" && strings.HasPrefix(c.Name, "_imaps._tcp.") {
+			if f := strings.Fields(c.Want); len(f) == 4 && f[3] != "." {
+				return strings.TrimSuffix(f[3], ".")
+			}
+		}
+	}
+	return ""
 }
 
 type pageData struct {
@@ -143,6 +168,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, c Customer, msg, 
 		if res, ok := p.results[dom.ID]; ok && len(res) > 0 {
 			v.Ownership = res[0]
 			v.Checks = res[1:]
+			v.MailHost = mailHost(v.Checks)
 		}
 		d.Domains = append(d.Domains, v)
 	}

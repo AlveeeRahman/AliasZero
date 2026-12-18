@@ -43,8 +43,21 @@ Receivers judge a mail server by more than its records. Before you give anyone a
 - Stalwart's own host name set to that same name, so it uses it in `EHLO`.
 - A TLS certificate for the host name. Stalwart can get one from Let's Encrypt by itself.
 - Port 25 open in both directions. Many cloud providers block outgoing port 25. If yours does, set Stalwart to send through a relay, and add the relay to the SPF record.
-- Ports 465 or 587 (sending) and 993 (IMAP) open for mail apps.
+- Ports 993 (IMAP), 465 (sending) and 587 (sending with STARTTLS) open for mail apps. RFC 8314 recommends implicit TLS, which is 993 and 465, and keeps 587 for apps that can't use it yet.
 - The server's address not on a blocklist. Check it before you start.
+
+## Mail app settings
+
+Each verified domain on the customer panel shows the settings to type into a mail app. The server name is the host in the domain's MX record.
+
+| Setting | Value |
+|---|---|
+| Incoming mail (IMAP) | the mail server's host name, port 993, SSL/TLS |
+| Outgoing mail (SMTP) | the same host, port 465, SSL/TLS. Apps without an SSL/TLS choice for sending use port 587 with STARTTLS |
+| User name | the full mail address, such as `support@their-domain.com` |
+| Password | the one set for that mailbox on the panel |
+
+Most mail apps find these by themselves from SRV records ([RFC 6186](https://www.rfc-editor.org/rfc/rfc6186)). Stalwart lists them with the domain's other records, and the panel shows them as optional: `_imaps._tcp` for IMAP on 993 and `_submissions._tcp` for sending on 465 ([RFC 8314](https://www.rfc-editor.org/rfc/rfc8314), section 5.1). It also lists autoconfig and autodiscover names, which Thunderbird and Outlook read.
 
 ## Settings
 
