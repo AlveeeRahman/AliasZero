@@ -97,7 +97,7 @@ func TestPKIXUsagesAreNotDANE(t *testing.T) {
 }
 
 // The AD bit is only worth anything from a validating resolver that is
-// trusted and reached over a safe path (RFC 7672 section 2.1.1, RFC 4033
+// trusted and reached over a safe path (RFC 7672 section 2.1.1, RFC 4035
 // section 4.9.3). Without one set, DANE is not counted.
 func TestDANENeedsTheTrustedResolver(t *testing.T) {
 	f := &fakeDNS{mx: []string{"mx1.example.org"}, mxAD: true,

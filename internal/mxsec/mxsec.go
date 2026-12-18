@@ -55,7 +55,7 @@ type Checker struct {
 	// Server is a trusted DNSSEC-validating resolver, host:port, the one
 	// direct sending uses for DANE (ALIASZERO_DANE_RESOLVER). DANE counts
 	// only when it is set, since an AD bit is only as good as the resolver
-	// and the path to it (RFC 7672 section 2.1.1, RFC 4033 section 4.9.3).
+	// and the path to it (RFC 7672 section 2.1.1, RFC 4035 section 4.9.3).
 	// Empty means the MX hosts come from /etc/resolv.conf and DANE is not
 	// counted, as direct sending skips DANE without a resolver.
 	Server string
