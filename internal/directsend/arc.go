@@ -50,8 +50,12 @@ func (d *DKIM) seal(domain string, raw []byte, results string, now time.Time) ([
 	}
 	keys = append(keys, "From")
 	bh := sha256.Sum256(relaxedBody(body))
+	// h= gets a space after each colon (RFC 6376 section 3.5 allows folding
+	// white space there), so foldField can break a long list. The spaces are
+	// in the field before it is signed, and a fold at a space leaves the
+	// relaxed form as it was, so the signature still covers what is sent.
 	ams := "ARC-Message-Signature: i=1; a=" + alg + "; c=relaxed/relaxed; d=" + domain +
-		"; s=" + d.Selector + "; t=" + t + "; h=" + strings.Join(keys, ":") +
+		"; s=" + d.Selector + "; t=" + t + "; h=" + strings.Join(keys, ": ") +
 		"; bh=" + base64.StdEncoding.EncodeToString(bh[:]) + "; b="
 	var signed bytes.Buffer
 	for _, f := range pick(fields, keys) {
@@ -182,8 +186,8 @@ func relaxedBody(body []byte) []byte {
 // foldField writes a field with folds so no line passes 78 characters where
 // it can be avoided (RFC 5322 section 2.2.3). It breaks only at a space
 // that is already there, or inside a b= or bh= value, where RFC 6376
-// section 3.5 lets folding white space stand anywhere. An h= list is not
-// broken, since white space may only stand next to its colons.
+// section 3.5 lets folding white space stand anywhere. An h= list breaks
+// at the spaces seal writes after its colons, where white space is allowed.
 func foldField(f string) string {
 	var out strings.Builder
 	line := 0

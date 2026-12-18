@@ -15,7 +15,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/emersion/go-msgauth/dkim"
@@ -40,6 +39,16 @@ func forward(results string) []byte {
 		head += authctx.Header + ": " + results + "\r\n"
 	}
 	return []byte(head + "\r\nHello,  where is\t my order?  \r\n\r\n\r\n")
+}
+
+// longForward is a forward with enough signed fields that the AMS h= list
+// runs past one line, as a reply in a thread does.
+func longForward() []byte {
+	return []byte("Cc: <team@example.com>\r\n" +
+		"In-Reply-To: <orig.1@example.org>\r\n" +
+		"References: <orig.0@example.org> <orig.1@example.org>\r\n" +
+		"Content-Transfer-Encoding: 7bit\r\n" +
+		"List-Id: <support.example.net>\r\n" + string(forward(edgeResults)))
 }
 
 type tfield struct{ name, raw string }
@@ -305,7 +314,7 @@ func TestARCSealPassesAnOutsideVerifier(t *testing.T) {
 	}
 	key := arcKeys(t)["rsa"]
 	s := &Sender{HelloName: "mail.example.net", DKIM: &DKIM{Selector: "az", Key: key}}
-	out, err := s.prepare("bounce@example.net", forward(edgeResults))
+	out, err := s.prepare("bounce@example.net", longForward())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,10 +384,17 @@ func TestARotationSignsWithBothKeys(t *testing.T) {
 // Every line the seal writes stays within 78 characters (RFC 5322 section
 // 2.2.3), the long b= values included.
 func TestTheARCSetIsFolded(t *testing.T) {
-	d := &DKIM{Selector: "sel", Key: arcKeys(t)["rsa"]}
-	out, err := d.seal("example.org", forward(edgeResults), edgeResults, time.Now())
+	key := arcKeys(t)["rsa"]
+	s := &Sender{HelloName: "mail.example.net", DKIM: &DKIM{Selector: "az", Key: key}}
+	out, err := s.prepare("bounce@example.net", longForward())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if h := ttags(fieldOf(string(out), "arc-message-signature"))["h"]; len(h) < 120 {
+		t.Fatalf("the test needs an h= list longer than one line, got %d characters", len(h))
+	}
+	if _, err := verifyARC(t, string(out), key.Public()); err != nil {
+		t.Fatalf("folded set does not verify: %v", err)
 	}
 	for _, name := range []string{"ARC-Seal", "ARC-Message-Signature", "ARC-Authentication-Results"} {
 		f := fieldOf(string(out), strings.ToLower(name))
