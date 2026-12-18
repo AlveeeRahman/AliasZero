@@ -25,14 +25,14 @@ These records are required. The domain isn't ready until each one is right.
 | Record | What the check wants |
 |---|---|
 | Ownership (`_aliaszero-verify` TXT) | The exact value the panel shows. |
-| MX | The domain's mail goes to your Stalwart server. |
+| MX | Your Stalwart server has the lowest MX number, on its own, because senders try the lowest number first ([RFC 5321](https://www.rfc-editor.org/rfc/rfc5321#section-5.1), section 5.1). A backup MX with a higher number passes with a note, because mail that reaches it skips Stalwart's checks unless it hands everything on. A host with the same or a lower number fails. |
 | SPF (TXT on the domain) | One SPF record that allows the mail server and ends in `-all` or `~all`. Extra senders, such as a newsletter service, are fine. Two SPF records are refused, because receivers treat that as an error ([RFC 7208](https://www.rfc-editor.org/rfc/rfc7208#section-4.5), section 4.5). |
 | DKIM (every key Stalwart made) | The same public key Stalwart signs with. Stalwart signs with an RSA key and an Ed25519 key, and both must be published, because some receivers still only check RSA. |
-| DMARC (`_dmarc` TXT) | One DMARC record with `p=reject` or `p=quarantine`. A `p=none` policy only reports, so mail forged with the customer's domain would still reach inboxes. |
+| DMARC (`_dmarc` TXT) | One DMARC record with a `p=` policy, wherever the tag sits in the record. `p=reject` and `p=quarantine` pass. `p=none` passes with a note: it meets the large mail providers' sender rules, but it only reports, so mail forged with the customer's domain still reaches inboxes. A `pct` below 100 also gets a note. |
 
 The panel also lists records that help but that mail works without: MTA-STS and TLS reporting, which ask other servers to use checked TLS ([RFC 8461](https://www.rfc-editor.org/rfc/rfc8461), [RFC 8460](https://www.rfc-editor.org/rfc/rfc8460)), and service and auto-setup records, which let mail apps find the server by themselves ([RFC 6186](https://www.rfc-editor.org/rfc/rfc6186), [RFC 8314](https://www.rfc-editor.org/rfc/rfc8314)).
 
-SPF and DMARC are what stop forged mail. Until a domain publishes them, a mail server can't tell a stranger's mail that claims to come from that domain from the real thing, and Stalwart accepts it like any other server would. That is why the panel holds a domain back until both are in place.
+SPF and DMARC are what stop forged mail. Until a domain publishes them, a mail server can't tell a stranger's mail that claims to come from that domain from the real thing, and Stalwart accepts it like any other server would. That is why the panel holds a domain back until both are in place, and why it keeps a note next to a `p=none` policy until the customer moves to `quarantine` or `reject`.
 
 ## What your Stalwart server needs
 

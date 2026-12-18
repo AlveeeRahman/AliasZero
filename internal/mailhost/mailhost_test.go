@@ -135,9 +135,6 @@ func TestCheckZoneNeedsEveryRequiredRecord(t *testing.T) {
 	if !dmarc("v=DMARC1; p=quarantine; rua=mailto:dmarc@example.test") {
 		t.Fatal("refused p=quarantine")
 	}
-	if dmarc("v=DMARC1; p=none; rua=mailto:dmarc@example.test") {
-		t.Fatal("accepted p=none, which lets forged mail through")
-	}
 	if dmarc("v=DMARC1; p=reject", "v=DMARC1; p=reject") {
 		t.Fatal("accepted two DMARC records")
 	}

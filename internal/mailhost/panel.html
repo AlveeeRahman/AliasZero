@@ -22,7 +22,7 @@
 <thead><tr><th>Status</th><th>For</th><th>Name</th><th>Type</th><th>Value</th></tr></thead>
 <tbody>
 <tr><td>{{if .Ownership.OK}}<span class="ok">Found</span>{{else}}<span class="bad">Missing</span>{{end}}</td><td>{{.Ownership.Label}}</td><td><code>{{.Ownership.Name}}</code></td><td>{{.Ownership.Type}}</td><td><code>{{.Ownership.Want}}</code></td></tr>
-{{range .Checks}}<tr><td>{{if .Required}}{{if .OK}}<span class="ok">Found</span>{{else}}<span class="bad">Missing</span>{{end}}{{else}}<span class="opt">Optional</span>{{end}}</td><td>{{.Label}}</td><td><code>{{.Name}}</code></td><td>{{.Type}}</td><td><code>{{.Want}}</code></td></tr>
+{{range .Checks}}<tr><td>{{if .Required}}{{if and .OK .Warn}}<span class="warn">Found, see note</span>{{else if .OK}}<span class="ok">Found</span>{{else if .Warn}}<span class="bad">Wrong</span>{{else}}<span class="bad">Missing</span>{{end}}{{else}}<span class="opt">Optional</span>{{end}}</td><td>{{.Label}}{{if .Warn}}<br><span class="warn-note">{{.Warn}}</span>{{end}}</td><td><code>{{.Name}}</code></td><td>{{.Type}}</td><td><code>{{.Want}}</code></td></tr>
 {{end}}
 </tbody>
 </table>

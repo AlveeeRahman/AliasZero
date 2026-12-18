@@ -3,6 +3,7 @@ package mailhost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 )
@@ -21,7 +22,8 @@ type Check struct {
 	Want     string
 	Found    []string
 	OK       bool
-	Required bool // mail won't work, or the domain isn't proven, without it
+	Required bool   // mail won't work, or the domain isn't proven, without it
+	Warn     string // set when the record passes but leaves something open
 }
 
 // VerifyName is where the ownership record goes.
@@ -87,21 +89,46 @@ func Ready(checks []Check) bool {
 	return seen
 }
 
+// checkMX passes when the mail server's host has the lowest preference of
+// every MX record, on its own. Senders try the lowest preference first
+// (RFC 5321 section 5.1), so a host that ties or comes first would take
+// some or all of the domain's mail. A backup host with a higher preference
+// passes with a warning, because mail that reaches it bypasses the checks
+// on the mail server unless it hands everything on.
 func checkMX(ctx context.Context, r Resolver, rec Record) Check {
 	c := Check{Label: "Sends the domain's mail to the mail server", Name: rec.Name, Type: "MX", Want: rec.Value, Required: true}
 	f := strings.Fields(rec.Value)
-	host := strings.ToLower(f[len(f)-1])
+	host := trimDot(strings.ToLower(f[len(f)-1]))
 	mxs, err := r.LookupMX(ctx, rec.Name)
 	if err != nil && !isNotFound(err) {
 		c.Found = []string{"lookup failed"}
 		return c
 	}
+	ours, found := uint16(0), false
 	for _, mx := range mxs {
 		h := trimDot(strings.ToLower(mx.Host))
-		c.Found = append(c.Found, h)
-		if h == host {
-			c.OK = true
+		c.Found = append(c.Found, fmt.Sprintf("%d %s", mx.Pref, h))
+		if h == host && (!found || mx.Pref < ours) {
+			ours, found = mx.Pref, true
 		}
+	}
+	if !found {
+		return c
+	}
+	backup := false
+	for _, mx := range mxs {
+		if trimDot(strings.ToLower(mx.Host)) == host {
+			continue
+		}
+		if mx.Pref <= ours {
+			c.Warn = "Another MX record has the same or a lower number, so some mail goes there first. Remove it or give it a higher number."
+			return c
+		}
+		backup = true
+	}
+	c.OK = true
+	if backup {
+		c.Warn = "A backup MX record is set. Mail that reaches it skips this server's checks, so make sure it passes everything on."
 	}
 	return c
 }
@@ -165,11 +192,13 @@ func checkSPF(ctx context.Context, r Resolver, rec Record) Check {
 }
 
 // checkDMARC passes when the domain has exactly one DMARC record (RFC 7489
-// section 6.6.3 ignores the policy when there are more) and its policy is
-// reject or quarantine. A p=none policy only reports, so mail forged with the
-// customer's domain would still be delivered.
+// section 6.6.3 ignores the policy when there are more) with a p= policy.
+// The tag is read wherever it sits in the record. reject and quarantine pass
+// cleanly. p=none passes with a warning: it meets the large mailbox
+// providers' sender rules, but it only reports, so mail forged with the
+// customer's domain is still delivered. pct below 100 also warns.
 func checkDMARC(ctx context.Context, r Resolver, rec Record) Check {
-	c := Check{Label: "Tells receivers to refuse mail that fails (DMARC)", Name: rec.Name, Type: "TXT", Want: rec.Value, Required: true}
+	c := Check{Label: "Tells receivers what to do with mail that fails (DMARC)", Name: rec.Name, Type: "TXT", Want: rec.Value, Required: true}
 	txts, err := r.LookupTXT(ctx, rec.Name)
 	if err != nil && !isNotFound(err) {
 		c.Found = []string{"lookup failed"}
@@ -177,7 +206,7 @@ func checkDMARC(ctx context.Context, r Resolver, rec Record) Check {
 	}
 	var dmarc []string
 	for _, t := range txts {
-		if strings.HasPrefix(strings.TrimSpace(t), "v=DMARC1") {
+		if k, v, ok := strings.Cut(strings.Split(t, ";")[0], "="); ok && strings.EqualFold(strings.TrimSpace(k), "v") && strings.TrimSpace(v) == "DMARC1" {
 			dmarc = append(dmarc, t)
 		}
 	}
@@ -185,12 +214,27 @@ func checkDMARC(ctx context.Context, r Resolver, rec Record) Check {
 	if len(dmarc) != 1 {
 		return c
 	}
-	for i, part := range strings.Split(dmarc[0], ";") {
-		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if i == 1 && ok && strings.TrimSpace(k) == "p" {
-			v = strings.ToLower(strings.TrimSpace(v))
-			c.OK = v == "reject" || v == "quarantine"
+	tags := map[string]string{}
+	for _, part := range strings.Split(dmarc[0], ";")[1:] {
+		if k, v, ok := strings.Cut(part, "="); ok {
+			k = strings.ToLower(strings.TrimSpace(k))
+			if _, dup := tags[k]; !dup {
+				tags[k] = strings.ToLower(strings.TrimSpace(v))
+			}
 		}
+	}
+	switch tags["p"] {
+	case "reject", "quarantine":
+		c.OK = true
+	case "none":
+		c.OK = true
+		c.Warn = "The policy is p=none, which only reports. Mail forged with your domain still reaches inboxes until you change it to quarantine or reject."
+		return c
+	default:
+		return c
+	}
+	if pct, ok := tags["pct"]; ok && pct != "100" {
+		c.Warn = "The pct tag applies the policy to only part of the failing mail. Remove it, or set it to 100, so the policy covers all of it."
 	}
 	return c
 }

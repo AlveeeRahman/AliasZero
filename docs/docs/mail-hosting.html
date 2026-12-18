@@ -598,7 +598,7 @@
 <li><p>The customer adds the records and presses Check. When every required record is right, the domain is ready.</p></li>
 <li><p>The customer makes mailboxes, each with its own password, and signs in to them from any mail app.</p></li>
 </ol>
-<p>A domain is never added to Stalwart before its owner is proven, so nobody can claim a domain they don’t control.</p>
+<p>A domain is never added to Stalwart before its owner is proven, so nobody can claim a domain they don’t control. Until then a domain is only a claim. Two customers can claim the same name, and the first to publish their ownership record wins it, so a stranger who types your domain first can’t lock you out. A claim nobody proves is dropped after a while.</p>
 </section>
 <section id="what-the-dns-check-asks-for">
 <h2>What the DNS check asks for<a class="headerlink" href="#what-the-dns-check-asks-for" title="Link to this heading">#</a></h2>
@@ -614,7 +614,7 @@
 <td><p>The exact value the panel shows.</p></td>
 </tr>
 <tr class="row-odd"><td><p>MX</p></td>
-<td><p>The domain’s mail goes to your Stalwart server.</p></td>
+<td><p>Your Stalwart server has the lowest MX number, on its own, because senders try the lowest number first (<a class="reference external" href="https://www.rfc-editor.org/rfc/rfc5321#section-5.1">RFC 5321</a>, section 5.1). A backup MX with a higher number passes with a note, because mail that reaches it skips Stalwart’s checks unless it hands everything on. A host with the same or a lower number fails.</p></td>
 </tr>
 <tr class="row-even"><td><p>SPF (TXT on the domain)</p></td>
 <td><p>One SPF record that allows the mail server and ends in <code class="docutils literal notranslate"><span class="pre">-all</span></code> or <code class="docutils literal notranslate"><span class="pre">~all</span></code>. Extra senders, such as a newsletter service, are fine. Two SPF records are refused, because receivers treat that as an error (<a class="reference external" href="https://www.rfc-editor.org/rfc/rfc7208#section-4.5">RFC 7208</a>, section 4.5).</p></td>
@@ -623,13 +623,13 @@
 <td><p>The same public key Stalwart signs with. Stalwart signs with an RSA key and an Ed25519 key, and both must be published, because some receivers still only check RSA.</p></td>
 </tr>
 <tr class="row-even"><td><p>DMARC (<code class="docutils literal notranslate"><span class="pre">_dmarc</span></code> TXT)</p></td>
-<td><p>One DMARC record with <code class="docutils literal notranslate"><span class="pre">p=reject</span></code> or <code class="docutils literal notranslate"><span class="pre">p=quarantine</span></code>. A <code class="docutils literal notranslate"><span class="pre">p=none</span></code> policy only reports, so mail forged with the customer’s domain would still reach inboxes.</p></td>
+<td><p>One DMARC record with a <code class="docutils literal notranslate"><span class="pre">p=</span></code> policy, wherever the tag sits in the record. <code class="docutils literal notranslate"><span class="pre">p=reject</span></code> and <code class="docutils literal notranslate"><span class="pre">p=quarantine</span></code> pass. <code class="docutils literal notranslate"><span class="pre">p=none</span></code> passes with a note: it meets the large mail providers’ sender rules, but it only reports, so mail forged with the customer’s domain still reaches inboxes. A <code class="docutils literal notranslate"><span class="pre">pct</span></code> below 100 also gets a note.</p></td>
 </tr>
 </tbody>
 </table>
 </div>
 <p>The panel also lists records that help but that mail works without: MTA-STS and TLS reporting, which ask other servers to use checked TLS (<a class="reference external" href="https://www.rfc-editor.org/rfc/rfc8461">RFC 8461</a>, <a class="reference external" href="https://www.rfc-editor.org/rfc/rfc8460">RFC 8460</a>), and service and auto-setup records, which let mail apps find the server by themselves (<a class="reference external" href="https://www.rfc-editor.org/rfc/rfc6186">RFC 6186</a>, <a class="reference external" href="https://www.rfc-editor.org/rfc/rfc8314">RFC 8314</a>).</p>
-<p>SPF and DMARC are what stop forged mail. Until a domain publishes them, a mail server can’t tell a stranger’s mail that claims to come from that domain from the real thing, and Stalwart accepts it like any other server would. That is why the panel holds a domain back until both are in place.</p>
+<p>SPF and DMARC are what stop forged mail. Until a domain publishes them, a mail server can’t tell a stranger’s mail that claims to come from that domain from the real thing, and Stalwart accepts it like any other server would. That is why the panel holds a domain back until both are in place, and why it keeps a note next to a <code class="docutils literal notranslate"><span class="pre">p=none</span></code> policy until the customer moves to <code class="docutils literal notranslate"><span class="pre">quarantine</span></code> or <code class="docutils literal notranslate"><span class="pre">reject</span></code>.</p>
 </section>
 <section id="what-your-stalwart-server-needs">
 <h2>What your Stalwart server needs<a class="headerlink" href="#what-your-stalwart-server-needs" title="Link to this heading">#</a></h2>
