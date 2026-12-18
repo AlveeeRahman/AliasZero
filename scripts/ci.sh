@@ -176,7 +176,7 @@ step go "go build aliaszero" go build -o "$WORK/aliaszero" ./cmd/aliaszero
 step release "end-to-end reply through the relay (inbound, reply+, out as support@, cap)" go test -count=1 -v -run 'TestEndToEnd' ./cmd/aliaszero/
 # Mail hosting against a real Stalwart server, when one is given (docs-src/mail-hosting.md).
 if [ -n "${ALIASZERO_TEST_STALWART_URL:-}" ]; then
-  step mailhost "live Stalwart: domain, DKIM, zone, mailboxes, delivery" go test -count=1 -v -run 'TestStalwartLive' ./internal/mailhost/
+  step mailhost "live Stalwart: domain, DKIM, zone, mailboxes, delivery, sending limit" go test -count=1 -v -run 'TestStalwartLive' ./internal/mailhost/
 else
   skip mailhost "live Stalwart" "ALIASZERO_TEST_STALWART_URL is not set"
 fi

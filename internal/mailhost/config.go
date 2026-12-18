@@ -24,6 +24,7 @@ type Config struct {
 	MaxDomains   int
 	MaxMailboxes int
 	QuotaMB      int64
+	SendsPerHour int // messages one mailbox may send in an hour
 }
 
 // LoadConfig reads the settings. When ALIASZERO_MAILHOST is unset or off it
@@ -80,6 +81,7 @@ func LoadConfig(getenv func(string) string, relayDB string) (Config, error) {
 	var q int
 	num("ALIASZERO_MAILHOST_QUOTA_MB", "1024", &q)
 	c.QuotaMB = int64(q)
+	num("ALIASZERO_MAILHOST_SENDS_PER_HOUR", "20", &c.SendsPerHour)
 	return c, errors.Join(errs...)
 }
 

@@ -722,6 +722,10 @@
 <td><p><code class="docutils literal notranslate"><span class="pre">1024</span></code></p></td>
 <td><p>Storage for each mailbox, in megabytes.</p></td>
 </tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_MAILHOST_SENDS_PER_HOUR</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">20</span></code></p></td>
+<td><p>Messages each hosted mailbox may send in an hour. AliasZero sets this as a throttle in Stalwart, keyed on the signed-in account, so each mailbox has its own count and mail from outside isn’t counted. Stalwart refuses more with a temporary error, and the mail app tries again later.</p></td>
+</tr>
 </tbody>
 </table>
 </div>

@@ -2,6 +2,7 @@ package mailhost
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -148,6 +149,16 @@ type fakeBackend struct {
 	domains   map[string]string
 	mailboxes map[string]int64
 	zone      string
+	sendLimit int   // the last limit asked for
+	limitErr  error // what EnsureSendLimit returns
+}
+
+func (f *fakeBackend) EnsureSendLimit(_ context.Context, perHour int) error {
+	if f.limitErr != nil {
+		return f.limitErr
+	}
+	f.sendLimit = perHour
+	return nil
 }
 
 func (f *fakeBackend) EnsureDomain(_ context.Context, name string) (string, error) {
@@ -162,6 +173,9 @@ func (f *fakeBackend) EnsureDomain(_ context.Context, name string) (string, erro
 func (f *fakeBackend) DomainZone(context.Context, string) (string, error) { return f.zone, nil }
 
 func (f *fakeBackend) CreateMailbox(_ context.Context, local, domainID, _ string, quota int64) (string, error) {
+	if f.sendLimit == 0 {
+		return "", errors.New("mailbox made before the sending limit was set")
+	}
 	f.mailboxes[local+"@"+domainID] = quota
 	return "m" + local, nil
 }
@@ -190,7 +204,7 @@ func newPanel(t *testing.T) *panelFixture {
 		t.Fatal(err)
 	}
 	p := &Panel{Store: st, Backend: f.be, Resolver: f.dns, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Now: func() time.Time { return f.clock }}
+		Now: func() time.Time { return f.clock }, SendsPerHour: 20}
 	f.srv = httptest.NewServer(p.Handler())
 	t.Cleanup(f.srv.Close)
 	return f
@@ -269,6 +283,9 @@ func TestPanelTakesADomainFromOwnershipToMailboxes(t *testing.T) {
 	if f.be.mailboxes["jane@dexample.test"] != 100<<20 {
 		t.Fatalf("quota not passed to the mail server: %v", f.be.mailboxes)
 	}
+	if f.be.sendLimit != 20 {
+		t.Fatalf("sending limit %d passed to the mail server, want 20", f.be.sendLimit)
+	}
 	// The allowance holds.
 	v := url.Values{"local": {"third"}, "password": pw["password"], "password2": pw["password2"]}
 	if _, body := f.post(base+"/domains/example.test/mailboxes", v); !strings.Contains(body, "as many mailboxes as your plan allows") {
@@ -276,6 +293,33 @@ func TestPanelTakesADomainFromOwnershipToMailboxes(t *testing.T) {
 	}
 	if _, body := f.post(base+"/domains", url.Values{"domain": {"second.test"}}); !strings.Contains(body, "as many domains as your plan allows") {
 		t.Fatalf("second domain over a limit of 1:\n%s", body)
+	}
+}
+
+// A mailbox is never made while the mail server's sending limit can't be
+// set, so no mailbox can send without one.
+func TestNoMailboxWithoutTheSendingLimit(t *testing.T) {
+	f := newPanel(t)
+	base := "/c/" + f.token
+	f.post(base+"/domains", url.Values{"domain": {"example.test"}})
+	d, _ := f.store.Domain(context.Background(), 1, "example.test")
+	f.dns.txt[VerifyName("example.test")] = []string{VerifyValue(d.VerifyToken)}
+	f.dns.publish(stalwartZone)
+	if _, body := f.post(base+"/domains/example.test/check", nil); !strings.Contains(body, "Everything is in place") {
+		t.Fatalf("domain not ready:\n%s", body)
+	}
+	f.be.limitErr = errors.New("stalwart down")
+	v := url.Values{"local": {"jane"}, "password": {"a-long-password"}, "password2": {"a-long-password"}}
+	if _, body := f.post(base+"/domains/example.test/mailboxes", v); !strings.Contains(body, "isn&#39;t ready to make mailboxes") {
+		t.Fatalf("mailbox without a sending limit:\n%s", body)
+	}
+	if len(f.be.mailboxes) != 0 {
+		t.Fatalf("mailbox made without a sending limit: %v", f.be.mailboxes)
+	}
+	// The reservation was dropped, so the same name works once the server is back.
+	f.be.limitErr = nil
+	if _, body := f.post(base+"/domains/example.test/mailboxes", v); strings.Contains(body, "already exists") || len(f.be.mailboxes) != 1 {
+		t.Fatalf("mailbox after the server came back: %v\n%s", f.be.mailboxes, body)
 	}
 }
 
@@ -345,7 +389,7 @@ func TestLoadConfigIsOffByDefault(t *testing.T) {
 	env = map[string]string{"ALIASZERO_MAILHOST": "stalwart", "ALIASZERO_STALWART_URL": "https://mail.example.com",
 		"ALIASZERO_STALWART_SECRET_FILE": "/etc/aliaszero/stalwart.secret", "ALIASZERO_MAILHOST_PUBLIC_URL": "https://panel.example.com/"}
 	c, err = LoadConfig(func(k string) string { return env[k] }, "/var/lib/aliaszero/aliaszero.db")
-	if err != nil || c.DBPath != "/var/lib/aliaszero/mailhost.db" || c.PublicURL != "https://panel.example.com" || c.MaxMailboxes != 5 {
+	if err != nil || c.DBPath != "/var/lib/aliaszero/mailhost.db" || c.PublicURL != "https://panel.example.com" || c.MaxMailboxes != 5 || c.SendsPerHour != 20 {
 		t.Fatalf("stalwart mode: %+v %v", c, err)
 	}
 }

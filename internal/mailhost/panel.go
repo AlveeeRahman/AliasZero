@@ -32,6 +32,9 @@ type Panel struct {
 	Resolver Resolver
 	Log      *slog.Logger
 	Now      func() time.Time
+	// SendsPerHour is how many messages one mailbox may send in an hour.
+	// The mail server enforces it. No mailbox is made until it is in place.
+	SendsPerHour int
 
 	mu        sync.Mutex
 	lastCheck map[int64]time.Time
@@ -386,6 +389,12 @@ func (p *Panel) addMailbox(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		p.Log.Error("mailhost: reserve mailbox", "err", err)
 		p.render(w, r, c, "", "Something went wrong. Please try again.")
+		return
+	}
+	if err := p.Backend.EnsureSendLimit(ctx, p.SendsPerHour); err != nil {
+		_ = p.Store.DropMailbox(ctx, id)
+		p.Log.Error("mailhost: sending limit", "err", err)
+		p.render(w, r, c, "", "The mail server isn't ready to make mailboxes. Please try again later.")
 		return
 	}
 	bid, err := p.Backend.CreateMailbox(ctx, local, d.BackendID, password, c.QuotaMB<<20)

@@ -75,6 +75,7 @@ Put these in AliasZero's environment file, next to the relay's settings.
 | `ALIASZERO_MAILHOST_MAX_DOMAINS` | `1` | Domains each new customer may add. |
 | `ALIASZERO_MAILHOST_MAX_MAILBOXES` | `5` | Mailboxes each new customer may make. |
 | `ALIASZERO_MAILHOST_QUOTA_MB` | `1024` | Storage for each mailbox, in megabytes. |
+| `ALIASZERO_MAILHOST_SENDS_PER_HOUR` | `20` | Messages each hosted mailbox may send in an hour. AliasZero sets this as a throttle in Stalwart, keyed on the signed-in account, so each mailbox has its own count and mail from outside isn't counted. Stalwart refuses more with a temporary error, and the mail app tries again later. |
 
 `aliaszero check` shows whether mail hosting is on and where the panel listens. If Stalwart can't be reached when the server starts, AliasZero logs a warning and keeps relaying mail. The panel never stops the relay.
 

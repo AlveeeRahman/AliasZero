@@ -3,9 +3,11 @@ package mailhost
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/smtp"
+	"net/textproto"
 	"os"
 	"strings"
 	"testing"
@@ -171,4 +173,98 @@ func sendSMTP(addr, from string, to []string, msg []byte) error {
 		return err
 	}
 	return c.Quit()
+}
+
+// TestStalwartLiveSendLimit checks on a real Stalwart server that the
+// sending limit counts each signed-in mailbox on its own and leaves mail from
+// outside alone. It also needs ALIASZERO_TEST_STALWART_SUBMIT, the host:port
+// of a listener that takes AUTH PLAIN (on 127.0.0.1 only, as net/smtp
+// sends a password in the clear only to this machine).
+func TestStalwartLiveSendLimit(t *testing.T) {
+	base := os.Getenv("ALIASZERO_TEST_STALWART_URL")
+	smtpAddr := os.Getenv("ALIASZERO_TEST_STALWART_SMTP")
+	submit := os.Getenv("ALIASZERO_TEST_STALWART_SUBMIT")
+	if base == "" || smtpAddr == "" || submit == "" {
+		t.Skip("set ALIASZERO_TEST_STALWART_URL, _USER, _SECRET, _SMTP and _SUBMIT to test the sending limit against a Stalwart server")
+	}
+	if err := CheckURL(base); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	s := &Stalwart{URL: base, User: os.Getenv("ALIASZERO_TEST_STALWART_USER"), Secret: os.Getenv("ALIASZERO_TEST_STALWART_SECRET")}
+	const limit = 2
+	if err := s.EnsureSendLimit(ctx, limit); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.EnsureSendLimit(context.Background(), 20) })
+	domain := fmt.Sprintf("limit%d.test", time.Now().UnixNano())
+	id, err := s.EnsureDomain(ctx, domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pw = "Live-test-password-123"
+	for _, local := range []string{"first", "second"} {
+		if _, err := s.CreateMailbox(ctx, local, id, pw, 50<<20); err != nil {
+			t.Fatalf("mailbox %s: %v", local, err)
+		}
+	}
+	send := func(local string, n int) error {
+		time.Sleep(1100 * time.Millisecond)
+		addr := local + "@" + domain
+		msg := fmt.Sprintf("From: %s\r\nTo: first@%s\r\nSubject: limit %d\r\nDate: %s\r\nMessage-ID: <limit%d.%d@%s>\r\n\r\nHello.\r\n",
+			addr, domain, n, time.Now().Format(time.RFC1123Z), n, time.Now().UnixNano(), domain)
+		host, _, _ := strings.Cut(submit, ":")
+		c, err := smtp.Dial(submit)
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		if err := c.Hello("client.aliaszero-test.example"); err != nil {
+			return err
+		}
+		if err := c.Auth(smtp.PlainAuth("", addr, pw, host)); err != nil {
+			t.Fatalf("sign in as %s: %v", addr, err)
+		}
+		if err := c.Mail(addr); err != nil {
+			return err
+		}
+		if err := c.Rcpt("first@" + domain); err != nil {
+			return err
+		}
+		w, err := c.Data()
+		if err != nil {
+			return err
+		}
+		if _, err := w.Write([]byte(msg)); err != nil {
+			return err
+		}
+		if err := w.Close(); err != nil {
+			return err
+		}
+		return c.Quit()
+	}
+	for n := 1; n <= limit; n++ {
+		if err := send("second", n); err != nil {
+			t.Fatalf("message %d of %d refused: %v", n, limit, err)
+		}
+	}
+	err = send("second", limit+1)
+	var te *textproto.Error
+	if !errors.As(err, &te) || te.Code/100 != 4 {
+		t.Fatalf("message over the limit: want a 4xx refusal, got %v", err)
+	}
+	// Another mailbox has its own count.
+	if err := send("first", 1); err != nil {
+		t.Fatalf("a second mailbox shares the first one's count: %v", err)
+	}
+	// Mail from outside isn't signed in and isn't counted. The pause keeps
+	// clear of Stalwart's default limit on new sessions from one address.
+	for n := 0; n < limit+1; n++ {
+		time.Sleep(1100 * time.Millisecond)
+		msg := fmt.Sprintf("From: sender@outside.example\r\nTo: second@%s\r\nSubject: outside %d\r\nDate: %s\r\nMessage-ID: <out%d.%d@outside.example>\r\n\r\nHello.\r\n",
+			domain, n, time.Now().Format(time.RFC1123Z), n, time.Now().UnixNano())
+		if err := sendSMTP(smtpAddr, "sender@outside.example", []string{"second@" + domain}, []byte(msg)); err != nil {
+			t.Fatalf("mail from outside %d refused: %v", n, err)
+		}
+	}
 }

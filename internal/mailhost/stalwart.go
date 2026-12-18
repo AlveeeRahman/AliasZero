@@ -32,6 +32,9 @@ type Backend interface {
 	// CreateMailbox makes a mailbox local@domain with a password and a
 	// storage quota in bytes, and returns its id.
 	CreateMailbox(ctx context.Context, local, domainID, password string, quotaBytes int64) (string, error)
+	// EnsureSendLimit makes the server refuse a mailbox's mail once it has
+	// sent perHour messages in the past hour. Each mailbox counts on its own.
+	EnsureSendLimit(ctx context.Context, perHour int) error
 }
 
 // Stalwart is a client for Stalwart's JMAP management API (Stalwart 1.x).
@@ -228,6 +231,89 @@ func (s *Stalwart) CreateMailbox(ctx context.Context, local, domainID, password 
 		obj["quotas"] = map[string]any{"maxDiskQuota": quotaBytes}
 	}
 	return s.create(ctx, "x:Account", obj)
+}
+
+// sendLimitName is the description of the Stalwart throttle that AliasZero
+// owns. EnsureSendLimit finds it by this name and leaves every other
+// throttle alone.
+const sendLimitName = "AliasZero: messages each mailbox may send per hour"
+
+// sendLimitMatch makes the throttle count signed-in sessions only. Without
+// it the key would be the empty name for every server that delivers mail
+// from outside, and all incoming mail would share one count.
+const sendLimitMatch = "!is_empty(authenticated_as)"
+
+type throttle struct {
+	ID          string          `json:"id"`
+	Enable      bool            `json:"enable"`
+	Description string          `json:"description"`
+	Key         map[string]bool `json:"key"`
+	Match       struct {
+		Match map[string]any `json:"match"`
+		Else  string         `json:"else"`
+	} `json:"match"`
+	Rate struct {
+		Count  int   `json:"count"`
+		Period int64 `json:"period"`
+	} `json:"rate"`
+}
+
+// EnsureSendLimit implements Backend with Stalwart's own inbound throttle
+// (the MtaInboundThrottle object), keyed on the signed-in account. Stalwart
+// checks a throttle with that key once per message, at MAIL FROM
+// (crates/common/src/config/smtp/queue.rs parse_inbound puts it in the
+// sender list, crates/smtp/src/core/throttle.rs is_allowed checks it), and
+// mail sent over JMAP goes through the same local SMTP session
+// (crates/jmap/src/submission/set.rs). The throttle is written only when it
+// is missing or different, and Stalwart is then told to reload its
+// settings, because a changed throttle only takes effect on reload.
+func (s *Stalwart) EnsureSendLimit(ctx context.Context, perHour int) error {
+	if perHour < 1 {
+		return errors.New("stalwart: the sending limit must be at least 1 a hour")
+	}
+	var r struct {
+		List []throttle `json:"list"`
+	}
+	if err := s.call(ctx, "x:MtaInboundThrottle/get", map[string]any{"ids": nil}, &r); err != nil {
+		return err
+	}
+	want := map[string]any{
+		"enable":      true,
+		"description": sendLimitName,
+		"key":         map[string]bool{"authenticatedAs": true},
+		"match":       map[string]any{"match": map[string]any{}, "else": sendLimitMatch},
+		"rate":        map[string]any{"count": perHour, "period": time.Hour.Milliseconds()},
+	}
+	var found *throttle
+	for i := range r.List {
+		if r.List[i].Description == sendLimitName {
+			found = &r.List[i]
+			break
+		}
+	}
+	if t := found; t != nil {
+		if t.Enable && len(t.Key) == 1 && t.Key["authenticatedAs"] && len(t.Match.Match) == 0 &&
+			t.Match.Else == sendLimitMatch && t.Rate.Count == perHour && t.Rate.Period == time.Hour.Milliseconds() {
+			return nil
+		}
+		var u struct {
+			Updated    map[string]any      `json:"updated"`
+			NotUpdated map[string]setError `json:"notUpdated"`
+		}
+		if err := s.call(ctx, "x:MtaInboundThrottle/set", map[string]any{"update": map[string]any{t.ID: want}}, &u); err != nil {
+			return err
+		}
+		if e, ok := u.NotUpdated[t.ID]; ok {
+			return fmt.Errorf("stalwart: sending limit not updated: %w", e)
+		}
+		if _, ok := u.Updated[t.ID]; !ok {
+			return errors.New("stalwart: sending limit update gave no answer")
+		}
+	} else if _, err := s.create(ctx, "x:MtaInboundThrottle", want); err != nil {
+		return err
+	}
+	_, err := s.create(ctx, "x:Action", map[string]any{"@type": "ReloadSettings"})
+	return err
 }
 
 // Ping checks that the server answers and the secret is accepted.

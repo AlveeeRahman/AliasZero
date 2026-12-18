@@ -54,13 +54,16 @@ func startMailhost(ctx context.Context, getenv func(string) string, relayDB stri
 		// The panel still starts: Stalwart may come up later, and each
 		// action reports its own error to the customer.
 		log.Warn("mail hosting: Stalwart does not answer yet", "err", err)
+	} else if err := backend.EnsureSendLimit(ctx, mc.SendsPerHour); err != nil {
+		// The panel sets it again before it makes each mailbox.
+		log.Warn("mail hosting: Stalwart sending limit not set yet", "err", err)
 	}
 	st, err := mailhost.OpenStore(mc.DBPath)
 	if err != nil {
 		log.Error("mail hosting: database, the panel is not running", "err", err)
 		return none
 	}
-	panel := &mailhost.Panel{Store: st, Backend: backend, Resolver: net.DefaultResolver, Log: log}
+	panel := &mailhost.Panel{Store: st, Backend: backend, Resolver: net.DefaultResolver, Log: log, SendsPerHour: mc.SendsPerHour}
 	srv := &http.Server{
 		Addr: mc.Listen, Handler: panel.Handler(),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second,
@@ -87,8 +90,8 @@ func mailhostSummary(getenv func(string) string, relayDB string) string {
 	case !mc.Enabled:
 		return "mail hosting: off (ALIASZERO_MAILHOST)"
 	}
-	return fmt.Sprintf("mail hosting: on with Stalwart at %s, customer panel on %s (public address %s), limits for each new customer: domains %d, mailboxes %d, MB per mailbox %d",
-		mc.StalwartURL, mc.Listen, mc.PublicURL, mc.MaxDomains, mc.MaxMailboxes, mc.QuotaMB)
+	return fmt.Sprintf("mail hosting: on with Stalwart at %s, customer panel on %s (public address %s), limits for each new customer: domains %d, mailboxes %d, MB per mailbox %d, messages each mailbox may send an hour %d",
+		mc.StalwartURL, mc.Listen, mc.PublicURL, mc.MaxDomains, mc.MaxMailboxes, mc.QuotaMB, mc.SendsPerHour)
 }
 
 // mailhostCmd runs aliaszero mailhost ...
