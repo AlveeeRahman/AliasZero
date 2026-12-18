@@ -5,11 +5,14 @@
 package smtpout
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/smtp"
 	"net/textproto"
@@ -59,6 +62,13 @@ type Relay struct {
 	// delivered despite TLS failures) to a server whose TLS just failed.
 	// It is refused with a Username, so no password ever goes in clear.
 	Plain bool
+	// IPFamily is "ipv4" or "ipv6" to connect over that family only, empty
+	// for either. SourceIP, when set, is the local address the connection
+	// leaves from. Both serve direct delivery, where each sending IP needs
+	// its own reverse DNS. With Dial set, only IPFamily applies, as the
+	// network Dial is given.
+	IPFamily string
+	SourceIP net.IP
 
 	roots *x509.CertPool // tests only: trust this pool instead of the system's
 }
@@ -175,6 +185,11 @@ func (e AfterDataError) Unwrap() error { return e.Err }
 // package.
 func (e AfterDataError) MaybeDelivered() bool { return true }
 
+// ErrLongHeader refuses a message with a header line over 998 characters
+// that has no space to fold at (RFC 5322 section 2.1.1). It is final: the
+// message itself is at fault, so no server would take it.
+var ErrLongHeader = &textproto.Error{Code: 554, Msg: "5.6.0 a header line is longer than 998 characters and cannot be folded"}
+
 // Send delivers raw, an already built message, to rcpt.
 func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 	_, err := r.SendTo(ctx, from, []string{rcpt}, raw)
@@ -188,6 +203,15 @@ func (r Relay) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []byte) (refused map[string]error, err error) {
 	if len(rcpts) == 0 {
 		return nil, errors.New("smtp: no recipient")
+	}
+	// A header line that cannot be folded is the message's own fault, so
+	// it is refused before any connection is made.
+	folded := raw
+	if !r.Prepared {
+		var err error
+		if folded, err = mimefix.FoldHeader(CanonicalLines(raw)); err != nil {
+			return nil, ErrLongHeader
+		}
 	}
 	c, deadline, err := r.open(ctx, from)
 	if err != nil {
@@ -211,7 +235,13 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	data := raw
 	if !r.Prepared {
 		eightBit, _ := c.Extension("8BITMIME")
-		data, _ = mimefix.Fix(CanonicalLines(raw), eightBit)
+		data, _ = mimefix.Fix(folded, eightBit)
+	}
+	// RFC 6531 section 3.2 again: raw UTF-8 in the header section (RFC
+	// 6532) needs SMTPUTF8 just as an address does. 8BITMIME covers only
+	// the body, so such a message is refused rather than sent.
+	if !utf8OK && needsUTF8(from, rcpts[:1], data) {
+		return nil, &textproto.Error{Code: 553, Msg: "5.6.7 the mail provider does not take non-ASCII text in the header (it does not offer SMTPUTF8)"}
 	}
 	// RFC 1870: a server that names a size limit in EHLO is told the size in
 	// MAIL FROM, and a message over its limit is refused here as final,
@@ -220,8 +250,10 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	if sized && limit > 0 && int64(len(data)) > limit {
 		return nil, &textproto.Error{Code: 552, Msg: "5.3.4 the message is larger than the receiving mail server takes"}
 	}
+	// RFC 6531 section 3.4: SMTPUTF8 only for mail that needs it.
+	utf8 := utf8OK && needsUTF8(from, rcpts, data)
 	deadline(commandTimeout)
-	if err := mailFrom(c, from, len(data), sized); err != nil {
+	if err := mailFrom(c, from, len(data), sized, utf8); err != nil {
 		var te *textproto.Error
 		if sized && errors.As(err, &te) && te.Code == 552 {
 			// A size refusal is about this message, not the sending service.
@@ -242,7 +274,7 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 			refused = addRefused(refused, rcpt, fmt.Errorf("smtp rcpt: %w", err))
 		}
 	}
-	if err := sendData(c, deadline, data); err != nil {
+	if err := sendData(c.Client, deadline, data); err != nil {
 		return nil, err
 	}
 	// The 250 to the end of DATA means the server has taken the message
@@ -252,7 +284,7 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	// failure the caller would send again. Stalwart does the same: its quit
 	// waits at most 10 seconds and ignores the outcome
 	// (crates/smtp/src/outbound/client.rs).
-	quit(c, deadline)
+	quit(c.Client, deadline)
 	return refused, nil
 }
 
@@ -347,7 +379,7 @@ func (r Relay) Probe(ctx context.Context) (TLSInfo, error) {
 	defer c.Close()
 	// TLS is up and checked, which is all a probe asks. A failed QUIT
 	// says nothing about that.
-	quit(c, deadline)
+	quit(c.Client, deadline)
 	return info, nil
 }
 
@@ -355,14 +387,14 @@ func (r Relay) Probe(ctx context.Context) (TLSInfo, error) {
 // sent over the connection before TLS: the login and the mail go only
 // through the encrypted channel, and a relay that does not offer STARTTLS
 // is refused rather than used in plain text.
-func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.Duration), error) {
+func (r Relay) open(ctx context.Context, from string) (*client, func(time.Duration), error) {
 	addr := net.JoinHostPort(r.Host, r.Port)
 	tlsCfg := r.tlsConfig()
 	dial := r.Dial
 	if dial == nil {
-		dial = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
+		dial = (&net.Dialer{Timeout: 10 * time.Second, LocalAddr: r.localAddr()}).DialContext
 	}
-	conn, err := dial(ctx, "tcp", addr)
+	conn, err := dial(ctx, r.network(), addr)
 	if err == nil && r.Port == "465" {
 		tc := tls.Client(conn, tlsCfg)
 		hctx, cancel := context.WithTimeout(ctx, commandTimeout)
@@ -394,12 +426,14 @@ func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.D
 		_ = conn.SetDeadline(dl)
 	}
 	deadline(commandTimeout)
-	c, err := smtp.NewClient(conn, r.Host)
+	sc, err := smtp.NewClient(conn, r.Host)
 	if err != nil {
 		conn.Close()
 		return nil, nil, fmt.Errorf("smtp greeting: %w", err)
 	}
-	fail := func(err error) (*smtp.Client, func(time.Duration), error) {
+	c := &client{Client: sc}
+	c.upperKeywords()
+	fail := func(err error) (*client, func(time.Duration), error) {
 		c.Close()
 		return nil, nil, err
 	}
@@ -427,11 +461,21 @@ func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.D
 		if ok, _ := c.Extension("STARTTLS"); !ok {
 			return fail(ErrNoSTARTTLS)
 		}
-		if err := c.StartTLS(tlsCfg); err != nil {
+		if err := c.startTLS(ctx, conn, tlsCfg); err != nil {
 			if r.RequirePQ {
 				return fail(TLSError{fmt.Errorf("smtp starttls, post-quantum key exchange required: %w", err)})
 			}
 			return fail(TLSError{fmt.Errorf("smtp starttls: %w", err)})
+		}
+		// RFC 3207 section 4.2: what the server said before TLS is
+		// forgotten, and EHLO is sent again inside TLS. Its answer is read
+		// here, keywords in any case, whatever case the server used before.
+		deadline(commandTimeout)
+		if name == "" {
+			name = "localhost" // what net/smtp says
+		}
+		if err := c.ehlo(name); err != nil {
+			return fail(fmt.Errorf("smtp hello: %w", err))
 		}
 	}
 	st, ok := c.TLSConnectionState()
@@ -442,6 +486,25 @@ func (r Relay) open(ctx context.Context, from string) (*smtp.Client, func(time.D
 		return fail(TLSError{err})
 	}
 	return c, deadline, nil
+}
+
+// network is the dial network for IPFamily.
+func (r Relay) network() string {
+	switch r.IPFamily {
+	case "ipv4":
+		return "tcp4"
+	case "ipv6":
+		return "tcp6"
+	}
+	return "tcp"
+}
+
+// localAddr is SourceIP as a dialer's LocalAddr, nil when unset.
+func (r Relay) localAddr() net.Addr {
+	if r.SourceIP == nil {
+		return nil
+	}
+	return &net.TCPAddr{IP: r.SourceIP}
 }
 
 // CanonicalLines turns every bare CR into CRLF. net/smtp dot-stuffs a line
@@ -469,10 +532,40 @@ func CanonicalLines(raw []byte) []byte {
 	return out
 }
 
+// needsUTF8 reports whether the mail needs SMTPUTF8 (RFC 6531 section 3.4):
+// an address in the envelope or a line of the header section, up to the
+// first empty line, has a byte that is not ASCII. The body does not count,
+// since 8BITMIME or a 7-bit encoding carries it.
+func needsUTF8(from string, rcpts []string, data []byte) bool {
+	if !ascii(from) {
+		return true
+	}
+	for _, r := range rcpts {
+		if !ascii(r) {
+			return true
+		}
+	}
+	for len(data) > 0 {
+		line := data
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			line, data = data[:i+1], data[i+1:]
+		} else {
+			data = nil
+		}
+		if len(bytes.TrimRight(line, "\r\n")) == 0 {
+			return false // the end of the header section
+		}
+		if !ascii(string(line)) {
+			return true
+		}
+	}
+	return false
+}
+
 // sizeLimit reads the SIZE keyword of the EHLO answer (RFC 1870 section 4).
 // ok is false when the server does not offer SIZE. A limit of 0 means the
 // server names no fixed limit.
-func sizeLimit(c *smtp.Client) (limit int64, ok bool) {
+func sizeLimit(c *client) (limit int64, ok bool) {
 	ok, param := c.Extension("SIZE")
 	if !ok {
 		return 0, false
@@ -486,7 +579,7 @@ func sizeLimit(c *smtp.Client) (limit int64, ok bool) {
 
 // mailFrom sends MAIL FROM as net/smtp does, plus SIZE= when the server
 // offers SIZE. net/smtp has no way to add a parameter of its own.
-func mailFrom(c *smtp.Client, from string, size int, sized bool) error {
+func mailFrom(c *client, from string, size int, sized, utf8 bool) error {
 	if strings.ContainsAny(from, "\r\n") {
 		return errors.New("smtp: a line must not contain CR or LF")
 	}
@@ -494,7 +587,7 @@ func mailFrom(c *smtp.Client, from string, size int, sized bool) error {
 	if ok, _ := c.Extension("8BITMIME"); ok {
 		cmd += " BODY=8BITMIME"
 	}
-	if ok, _ := c.Extension("SMTPUTF8"); ok {
+	if utf8 {
 		cmd += " SMTPUTF8"
 	}
 	if sized {
@@ -508,4 +601,184 @@ func mailFrom(c *smtp.Client, from string, size int, sized bool) error {
 	defer c.Text.EndResponse(id)
 	_, _, err = c.Text.ReadResponse(250)
 	return err
+}
+
+// client is a net/smtp client that reads EHLO keywords without regard to
+// case, as RFC 5321 section 2.4 says they are. net/smtp keeps each keyword
+// as the server wrote it and looks it up in upper case, so a server that
+// offers "starttls" would look as if it did not offer it.
+type client struct {
+	*smtp.Client
+	ext map[string]string // from ehlo, keywords upper-cased; nil uses net/smtp's
+	// tls is the connection startTLS set up. net/smtp does not know of it,
+	// since its own StartTLS reads the EHLO answer inside TLS itself, with
+	// no way to read the keywords in any case or take a reply line that
+	// is only a code.
+	tls *tls.Conn
+}
+
+// startTLS sends STARTTLS and has TLS up over conn (RFC 3207). The commands
+// that follow go through the TLS connection, read as upperKeywords reads.
+// The caller sends EHLO again.
+func (c *client) startTLS(ctx context.Context, conn net.Conn, cfg *tls.Config) error {
+	id, err := c.Text.Cmd("STARTTLS")
+	if err != nil {
+		return err
+	}
+	c.Text.StartResponse(id)
+	_, _, err = c.Text.ReadResponse(220)
+	c.Text.EndResponse(id)
+	if err != nil {
+		return err
+	}
+	tc := tls.Client(conn, cfg)
+	if err := tc.HandshakeContext(ctx); err != nil {
+		return err
+	}
+	c.tls = tc
+	c.Text = textproto.NewConn(tc)
+	c.ext = map[string]string{} // nothing from before TLS counts
+	c.upperKeywords()
+	return nil
+}
+
+// TLSConnectionState returns the state of the TLS connection, made by
+// startTLS or, on port 465, before net/smtp saw it.
+func (c *client) TLSConnectionState() (tls.ConnectionState, bool) {
+	if c.tls != nil {
+		return c.tls.ConnectionState(), true
+	}
+	return c.Client.TLSConnectionState()
+}
+
+// Auth logs in. net/smtp lets PLAIN go only over a connection it knows to
+// be TLS. After startTLS it does not know, so it is told.
+func (c *client) Auth(a smtp.Auth) error {
+	if c.tls != nil {
+		a = tlsAuth{a}
+	}
+	return c.Client.Auth(a)
+}
+
+// tlsAuth tells the mechanism the connection is TLS. Only client.Auth uses
+// it, once startTLS has TLS up.
+type tlsAuth struct{ smtp.Auth }
+
+func (a tlsAuth) Start(s *smtp.ServerInfo) (string, []byte, error) {
+	si := *s
+	si.TLS = true
+	return a.Auth.Start(&si)
+}
+
+// Extension reports whether the server offers the EHLO keyword name, in
+// any case, and its parameters.
+func (c *client) Extension(name string) (bool, string) {
+	if c.ext == nil {
+		return c.Client.Extension(name)
+	}
+	v, ok := c.ext[strings.ToUpper(name)]
+	return ok, v
+}
+
+// upperKeywords makes the EHLO answers net/smtp reads from now on carry
+// upper-case keywords, so its own table works. It does not reach past
+// STARTTLS, where net/smtp reads through a new connection.
+func (c *client) upperKeywords() *upperKeywords {
+	u := newUpperKeywords(c.Text.R)
+	c.Text.R = bufio.NewReader(u)
+	return u
+}
+
+// ehlo sends EHLO and keeps the keywords of the answer upper-cased.
+func (c *client) ehlo(name string) error {
+	id, err := c.Text.Cmd("EHLO %s", name)
+	if err != nil {
+		return err
+	}
+	c.Text.StartResponse(id)
+	defer c.Text.EndResponse(id)
+	_, msg, err := c.Text.ReadResponse(250)
+	if err != nil {
+		return err
+	}
+	ext := map[string]string{}
+	lines := strings.Split(msg, "\n")
+	for _, l := range lines[1:] { // the first line is the server's name
+		k, v, _ := strings.Cut(l, " ")
+		ext[strings.ToUpper(k)] = v
+	}
+	c.ext = ext
+	return nil
+}
+
+// upperKeywords upper-cases the first word of each line after the first in
+// a multi-line 250 answer: in an EHLO answer, the extension keyword.
+// Parameters and every other line pass unchanged. A reply line that is only
+// its code, such as "250", is allowed by RFC 5321 section 4.2 and ends the
+// answer. net/textproto refuses such a line, so a space is added to it.
+type upperKeywords struct {
+	r       *bufio.Reader
+	pending []byte
+	start   bool // the next line starts an answer
+	mid     bool // the last read ended inside a line
+}
+
+func newUpperKeywords(r io.Reader) *upperKeywords {
+	br, ok := r.(*bufio.Reader)
+	if !ok {
+		br = bufio.NewReader(r)
+	}
+	return &upperKeywords{r: br, start: true}
+}
+
+func (u *upperKeywords) Read(p []byte) (int, error) {
+	if len(u.pending) == 0 {
+		line, err := u.r.ReadSlice('\n')
+		if len(line) == 0 {
+			return 0, err
+		}
+		line = slices.Clone(line)
+		if !u.mid {
+			if len(line) >= 4 && string(line[:3]) == "250" && !u.start {
+				for i := 4; i < len(line) && line[i] != ' ' && line[i] != '\r' && line[i] != '\n'; i++ {
+					if 'a' <= line[i] && line[i] <= 'z' {
+						line[i] -= 'a' - 'A'
+					}
+				}
+			}
+			if codeOnly(line) {
+				line = slices.Insert(line, 3, ' ')
+			}
+			// "250-" goes on. "250 " or a bare "250" ends the answer.
+			u.start = len(line) < 4 || line[3] != '-'
+		}
+		u.mid = line[len(line)-1] != '\n'
+		u.pending = line
+		if err != nil && err != bufio.ErrBufferFull {
+			n := copy(p, u.pending)
+			u.pending = u.pending[n:]
+			if len(u.pending) == 0 {
+				return n, err
+			}
+			return n, nil
+		}
+	}
+	n := copy(p, u.pending)
+	u.pending = u.pending[n:]
+	return n, nil
+}
+
+// codeOnly reports whether line is a whole reply line with a three-digit
+// code and nothing else.
+func codeOnly(line []byte) bool {
+	rest := bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
+	if len(rest) != 3 || len(rest) == len(line) {
+		return false
+	}
+	for _, b := range rest {
+		if b < '0' || b > '9' {
+			return false
+		}
+	}
+	return true
 }

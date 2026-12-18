@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/mail"
 	"strings"
 
@@ -143,4 +144,21 @@ func (r *Relay) replyCc(ctx context.Context, token string) ([]*mail.Address, err
 		out = append(out, &mail.Address{Address: a})
 	}
 	return out, nil
+}
+
+// shownCc is how many of the others a forward's From names before it
+// counts the rest.
+const shownCc = 3
+
+// alsoTo names, for the forward's From, the others the owner's reply will
+// reach, so the owner sees them in the line every mail program shows and not
+// only in the X-AliasZero-Cc header.
+func alsoTo(others []string) string {
+	if len(others) > shownCc {
+		return fmt.Sprintf("replies also go to %s and %d more", strings.Join(others[:shownCc], ", "), len(others)-shownCc)
+	}
+	if len(others) == 1 {
+		return "replies also go to " + others[0]
+	}
+	return "replies also go to " + strings.Join(others[:len(others)-1], ", ") + " and " + others[len(others)-1]
 }

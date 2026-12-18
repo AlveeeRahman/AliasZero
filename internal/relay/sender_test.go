@@ -51,7 +51,7 @@ func TestOnlyCloudflaresTopmostResultCounts(t *testing.T) {
 		"other server":     "Authentication-Results: mx.evil.example; dmarc=fail\n",
 		"no dmarc result":  "Authentication-Results: mx.cloudflare.net; dkim=pass\n",
 		"no header":        "",
-		"pass, mixed case": "Authentication-Results: MX.Cloudflare.NET; DMARC=Pass\n",
+		"pass, mixed case": "Authentication-Results: MX.Cloudflare.NET; DMARC=Pass Header.From=Customer.Example\n",
 	}
 	for name, top := range cases {
 		f := newFixture(t)

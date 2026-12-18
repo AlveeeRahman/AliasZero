@@ -126,6 +126,7 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 	if len(sets) == 2 && rsaKey[0] && !rsaKey[1] {
 		say("WARN", "the current DKIM key is RSA but ALIASZERO_DKIM_KEY_NEXT is not. After the switch, forwards carry no ARC set and receivers that can't check Ed25519 see no valid signature. Rotate to a new RSA key instead")
 	}
+	dualStackCheck(cfg, say)
 	for _, dom := range domains {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		for i, ks := range sets {
@@ -163,7 +164,11 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 		exitPTRCheck(cfg.EHLOName, ehloIPs, cfg.ExitIPs, "ALIASZERO_EXIT_IP", al, say)
 	}
 	if cfg.DANEResolver != "" {
-		say("ok", "DANE TLSA records are checked through %s, which must be a DNSSEC-validating resolver on this machine", cfg.DANEResolver)
+		if h, _, _ := net.SplitHostPort(cfg.DANEResolver); h != "localhost" && !net.ParseIP(h).IsLoopback() {
+			say("WARN", "DANE TLSA records are checked through %s, which is not on this machine (ALIASZERO_DANE_RESOLVER_REMOTE=on): its DNSSEC answers are trusted only as far as the path to it is secured", cfg.DANEResolver)
+		} else {
+			say("ok", "DANE TLSA records are checked through %s, which must be a DNSSEC-validating resolver on this machine", cfg.DANEResolver)
+		}
 	}
 	if cfg.ForwardTo == "" {
 		return
@@ -400,4 +405,36 @@ func fcrdnsCheck(ehlo string, l addrLookup, say func(level, msg string, a ...any
 		say("ok", "reverse DNS of %s names %s and resolves back to it (forward-confirmed). If mail leaves through an exit server or a NAT, list that IP in ALIASZERO_EXIT_IP so it is checked too", ip, name)
 	}
 	return ips
+}
+
+// localAddrs lists this machine's addresses. Tests replace it.
+var localAddrs = net.InterfaceAddrs
+
+// dualStackCheck warns when direct delivery may leave over IPv4 or IPv6,
+// since receivers such as Gmail want reverse DNS on each sending IP. It is
+// quiet when a family or source address is set, and through SOCKS5, where
+// the exit server picks.
+func dualStackCheck(cfg config.Config, say func(level, msg string, a ...any)) {
+	if cfg.SOCKS5 != "" || cfg.DirectIPFamily != "" || cfg.DirectSourceIP != "" {
+		return
+	}
+	addrs, err := localAddrs()
+	if err != nil {
+		return
+	}
+	var v4, v6 bool
+	for _, a := range addrs {
+		n, ok := a.(*net.IPNet)
+		if !ok || !n.IP.IsGlobalUnicast() {
+			continue
+		}
+		if n.IP.To4() != nil {
+			v4 = true // a private IPv4 address can still send through NAT
+		} else if !n.IP.IsPrivate() {
+			v6 = true
+		}
+	}
+	if v4 && v6 {
+		say("WARN", "this machine has IPv4 and public IPv6 addresses, so direct delivery may leave over either. Give each sending address reverse DNS naming %s and put it in SPF, or hold delivery to one with ALIASZERO_DIRECT_IP_FAMILY=ipv4 or ipv6 (and ALIASZERO_DIRECT_SOURCE_IP for one address)", cfg.EHLOName)
+	}
 }

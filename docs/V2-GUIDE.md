@@ -349,7 +349,7 @@ Each one is off until you set it. [SETUP.md](SETUP.md) has the steps.
 | `ALIASZERO_SEND` | `auto` | `auto` delivers itself when a DKIM key is set and port 25 answers at start, else uses the SMTP relay. `relay` sends through `ALIASZERO_SMTP_HOST` (such as smtp.resend.com), as 1.7 does. `direct` delivers itself on port 25 and needs `ALIASZERO_DKIM_KEY` |
 | `ALIASZERO_SMTP_PQ` | `prefer` | Relay only. `require` refuses a relay with no post-quantum key exchange |
 | `ALIASZERO_SOCKS5` | empty | Direct only. Port 25 through a SOCKS5 proxy on an exit server. A WireGuard exit needs no setting |
-| `ALIASZERO_DANE_RESOLVER` | empty | DANE TLSA checks through your own validating resolver |
+| `ALIASZERO_DANE_RESOLVER` | empty | DANE TLSA checks through your own validating resolver on this machine. Another address needs `ALIASZERO_DANE_RESOLVER_REMOTE=on` |
 | `ALIASZERO_ENCRYPTED_REPLIES` | `refuse` | `pass` lets your encrypted replies go out unchanged |
 | `ALIASZERO_SPAM_URL`, `ALIASZERO_SPAM_ACTION` | empty, `label` | Scoring by your own rspamd on localhost. `reject` refuses what rspamd says to reject |
 | `ALIASZERO_DMARC_ACTION` | `label` | `hold` keeps failing mail for you to release. `reject` refuses it |

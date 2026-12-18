@@ -93,6 +93,11 @@ type Sender struct {
 	// Dial, when set, opens connections to mail servers, for example
 	// through a SOCKS5 proxy. Nil dials directly.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// IPFamily ("ipv4", "ipv6" or empty for either) and SourceIP (empty for
+	// the system's choice) set where connections to mail servers leave
+	// from, from ALIASZERO_DIRECT_IP_FAMILY and ALIASZERO_DIRECT_SOURCE_IP.
+	IPFamily string
+	SourceIP net.IP
 
 	// Policies, when set, keeps MTA-STS policies across restarts until their
 	// max_age runs out (RFC 8461 sections 3.2 and 3.3). Nil keeps them in
@@ -174,15 +179,27 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	dane := map[string][]TLSA{}
 	if s.DANE != nil {
 		if secure {
+			// RFC 7672 section 2.1.1: a host whose TLSA lookup fails is
+			// treated as unreachable and the other MX hosts are tried, as
+			// Stalwart does (crates/smtp/src/outbound/delivery.rs). Only
+			// when every host fails does the mail wait.
+			var reachable []string
+			var lookupErr error
 			for _, h := range hosts {
 				recs, ok, err := s.DANE.Lookup(ctx, h)
 				if err != nil {
-					return err
+					lookupErr = err
+					continue
 				}
+				reachable = append(reachable, h)
 				if u := usable(recs); ok && len(u) > 0 {
 					dane[h] = u
 				}
 			}
+			if len(reachable) == 0 {
+				return lookupErr
+			}
+			hosts = reachable
 		}
 	}
 	policy, fetchFailed, err := s.policy(ctx, domain)
@@ -219,6 +236,7 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		c := smtpout.Relay{
 			Host: h, Port: s.port(), HelloName: s.HelloName, Prepared: true,
 			SkipVerify: skipVerify, RootCAs: s.RootCAs, Dial: s.Dial,
+			IPFamily: s.IPFamily, SourceIP: s.SourceIP,
 		}
 		if recs, ok := dane[h]; ok {
 			c.SkipVerify = true // the TLSA records replace the CA check
@@ -332,7 +350,10 @@ func (s *Sender) port() string {
 // prepare makes raw final: CRLF line ends, 7-bit safe (so no server can
 // re-encode it and break the signature), then DKIM-signed.
 func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
-	data := crlf(smtpout.CanonicalLines(raw))
+	data, err := mimefix.FoldHeader(crlf(smtpout.CanonicalLines(raw)))
+	if err != nil {
+		return nil, smtpout.ErrLongHeader
+	}
 	data, _ = mimefix.Fix(data, false)
 	results, data := authctx.Take(data)
 	data = append(s.received(time.Now()), data...)

@@ -111,6 +111,13 @@ When mail leaves from another IP than the EHLO name's own address, such as an ex
 ALIASZERO_EXIT_IP=203.0.113.25
 ```
 
+When the machine has both IPv4 and IPv6, mail may leave over either, and each needs its own reverse DNS. `aliaszero doctor` warns about this when neither setting below is set. Either set PTR for both, or hold delivery to one family, and to one address if it has several:
+
+```text
+ALIASZERO_DIRECT_IP_FAMILY=ipv4
+ALIASZERO_DIRECT_SOURCE_IP=203.0.113.10
+```
+
 Run `sudo aliaszero doctor`. It checks the DKIM record, the SPF record, port 25 and reverse DNS. For reverse DNS it checks the EHLO name's addresses, each `ALIASZERO_EXIT_IP`, and the IP the probed mail server reports seeing, when it reports one.
 
 ## 5. Exit server
@@ -229,6 +236,8 @@ Some receiving domains sign their DNS with DNSSEC and publish TLSA records for t
 ```text
 ALIASZERO_DANE_RESOLVER=127.0.0.1:53
 ```
+
+The resolver must be on the same machine (a loopback address), because AliasZero trusts its "validated" flag and that flag is not protected on the network (RFC 7672 section 2.1.1). Another address is refused unless `ALIASZERO_DANE_RESOLVER_REMOTE=on` says the path to it is secured.
 
 AliasZero then asks it for the MX and TLSA records with the DNSSEC bit set. Where the answer is validated and has usable records (DANE-EE or DANE-TA), that host's certificate must match them, and an MTA-STS policy never overrides a failed DANE check (RFC 8461 section 2). The domain's MTA-STS policy is still read: an MX host without TLSA records must pass its CA-checked certificate rule, and under `enforce` only the hosts the policy lists are tried, the way Stalwart's own delivery does it. A failed DNSSEC check is a temporary failure, so that mail waits in the queue.
 

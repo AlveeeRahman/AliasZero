@@ -185,12 +185,20 @@ type Config struct {
 	// socks5://user:password@host:port) that outgoing port 25 connections
 	// go through. Empty dials directly.
 	SOCKS5 string
+	// DirectIPFamily is ALIASZERO_DIRECT_IP_FAMILY: ipv4 or ipv6 holds
+	// direct delivery to that family, empty uses either. DirectSourceIP is
+	// ALIASZERO_DIRECT_SOURCE_IP, the local address direct delivery leaves
+	// from, empty for the system's choice. Each sending IP needs reverse DNS
+	// naming EHLOName, so a host with more than one can pick the one set up.
+	DirectIPFamily, DirectSourceIP string
 	// ExitIPs is ALIASZERO_EXIT_IP: the public IPs that outgoing mail
 	// leaves from, when they are not the EHLO name's own addresses (an exit
 	// server, or a NAT). doctor checks their reverse DNS. Empty is none.
 	ExitIPs []string
 	// DANEResolver is ALIASZERO_DANE_RESOLVER: a local DNSSEC-validating
 	// resolver (host:port) used to check DANE TLSA records. Empty is off.
+	// An address off this machine is refused unless
+	// ALIASZERO_DANE_RESOLVER_REMOTE is on.
 	DANEResolver string
 	// TLSRPT is ALIASZERO_TLSRPT, off by default: with direct sending, send
 	// SMTP TLS Reporting reports (RFC 8460) once a day to recipient domains
@@ -345,8 +353,19 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	c.DANEResolver = get("ALIASZERO_DANE_RESOLVER", "")
 	if c.DANEResolver != "" {
-		if _, _, err := net.SplitHostPort(c.DANEResolver); err != nil {
+		if h, _, err := net.SplitHostPort(c.DANEResolver); err != nil {
 			errs = append(errs, errors.New("ALIASZERO_DANE_RESOLVER must be host:port, such as 127.0.0.1:53"))
+		} else if ip := net.ParseIP(h); h != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			// RFC 7672 section 2.1.1 and RFC 4035 section 4.9.3: the AD bit
+			// is only worth trusting from a resolver reached over a secure
+			// path, in practice one on this machine.
+			switch strings.ToLower(get("ALIASZERO_DANE_RESOLVER_REMOTE", "off")) {
+			case "on", "true", "1", "yes":
+			case "off", "false", "0", "no":
+				errs = append(errs, errors.New("ALIASZERO_DANE_RESOLVER must be a resolver on this machine, such as 127.0.0.1:53, since its DNSSEC answers travel unprotected; set ALIASZERO_DANE_RESOLVER_REMOTE=on only if the path to it is secured"))
+			default:
+				errs = append(errs, errors.New("ALIASZERO_DANE_RESOLVER_REMOTE must be on or off"))
+			}
 		}
 	}
 	switch v := strings.ToLower(get("ALIASZERO_TLSRPT", "off")); v {
@@ -375,6 +394,7 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.SOCKS5 != "" && !c.CanDirect() {
 		errs = append(errs, errors.New("ALIASZERO_SOCKS5 only applies to direct delivery, which needs ALIASZERO_DKIM_KEY"))
 	}
+	errs = append(errs, c.directSource(get)...)
 	if c.CanRelay() {
 		if p, err := strconv.Atoi(c.SMTPPort); err != nil || p <= 0 || p > 65535 {
 			errs = append(errs, errors.New("ALIASZERO_SMTP_PORT must be a port number such as 587 or 465"))
@@ -935,6 +955,70 @@ func validPort(p string) bool {
 // CanRelay reports whether mail may go out through the SMTP relay: an SMTP
 // host is set and ALIASZERO_SEND is not direct.
 func (c Config) CanRelay() bool { return c.SMTPHost != "" && c.Send != "direct" }
+
+// directSource reads ALIASZERO_DIRECT_IP_FAMILY and
+// ALIASZERO_DIRECT_SOURCE_IP.
+func (c *Config) directSource(get func(k, def string) string) (errs []error) {
+	c.DirectIPFamily = strings.ToLower(get("ALIASZERO_DIRECT_IP_FAMILY", ""))
+	switch c.DirectIPFamily {
+	case "", "ipv4", "ipv6":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_DIRECT_IP_FAMILY must be ipv4, ipv6 or empty for either"))
+	}
+	if v := get("ALIASZERO_DIRECT_SOURCE_IP", ""); v != "" {
+		ip := net.ParseIP(v)
+		switch {
+		case ip == nil || ip.IsUnspecified() || ip.IsMulticast():
+			errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP: %q is not a single unicast IP address", v))
+		case ip.IsLoopback():
+			errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP %s is a loopback address, which can't reach other mail servers", v))
+		case c.DirectIPFamily == "ipv4" && ip.To4() == nil, c.DirectIPFamily == "ipv6" && ip.To4() != nil:
+			errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP %s is not an %s address, as ALIASZERO_DIRECT_IP_FAMILY asks", v, c.DirectIPFamily))
+		default:
+			if err := isLocalAddr(ip); err != nil {
+				errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP %s: %w", v, err))
+			} else {
+				c.DirectSourceIP = ip.String()
+			}
+		}
+	}
+	if c.DirectIPFamily == "" && c.DirectSourceIP == "" {
+		return errs
+	}
+	if c.SOCKS5 != "" {
+		errs = append(errs, errors.New("ALIASZERO_DIRECT_IP_FAMILY and ALIASZERO_DIRECT_SOURCE_IP don't apply with ALIASZERO_SOCKS5: the exit server picks the address mail leaves from"))
+	} else if !c.CanDirect() {
+		errs = append(errs, errors.New("ALIASZERO_DIRECT_IP_FAMILY and ALIASZERO_DIRECT_SOURCE_IP only apply to direct delivery, which needs ALIASZERO_DKIM_KEY"))
+	}
+	return errs
+}
+
+// interfaceAddrs lists the addresses of this machine's network
+// interfaces. Tests replace it.
+var interfaceAddrs = net.InterfaceAddrs
+
+// isLocalAddr checks that ip is on one of this machine's interfaces, since
+// a connection can only leave from such an address (bind(2) gives
+// EADDRNOTAVAIL otherwise).
+func isLocalAddr(ip net.IP) error {
+	addrs, err := interfaceAddrs()
+	if err != nil {
+		return fmt.Errorf("could not list this machine's addresses to check it: %w", err)
+	}
+	for _, a := range addrs {
+		var have net.IP
+		switch a := a.(type) {
+		case *net.IPNet:
+			have = a.IP
+		case *net.IPAddr:
+			have = a.IP
+		}
+		if have.Equal(ip) {
+			return nil
+		}
+	}
+	return errors.New("is not an address of this machine")
+}
 
 // CanDirect reports whether AliasZero may deliver mail itself: a DKIM key is
 // set and ALIASZERO_SEND is not relay.

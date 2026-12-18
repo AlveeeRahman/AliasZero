@@ -12,7 +12,10 @@ import (
 	"net/textproto"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
+
+	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 )
 
 // Message is a raw email split into its top-level header and its body. The
@@ -151,6 +154,9 @@ func (o Outgoing) Build(src *Message) []byte {
 		if v == "" {
 			return
 		}
+		if unstructured(k) {
+			v = encodeText(clean(v))
+		}
 		b.WriteString(fold(k + ": " + clean(v)))
 		b.WriteString("\r\n")
 	}
@@ -179,6 +185,16 @@ func (o Outgoing) Build(src *Message) []byte {
 		put(kv[0], kv[1])
 	}
 	copied := false
+	// RFC 2045 section 4: MIME content fields come with MIME-Version, also
+	// when the source left it out.
+	if len(src.Header.Values("Mime-Version")) == 0 {
+		for _, k := range contentHeaders {
+			if k != "Mime-Version" && len(src.Header.Values(k)) > 0 {
+				put("MIME-Version", "1.0")
+				break
+			}
+		}
+	}
 	for _, k := range contentHeaders {
 		for _, v := range src.Header.Values(k) {
 			put(k, v)
@@ -204,6 +220,77 @@ func formatAddress(a *mail.Address) string {
 		return "<" + a.Address + ">"
 	}
 	return a.String()
+}
+
+// unstructured reports whether the field k, as Build writes it, holds free
+// text: Subject, and the X- fields the relay adds (RFC 5322 sections 3.6.5
+// and 3.6.8). The trace field authctx.Header is read back by our own sender,
+// so it is left as it is.
+func unstructured(k string) bool {
+	return strings.EqualFold(k, "Subject") ||
+		len(k) > 2 && strings.EqualFold(k[:2], "X-") && !strings.EqualFold(k, authctx.Header)
+}
+
+// encodeText RFC 2047 encodes free header text that is not ASCII. RFC 6531
+// section 3.2: a message with raw UTF-8 in its header may not go to a server
+// that does not offer SMTPUTF8, and Build runs before the server is known.
+// Encoded words already in v are decoded first, so none is encoded twice. An
+// ASCII value is returned as it is. The words come from Go's mime package,
+// as mail.Address.String does for a display name.
+func encodeText(v string) string {
+	ascii := true
+	for i := 0; i < len(v); i++ {
+		if v[i] >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return v
+	}
+	if dec, err := new(mime.WordDecoder).DecodeHeader(v); err == nil {
+		return mime.QEncoding.Encode("utf-8", strings.ToValidUTF8(dec, "\uFFFD"))
+	}
+	// An encoded word in a charset Go does not know stays as it is, so the
+	// owner's mail program can still decode it (RFC 2047 section 6). Only the
+	// runs of words with raw 8-bit bytes are encoded, each run as one word so
+	// the spaces inside it survive (RFC 2047 section 6.2 drops the space
+	// between two encoded words). A run after an encoded word carries its
+	// leading space inside, for the same reason.
+	words := strings.Split(v, " ")
+	var out []string
+	for i := 0; i < len(words); {
+		if isASCII(words[i]) {
+			out = append(out, words[i])
+			i++
+			continue
+		}
+		j := i
+		for j < len(words) && !isASCII(words[j]) {
+			j++
+		}
+		run := strings.ToValidUTF8(strings.Join(words[i:j], " "), "\uFFFD")
+		if len(out) > 0 && isEncodedWord(out[len(out)-1]) {
+			out[len(out)-1] += " " + mime.QEncoding.Encode("utf-8", " "+run)
+		} else {
+			out = append(out, mime.QEncoding.Encode("utf-8", run))
+		}
+		i = j
+	}
+	return strings.Join(out, " ")
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func isEncodedWord(w string) bool {
+	return strings.HasPrefix(w, "=?") && strings.HasSuffix(w, "?=") && strings.Count(w, "?") >= 4
 }
 
 // clean removes line breaks so a value cannot start a new header.
@@ -243,13 +330,56 @@ func fold(line string) string {
 	return b.String()
 }
 
-// DisplayName decodes an RFC 2047 name for showing in another header.
+// maxNameRunes caps a display name shown to the owner.
+const maxNameRunes = 64
+
+// DisplayName decodes an RFC 2047 name for showing in another header. Format
+// characters (bidi overrides and isolates, zero width spaces) are dropped,
+// because they can make the name read as something else beside the real
+// address (Unicode TR #36 section 2.1). ZWJ and ZWNJ stay between two
+// letters or symbols, where Persian, Indic and emoji text need them
+// (RFC 5892 appendix A.1 and A.2, UTS #39). Line and paragraph separators
+// and controls become a space. The name is cut to maxNameRunes runes. A name
+// with nothing left shows the address.
 func DisplayName(a *mail.Address) string {
-	if a.Name == "" {
+	name := a.Name
+	if dec, err := new(mime.WordDecoder).DecodeHeader(name); err == nil {
+		name = dec
+	}
+	name = cleanName(name)
+	if utf8.RuneCountInString(name) > maxNameRunes {
+		name = string([]rune(name)[:maxNameRunes])
+	}
+	if name = strings.TrimSpace(name); name == "" {
 		return a.Address
 	}
-	if dec, err := new(mime.WordDecoder).DecodeHeader(a.Name); err == nil {
-		return dec
+	return name
+}
+
+// cleanName drops format characters, keeps a joiner between two visible
+// runes, turns separators and controls into a space and squeezes spaces.
+func cleanName(name string) string {
+	rs := []rune(name)
+	visible := func(i int) bool {
+		return i >= 0 && i < len(rs) && !unicode.IsSpace(rs[i]) &&
+			!unicode.In(rs[i], unicode.Cf, unicode.Cc, unicode.Zl, unicode.Zp)
 	}
-	return a.Name
+	var b strings.Builder
+	space := false
+	for i, r := range rs {
+		switch {
+		case (r == '\u200c' || r == '\u200d') && visible(i-1) && visible(i+1):
+		case unicode.In(r, unicode.Cf):
+			continue
+		case unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp) || unicode.IsSpace(r):
+			if !space {
+				b.WriteByte(' ')
+				space = true
+			}
+			continue
+		}
+		b.WriteRune(r)
+		space = false
+	}
+	return b.String()
 }

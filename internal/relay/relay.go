@@ -23,10 +23,12 @@ import (
 	"net/mail"
 	"net/textproto"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
@@ -474,7 +476,17 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 // back as a> ORCPT=x@b.example, which net/smtp would write into RCPT TO as is
 // and so send the reply to an address nobody sees in the thread.
 func plainAddress(addr string) bool {
-	return strings.Count(addr, "@") == 1 && !strings.ContainsAny(addr, "<>\"\\ \t\r\n,;:()[]")
+	return strings.Count(addr, "@") == 1 && !strings.ContainsAny(addr, "<>\"\\ \t\r\n,;:()[]") &&
+		!strings.ContainsFunc(addr, hiddenRune)
+}
+
+// hiddenRune reports a rune that has no place in an address the owner reads:
+// format characters such as bidi overrides and zero width spaces, controls,
+// line and paragraph separators and spaces other than ASCII. An address that
+// holds one could read as another next to the real one (Unicode TR #36
+// section 2.1), so it is not taken as an address at all.
+func hiddenRune(r rune) bool {
+	return unicode.In(r, unicode.Cf, unicode.Cc, unicode.Zl, unicode.Zp, unicode.Zs)
 }
 
 func (r *Relay) isOurs(addr string) bool {
@@ -587,6 +599,19 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	}
 	if err := r.aliasDisabled(ctx, alias); err != nil {
 		return "", err
+	}
+	// A header line the reader could not parse hides the lines after it,
+	// such as a second From, from every check below, while the receiving
+	// edge may have read them. Such mail is refused, not decided on in part.
+	if msg.Incomplete {
+		return "", Rejected{"malformed header"}
+	}
+	// RFC 5321 section 6.3: stop a loop. The count goes on in the forward's
+	// hop header, so two forwarders pointed at each other also stop.
+	hopCount := hops(msg)
+	if hopCount > maxHops {
+		r.log.Warn("loop stopped", "alias", alias.Address, "hops", hopCount)
+		return "", Rejected{"too many hops, possible mail loop"}
 	}
 	from, err := mail.ParseAddress(msg.Header.Get("From"))
 	if err != nil || !plainAddress(from.Address) {
@@ -761,11 +786,24 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		others = append(others, a)
 	}
-	shown := r.senderName(from, customer, msg) + " via " + aliasName(alias)
+	shown := r.senderName(from, customer, msg)
+	if len(others) > 0 {
+		shown += ", " + alsoTo(others)
+	}
+	shown += " via " + aliasName(alias)
 	forwardID := NewMessageID(r.domainOf(alias.Address))
 	refs := MessageIDs(msg.Header.Get("References"))
+	if !newThread {
+		refs = r.ownerIDs(ctx, token, refs)
+	}
 	if !slices.Contains(refs, msgID) {
 		refs = append(refs, msgID)
+	}
+	inReplyTo := msg.Header.Get("In-Reply-To")
+	if !newThread {
+		if ids := r.ownerIDs(ctx, token, MessageIDs(inReplyTo)); len(ids) > 0 {
+			inReplyTo = strings.Join(ids, " ")
+		}
 	}
 	out := Outgoing{
 		From:       &mail.Address{Name: shown, Address: r.replyAddress(token, alias.Address)},
@@ -774,11 +812,12 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		Subject:    msg.Header.Get("Subject"),
 		Date:       date,
 		MessageID:  forwardID,
-		InReplyTo:  msg.Header.Get("In-Reply-To"),
+		InReplyTo:  inReplyTo,
 		References: refs,
 		Extra: [][2]string{
 			{"X-AliasZero-From", customer.Address},
 			{"X-AliasZero-To", alias.Address},
+			{hopHeader, strconv.Itoa(hopCount)},
 		},
 	}
 	src := msg
@@ -915,18 +954,51 @@ func (r *Relay) senderName(from, customer *mail.Address, msg *Message) string {
 // Authentication-Results header it adds.
 const cloudflareAuthServ = "mx.cloudflare.net"
 
+// maxMappedIDs bounds the store lookups for one forward's References.
+const maxMappedIDs = 20
+
+// ownerIDs swaps each id the relay gave an owner's mail for the id that
+// mail had in the owner's mailbox, so a customer's answer threads under the
+// owner's own sent mail (RFC 5322 section 3.6.4). Other ids stay. Only the
+// last maxMappedIDs are looked up, the end of References being the newest.
+// Only ids of the conversation token are swapped: an id of another
+// conversation, another inbox's included, stays as the customer wrote it.
+func (r *Relay) ownerIDs(ctx context.Context, token string, ids []string) []string {
+	out := slices.Clone(ids)
+	for i := max(0, len(out)-maxMappedIDs); i < len(out); i++ {
+		if own, err := r.store.OwnerID(ctx, token, out[i]); err == nil {
+			out[i] = own
+		}
+	}
+	return out
+}
+
 // dmarcFailed reads the topmost Authentication-Results header, which is the
 // one the receiving server added last. Lower ones may come from the sender
 // and are not trusted. It reports true only when that header is Cloudflare's
 // and gives a DMARC result other than pass. A missing header, another
 // server's header or no DMARC result reports false, so nothing is labelled.
+// A pass for a domain other than the From domain counts as failed too.
 func dmarcFailed(msg *Message) bool {
-	v := dmarcResult(msg)
-	return v != "" && v != "pass"
+	return dmarcResult(msg) != "" && !dmarcPassed(msg)
 }
 
-// dmarcPassed reports whether Cloudflare's topmost header says DMARC pass.
-func dmarcPassed(msg *Message) bool { return dmarcResult(msg) == "pass" }
+// dmarcPassed reports whether Cloudflare's topmost header says DMARC pass
+// for the domain of the From the owner sees. The result names the domain it
+// checked in header.from (RFC 8601 section 2.7.2, RFC 9989 section 4.4), and
+// a pass for any other domain says nothing about this From.
+func dmarcPassed(msg *Message) bool {
+	v, checked := edgeResult(msg, "dmarc", "header.from")
+	if v != "pass" {
+		return false
+	}
+	from, err := mail.ParseAddress(msg.Header.Get("From"))
+	if err != nil {
+		return false
+	}
+	d := domainOf(from.Address)
+	return d != "" && domainOf(checked) == d
+}
 
 // dmarcResult is the DMARC result in the topmost Authentication-Results
 // header when Cloudflare added it, or "". Cloudflare adds exactly one such

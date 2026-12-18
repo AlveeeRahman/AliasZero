@@ -79,7 +79,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_DMARC_ACTION` | `label` | What happens to customer mail whose From domain failed DMARC. `label` forwards it with `Unverified:` in front of the sender's name. `hold` keeps it on the server and sends you a note, then `aliaszero release ID` forwards it and `aliaszero drop ID` deletes it. `reject` refuses it. A missing or broken DMARC record is always labelled. |
-| `ALIASZERO_REPLY_CC` | `off` | `on` sends your replies to the other To and Cc addresses of the customer's mail as well, at most 19, when it passed DMARC. Your own addresses and the owners are left out. |
+| `ALIASZERO_REPLY_CC` | `off` | `on` sends your replies to the other To and Cc addresses of the customer's mail as well, when it passed DMARC. Your own addresses and the owners are left out. The forward's From names them, so you see who your reply reaches. |
 | `ALIASZERO_MORE_DOMAINS` | empty | More domains on this install, separated by commas. Support addresses may be on any of them, and each conversation keeps the domain of its support address. Owners may be on none of them. Each needs its own Email Routing to the same Worker. Domains can also be added without a restart with `aliaszero domains add`. See the setup guide. |
 
 ## Counts and failed sends
@@ -101,8 +101,11 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_QUEUE_MAX_RETRY_GAP` | empty | Direct only. The longest gap between tries. Gaps grow from the first one up to this. Leave it unset for the usual mail server timing. |
 | `ALIASZERO_QUEUE_GIVE_UP` | empty | Direct only. How long a reply to a customer is tried before it is given up and the owners get a failure report. Mail to your own owner mailboxes is never given up. Leave it unset for the usual mail server timing. |
 | `ALIASZERO_EXIT_IP` | empty | Direct only. The public IPs mail leaves from when they are not the EHLO name's own address, such as an exit server or a NAT, comma separated. `aliaszero doctor` checks that each has reverse DNS naming `ALIASZERO_EHLO_NAME` and that the name resolves back to it. |
+| `ALIASZERO_DIRECT_IP_FAMILY` | empty | Direct only, not with `ALIASZERO_SOCKS5`. `ipv4` or `ipv6` sends over that family only. Empty uses either. Set it when the machine has both and only one has reverse DNS naming `ALIASZERO_EHLO_NAME`. |
+| `ALIASZERO_DIRECT_SOURCE_IP` | empty | Direct only, not with `ALIASZERO_SOCKS5`. The address of this machine that mail leaves from, when it has more than one. It must match `ALIASZERO_DIRECT_IP_FAMILY` when that is set, and needs reverse DNS naming `ALIASZERO_EHLO_NAME`. |
 | `ALIASZERO_SOCKS5` | empty | Direct only. Send port 25 through a SOCKS5 proxy on an exit server: `host:port` or `socks5://user:password@host:port`. Not needed with a WireGuard tunnel. |
-| `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. |
+| `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. An address that is not loopback is refused, since the resolver's DNSSEC answers would cross the network unprotected. |
+| `ALIASZERO_DANE_RESOLVER_REMOTE` | `off` | `on` accepts an `ALIASZERO_DANE_RESOLVER` address off this machine. Use it only when the path to that resolver is secured, such as a private tunnel you control. |
 | `ALIASZERO_TLSRPT` | `off` | `on` sends a daily SMTP TLS Reporting report (RFC 8460) to each receiving domain that asks for one. Own server and exit server sending only. |
 | `ALIASZERO_TLSRPT_CONTACT` | empty | Contact named in each TLS report. Empty uses `tls-reports@` your domain. |
 | `ALIASZERO_DKIM_SELECTOR` | `aliaszero` | The selector, so the record goes at `aliaszero._domainkey.DOMAIN`. |
