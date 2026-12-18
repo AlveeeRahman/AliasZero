@@ -16,6 +16,8 @@ Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings toge
 - When the sending service itself refuses the relay (its greeting, sign-in or `MAIL FROM` answer is an error), the mail is kept and tried again later instead of bouncing, and the owners get one note a day about it. Only a refusal of the recipient or the message still bounces.
 - Held Outlook start mail over the confirmation-note cap now waits and is tried again later instead of bouncing.
 - With own server or exit server, the delay and failure notices are standard delivery reports (RFC 3464), sent with an empty envelope sender so they can't bounce back and loop. Queue tries follow the usual mail server timing (RFC 5321 section 4.5.4.1), and three new settings, `ALIASZERO_QUEUE_FIRST_RETRY`, `ALIASZERO_QUEUE_MAX_RETRY_GAP` and `ALIASZERO_QUEUE_GIVE_UP`, change it. Mail to your own owner mailboxes that the owner's server refuses outright stops, keeps its copy and sends one notice. New `aliaszero queue retry ID` tries it again.
+- With own server or exit server, a late bounce of an owner's reply now reaches that owner. Replies leave with a per-conversation bounce address, so the delivery report is matched to its conversation, passed on as a short note with the report attached, and the failed address is held back from later sends.
+- Duplicate checks now go by support address and Message-ID together. One message sent to both `support@` and `founder@` reaches both owners, and a repeat to the same address is still dropped.
 - The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1

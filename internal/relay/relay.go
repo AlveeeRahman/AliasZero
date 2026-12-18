@@ -488,6 +488,33 @@ func (r *Relay) siteMailer(from string, msg *Message, raw []byte, customer *mail
 	return true, ""
 }
 
+// seenAt reports whether a customer's message was already forwarded for
+// alias: under its key, or under the plain id an older version recorded,
+// in a conversation of the same support address.
+func (r *Relay) seenAt(ctx context.Context, alias *mail.Address, dedupe, plain string) (bool, error) {
+	if _, _, err := r.store.Lookup(ctx, dedupe); err == nil {
+		return true, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return false, err
+	}
+	tok, _, err := r.store.Lookup(ctx, plain)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	t, err := r.store.Thread(ctx, tok)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	a, err := mail.ParseAddress(t.Alias)
+	return err == nil && strings.EqualFold(a.Address, alias.Address), nil
+}
+
 // customerMail forwards a customer's message to the owner. envFrom is the
 // envelope sender.
 func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom string, msg *Message, raw []byte) (Result, error) {
@@ -551,17 +578,20 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// A message without a Message-ID is known again by the hash of the
 	// whole message, as the owner paths do.
 	msgID := firstID(msg.Header.Get("Message-Id"))
-	dedupe := msgID
-	if dedupe == "" {
-		dedupe = rawKey(raw)
+	plain := msgID
+	if plain == "" {
+		plain = rawKey(raw)
 	}
-	if _, _, err := r.store.Lookup(ctx, dedupe); err == nil {
+	// One message sent to two support addresses is two deliveries, and each
+	// address's owner gets it, so the key holds the support address too.
+	dedupe := strings.ToLower(alias.Address) + " " + plain
+	if dup, err := r.seenAt(ctx, alias, dedupe, plain); err != nil {
+		return "", err
+	} else if dup {
 		// The same message again, for example a retried delivery. It was
 		// forwarded the first time.
 		r.log.Info("duplicate delivery ignored", "alias", alias.Address)
 		return Dropped, nil
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return "", err
 	}
 	if res, err := r.aliasPaused(ctx, alias, envFrom, from, raw, dedupe); res != "" || err != nil {
 		return res, err
