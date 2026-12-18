@@ -197,7 +197,7 @@ func (o Outgoing) Build(src *Message) []byte {
 	}
 	for _, k := range contentHeaders {
 		for _, v := range src.Header.Values(k) {
-			put(k, v)
+			put(k, asciiParams(k, v))
 			copied = true
 		}
 	}
@@ -208,6 +208,25 @@ func (o Outgoing) Build(src *Message) []byte {
 	b.WriteString("\r\n")
 	b.Write(src.Body)
 	return b.Bytes()
+}
+
+// asciiParams rewrites a Content-Type or Content-Disposition value whose
+// parameters hold raw UTF-8, such as a filename from an RFC 6532 sender, with
+// RFC 2231 encoded parameters. Without that the forward could not go to a
+// server that has no SMTPUTF8 (RFC 6531 section 3.2), and smtpout refuses
+// it. A value that is ASCII, or that does not parse, is kept as it is.
+func asciiParams(k, v string) string {
+	if isASCII(v) || (k != "Content-Type" && k != "Content-Disposition") {
+		return v
+	}
+	mt, params, err := mime.ParseMediaType(v)
+	if err != nil || !isASCII(mt) {
+		return v
+	}
+	if out := mime.FormatMediaType(mt, params); out != "" {
+		return out
+	}
+	return v
 }
 
 // formatAddress encodes a non-ASCII display name, unlike mail.Address.String
