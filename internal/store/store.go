@@ -764,3 +764,20 @@ func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM sending WHERE created_at < ?`, time.Now().UTC().Add(-SendingKeep).Format(stamp))
 	return res.RowsAffected()
 }
+
+// OwnerSentThread finds the conversation of a mail the relay sent for an
+// owner (a reply or a start) by the id the customer saw. A forward to the
+// owner is recorded under the id it arrived with, so it never matches.
+func (s *Store) OwnerSentThread(ctx context.Context, outwardID string) (string, error) {
+	k := s.msgKey(outwardID)
+	var sealedTok, tid string
+	err := s.db.QueryRowContext(ctx, `SELECT t.token, t.id FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.outward_key = ? AND m.message_key <> m.outward_key LIMIT 1`, k).
+		Scan(&sealedTok, &tid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return s.seal.Open(sealedTok, "thread:"+tid+":token")
+}

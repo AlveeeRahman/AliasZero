@@ -93,9 +93,15 @@ type Config struct {
 	ForwardTo   string          // where customer mail goes, normally Owners[0]
 	// Inboxes give single support addresses a mailbox of their own. An
 	// address without one uses ForwardTo and Owners. See Inbox.
-	Inboxes     []Inbox
-	ReplyPrefix string // local part prefix of reply addresses, for example "reply+"
-	RequireDKIM bool   // check the owner's DKIM signature (keep on outside tests)
+	Inboxes []Inbox
+	// BounceAddress sends an owner's reply or start mail with the envelope
+	// sender reply+b.<token>@domain, so a delivery report that comes back
+	// is matched to its conversation and passed on to the owner. On when
+	// the relay delivers mail itself. A relay service puts its own
+	// envelope sender on mail, so its reports come by webhook instead.
+	BounceAddress bool
+	ReplyPrefix   string // local part prefix of reply addresses, for example "reply+"
+	RequireDKIM   bool   // check the owner's DKIM signature (keep on outside tests)
 	// AllowUnsignedTo accepts an owner reply whose DKIM signature doesn't
 	// cover To, as Outlook.com and Microsoft 365 sign. Anyone holding a
 	// recent signed mail of the owner's can then send it to a reply or
@@ -401,6 +407,9 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 		if spec, ok := strings.CutPrefix(token, StartMarker); ok {
 			return r.ownerStart(ctx, rcpt, spec, msg, raw)
 		}
+		if b, ok := strings.CutPrefix(token, BounceMarker); ok {
+			return r.ownerBounce(ctx, from, b, msg, raw)
+		}
 		return r.ownerReply(ctx, token, domain, msg, raw)
 	}
 	for _, a := range r.aliases() {
@@ -487,6 +496,14 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// sender, its bounce would come back again, so it is dropped without a
 	// bounce (RFC 5321 section 4.5.5). Other automatic mail is forwarded:
 	// real support mail must never be lost.
+	// A report on an owner's reply that came back to the support address,
+	// because the receiving server ignored the envelope sender, is matched
+	// by the Message-ID it quotes and passed on to the owner.
+	if deliveryReport(msg) {
+		if tok := r.reportThread(ctx, msg); tok != "" {
+			return r.ownerBounce(ctx, "", tok, msg, raw)
+		}
+	}
 	if e := strings.TrimSpace(envFrom); e == "" || e == "<>" {
 		r.log.Info("mail with an empty envelope sender dropped", "alias", alias.Address)
 		return Dropped, nil
@@ -1007,7 +1024,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	for _, a := range cc {
 		rcpts = append(rcpts, a.Address)
 	}
-	refused, err := r.sendAll(ctx, alias.Address, rcpts, out.Build(reply))
+	refused, err := r.sendAll(ctx, r.envelopeFrom(token, alias.Address), rcpts, out.Build(reply))
 	if err != nil {
 		_ = r.store.Forget(ctx, reserve)
 		r.failed(ctx, FailedReply, t.CustomerAddr, err)

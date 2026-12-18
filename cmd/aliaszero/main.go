@@ -645,13 +645,20 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		LeakPolicy: relay.LeakPolicy(cfg.LeakPolicy), RatePerHour: cfg.RatePerHour, DailySendLimit: cfg.DailySendLimit,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
-		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup,
+		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup, BounceAddress: delivers(base),
 	}, st, sender, log)
 	var inbound pipe.Handler = rl
 	if pr != nil {
 		inbound = &pipe.Opener{Next: rl, Keys: pr.keys, Resolver: pr.res, Domain: cfg.Domain, Log: log, Stats: pr.stats}
 	}
 	return &mailWiring{inbound: inbound, relay: rl, line: lr, out: sender}, nil
+}
+
+// delivers reports whether base is the relay's own delivery queue, which
+// keeps the envelope sender it is given.
+func delivers(base relay.Sender) bool {
+	_, ok := base.(*outqueue.Queue)
+	return ok
 }
 
 // mailWiring is what wireMail builds. out is the outgoing sender the relay
