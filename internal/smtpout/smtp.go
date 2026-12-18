@@ -6,6 +6,7 @@ package smtpout
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -222,8 +223,10 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	if sized && limit > 0 && int64(len(data)) > limit {
 		return nil, &textproto.Error{Code: 552, Msg: "5.3.4 the message is larger than the receiving mail server takes"}
 	}
+	// RFC 6531 section 3.4: SMTPUTF8 only for mail that needs it.
+	utf8 := utf8OK && needsUTF8(from, rcpts, data)
 	deadline(commandTimeout)
-	if err := mailFrom(c, from, len(data), sized); err != nil {
+	if err := mailFrom(c, from, len(data), sized, utf8); err != nil {
 		var te *textproto.Error
 		if sized && errors.As(err, &te) && te.Code == 552 {
 			// A size refusal is about this message, not the sending service.
@@ -485,6 +488,36 @@ func CanonicalLines(raw []byte) []byte {
 	return out
 }
 
+// needsUTF8 reports whether the mail needs SMTPUTF8 (RFC 6531 section 3.4):
+// an address in the envelope or a line of the header section, up to the
+// first empty line, has a byte that is not ASCII. The body does not count,
+// since 8BITMIME or a 7-bit encoding carries it.
+func needsUTF8(from string, rcpts []string, data []byte) bool {
+	if !ascii(from) {
+		return true
+	}
+	for _, r := range rcpts {
+		if !ascii(r) {
+			return true
+		}
+	}
+	for len(data) > 0 {
+		line := data
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			line, data = data[:i+1], data[i+1:]
+		} else {
+			data = nil
+		}
+		if len(bytes.TrimRight(line, "\r\n")) == 0 {
+			return false // the end of the header section
+		}
+		if !ascii(string(line)) {
+			return true
+		}
+	}
+	return false
+}
+
 // sizeLimit reads the SIZE keyword of the EHLO answer (RFC 1870 section 4).
 // ok is false when the server does not offer SIZE. A limit of 0 means the
 // server names no fixed limit.
@@ -502,7 +535,7 @@ func sizeLimit(c *client) (limit int64, ok bool) {
 
 // mailFrom sends MAIL FROM as net/smtp does, plus SIZE= when the server
 // offers SIZE. net/smtp has no way to add a parameter of its own.
-func mailFrom(c *client, from string, size int, sized bool) error {
+func mailFrom(c *client, from string, size int, sized, utf8 bool) error {
 	if strings.ContainsAny(from, "\r\n") {
 		return errors.New("smtp: a line must not contain CR or LF")
 	}
@@ -510,7 +543,7 @@ func mailFrom(c *client, from string, size int, sized bool) error {
 	if ok, _ := c.Extension("8BITMIME"); ok {
 		cmd += " BODY=8BITMIME"
 	}
-	if ok, _ := c.Extension("SMTPUTF8"); ok {
+	if utf8 {
 		cmd += " SMTPUTF8"
 	}
 	if sized {
