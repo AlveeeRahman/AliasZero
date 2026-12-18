@@ -28,6 +28,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
@@ -479,7 +480,17 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 // back as a> ORCPT=x@b.example, which net/smtp would write into RCPT TO as is
 // and so send the reply to an address nobody sees in the thread.
 func plainAddress(addr string) bool {
-	return strings.Count(addr, "@") == 1 && !strings.ContainsAny(addr, "<>\"\\ \t\r\n,;:()[]")
+	return strings.Count(addr, "@") == 1 && !strings.ContainsAny(addr, "<>\"\\ \t\r\n,;:()[]") &&
+		!strings.ContainsFunc(addr, hiddenRune)
+}
+
+// hiddenRune reports a rune that has no place in an address the owner reads:
+// format characters such as bidi overrides and zero width spaces, controls,
+// line and paragraph separators and spaces other than ASCII. An address that
+// holds one could read as another next to the real one (Unicode TR #36
+// section 2.1), so it is not taken as an address at all.
+func hiddenRune(r rune) bool {
+	return unicode.In(r, unicode.Cf, unicode.Cc, unicode.Zl, unicode.Zp, unicode.Zs)
 }
 
 func (r *Relay) isOurs(addr string) bool {

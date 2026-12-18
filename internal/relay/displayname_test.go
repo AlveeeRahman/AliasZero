@@ -31,3 +31,31 @@ func TestDisplayNameDropsFormatCharactersAndIsCapped(t *testing.T) {
 		t.Errorf("long name kept %d runes", utf8.RuneCountInString(got))
 	}
 }
+
+// An address that holds a bidi override or a zero width space is no address
+// the owner can trust next to a name, so it is not taken: a From like that is
+// refused, a Reply-To or Cc like that is ignored, and no hidden character
+// reaches the forward (Unicode TR #36 section 2.1).
+func TestAddressesWithHiddenCharactersAreNotTaken(t *testing.T) {
+	for _, bad := range []string{"jane\u202e@customer.example", "ja\u200bne@customer.example", "jane@cust\u00a0omer.example"} {
+		if plainAddress(bad) {
+			t.Errorf("%q taken as a plain address", bad)
+		}
+	}
+	f := newFixture(t)
+	from := strings.Replace(customerMail, "From: Jane Doe <jane@customer.example>", "From: Jane Doe <jane\u202e@customer.example>", 1)
+	if _, err := handleMail(t, f, from); err == nil || len(f.sender.out) != 0 {
+		t.Fatalf("From with an override: err %v, sent %d", err, len(f.sender.out))
+	}
+	f = newFixture(t)
+	rt := strings.Replace(customerMail, "To: support@example.com", "To: support@example.com\nReply-To: lpmaxe\u202e@bank.example\nCc: ok@cc.example, pay\u200bpal@cc.example", 1)
+	if _, err := handleMail(t, f, rt); err != nil {
+		t.Fatal(err)
+	}
+	raw := string(f.sender.out[0].raw)
+	for _, r := range []string{"\u202e", "\u200b", "lpmaxe", "paypal", "pay=E2=80=8B"} {
+		if strings.Contains(strings.ToLower(raw), r) {
+			t.Errorf("forward carries %q:\n%s", r, raw)
+		}
+	}
+}
