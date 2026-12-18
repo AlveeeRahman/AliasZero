@@ -170,3 +170,14 @@ func TestABounceWithARewrittenNullSenderReachesTheOwner(t *testing.T) {
 		})
 	}
 }
+
+func TestSenderKindNamesTheShapeOnly(t *testing.T) {
+	for in, want := range map[string]string{
+		"": "empty", " <> ": "angle", "MAILER-DAEMON@mx.example": "mailer-daemon",
+		"<postmaster@x.example>": "postmaster", "jane@customer.example": "other",
+	} {
+		if got := senderKind(in); got != want {
+			t.Errorf("senderKind(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

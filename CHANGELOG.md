@@ -26,6 +26,7 @@ Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings toge
 - The DMARC check follows RFC 9989, which replaced RFC 7489. A record without a valid `p=` but with a `rua=` report address counts as `p=none` and gets a note, and test mode (`t=y`) gets the same kind of note as a `pct` below 100.
 - The setup guide says where a late bounce goes in each sending mode.
 - A delivery report to a bounce address is still passed on when a mail system in between puts a mailer-daemon or postmaster address in place of the empty sender.
+- A mail that carries more than one Authentication-Results header in Cloudflare's name counts as a DMARC fail, because a sender wrote one of them (RFC 8601 section 5).
 - The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1 (2026-12-17)

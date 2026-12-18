@@ -851,16 +851,28 @@ func dmarcFailed(msg *Message) bool {
 func dmarcPassed(msg *Message) bool { return dmarcResult(msg) == "pass" }
 
 // dmarcResult is the DMARC result in the topmost Authentication-Results
-// header when Cloudflare added it, or "".
+// header when Cloudflare added it, or "". Cloudflare adds exactly one such
+// header. When more than one header names Cloudflare's authserv-id, a
+// sender wrote one into the mail, and RFC 8601 section 5 says a receiver
+// should remove headers that claim its own authserv-id. The topmost one can
+// then not be trusted either, so the result is "fail".
 func dmarcResult(msg *Message) string {
 	vals := msg.Header.Values("Authentication-Results")
 	if len(vals) == 0 {
 		return ""
 	}
+	claims := 0
+	for _, v := range vals {
+		if authServID(v) == cloudflareAuthServ {
+			claims++
+		}
+	}
 	parts := strings.Split(strings.ToLower(vals[0]), ";")
-	id := strings.Fields(parts[0])
-	if len(id) == 0 || id[0] != cloudflareAuthServ {
+	if authServID(vals[0]) != cloudflareAuthServ {
 		return ""
+	}
+	if claims > 1 {
+		return "fail"
 	}
 	for _, p := range parts[1:] {
 		p = strings.TrimSpace(p)
@@ -869,6 +881,16 @@ func dmarcResult(msg *Message) string {
 				return f[0]
 			}
 		}
+	}
+	return ""
+}
+
+// authServID is the authserv-id that opens an Authentication-Results value,
+// in lower case.
+func authServID(v string) string {
+	head, _, _ := strings.Cut(strings.ToLower(v), ";")
+	if f := strings.Fields(head); len(f) > 0 {
+		return f[0]
 	}
 	return ""
 }

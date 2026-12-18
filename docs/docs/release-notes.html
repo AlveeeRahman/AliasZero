@@ -609,6 +609,7 @@
 <li><p>The DMARC check follows RFC 9989, which replaced RFC 7489. A record without a valid <code class="docutils literal notranslate"><span class="pre">p=</span></code> but with a <code class="docutils literal notranslate"><span class="pre">rua=</span></code> report address counts as <code class="docutils literal notranslate"><span class="pre">p=none</span></code> and gets a note, and test mode (<code class="docutils literal notranslate"><span class="pre">t=y</span></code>) gets the same kind of note as a <code class="docutils literal notranslate"><span class="pre">pct</span></code> below 100.</p></li>
 <li><p>The setup guide says where a late bounce goes in each sending mode.</p></li>
 <li><p>A delivery report to a bounce address is still passed on when a mail system in between puts a mailer-daemon or postmaster address in place of the empty sender.</p></li>
+<li><p>A mail that carries more than one Authentication-Results header in Cloudflare’s name counts as a DMARC fail, because a sender wrote one of them (RFC 8601 section 5).</p></li>
 <li><p>The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.</p></li>
 </ul>
 </section>

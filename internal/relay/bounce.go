@@ -64,12 +64,12 @@ type recipientStatus struct {
 // no person writes to it.
 func (r *Relay) ownerBounce(ctx context.Context, envFrom, token string, msg *Message, raw []byte) (Result, error) {
 	if !reportSender(envFrom) || !deliveryReport(msg) {
-		r.log.Info("mail to a bounce address that is not a delivery report dropped")
+		r.log.Info("mail to a bounce address that is not a delivery report dropped", "sender", senderKind(envFrom))
 		return Dropped, nil
 	}
 	t, err := r.store.Thread(ctx, token)
 	if errors.Is(err, store.ErrNotFound) {
-		r.log.Info("delivery report for an unknown conversation dropped")
+		r.log.Info("delivery report for an unknown conversation dropped", "sender", senderKind(envFrom))
 		return Dropped, nil
 	}
 	if err != nil {
@@ -138,6 +138,23 @@ func reportSender(envFrom string) bool {
 	}
 	local, domain, ok := strings.Cut(e, "@")
 	return ok && domain != "" && (local == "mailer-daemon" || local == "postmaster")
+}
+
+// senderKind names the shape of an envelope sender for the log without
+// writing the address: empty, "<>", mailer-daemon, postmaster or other.
+func senderKind(envFrom string) string {
+	e := strings.TrimSpace(envFrom)
+	switch {
+	case e == "":
+		return "empty"
+	case e == "<>":
+		return "angle"
+	}
+	local, _, _ := strings.Cut(strings.ToLower(strings.Trim(e, "<>")), "@")
+	if local == "mailer-daemon" || local == "postmaster" {
+		return local
+	}
+	return "other"
 }
 
 // passReport sends the owner of alias a short note on a report about their

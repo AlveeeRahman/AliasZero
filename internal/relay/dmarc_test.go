@@ -191,3 +191,23 @@ func decodedBody(t *testing.T, raw []byte) []byte {
 	}
 	return b
 }
+
+// Cloudflare adds one Authentication-Results header. A second one with its
+// authserv-id came from the sender, so even a "pass" on top is not trusted
+// and the mail counts as a DMARC fail.
+func TestASecondCloudflareResultHeaderIsAFail(t *testing.T) {
+	f := newFixture(t)
+	f.relay.cfg.DMARCPolicy = DMARCRefuse
+	forged := dmarcPass + "Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=customer.example\n"
+	_, err := handleMail(t, f, forged+customerMail)
+	var rej Rejected
+	if !errors.As(err, &rej) || len(f.sender.out) != 0 {
+		t.Fatalf("got %v, sent %d", err, len(f.sender.out))
+	}
+	// Another server's header below Cloudflare's is fine.
+	f = newFixture(t)
+	f.relay.cfg.DMARCPolicy = DMARCRefuse
+	if res, err := handleMail(t, f, dmarcPass+"Authentication-Results: mx.customer.example; dmarc=pass\n"+customerMail); err != nil || res != Forwarded {
+		t.Fatalf("other server below: got %v %v", res, err)
+	}
+}
