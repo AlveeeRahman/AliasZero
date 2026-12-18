@@ -52,7 +52,7 @@ var (
 )
 
 func TestGap(t *testing.T) {
-	for n, want := range map[int]time.Duration{1: 5 * time.Minute, 2: 10 * time.Minute, 3: 20 * time.Minute, 7: 4 * time.Hour, 50: 4 * time.Hour} {
+	for n, want := range map[int]time.Duration{1: 5 * time.Minute, 2: 30 * time.Minute, 3: time.Hour, 4: 2 * time.Hour, 5: 4 * time.Hour, 50: 4 * time.Hour} {
 		if got := Gap(n); got != want {
 			t.Errorf("Gap(%d) = %v, want %v", n, got, want)
 		}
@@ -78,8 +78,8 @@ func TestRetriesThenGivesUpAfterFourDaysButKeepsOwnerMail(t *testing.T) {
 		Next:  &fakeSender{errs: []error{busy, busy}},
 		Store: st,
 		Keep:  func(r string) bool { return r == "owner@mail.example" },
-		Late: func(_ context.Context, m store.Queued, final bool, _ error) {
-			late = append(late, m.Rcpt+map[bool]string{true: " final", false: " kept"}[final])
+		Late: func(_ context.Context, m store.Queued, n Notice, _ error) {
+			late = append(late, m.Rcpt+map[Notice]string{Failed: " final", Delayed: " kept", StoppedKept: " stopped"}[n])
 		},
 		now: func() time.Time { return now },
 	}
@@ -96,7 +96,7 @@ func TestRetriesThenGivesUpAfterFourDaysButKeepsOwnerMail(t *testing.T) {
 	if sent, err := q.RunOnce(ctx); err != nil || sent != 0 || len(st.m) != 2 || len(late) != 0 {
 		t.Fatalf("day 1: %d %v %v %v", sent, err, st.m, late)
 	}
-	if st.m["customer@x.example"].Tries != 2 || !st.m["customer@x.example"].Next.Equal(now.Add(10*time.Minute)) {
+	if st.m["customer@x.example"].Tries != 2 || !st.m["customer@x.example"].Next.Equal(now.Add(30*time.Minute)) {
 		t.Fatalf("back-off: %+v", st.m["customer@x.example"])
 	}
 
@@ -122,5 +122,52 @@ func TestRetriesThenGivesUpAfterFourDaysButKeepsOwnerMail(t *testing.T) {
 	q.Next = &fakeSender{}
 	if sent, _ := q.RunOnce(ctx); sent != 1 || len(st.m) != 0 {
 		t.Fatalf("kept mail should go out: %d %v", sent, st.m)
+	}
+}
+
+// RFC 5321 section 4.5.4.1: the retry timing must be configurable.
+func TestTheRetryTimingIsASetting(t *testing.T) {
+	q := &Queue{First: time.Minute, Max: 90 * time.Minute}
+	for n, want := range map[int]time.Duration{1: time.Minute, 2: 30 * time.Minute, 3: time.Hour, 4: 90 * time.Minute, 9: 90 * time.Minute} {
+		if got := q.gap(n); got != want {
+			t.Errorf("gap(%d) = %v, want %v", n, got, want)
+		}
+	}
+	q = &Queue{First: 45 * time.Minute}
+	if got := q.gap(2); got != 45*time.Minute {
+		t.Errorf("a first gap above 30 minutes is kept for the second: %v", got)
+	}
+}
+
+// An owner's mail refused with a 5xx is not tried forever: the owner hears
+// once, the copy stays, and the tries stop until aliaszero queue retry.
+func TestARefusedOwnerMailStopsButIsKept(t *testing.T) {
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	st := &memStore{m: map[string]*store.Queued{}}
+	var late []Notice
+	q := &Queue{
+		Next:  &fakeSender{errs: []error{busy}},
+		Store: st,
+		Keep:  func(string) bool { return true },
+		Late:  func(_ context.Context, _ store.Queued, n Notice, _ error) { late = append(late, n) },
+		now:   func() time.Time { return now },
+	}
+	ctx := context.Background()
+	q.Send(ctx, "a@example.com", "owner@mail.example", []byte("m"))
+	now = now.Add(time.Hour)
+	q.Next = &fakeSender{errs: []error{refused}}
+	q.RunOnce(ctx)
+	m := st.m["owner@mail.example"]
+	if m == nil || !m.Next.Equal(Stopped) || !m.Notified {
+		t.Fatalf("refused owner mail: %+v", m)
+	}
+	if len(late) != 1 || late[0] != StoppedKept {
+		t.Fatalf("owner told %v, want one StoppedKept", late)
+	}
+	// Years later nothing is tried and nobody is told again.
+	now = now.AddDate(5, 0, 0)
+	q.Next = &fakeSender{errs: []error{refused}}
+	if sent, _ := q.RunOnce(ctx); sent != 0 || len(late) != 1 {
+		t.Fatalf("stopped mail tried again: %d %v", sent, late)
 	}
 }

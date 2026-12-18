@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/AlveeeRahman/AliasZero/internal/outqueue"
 	"io"
 	"log/slog"
 	"net"
@@ -340,6 +341,17 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 		}
 		return tw.Flush()
 	case "queue":
+		if len(rest) == 2 && rest[0] == "retry" {
+			ok, err := st.RetryQueued(ctx, rest[1])
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fmt.Errorf("no queued mail %s, see aliaszero queue", rest[1])
+			}
+			fmt.Fprintf(out, "queued mail %s will be tried again within a minute\n", strings.ToLower(strings.TrimSpace(rest[1])))
+			return nil
+		}
 		if len(rest) == 2 && rest[0] == "drop" {
 			ok, err := st.DropQueued(ctx, rest[1])
 			if err != nil {
@@ -352,9 +364,9 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 			return nil
 		}
 		if len(rest) != 0 {
-			return errors.New("usage: aliaszero queue [drop <id>]")
+			return errors.New("usage: aliaszero queue [retry <id> | drop <id>]")
 		}
-		list, err := st.DueQueued(ctx, time.Now().Add(100*365*24*time.Hour), 500)
+		list, err := st.DueQueued(ctx, outqueue.Stopped.Add(time.Hour), 500)
 		if err != nil {
 			return err
 		}
@@ -365,7 +377,11 @@ func manage(cmd string, args []string, out io.Writer, log *slog.Logger) error {
 		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "ID\tTO\tQUEUED\tTRIES\tNEXT TRY\tLAST ANSWER")
 		for _, q := range list {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\n", q.ID, redact.Email(q.Rcpt), q.Created.Local().Format("2006-01-02 15:04"), q.Tries, q.Next.Local().Format("2006-01-02 15:04"), q.LastError)
+			next := q.Next.Local().Format("2006-01-02 15:04")
+			if !q.Next.Before(outqueue.Stopped) {
+				next = "stopped, see queue retry"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\n", q.ID, redact.Email(q.Rcpt), q.Created.Local().Format("2006-01-02 15:04"), q.Tries, next, q.LastError)
 		}
 		return tw.Flush()
 	case "release", "drop":

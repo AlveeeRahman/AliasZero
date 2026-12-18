@@ -1,0 +1,74 @@
+package outqueue
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/mail"
+	"net/textproto"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/store"
+)
+
+// RFC 3464 section 2: a DSN is a multipart/report of report-type
+// delivery-status, with a human-readable part first and a
+// message/delivery-status part second.
+func TestTheNoticeIsAnRFC3464Report(t *testing.T) {
+	q := store.Queued{ID: "abc123", From: "support@example.com", Rcpt: "owner@mail.example",
+		Raw:     []byte("From: x@customer.example\r\nSubject: help\r\nMessage-ID: <m1@customer.example>\r\n\r\nsecret body\r\n"),
+		Created: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), Tries: 3}
+	for _, c := range []struct {
+		n      Notice
+		err    error
+		action string
+		status string
+	}{
+		{Delayed, errors.New("dial tcp: i/o timeout"), "delayed", "4.4.1"},
+		{Failed, errors.New("dial tcp: i/o timeout"), "failed", "5.4.7"},
+		{StoppedKept, &textproto.Error{Code: 550, Msg: "5.1.1 no such user"}, "failed", "5.1.1"},
+	} {
+		raw := DSN("example.com", "owner@mail.example", q, c.n, c.err, time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC))
+		m, err := mail.ReadMessage(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mt, params, err := mime.ParseMediaType(m.Header.Get("Content-Type"))
+		if err != nil || mt != "multipart/report" || params["report-type"] != "delivery-status" {
+			t.Fatalf("content type %q %v %v", mt, params, err)
+		}
+		mr := multipart.NewReader(m.Body, params["boundary"])
+		var types []string
+		var status string
+		for {
+			p, err := mr.NextPart()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(p)
+			types = append(types, p.Header.Get("Content-Type"))
+			if p.Header.Get("Content-Type") == "message/delivery-status" {
+				status = string(body)
+			}
+			if strings.Contains(string(body), "secret body") {
+				t.Fatal("the original body went into the notice")
+			}
+		}
+		if len(types) != 3 || !strings.HasPrefix(types[0], "text/plain") || types[1] != "message/delivery-status" || types[2] != "text/rfc822-headers" {
+			t.Fatalf("parts %v", types)
+		}
+		for _, want := range []string{"Reporting-MTA: dns; example.com", "Final-Recipient: rfc822; owner@mail.example",
+			"Action: " + c.action, "Status: " + c.status, "Diagnostic-Code: smtp; "} {
+			if !strings.Contains(status, want) {
+				t.Fatalf("%v: delivery-status lacks %q:\n%s", c.n, want, status)
+			}
+		}
+	}
+}

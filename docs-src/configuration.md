@@ -91,10 +91,13 @@ The server checks every setting at start. If one is wrong, it prints every probl
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ALIASZERO_SEND` | `auto` | `auto` uses whichever way is set up. With both an SMTP relay and `ALIASZERO_DKIM_KEY`, it delivers mail itself when port 25 answers at start (through `ALIASZERO_SOCKS5` if set) and falls back to the SMTP relay when it does not. `relay` always sends through the SMTP relay in `ALIASZERO_SMTP_HOST`, as 1.x did. `direct` delivers to each recipient's mail servers on port 25 (own server or exit server), always over STARTTLS, honouring MTA-STS and DANE, signed with `ALIASZERO_DKIM_KEY`, and keeps mail that can't go out yet in the queue for 4 days. See [Sending mail](sending.md). |
+| `ALIASZERO_SEND` | `auto` | `auto` uses whichever way is set up. With both an SMTP relay and `ALIASZERO_DKIM_KEY`, it delivers mail itself when port 25 answers at start (through `ALIASZERO_SOCKS5` if set) and falls back to the SMTP relay when it does not. `relay` always sends through the SMTP relay in `ALIASZERO_SMTP_HOST`, as 1.x did. `direct` delivers to each recipient's mail servers on port 25 (own server or exit server), always over STARTTLS, honouring MTA-STS and DANE, signed with `ALIASZERO_DKIM_KEY`, and keeps mail that can't go out yet in the queue. See [Sending mail](sending.md). |
 | `ALIASZERO_SMTP_PORT` | `587` | Relay only. `465` is TLS from the start, `587` is STARTTLS. The relay is never used without TLS. |
 | `ALIASZERO_SMTP_PQ` | `prefer` | Relay only. `require` refuses a relay that does not agree on a post-quantum key exchange (TLS 1.3 with X25519MLKEM768 or another hybrid group). The doctor shows which one it agreed. |
 | `ALIASZERO_EHLO_NAME` | `ALIASZERO_DOMAIN` | Direct only. The name given in EHLO. Set it to the reverse DNS name of the IP mail leaves from. |
+| `ALIASZERO_QUEUE_FIRST_RETRY` | empty | Direct only. The gap before the second try of a queued mail, as a Go duration such as `10m`. Leave it unset for the usual mail server timing. |
+| `ALIASZERO_QUEUE_MAX_RETRY_GAP` | empty | Direct only. The longest gap between tries. Gaps grow from the first one up to this. Leave it unset for the usual mail server timing. |
+| `ALIASZERO_QUEUE_GIVE_UP` | empty | Direct only. How long a reply to a customer is tried before it is given up and the owners get a failure report. Mail to your own owner mailboxes is never given up. Leave it unset for the usual mail server timing. |
 | `ALIASZERO_SOCKS5` | empty | Direct only. Send port 25 through a SOCKS5 proxy on an exit server: `host:port` or `socks5://user:password@host:port`. Not needed with a WireGuard tunnel. |
 | `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. |
 | `ALIASZERO_DKIM_SELECTOR` | `aliaszero` | The selector, so the record goes at `aliaszero._domainkey.DOMAIN`. |

@@ -14,7 +14,7 @@
 //	aliaszero release ID        forward a held mail
 //	aliaszero drop ID           delete a held mail
 //	aliaszero failures          list the last sends the mail provider did not take
-//	aliaszero queue [drop ID]   list outgoing mail waiting for another try, or remove one
+//	aliaszero queue [retry ID | drop ID]   list outgoing mail waiting for another try, retry or remove one
 //	aliaszero addresses         list the support addresses and whether they take mail
 //	aliaszero pause ADDRESS     hold new mail to a support address
 //	aliaszero disable ADDRESS   refuse new mail to a support address
@@ -45,7 +45,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -97,8 +96,9 @@ const usage = `usage: aliaszero COMMAND
   failures                               list the last sends the receiving
                                          server did not take
   queue                                  list outgoing mail waiting for another
-                                         try (4 days for customers, owners'
-                                         mail until it goes out)
+                                         try (owners' mail is kept until it
+                                         goes out)
+  queue retry ID                         try a queued or stopped mail again now
   queue drop ID                          remove a queued mail, it is not sent
   domains [add|remove DOMAIN]            list, add or remove your mail domains
                                          without a restart
@@ -514,6 +514,7 @@ func serve(log *slog.Logger) error {
 		}
 		oq := &outqueue.Queue{
 			Next: direct, Store: st, Keep: ownerMailbox(cfg), Late: lateNotice(cfg, direct, log),
+			First: cfg.QueueFirstRetry, Max: cfg.QueueMaxRetryGap, GiveUp: cfg.QueueGiveUp,
 			Log: func(msg string, args ...any) { log.Warn(msg, args...) },
 		}
 		go oq.Run(ctx)
@@ -765,31 +766,23 @@ func ownerMailbox(cfg config.Config) func(string) bool {
 	return func(rcpt string) bool { return own[strings.ToLower(rcpt)] }
 }
 
-// lateNotice tells the owners that a queued mail is late or given up. It
-// goes straight to the sender, once, and is only logged if that fails.
-func lateNotice(cfg config.Config, send relay.Sender, log *slog.Logger) func(context.Context, store.Queued, bool, error) {
-	return func(ctx context.Context, q store.Queued, final bool, err error) {
-		what := "AliasZero keeps trying every 4 hours. To stop, run: aliaszero queue drop " + q.ID
-		subject := "Delivery delayed"
-		if final {
-			what = "AliasZero has stopped trying and removed it."
-			subject = "Delivery failed"
-		}
+// lateNotice tells the owners that a queued mail is late, given up, or
+// refused for good and kept. It is a delivery status notification (RFC
+// 3464) sent with MAIL FROM:<> straight to the sender, once, and is only
+// logged if that fails.
+func lateNotice(cfg config.Config, send relay.Sender, log *slog.Logger) func(context.Context, store.Queued, outqueue.Notice, error) {
+	return func(ctx context.Context, q store.Queued, n outqueue.Notice, err error) {
 		to := cfg.ForwardTo
 		if to == "" && len(cfg.Owners) > 0 {
 			to = cfg.Owners[0]
 		}
 		if to == "" {
-			log.Error("queued mail late, no owner to tell", "id", q.ID, "final", final)
+			log.Error("queued mail late, no owner to tell", "id", q.ID, "notice", int(n))
 			return
 		}
-		date := time.Now().UTC()
-		body := fmt.Sprintf("A message from %s to %s could not be delivered since %s, after %d tries.\r\n\r\nThe last answer was: %s\r\n\r\n%s\r\n",
-			q.From, q.Rcpt, q.Created.UTC().Format(time.RFC1123Z), q.Tries+1, redact.Err(err), what)
-		msg := "From: AliasZero <" + q.From + ">\r\nTo: <" + to + ">\r\nSubject: " + subject + "\r\nDate: " + date.Format(time.RFC1123Z) +
-			"\r\nMessage-ID: <queue." + q.ID + "." + strconv.FormatInt(date.UnixNano(), 36) + "@" + cfg.Domain + ">\r\nAuto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + body
-		if serr := send.Send(ctx, q.From, to, []byte(msg)); serr != nil {
-			log.Error("could not tell the owner about a late queued mail", "id", q.ID, "final", final, "err", redact.Err(serr))
+		msg := outqueue.DSN(cfg.Domain, to, q, n, err, time.Now())
+		if serr := send.Send(ctx, "", to, msg); serr != nil {
+			log.Error("could not tell the owner about a queued mail", "id", q.ID, "notice", int(n), "err", redact.Err(serr))
 		}
 	}
 }

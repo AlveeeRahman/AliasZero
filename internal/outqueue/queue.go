@@ -5,11 +5,14 @@
 // Nothing is ever sent in plain text to get a mail out: a server without
 // STARTTLS stays a temporary failure, so the mail waits in the queue.
 //
-// Mail for a customer is given up after GiveUp (4 days by default, the
-// usual mail server practice) and the owners are told. Mail for an owner's
-// own mailbox is never dropped by the queue: after GiveUp the owners are told
-// once, and it keeps being tried every MaxGap until it goes out or the owner
-// removes it with aliaszero queue drop.
+// The gaps, the longest gap and the give-up time are settings, as RFC 5321
+// section 4.5.4.1 asks. Mail for a customer is given up after the give-up
+// time and the owners are told. Mail for an owner's own mailbox is never
+// dropped by the queue: after the give-up time the owners are told once and
+// it keeps being tried at the longest gap. A permanent refusal of an owner's
+// mail stops the tries but keeps the copy, so the owner can fix the cause
+// and send it again with aliaszero queue retry, or remove it with
+// aliaszero queue drop.
 package outqueue
 
 import (
@@ -35,11 +38,32 @@ type Store interface {
 	Dequeue(ctx context.Context, id string) error
 }
 
-// Defaults.
+// Defaults: the first retry soon, the second after half an hour, then the
+// gap doubles up to MaxGap, as RFC 5321 section 4.5.4.1 suggests (at least
+// 30 minutes between tries once the first quick retry failed, and 4 to 5
+// days before giving up).
 const (
 	DefaultGiveUp = 4 * 24 * time.Hour
 	FirstGap      = 5 * time.Minute
+	SecondGap     = 30 * time.Minute
 	MaxGap        = 4 * time.Hour
+)
+
+// Stopped is the next-try time of a kept mail whose tries were stopped by a
+// permanent refusal. aliaszero queue retry sets it back to now.
+var Stopped = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// Notice says what Late is told about.
+type Notice int
+
+const (
+	// Delayed: a kept mail passed the give-up time and is still tried.
+	Delayed Notice = iota
+	// Failed: a customer's mail was given up and removed.
+	Failed
+	// StoppedKept: an owner's mail was refused for good. The tries stop
+	// and the copy stays in the queue.
+	StoppedKept
 )
 
 // Queue implements the relay's Sender: it tries Next once, and on a
@@ -48,14 +72,19 @@ const (
 type Queue struct {
 	Next  Sender
 	Store Store
-	// GiveUp is how long a customer's mail is tried. Zero means 4 days.
+	// GiveUp is how long a customer's mail is tried. Zero means
+	// DefaultGiveUp.
 	GiveUp time.Duration
+	// First and Max are the first gap and the longest gap between tries.
+	// Zero means FirstGap and MaxGap.
+	First, Max time.Duration
 	// Keep reports mail that is never given up: mail for an owner's own
 	// mailbox. Nil keeps nothing.
 	Keep func(rcpt string) bool
-	// Late is told when a mail is given up (final) or, for kept mail, when
-	// it passes GiveUp (once). It should tell the owners.
-	Late func(ctx context.Context, q store.Queued, final bool, err error)
+	// Late is told once when a customer's mail is given up, when a kept
+	// mail passes GiveUp and when a kept mail is refused for good. It
+	// should tell the owners.
+	Late func(ctx context.Context, q store.Queued, n Notice, err error)
 	// Log, if set, is told what the queue does.
 	Log func(msg string, args ...any)
 
@@ -82,15 +111,37 @@ func (q *Queue) log(msg string, args ...any) {
 	}
 }
 
-// Gap is the wait before try n+1, after n tries: 5 minutes, doubling, at
-// most 4 hours.
-func Gap(n int) time.Duration {
-	d := FirstGap
-	for i := 1; i < n && d < MaxGap; i++ {
+// Gap is the wait before try n+1, after n tries, with the default timing.
+func Gap(n int) time.Duration { return gap(n, FirstGap, MaxGap) }
+
+// gap is first after the first try, then the larger of first and
+// SecondGap, then doubling, never more than max.
+func gap(n int, first, max time.Duration) time.Duration {
+	if n <= 1 {
+		return min(first, max)
+	}
+	d := first
+	if d < SecondGap {
+		d = SecondGap
+	}
+	for i := 2; i < n && d < max; i++ {
 		d *= 2
 	}
-	return min(d, MaxGap)
+	return min(d, max)
 }
+
+func (q *Queue) gap(n int) time.Duration {
+	first, max := q.First, q.Max
+	if first <= 0 {
+		first = FirstGap
+	}
+	if max <= 0 {
+		max = MaxGap
+	}
+	return gap(n, first, max)
+}
+
+func (q *Queue) maxGap() time.Duration { return q.gap(1 << 20) }
 
 // Permanent reports a refusal that another try would not change: a 5xx
 // SMTP answer.
@@ -112,7 +163,7 @@ func (q *Queue) Send(ctx context.Context, from, rcpt string, raw []byte) error {
 	if err == nil || Permanent(err) {
 		return err
 	}
-	id, qerr := q.Store.Enqueue(context.WithoutCancel(ctx), from, rcpt, raw, redact.Err(err), q.clock().Add(Gap(1)))
+	id, qerr := q.Store.Enqueue(context.WithoutCancel(ctx), from, rcpt, raw, redact.Err(err), q.clock().Add(q.gap(1)))
 	if qerr != nil {
 		q.log("could not queue a mail that failed for now, returning the failure", "err", redact.Err(err), "queue_err", qerr)
 		return err
@@ -149,20 +200,31 @@ func (q *Queue) RunOnce(ctx context.Context) (int, error) {
 		case !keep && (Permanent(err) || old):
 			q.log("queued mail given up", "id", m.ID, "tries", m.Tries+1, "err", redact.Err(err))
 			if q.Late != nil {
-				q.Late(ctx, m, true, err)
+				q.Late(ctx, m, Failed, err)
 			}
 			if derr := q.Store.Dequeue(ctx, m.ID); derr != nil {
 				return sent, derr
 			}
-		case keep && (Permanent(err) || old):
-			if !m.Notified && q.Late != nil {
-				q.Late(ctx, m, false, err)
+		case keep && Permanent(err):
+			// Another try would get the same answer, and retrying a 5xx
+			// forever only repeats the refusal. The copy stays so the owner
+			// can fix the cause and send it again.
+			q.log("queued owner mail refused for good, tries stopped, copy kept", "id", m.ID, "tries", m.Tries+1, "err", redact.Err(err))
+			if q.Late != nil {
+				q.Late(ctx, m, StoppedKept, err)
 			}
-			if rerr := q.Store.Requeue(ctx, m.ID, redact.Err(err), q.clock().Add(MaxGap), true); rerr != nil {
+			if rerr := q.Store.Requeue(ctx, m.ID, redact.Err(err), Stopped, true); rerr != nil {
+				return sent, rerr
+			}
+		case keep && old:
+			if !m.Notified && q.Late != nil {
+				q.Late(ctx, m, Delayed, err)
+			}
+			if rerr := q.Store.Requeue(ctx, m.ID, redact.Err(err), q.clock().Add(q.maxGap()), true); rerr != nil {
 				return sent, rerr
 			}
 		default:
-			if rerr := q.Store.Requeue(ctx, m.ID, redact.Err(err), q.clock().Add(Gap(m.Tries+1)), m.Notified); rerr != nil {
+			if rerr := q.Store.Requeue(ctx, m.ID, redact.Err(err), q.clock().Add(q.gap(m.Tries+1)), m.Notified); rerr != nil {
 				return sent, rerr
 			}
 		}

@@ -522,8 +522,9 @@ Remove the Caddy block and delete the Worker in the Cloudflare dashboard.
   failures                               list the last sends the receiving
                                          server did not take
   queue                                  list outgoing mail waiting for another
-                                         try (4 days for customers, owners'
-                                         mail until it goes out)
+                                         try (owners' mail is kept until it
+                                         goes out)
+  queue retry ID                         try a queued or stopped mail again now
   queue drop ID                          remove a queued mail, it is not sent
   domains [add|remove DOMAIN]            list, add or remove your mail domains
                                          without a restart

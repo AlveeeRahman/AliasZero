@@ -110,3 +110,16 @@ func (s *Store) DropQueued(ctx context.Context, id string) (bool, error) {
 	n, err := res.RowsAffected()
 	return n > 0, err
 }
+
+// RetryQueued sets a queued mail's next try to now, also one whose tries
+// were stopped, and clears its notice so a new failure is reported again.
+// It reports whether there was one.
+func (s *Store) RetryQueued(ctx context.Context, id string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE outqueue SET next_at = ?, notified = 0 WHERE id = ?`,
+		time.Now().UTC().Format(stamp), strings.ToLower(strings.TrimSpace(id)))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}

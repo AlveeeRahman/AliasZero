@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/textproto"
 	"strings"
 	"sync"
@@ -202,7 +203,17 @@ func (s *Sender) prepare(from string, raw []byte) ([]byte, error) {
 	if s.DKIM == nil {
 		return data, nil
 	}
-	_, d, ok := strings.Cut(from, "@")
+	signAs := from
+	if signAs == "" {
+		// A bounce or delivery notice goes with MAIL FROM:<> (RFC 5321
+		// section 4.5.5), so it is signed for the domain in its From.
+		if m, err := mail.ReadMessage(bytes.NewReader(data)); err == nil {
+			if a, err := mail.ParseAddress(m.Header.Get("From")); err == nil {
+				signAs = a.Address
+			}
+		}
+	}
+	_, d, ok := strings.Cut(signAs, "@")
 	if !ok || d == "" {
 		return nil, errors.New("directsend: the sender address has no domain to sign for")
 	}

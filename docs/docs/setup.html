@@ -622,7 +622,7 @@ sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<
 <span class="w">  </span>--inbox<span class="w"> </span><span class="s2">"founder@example.com=you@example.org"</span>
 </pre></div>
 </div>
-<p>The installer makes the DKIM key that signs outgoing mail, at <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/dkim.pem</span></code>, and prints its DNS record. If this host blocks port 25, set up the exit server from <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a> first, or after: until port 25 is open, replies wait in the queue for up to 4 days and incoming mail is not affected.</p>
+<p>The installer makes the DKIM key that signs outgoing mail, at <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/dkim.pem</span></code>, and prints its DNS record. If this host blocks port 25, set up the exit server from <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a> first, or after: until port 25 is open, replies wait in the queue and incoming mail is not affected.</p>
 <section id="installer-options">
 <h3>Installer options<a class="headerlink" href="#installer-options" title="Link to this heading">#</a></h3>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -855,7 +855,7 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </section>
 <section id="bounces-and-spam-complaints">
 <h2>Bounces and spam complaints<a class="headerlink" href="#bounces-and-spam-complaints" title="Link to this heading">#</a></h2>
-<p>A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers “try later” leaves the reply in the queue, tried again for 4 days. A bounce that arrives later, after the receiving server first took the mail, comes back to the support address as a normal bounce mail.</p>
+<p>A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers “try later” leaves the reply in the queue, tried again on the usual mail server timing. A bounce that arrives later, after the receiving server first took the mail, comes back to the support address as a normal bounce mail.</p>
 <p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">suppressed</span></code> lists addresses AliasZero itself stopped, and <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">unsuppress</span> <span class="pre">ADDRESS</span></code> allows mail to one again. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">queue</span></code> lists the mail waiting to go out.</p>
 </section>
 <section id="optional-spam-scoring-with-rspamd">

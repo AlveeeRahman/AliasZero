@@ -100,6 +100,12 @@ type Config struct {
 	BackupDir   string
 	BackupEvery time.Duration
 	BackupKeep  int
+	// QueueFirstRetry, QueueMaxRetryGap and QueueGiveUp set the retry
+	// timing of the outgoing queue in direct mode (RFC 5321 section
+	// 4.5.4.1 asks for them to be settings).
+	QueueFirstRetry  time.Duration
+	QueueMaxRetryGap time.Duration
+	QueueGiveUp      time.Duration
 	// LeakPolicy is rewrite, block or off. See internal/relay.
 	LeakPolicy string
 	// RatePerHour caps new messages from one customer address per hour.
@@ -392,6 +398,20 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, errors.New("ALIASZERO_BACKUP_EVERY must be a duration such as 24h or 6h, at least 1m, or 0 to turn backups off"))
 	} else {
 		c.BackupEvery = d
+	}
+	queueDur := func(key, def string, least time.Duration) time.Duration {
+		d, err := time.ParseDuration(get(key, def))
+		if err != nil || d < least {
+			errs = append(errs, fmt.Errorf("%s must be a duration such as %s, at least %s", key, def, least))
+			return 0
+		}
+		return d
+	}
+	c.QueueFirstRetry = queueDur("ALIASZERO_QUEUE_FIRST_RETRY", "5m", time.Minute)
+	c.QueueMaxRetryGap = queueDur("ALIASZERO_QUEUE_MAX_RETRY_GAP", "4h", 30*time.Minute)
+	c.QueueGiveUp = queueDur("ALIASZERO_QUEUE_GIVE_UP", "96h", time.Hour)
+	if c.QueueMaxRetryGap > 0 && c.QueueFirstRetry > c.QueueMaxRetryGap {
+		errs = append(errs, errors.New("ALIASZERO_QUEUE_FIRST_RETRY can't be longer than ALIASZERO_QUEUE_MAX_RETRY_GAP"))
 	}
 	if n, err := strconv.Atoi(get("ALIASZERO_BACKUP_KEEP", "7")); err != nil || n < 1 {
 		errs = append(errs, errors.New("ALIASZERO_BACKUP_KEEP must be a whole number, at least 1"))
