@@ -97,7 +97,7 @@ type Config struct {
 	// address without one uses ForwardTo and Owners. See Inbox.
 	Inboxes []Inbox
 	// BounceAddress sends an owner's reply or start mail with the envelope
-	// sender reply+b.<token>@domain, so a delivery report that comes back
+	// sender reply+b.<bounce token>@domain, so a delivery report that comes back
 	// is matched to its conversation and passed on to the owner. On when
 	// the relay delivers mail itself. A relay service puts its own
 	// envelope sender on mail, so its reports come by webhook instead.
@@ -142,21 +142,24 @@ type Config struct {
 	// LeakPolicy decides what happens when the owner's reply names the
 	// owner's own address in its text. Empty means LeakRewrite.
 	LeakPolicy LeakPolicy
-	// RatePerHour caps new messages from one customer address per hour.
-	// Zero means no cap.
+	// RatePerHour caps new messages from one customer per hour, counted by
+	// the From address. Zero means no cap.
 	RatePerHour int
 	// DomainRatePerHour caps forwarded messages per hour from one sender
 	// domain, so many made-up addresses at one domain can't get round
 	// RatePerHour. The domain is the one DMARC or SPF proved, see
-	// senderDomainKey. DMARCFailRatePerHour is the lower cap for mail that
-	// proved no domain. Zero means no cap.
+	// senderKey. Mail that proved no domain is counted by the network it
+	// came from instead, with the lower DMARCFailRatePerHour, and all such
+	// mail together also stays under DomainRatePerHour. Zero means no cap.
 	DomainRatePerHour    int
 	DMARCFailRatePerHour int
 	// DailySendLimit caps the messages the relay sends in 24 hours, as a
 	// brake on abuse and on provider bills. Forwards of customer mail and
 	// the owner's replies and starts share this one total, and forwards
 	// stop a little short of it (ownerReserve), so strangers can't use up
-	// the owner's ability to answer. Zero means no cap.
+	// the owner's ability to answer. Mail that proved no domain gets half
+	// of the forwards' share (unprovenShare), so it can't use up the day
+	// for customers whose domain checks out. Zero means no cap.
 	DailySendLimit int
 	// SealResults adds the receiving edge's trusted Authentication-Results
 	// to each forward in a private field, for a sender that seals it into an
@@ -284,12 +287,14 @@ func (r *Relay) replyAddress(token, alias string) string {
 
 // Event kinds counted in the store.
 const (
-	eventInbound     = "inbound"            // a customer's message that was forwarded, keyed by customer
-	eventSent        = "sent"               // a forward of customer mail to the owner
-	eventOwnerSent   = "owner-sent"         // an owner's reply or start that went to a customer
-	eventConfirmNote = "confirm-note"       // a note asking the owner to confirm a held start
-	eventDomain      = "inbound-domain"     // a forwarded message, keyed by the envelope sender's domain
-	eventDMARCFail   = "inbound-dmarc-fail" // a forwarded message that failed DMARC, keyed by that domain
+	eventInbound      = "inbound"            // a customer's message that was forwarded, keyed by customer
+	eventSent         = "sent"               // a forward of customer mail to the owner
+	eventOwnerSent    = "owner-sent"         // an owner's reply or start that went to a customer
+	eventConfirmNote  = "confirm-note"       // a note asking the owner to confirm a held start
+	eventDomain       = "inbound-domain"     // a forwarded message, keyed by the envelope sender's domain
+	eventDMARCFail    = "inbound-dmarc-fail" // a forwarded message that proved no domain, keyed by its network
+	eventUnproven     = "inbound-unproven"   // a forwarded message that proved no domain, one count for all
+	eventSentUnproven = "sent-unproven"      // a forward of mail that proved no domain, for the daily share
 )
 
 // ownerReserve is the share of the daily cap kept for the owner's replies
@@ -297,6 +302,13 @@ const (
 // flood of mail from strangers can't use up the owner's ability to answer.
 // A cap under 5 keeps no reserve.
 func ownerReserve(limit int) int { return limit / 5 }
+
+// unprovenShare is how many forwards of mail that proved no domain fit in a
+// day: half of the forwards' share, rounded up so a tiny cap still lets one
+// through. A sender who makes up a new domain for every message can then
+// use up only this half, and customers whose domain checks out keep the
+// rest.
+func unprovenShare(limit int) int { return (limit - ownerReserve(limit) + 1) / 2 }
 
 // underDailyLimit reports whether one more send of this kind (eventSent or
 // eventOwnerSent) fits in the daily cap. The cap is one total shared by
@@ -311,6 +323,10 @@ func (r *Relay) underDailyLimit(ctx context.Context, kind string, alias *mail.Ad
 		return nil
 	}
 	since := r.now().Add(-24 * time.Hour)
+	unproven := kind == eventSentUnproven
+	if unproven {
+		kind = eventSent
+	}
 	total := 0
 	for _, k := range []string{eventSent, eventOwnerSent} {
 		n, err := r.store.CountEvents(ctx, k, "", since)
@@ -327,6 +343,17 @@ func (r *Relay) underDailyLimit(ctx context.Context, kind string, alias *mail.Ad
 		r.log.Warn("daily sending limit reached", "kind", kind, "limit", limit, "sent", total)
 		r.noteLimit(ctx, alias, kind)
 		return ErrQuota
+	}
+	if unproven {
+		n, err := r.store.CountEvents(ctx, eventSentUnproven, "", since)
+		if err != nil {
+			return err
+		}
+		if share := unprovenShare(limit); n >= share {
+			r.log.Warn("daily share for unproven mail reached", "share", share, "sent", n)
+			r.noteLimit(ctx, alias, eventSentUnproven)
+			return ErrQuota
+		}
 	}
 	return nil
 }
@@ -424,14 +451,21 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 			return r.ownerStart(ctx, rcpt, spec, msg, raw)
 		}
 		if b, ok := strings.CutPrefix(token, BounceMarker); ok {
-			return r.ownerBounce(ctx, from, b, msg, raw, true)
+			tok, err := r.bounceThread(ctx, b)
+			if err != nil {
+				return "", err
+			}
+			return r.ownerBounce(ctx, from, tok, msg, raw, true)
 		}
 		return r.ownerReply(ctx, token, domain, msg, raw)
 	}
 	for _, a := range r.aliases() {
 		if strings.EqualFold(a.Address, rcpt) {
 			if r.subjectStartFor(msg) {
-				return r.subjectStart(ctx, a, rcpt, msg, raw)
+				res, err := r.subjectStart(ctx, a, rcpt, msg, raw)
+				if !errors.Is(err, errNotOwnerStart) {
+					return res, err
+				}
 			}
 			return r.customerMail(ctx, a, from, msg, raw)
 		}
@@ -629,22 +663,28 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	}
 	// The hourly limit is temporary, and only forwarded messages count, so
 	// retries of one message during an outage never use it up.
-	customerKey := r.store.CustomerKey(customer.Address)
+	// The count goes by the From address: a Reply-To is the sender's own
+	// choice and costs nothing to change on every message.
+	customerKey := r.store.CustomerKey(from.Address)
 	if r.cfg.RatePerHour > 0 {
 		n, err := r.store.CountEvents(ctx, eventInbound, customerKey, r.now().Add(-time.Hour))
 		if err != nil {
 			return "", err
 		}
 		if n >= r.cfg.RatePerHour {
-			r.log.Warn("customer over hourly limit", "customer", redact.Email(customer.Address), "limit", r.cfg.RatePerHour)
+			r.log.Warn("customer over hourly limit", "customer", redact.Email(from.Address), "limit", r.cfg.RatePerHour)
 			return "", ErrBusy
 		}
 	}
-	domainKey, unproven := r.senderDomainKey(msg, envFrom, from.Address)
+	domainKey, unproven := r.senderKey(msg, envFrom, from.Address)
 	if err := r.underDomainLimit(ctx, domainKey, unproven); err != nil {
 		return "", err
 	}
-	if err := r.underDailyLimit(ctx, eventSent, alias); err != nil {
+	sentKind := eventSent
+	if unproven {
+		sentKind = eventSentUnproven
+	}
+	if err := r.underDailyLimit(ctx, sentKind, alias); err != nil {
 		return "", err
 	}
 	verdict, err := r.checkSpam(ctx, msg, envFrom, alias.Address, raw)
@@ -827,6 +867,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		r.log.Error("forward sent but not marked sent", "thread", redact.Token(token), "err", redact.Err(err))
 	}
 	r.sent(ctx, eventSent)
+	if unproven && r.cfg.DailySendLimit > 0 {
+		r.sent(ctx, eventSentUnproven)
+	}
 	if r.cfg.RatePerHour > 0 {
 		if err := r.store.AddEvent(ctx, eventInbound, customerKey); err != nil {
 			r.log.Error("count customer message", "err", redact.Err(err))
@@ -1101,7 +1144,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	// Only the mailboxes of the conversation's own support address may
 	// answer it, so one address's mailbox can never write as another.
 	owners := r.groupFor(alias.Address).owners
-	if _, err := r.checkOwnerMail(msg, raw, r.replyAddress(token, alias.Address), redact.Token(token), owners); errors.Is(err, errAutomatic) {
+	if _, err := r.checkOwnerMail(ctx, msg, raw, r.replyAddress(token, alias.Address), redact.Token(token), owners); errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
 		return "", err
@@ -1211,7 +1254,12 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	for _, a := range cc {
 		rcpts = append(rcpts, a.Address)
 	}
-	refused, err := r.sendAll(ctx, r.envelopeFrom(token, alias.Address), rcpts, out.Build(reply))
+	envFrom, err := r.envelopeFrom(ctx, token, alias.Address)
+	if err != nil {
+		_ = r.store.Forget(ctx, reserve)
+		return "", err
+	}
+	refused, err := r.sendAll(ctx, envFrom, rcpts, out.Build(reply))
 	if err != nil {
 		_ = r.store.Forget(ctx, reserve)
 		r.failed(ctx, FailedReply, t.CustomerAddr, err)
@@ -1359,7 +1407,7 @@ type ownerCheck struct {
 	subjectSigned bool // the DKIM signature covers Subject
 }
 
-func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, owners []string) (ownerCheck, error) {
+func (r *Relay) checkOwnerMail(ctx context.Context, msg *Message, raw []byte, rcpt, logID string, owners []string) (ownerCheck, error) {
 	toSigned, subjectSigned := true, true
 	// DKIM verifies every header line and the bottom copy of each signed
 	// header, while these checks read what the header reader returned and
@@ -1403,7 +1451,7 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, own
 		// Proton, iCloud and Outlook all sign both.
 		if !signs(v.HeaderKeys, "date") || !signs(v.HeaderKeys, "message-id") {
 			r.log.Warn("reply signature does not cover Date and Message-ID", "thread", logID)
-			return ownerCheck{}, Rejected{"the reply's DKIM signature does not cover its Date and Message-ID headers, so it could be sent again later"}
+			return ownerCheck{}, r.refuseOwner(ctx, from.Address, rcpt, "unsigned-date", "your provider's DKIM signature does not cover the mail's Date and Message-ID headers, so it could be sent again later")
 		}
 		// A signed mail could be captured and sent to another reply or start
 		// address, with an unsigned To or Cc added on top or swapped in. So
@@ -1416,6 +1464,10 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, own
 		// which checks that Microsoft really made the signature.
 		subjectSigned = signs(v.HeaderKeys, "subject")
 		if toSigned, err = r.checkSignedRecipient(msg, raw, rcpt, v, logID); err != nil {
+			var rej Rejected
+			if errors.As(err, &rej) {
+				return ownerCheck{}, r.refuseOwner(ctx, from.Address, rcpt, "recipient", rej.Reason)
+			}
 			return ownerCheck{}, err
 		}
 		// The signature's own time, when it has one, must be as fresh as the
@@ -1423,27 +1475,89 @@ func (r *Relay) checkOwnerMail(msg *Message, raw []byte, rcpt, logID string, own
 		// 3.5) and skips this check.
 		if signatureTooOld(v, r.now()) {
 			r.log.Warn("reply with an old signature refused", "thread", logID)
-			return ownerCheck{}, Rejected{"the reply is too old or dated in the future, write it again"}
+			return ownerCheck{}, r.refuseOwner(ctx, from.Address, rcpt, "old", tooOld)
 		}
+	}
+	// A signed reply is only good for a few days, so an old captured copy
+	// cannot be sent again once its Message-ID has been pruned. Without DKIM
+	// checks the From is not proven, so no note goes out.
+	if d, err := mail.ParseDate(msg.Header.Get("Date")); err != nil {
+		r.log.Warn("reply without a valid Date refused", "thread", logID)
+		return ownerCheck{}, r.refuseOwnerIf(ctx, r.cfg.RequireDKIM, from.Address, rcpt, "no-date", "the mail has no valid Date header")
+	} else if age := r.now().Sub(d); age > MaxReplyAge || age < -24*time.Hour {
+		r.log.Warn("reply with an out-of-range date refused", "thread", logID)
+		return ownerCheck{}, r.refuseOwnerIf(ctx, r.cfg.RequireDKIM, from.Address, rcpt, "old", tooOld)
 	}
 	// An out-of-office or other automatic answer from the owner's mailbox
 	// would reach the customer as support, in the owner's own words, and two
 	// auto-responders could loop through the relay. RFC 3834 marks such mail
 	// with Auto-Submitted, and older responders with Precedence or
 	// X-Autoreply. It is dropped without a bounce, which would loop too.
+	// It is checked last, so only mail that passed every other check is
+	// dropped quietly. An earlier check would let an added Auto-Submitted
+	// line on an old copy tell the owner apart from a stranger.
 	if automatic(msg) {
 		r.log.Info("automatic reply from the owner not sent", "thread", logID)
 		return ownerCheck{}, errAutomatic
 	}
-	// A signed reply is only good for a few days, so an old captured copy
-	// cannot be sent again once its Message-ID has been pruned.
-	if d, err := mail.ParseDate(msg.Header.Get("Date")); err != nil {
-		return ownerCheck{}, Rejected{"the reply has no valid Date header"}
-	} else if age := r.now().Sub(d); age > MaxReplyAge || age < -24*time.Hour {
-		r.log.Warn("reply with an out-of-range date refused", "thread", logID)
-		return ownerCheck{}, Rejected{"the reply is too old or dated in the future, write it again"}
-	}
 	return ownerCheck{toSigned: toSigned, subjectSigned: subjectSigned}, nil
+}
+
+// tooOld is the owner-only reason for a mail outside the Date window.
+const tooOld = "the mail is too old or dated in the future, write it again"
+
+// eventOwnerNote counts the notes that tell an owner why the relay refused
+// a mail from their own mailbox.
+const eventOwnerNote = "owner-refusal-note"
+
+// refuseOwner refuses a mail whose From is an owner and whose DKIM signature
+// verified but which failed a later check. The sender sees notOwner, the
+// answer a stranger gets, so the answer does not confirm which address is
+// the owner's (OWASP Authentication Cheat Sheet, "Authentication and Error
+// Messages"). The reason goes to the owner's own mailbox, at most once a
+// day for each owner and kind, so a replayed copy can't fill it.
+func (r *Relay) refuseOwner(ctx context.Context, owner, rcpt, kind, reason string) error {
+	return r.refuseOwnerIf(ctx, true, owner, rcpt, kind, reason)
+}
+
+// refuseOwnerIf is refuseOwner that sends the note only when verified.
+func (r *Relay) refuseOwnerIf(ctx context.Context, verified bool, owner, rcpt, kind, reason string) error {
+	if verified {
+		r.noteOwnerRefusal(ctx, strings.ToLower(owner), rcpt, kind, reason)
+	}
+	return Rejected{notOwner}
+}
+
+func (r *Relay) noteOwnerRefusal(ctx context.Context, owner, rcpt, kind, reason string) {
+	alias := r.aliasForRcpt(rcpt)
+	if alias == nil {
+		return
+	}
+	key := r.store.Index(eventOwnerNote, owner+"|"+kind)
+	n, err := r.store.CountEvents(ctx, eventOwnerNote, key, r.now().Add(-24*time.Hour))
+	if err != nil {
+		r.log.Error("count owner notes", "err", redact.Err(err))
+		return
+	}
+	if n > 0 {
+		return
+	}
+	if err := r.store.AddEvent(ctx, eventOwnerNote, key); err != nil {
+		r.log.Error("count owner note", "err", redact.Err(err))
+		return
+	}
+	text := "AliasZero refused a mail from your mailbox that was sent to " + rcpt + ".\n\n" +
+		"The reason: " + reason + ".\n\n" +
+		"The sender was only told that this address takes mail from its owner, the same " +
+		"answer anyone else gets, so the refusal does not show which address is yours. " +
+		"If you did not send this mail, someone may have sent on an old copy of one of " +
+		"yours, and nothing went out.\n\n" +
+		"You get this note at most once a day for each reason.\n"
+	note := r.plainNote(alias, owner, "AliasZero refused a mail from your mailbox", text)
+	if err := r.send.Send(ctx, alias.Address, owner, note); err != nil {
+		r.failed(ctx, FailedNote, owner, err)
+		r.log.Error("send owner note", "err", redact.Err(err))
+	}
 }
 
 // checkSignedRecipient makes sure rcpt is in a To or Cc header that the
@@ -1604,18 +1718,23 @@ func deliveryReport(msg *Message) bool {
 	return false
 }
 
-// senderDomainKey picks the domain whose hourly limit a message counts
-// against, and reports whether the message is unauthenticated. Only a
-// domain the edge proved may hold a shared count, or a sender could name
-// a big provider's domain and use up that provider's hour for everyone:
+// senderKey picks the count a message's hourly limits go by, and reports
+// whether the message proved no domain. Only a domain the edge proved may
+// hold a shared count, or a sender could name a big provider's domain and
+// use up that provider's hour for everyone:
 //   - DMARC pass proves the From domain (RFC 9989), so that is the key,
 //     but only when the header.from Cloudflare checked is that same domain.
 //   - Else SPF pass proves the envelope sender's domain (RFC 7208), but
 //     only when the smtp.mailfrom Cloudflare checked is that same domain.
-//   - Anything else is unauthenticated. It is keyed by the domain it
-//     claims in a separate count, so it never touches a proven domain's
-//     hour, and it gets the lower DMARC-fail limit.
-func (r *Relay) senderDomainKey(msg *Message, envFrom, from string) (string, bool) {
+//   - Anything else proved no domain. Its From domain and Reply-To are the
+//     sender's own choice and cost nothing to change, so it is keyed by
+//     the network it connected from (senderNet), which the sender can't
+//     choose. It gets the lower DMARC-fail limit.
+//
+// This follows M3AAWG practice of limiting inbound mail by connecting
+// address, and Stalwart's inbound throttle keys (RemoteIp for any mail,
+// SenderDomain for a named domain), crates/common/src/config/smtp/queue.rs.
+func (r *Relay) senderKey(msg *Message, envFrom, from string) (string, bool) {
 	if dmarc, checked := edgeResult(msg, "dmarc", "header.from"); dmarc == "pass" {
 		if d := domainOf(from); d != "" && domainOf(checked) == d {
 			return r.store.Index("sender-domain", d), false
@@ -1627,11 +1746,26 @@ func (r *Relay) senderDomainKey(msg *Message, envFrom, from string) (string, boo
 			return r.store.Index("sender-domain", env), false
 		}
 	}
-	d := domainOf(from)
-	if d == "" {
-		d = env
+	return r.store.Index("sender-net", senderNet(msg)), true
+}
+
+// senderNet is the network the sending server connected from, as
+// Cloudflare's own Received line shows it: the /24 for IPv4 and the /64 for
+// IPv6, the blocks one sender usually holds whole. Mail without that line
+// shares one count, so leaving it out gives no fresh hour.
+func senderNet(msg *Message) string {
+	ip, _, ok := cloudflareClient(msg)
+	if !ok {
+		return "unknown"
 	}
-	return r.store.Index("sender-domain-unproven", d), true
+	bits := 64
+	if ip.Is4() {
+		bits = 24
+	}
+	if p, err := ip.Prefix(bits); err == nil {
+		return p.String()
+	}
+	return "unknown"
 }
 
 // domainOf is the lower-case domain of an address, or of a bare domain.
@@ -1643,11 +1777,12 @@ func domainOf(addr string) string {
 	return strings.TrimSuffix(addr, ".")
 }
 
-// underDomainLimit applies the hourly caps per sender domain. Like
+// underDomainLimit applies the hourly caps per sender domain, or per
+// network for mail that proved no domain (see senderKey). Like
 // the per-customer cap it is temporary (ErrBusy), so the sending server tries
 // again later and nothing is lost.
 func (r *Relay) underDomainLimit(ctx context.Context, key string, unproven bool) error {
-	check := func(kind string, limit int, what string) error {
+	check := func(kind, key string, limit int, what string) error {
 		if limit <= 0 {
 			return nil
 		}
@@ -1656,17 +1791,22 @@ func (r *Relay) underDomainLimit(ctx context.Context, key string, unproven bool)
 			return err
 		}
 		if n >= limit {
-			r.log.Warn("sender domain over hourly limit", "which", what, "limit", limit)
+			r.log.Warn("sender over hourly limit", "which", what, "limit", limit)
 			return ErrBusy
 		}
 		return nil
 	}
 	if unproven {
-		if err := check(eventDMARCFail, r.cfg.DMARCFailRatePerHour, "dmarc-fail"); err != nil {
+		if err := check(eventDMARCFail, key, r.cfg.DMARCFailRatePerHour, "network"); err != nil {
+			return err
+		}
+		// All mail that proved no domain together counts as one sender, so
+		// spreading it over many networks gives no more than one domain's hour.
+		if err := check(eventUnproven, "", r.cfg.DomainRatePerHour, "unproven"); err != nil {
 			return err
 		}
 	}
-	return check(eventDomain, r.cfg.DomainRatePerHour, "all")
+	return check(eventDomain, key, r.cfg.DomainRatePerHour, "all")
 }
 
 func (r *Relay) countDomain(ctx context.Context, key string, unproven bool) {
@@ -1678,6 +1818,11 @@ func (r *Relay) countDomain(ctx context.Context, key string, unproven bool) {
 	if unproven && r.cfg.DMARCFailRatePerHour > 0 {
 		if err := r.store.AddEvent(ctx, eventDMARCFail, key); err != nil {
 			r.log.Error("count sender domain message", "err", redact.Err(err))
+		}
+	}
+	if unproven && r.cfg.DomainRatePerHour > 0 {
+		if err := r.store.AddEvent(ctx, eventUnproven, ""); err != nil {
+			r.log.Error("count unproven message", "err", redact.Err(err))
 		}
 	}
 }

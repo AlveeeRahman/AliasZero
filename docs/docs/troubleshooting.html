@@ -609,6 +609,10 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 </ul>
 <p>Gmail, Proton, iCloud and Outlook.com sign mail by default. Microsoft 365 on your own domain signs as <code class="docutils literal notranslate"><span class="pre">onmicrosoft.com</span></code> until you turn on DKIM for your domain in Microsoft 365, and that signature doesn’t align with your From. Turn it on there.</p>
 </section>
+<section id="reasons-in-the-note-aliaszero-refused-a-mail-from-your-mailbox">
+<h3>Reasons in the note “AliasZero refused a mail from your mailbox”<a class="headerlink" href="#reasons-in-the-note-aliaszero-refused-a-mail-from-your-mailbox" title="Link to this heading">#</a></h3>
+<p>When your provider signed the mail but it failed a later check, the bounce says only “this address only accepts replies from the mailbox owner”, the answer anyone gets. AliasZero sends the reason to your own mailbox in a note, at most once a day for each reason. Find the words of the note below. If you didn’t send the mail, someone sent on an old copy of one of yours, and nothing went out.</p>
+</section>
 <section id="does-not-sign-the-to-header">
 <h3>“does not sign the To header”<a class="headerlink" href="#does-not-sign-the-to-header" title="Link to this heading">#</a></h3>
 <p>Your provider doesn’t sign the To header and isn’t Microsoft, or you set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_OUTLOOK=0</span></code>. Reply from a Proton, iCloud or Outlook mailbox. You can also set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ALLOW_UNSIGNED_TO=1</span></code> after you read <a class="reference internal" href="security.html#proving-a-reply-is-yours"><span class="std std-ref">the risk</span></a>.</p>
@@ -622,12 +626,12 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 <h3>“is not in its signed To or Cc header”<a class="headerlink" href="#is-not-in-its-signed-to-or-cc-header" title="Link to this heading">#</a></h3>
 <p>The address the mail reached is in neither To nor Cc, for example because it was in Bcc or the mail was sent on from elsewhere. Reply with the <code class="docutils literal notranslate"><span class="pre">reply+</span></code> or start address in To.</p>
 </section>
-<section id="does-not-cover-its-date-and-message-id-headers">
-<h3>“does not cover its Date and Message-ID headers”<a class="headerlink" href="#does-not-cover-its-date-and-message-id-headers" title="Link to this heading">#</a></h3>
+<section id="does-not-cover-the-mail-s-date-and-message-id-headers">
+<span id="does-not-cover-the-mails-date-and-message-id-headers"></span><h3>“does not cover the mail’s Date and Message-ID headers”<a class="headerlink" href="#does-not-cover-the-mail-s-date-and-message-id-headers" title="Link to this heading">#</a></h3>
 <p>Your provider’s signature leaves out the two headers that stop a signed mail from being sent again later. Reply from another mailbox.</p>
 </section>
-<section id="the-reply-is-too-old-or-dated-in-the-future">
-<h3>“the reply is too old or dated in the future”<a class="headerlink" href="#the-reply-is-too-old-or-dated-in-the-future" title="Link to this heading">#</a></h3>
+<section id="the-mail-is-too-old-or-dated-in-the-future">
+<h3>“the mail is too old or dated in the future”<a class="headerlink" href="#the-mail-is-too-old-or-dated-in-the-future" title="Link to this heading">#</a></h3>
 <p>The server accepts a reply dated up to 7 days in the past and up to one day ahead. A DKIM signature older than 7 days is refused the same way. Write the reply again, and check the clock on the device you sent it from.</p>
 </section>
 <section id="an-attachment-the-relay-can-t-check-or-could-not-be-read">
@@ -799,11 +803,12 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
     <ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#your-reply-bounced">Your reply bounced</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#this-address-only-accepts-replies-from-the-mailbox-owner">“this address only accepts replies from the mailbox owner”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#reasons-in-the-note-aliaszero-refused-a-mail-from-your-mailbox">Reasons in the note “AliasZero refused a mail from your mailbox”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#does-not-sign-the-to-header">“does not sign the To header”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#only-in-the-reply-s-cc-header">“only in the reply’s Cc header”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#is-not-in-its-signed-to-or-cc-header">“is not in its signed To or Cc header”</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#does-not-cover-its-date-and-message-id-headers">“does not cover its Date and Message-ID headers”</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-reply-is-too-old-or-dated-in-the-future">“the reply is too old or dated in the future”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#does-not-cover-the-mail-s-date-and-message-id-headers">“does not cover the mail’s Date and Message-ID headers”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-mail-is-too-old-or-dated-in-the-future">“the mail is too old or dated in the future”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#an-attachment-the-relay-can-t-check-or-could-not-be-read">“an attachment the relay can’t check” or “could not be read”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#names-your-private-address-in-its-text">“names your private address in its text”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#this-conversation-was-closed-in-aliaszero">“this conversation was closed in AliasZero”</a></li>

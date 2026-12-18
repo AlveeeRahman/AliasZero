@@ -185,6 +185,11 @@ CREATE TABLE IF NOT EXISTS thread_cc (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS thread_cc_thread ON thread_cc(thread_id, created_at);
+CREATE TABLE IF NOT EXISTS bounce_tokens (
+	id TEXT PRIMARY KEY,           -- blind index of a conversation's bounce token
+	thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+	created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS domains (
 	domain_key TEXT PRIMARY KEY,   -- blind index of the domain
 	name TEXT NOT NULL,            -- sealed: a domain added with aliaszero domains add

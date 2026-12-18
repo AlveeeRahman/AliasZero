@@ -941,7 +941,7 @@
 <td><p>Blocks, and the bounce says which</p></td>
 <td><p>On unless <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY=off</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>Per-customer and per-sender-domain hourly limits (keyed on the domain DMARC or SPF proved, lower for mail that proved neither) and the daily send cap</p></td>
+<tr class="row-odd"><td><p>Per-customer (by From address) and per-sender-domain hourly limits (keyed on the domain DMARC or SPF proved, and on the sending network, lower, for mail that proved neither) and the daily send cap, with its own smaller part for mail that proved no domain</p></td>
 <td><p>Asks the sender to try again later</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DMARC_FAIL_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code></p></td>
 </tr>

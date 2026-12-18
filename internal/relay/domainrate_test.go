@@ -15,20 +15,23 @@ func mailFrom(addr, id, extra string) []byte {
 }
 
 func TestManyAddressesAtOneDomainShareTheDomainLimit(t *testing.T) {
+	pass := func(d string) string {
+		return "Authentication-Results: mx.cloudflare.net; dkim=pass header.d=" + d + "; spf=pass smtp.mailfrom=" + d + "; dmarc=pass header.from=" + d + "\n"
+	}
 	f := newFixture(t)
 	f.relay.cfg.RatePerHour = 10
 	f.relay.cfg.DomainRatePerHour = 2
 	for i, who := range []string{"a@bulk.example", "b@bulk.example"} {
-		if _, err := f.relay.Handle(context.Background(), who, "support@example.com", mailFrom(who, string(rune('a'+i)), "")); err != nil {
+		if _, err := f.relay.Handle(context.Background(), who, "support@example.com", mailFrom(who, string(rune('a'+i)), pass("bulk.example"))); err != nil {
 			t.Fatalf("%s: %v", who, err)
 		}
 	}
-	// A third made-up address at the same domain is held back for an hour.
-	if _, err := f.relay.Handle(context.Background(), "c@bulk.example", "support@example.com", mailFrom("c@bulk.example", "c", "")); !errors.Is(err, ErrBusy) {
+	// A third address at the same domain is held back for an hour.
+	if _, err := f.relay.Handle(context.Background(), "c@bulk.example", "support@example.com", mailFrom("c@bulk.example", "c", pass("bulk.example"))); !errors.Is(err, ErrBusy) {
 		t.Fatalf("third address at one domain: want ErrBusy, got %v", err)
 	}
 	// Another domain has its own count.
-	if _, err := f.relay.Handle(context.Background(), "d@other.example", "support@example.com", mailFrom("d@other.example", "d", "")); err != nil {
+	if _, err := f.relay.Handle(context.Background(), "d@other.example", "support@example.com", mailFrom("d@other.example", "d", pass("other.example"))); err != nil {
 		t.Fatalf("other domain: %v", err)
 	}
 }
@@ -118,7 +121,7 @@ func TestSPFPassCountsOnlyForTheDomainItChecked(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return f.relay.senderDomainKey(msg, envFrom, "x@sender.example")
+		return f.relay.senderKey(msg, envFrom, "x@sender.example")
 	}
 	proven := f.relay.store.Index("sender-domain", "bounce.example")
 	if k, unproven := key("Authentication-Results: mx.cloudflare.net; spf=pass smtp.mailfrom=bounce.example; dmarc=fail header.from=sender.example\n", "b@bounce.example"); unproven || k != proven {
@@ -166,7 +169,7 @@ func TestDMARCPassCountsOnlyForTheDomainItChecked(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return f.relay.senderDomainKey(msg, "x@attacker.example", "x@gmail.com")
+		return f.relay.senderKey(msg, "x@attacker.example", "x@gmail.com")
 	}
 	if _, unproven := key("Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=attacker.example\n"); !unproven {
 		t.Fatal("dmarc pass for another domain was taken as proof of the From domain")

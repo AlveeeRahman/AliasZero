@@ -54,10 +54,10 @@ The server checks every setting at start. If one is wrong, it prints every probl
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ALIASZERO_RATE_PER_HOUR` | `20` | New messages one customer can send in an hour. Only forwarded messages count. Over the limit, the sender's server is asked to try again later. `0` turns it off. |
+| `ALIASZERO_RATE_PER_HOUR` | `20` | New messages one customer can send in an hour, counted by the From address, so a new Reply-To on each message gives no fresh hour. Only forwarded messages count. Over the limit, the sender's server is asked to try again later. `0` turns it off. |
 | `ALIASZERO_DOMAIN_RATE_PER_HOUR` | `60` | New messages from all addresses at one sender domain in an hour, so many made-up addresses at one domain can't get round the per-customer limit. The domain is the From domain when DMARC passed, or the envelope sender's domain when SPF passed for it, so a sender can't use up another domain's hour by naming it. Over the limit, the sender's server is asked to try again later. `0` turns it off. |
-| `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR` | `5` | The same, for mail that passed neither DMARC nor SPF, counted by the domain it claims and apart from mail that did pass. `0` turns it off. |
-| `ALIASZERO_DAILY_SEND_LIMIT` | `90` | Sends in 24 hours, forwards to you and your own replies and starts together. Forwards stop a little before the total, so part of it is always kept for your replies. Over the limit, mail waits at the sender's server and you get one note a day saying so. Keep it within your sending service's daily allowance. `0` turns it off. |
+| `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR` | `5` | The same, for mail that passed neither DMARC nor SPF. Such mail is counted by the network its server connected from, as Cloudflare's own Received line shows it, because the domain it claims costs nothing to change. All such mail together also stays under `ALIASZERO_DOMAIN_RATE_PER_HOUR`. `0` turns it off. |
+| `ALIASZERO_DAILY_SEND_LIMIT` | `90` | Sends in 24 hours, forwards to you and your own replies and starts together. Forwards stop a little before the total, so part of it is always kept for your replies, and mail that passed neither DMARC nor SPF has its own smaller part, so it can't use up the day for customers whose domain checks out. Over the limit, mail waits at the sender's server and you get one note a day saying so. Keep it within your sending service's daily allowance. `0` turns it off. |
 | `ALIASZERO_CONFIRM_DAILY_LIMIT` | `20` | Confirmation notes for held Outlook start mail in 24 hours. `0` turns the cap off. |
 
 ## Delivery events

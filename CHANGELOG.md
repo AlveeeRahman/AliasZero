@@ -49,6 +49,11 @@ Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings toge
 - Each step of a direct send now waits as long as RFC 5321 section 4.5.3.2 asks. When a server goes silent after receiving the whole message, AliasZero does not try another server at once and waits longer before the next try, so the recipient gets one copy.
 - With DANE on, the list of mail servers now comes from the validating resolver, so a forged MX answer can't turn DANE off (RFC 7672 section 2.2.1).
 - MTA-STS policy fetches and TLS reports sent over HTTPS now connect only to public internet addresses and never follow a redirect. A recipient domain could otherwise point them at the server running AliasZero or at its private network (RFC 8460 section 5.4, RFC 8461 section 3.3).
+- The owner's address and a stranger's now get the same refusal, so a refusal no longer shows which address is the owner's.
+- Every Subject start whose To is not signed now waits for the owner to confirm it.
+- Bounces go to a bounce address of each conversation's own, so the reply address no longer shows in Return-Path. Bounce reports sent to the old form of that address are dropped after the upgrade.
+- A late notice for queued mail goes to the address the mail went out from.
+- The hourly limits no longer go by addresses the sender chooses. Mail that proves no domain is counted by the network it came from, and it gets its own smaller part of the daily limit.
 - The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1 (2026-12-17)

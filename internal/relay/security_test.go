@@ -238,10 +238,10 @@ func TestASignedReplyCannotBeMovedToAnotherConversation(t *testing.T) {
 		t.Fatal("two customers got one conversation")
 	}
 	signedForA := f.sign(t, ownerReply(tokenA))
-	sent := len(f.sender.out)
+	sent := toCustomers(f, "owner@gmail.example")
 	_, err := f.reply(t, tokenB, signedForA)
 	var rej Rejected
-	if !errors.As(err, &rej) || len(f.sender.out) != sent {
+	if !errors.As(err, &rej) || toCustomers(f, "owner@gmail.example") != sent {
 		t.Fatalf("a reply signed for one conversation went out in another: %v", err)
 	}
 }

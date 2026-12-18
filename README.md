@@ -166,7 +166,7 @@ Into one SQLite file on your own server, with addresses and names sealed. No mes
 
 ## How it works
 
-<p align="center"><img src="docs/images/workflow/reply-flow.png" width="900" alt="How a reply moves through AliasZero, in eight steps. 1, Jane writes to support@example.com from any mail app. 2, Cloudflare Email Routing receives it and the Email Worker posts it to your server, signed with your secret. 3, AliasZero checks the signature and its age, drops bounces, loops and repeats, and finds or opens Jane&#x27;s conversation with its own reply address. 4, the mail reaches your mailbox from Jane via Support, at a reply+ address, sent over TLS 1.2 or later. 5, you answer, and your mail provider signs the reply with DKIM. 6, AliasZero checks the reply: From is an owner, DKIM passes and signs Date and Message-ID, the reply address is in a signed To or Cc or Microsoft signed it, and the date is at most 7 days back and 1 day ahead. An auto-reply is dropped and anything else that fails bounces with the reason. 7, your address becomes support@ and your name the support name. 8, Jane gets the answer from support@example.com in the same thread."></p>
+<p align="center"><img src="docs/images/workflow/reply-flow.png" width="900" alt="How a reply moves through AliasZero, in eight steps. 1, Jane writes to support@example.com from any mail app. 2, Cloudflare Email Routing receives it and the Email Worker posts it to your server, signed with your secret. 3, AliasZero checks the signature and its age, drops bounces, loops and repeats, and finds or opens Jane&#x27;s conversation with its own reply address. 4, the mail reaches your mailbox from Jane via Support, at a reply+ address, sent over TLS 1.2 or later. 5, you answer, and your mail provider signs the reply with DKIM. 6, AliasZero checks the reply: From is an owner, DKIM passes and signs Date and Message-ID, the reply address is in a signed To or Cc or Microsoft signed it, and the date is at most 7 days back and 1 day ahead. An auto-reply is dropped and anything else that fails bounces, and when your provider signed it the reason goes to your own mailbox in a note. 7, your address becomes support@ and your name the support name. 8, Jane gets the answer from support@example.com in the same thread."></p>
 
 1. A customer writes to `support@`. The Worker posts the raw message to AliasZero with an HMAC signature.
 2. AliasZero opens a conversation with a random reply token and forwards the mail to you From and Reply-To `reply+<token>@yourdomain`, with the customer's name and address in the display name.
@@ -261,17 +261,16 @@ sequenceDiagram
     actor J as jane@customer.example
     Y->>P: To founder@example.com<br/>Subject "jane@customer.example: Your listing is live"
     P->>AZ: DKIM signed mail, through Cloudflare
-    alt From is not an owner, or the Subject does not start with an address and a colon
+    alt From is not an owner, the owner checks fail, or the Subject does not start with an address and a colon
         AZ->>Y: Treated as ordinary support mail and forwarded to the inbox
-    else From is an owner and the Subject starts with an address
-        AZ->>AZ: Owner checks, the same as a reply
+    else From is an owner who passes the owner checks, and the Subject starts with an address
         AZ->>AZ: Your mailbox answers for founder@? The signature covers Subject?
         AZ->>AZ: The person is not on your domain, not your mailbox, not in To or Cc?
         alt A check fails
             AZ-->>Y: Bounce with the reason. Nothing is sent
         else The same mail arrives a second time
             AZ->>AZ: Already sent once, ignored
-        else Outlook mailbox that answers for more than one address
+        else Your provider does not sign To (Outlook)
             AZ->>Y: Confirmation note. Reply within 24 hours to send it
         else Every check passes
             AZ->>J: From founder@example.com, Subject "Your listing is live"
@@ -463,7 +462,7 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_KEEP_DAYS` | How long a quiet conversation is kept. Default `180`. |
 | `ALIASZERO_LEAK_POLICY` | Your address in reply text: `rewrite` (default), `block` or `off`. |
 | `ALIASZERO_OWNER_NAMES` | Extra names your mail apps put in quote lines, separated by `,`. The name in your reply's From is always covered. |
-| `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DOMAIN_RATE_PER_HOUR`, `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` | Hourly limits per customer, per sender domain (the domain DMARC or SPF proved) and per sender domain for mail that proved neither, and the daily limit. Default `20`, `60`, `5` and `90`, `0` is off. Keep the daily limit within your sending service's daily allowance. Over it, mail waits at the sender's server and you get one note a day. |
+| `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DOMAIN_RATE_PER_HOUR`, `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` | Hourly limits per customer (by From address), per sender domain (the domain DMARC or SPF proved) and per sending network for mail that proved neither, and the daily limit, which keeps part for your replies and gives mail that proved no domain its own smaller part. Default `20`, `60`, `5` and `90`, `0` is off. Keep the daily limit within your sending service's daily allowance. Over it, mail waits at the sender's server and you get one note a day. |
 | `ALIASZERO_SENDER_NOTICE` | Show the sender's real address on forwards. Default `on`. |
 | `ALIASZERO_REPLY_CC` | `on` sends replies to the other To and Cc addresses of the customer's mail too, when it passed DMARC. Default `off`. |
 | `ALIASZERO_MORE_DOMAINS` | More domains on the same install, separated by commas. Support addresses may be on any of them. Default none. |
@@ -580,9 +579,7 @@ No message bodies or subjects are stored, except a start mail held for your conf
 
 - **The reply bounced with "this address only accepts replies from the mailbox owner".** Either the From address of your reply is not in `ALIASZERO_OWNERS`, or your provider did not sign the reply for its own domain, or something changed the message after signing. The bounce is the same for both, so a stranger can't use it to test a guess of your address. The server log says which: `reply from a stranger refused` or `reply failed sender check`. Add the address to `ALIASZERO_OWNERS`, or reply from that mailbox. Gmail, Proton, iCloud, Outlook.com and Microsoft 365 all sign by default.
 - **The reply bounced with "an attachment the relay can't check" or "could not be read".** AliasZero can't rewrite Outlook's `winmail.dat` or an opaque S/MIME message, and it doesn't send a part it can't decode unchecked. Send the reply again without that attachment, without S/MIME signing, or as plain mail.
-- **The reply bounced with "does not sign the To header".** Your provider doesn't sign To and isn't Microsoft, or `ALIASZERO_ALLOW_OUTLOOK=0` is set. Reply from a Gmail, Proton, iCloud or Outlook mailbox, or set `ALIASZERO_ALLOW_UNSIGNED_TO=1` and accept the risk in the reply rules above. With Microsoft 365 on a custom domain, the server must be able to look up the DKIM selector in DNS.
-- **The reply bounced with "only in the reply's Cc header" or "is not in its signed To or Cc header".** The `reply+` or start address was in a Cc your provider doesn't sign (iCloud doesn't sign Cc). Put that address in To and send again. Other people can stay in Cc.
-- **The reply bounced with "does not cover its Date and Message-ID headers".** Your provider's signature leaves out headers that stop a signed mail from being sent again. Reply from another mailbox.
+- **You got a note "AliasZero refused a mail from your mailbox".** Your provider signed the mail, but it failed a later check, and the note gives the reason. The bounce itself says only that the address takes mail from its owner, so it tells a stranger nothing. "does not sign the To header": your provider isn't Microsoft and doesn't sign To, so reply from a Gmail, Proton, iCloud or Outlook mailbox, or set `ALIASZERO_ALLOW_UNSIGNED_TO=1` and accept the risk in the reply rules above. "only in the reply's Cc header" or "not in its signed To or Cc header": put the `reply+` or start address in To (iCloud doesn't sign Cc). "Date and Message-ID": reply from another mailbox. "too old": write the reply again and check the device clock.
 - **The customer's answer started a new thread on your side.** Their mail app sent no threading headers. The mail still reaches you.
 - **Customer mail arrives with an `X-AliasZero-Fallback` header.** The Worker couldn't reach the server. Check `journalctl -u aliaszero` and the health check. Don't reply to that copy, because the reply would come from your private address.
 - **Mail lands in spam.** Run `sudo aliaszero doctor` and fix its DKIM, SPF and reverse DNS lines, and check that the received headers show `dkim=pass` and `dmarc=pass` for your domain.

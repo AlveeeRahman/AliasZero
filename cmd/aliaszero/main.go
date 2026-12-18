@@ -814,6 +814,30 @@ func outDialer(cfg config.Config) (func(ctx context.Context, network, addr strin
 	return cd.DialContext, nil
 }
 
+// inboxOwner is the mailbox that mail to the support address alias reaches,
+// other than skip where its inbox has another owner.
+func inboxOwner(cfg config.Config, alias, skip string) string {
+	owners := append([]string{cfg.ForwardTo}, cfg.Owners...)
+	for _, in := range cfg.Inboxes {
+		if strings.EqualFold(in.Alias, alias) && len(in.Owners) > 0 {
+			owners = in.Owners
+		}
+	}
+	first := ""
+	for _, o := range owners {
+		if o == "" {
+			continue
+		}
+		if first == "" {
+			first = o
+		}
+		if !strings.EqualFold(o, skip) {
+			return o
+		}
+	}
+	return first
+}
+
 // ownerMailbox reports the owners' own mailboxes from the settings. The
 // queue never gives up mail for them, so customer mail is not lost.
 func ownerMailbox(cfg config.Config) func(string) bool {
@@ -835,15 +859,30 @@ func ownerMailbox(cfg config.Config) func(string) bool {
 	return func(rcpt string) bool { return own[strings.ToLower(rcpt)] }
 }
 
-// lateNotice tells the owners that a queued mail is late, given up, or
+// lateNotice tells the sender that a queued mail is late, given up, or
 // refused for good and kept. It is a delivery status notification (RFC
-// 3464) sent with MAIL FROM:<> straight to the sender, once, and is only
-// logged if that fails.
+// 3464) sent with MAIL FROM:<> to the queued mail's reverse-path, once, and
+// is only logged if that fails. RFC 5321 sections 4.5.5 and 6.1 name the
+// reverse-path as the one place a notice goes. The relay only queues mail
+// from its own addresses, so the notice comes back to it: at a reply's
+// bounce address it reaches that conversation's owner, and a failure for
+// good stops the customer address, as any late bounce does. A forward to
+// an owner's own mailbox has a support address as its reverse-path, and
+// mail there reaches that address's owners, so the notice goes straight to
+// them: to another owner of the same inbox where there is one. A mail sent
+// with the null reverse-path gets no notice, as RFC 5321 section 4.5.5 and
+// RFC 3464 section 2 ask. Stalwart does the same (crates/smtp/src/queue/
+// dsn.rs, send_dsn sends only when return_path is not empty, to it).
 func lateNotice(cfg config.Config, send relay.Sender, log *slog.Logger) func(context.Context, store.Queued, outqueue.Notice, error) {
+	own := ownerMailbox(cfg)
 	return func(ctx context.Context, q store.Queued, n outqueue.Notice, err error) {
-		to := cfg.ForwardTo
-		if to == "" && len(cfg.Owners) > 0 {
-			to = cfg.Owners[0]
+		to := strings.TrimSpace(q.From)
+		if to == "" || to == "<>" {
+			log.Warn("queued mail with the null sender is late, no notice sent", "id", q.ID, "notice", int(n))
+			return
+		}
+		if own(q.Rcpt) {
+			to = inboxOwner(cfg, q.From, q.Rcpt)
 		}
 		if to == "" {
 			log.Error("queued mail late, no owner to tell", "id", q.ID, "notice", int(n))
@@ -851,7 +890,7 @@ func lateNotice(cfg config.Config, send relay.Sender, log *slog.Logger) func(con
 		}
 		msg := outqueue.DSN(cfg.Domain, to, q, n, err, time.Now())
 		if serr := send.Send(ctx, "", to, msg); serr != nil {
-			log.Error("could not tell the owner about a queued mail", "id", q.ID, "notice", int(n), "err", redact.Err(serr))
+			log.Error("could not send the notice about a queued mail", "id", q.ID, "notice", int(n), "err", redact.Err(serr))
 		}
 	}
 }

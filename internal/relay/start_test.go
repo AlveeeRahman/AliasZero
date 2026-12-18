@@ -140,13 +140,13 @@ func TestOwnerStartIsOnlyForTheOwner(t *testing.T) {
 		case "own mailbox":
 			rcpt = "reply+new.owner=gmail.example@example.com"
 		}
-		n := len(f.sender.out)
+		n := toCustomers(f, "owner@gmail.example")
 		_, err := f.relay.Handle(context.Background(), envFrom, rcpt, raw)
 		var rej Rejected
 		if !errors.As(err, &rej) {
 			t.Errorf("%s: want rejection, got %v", name, err)
 		}
-		if len(f.sender.out) != n {
+		if toCustomers(f, "owner@gmail.example") != n {
 			t.Errorf("%s: a message was sent", name)
 		}
 	}
