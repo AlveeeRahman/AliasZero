@@ -29,6 +29,7 @@ Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings toge
 - A mail that carries more than one Authentication-Results header in Cloudflare's name counts as a DMARC fail, because a sender wrote one of them (RFC 8601 section 5).
 - With your own server, a mail server that refuses the session (its greeting, EHLO or MAIL FROM) no longer stops the delivery. AliasZero tries the domain's next MX, as RFC 5321 section 5.1 says. Only a refusal of the recipient or the message itself is final. When every MX refuses the session, the mail bounces instead of waiting in the queue.
 - With your own server, each mail AliasZero sends carries one Received line for its own hop, as RFC 5321 section 4.4 asks. It names only your server, not the hops before it.
+- AliasZero reads the size limit a mail server names in EHLO and gives the message size in MAIL FROM (RFC 1870). A message over that limit bounces at once with 552 5.3.4, before any of it is sent, and is not retried.
 - The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1

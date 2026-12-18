@@ -53,12 +53,13 @@ func testCert(t *testing.T) (tls.Certificate, *x509.CertPool) {
 // tlsServer is an SMTP server that offers STARTTLS with srvCfg and records
 // every command it reads after TLS is up.
 type tlsServer struct {
-	port  string
-	ext   []string // extra EHLO keywords offered inside TLS, such as 8BITMIME
-	mu    sync.Mutex
-	cmds  []string
-	lines []string // the full command lines
-	data  []byte   // the last message sent with DATA, dot-stuffing kept
+	port       string
+	ext        []string // extra EHLO keywords offered inside TLS, such as 8BITMIME
+	mailAnswer string   // answer to MAIL FROM, "250 ok" when empty
+	mu         sync.Mutex
+	cmds       []string
+	lines      []string // the full command lines
+	data       []byte   // the last message sent with DATA, dot-stuffing kept
 	// refuse is a recipient the server turns away at RCPT.
 	refuse string
 }
@@ -163,6 +164,8 @@ func (s *tlsServer) serveTLS(c net.Conn) {
 		case u == "QUIT":
 			c.Write([]byte("221 bye\r\n"))
 			return
+		case s.mailAnswer != "" && strings.HasPrefix(u, "MAIL"):
+			c.Write([]byte(s.mailAnswer + "\r\n"))
 		case s.refuse != "" && strings.HasPrefix(u, "RCPT") && strings.Contains(cmd, "<"+s.refuse+">"):
 			c.Write([]byte("550 5.1.1 no such user\r\n"))
 		default:

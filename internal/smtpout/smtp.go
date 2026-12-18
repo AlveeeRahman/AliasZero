@@ -14,6 +14,7 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -171,8 +172,20 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 		eightBit, _ := c.Extension("8BITMIME")
 		data, _ = mimefix.Fix(CanonicalLines(raw), eightBit)
 	}
+	// RFC 1870: a server that names a size limit in EHLO is told the size in
+	// MAIL FROM, and a message over its limit is refused here as final,
+	// before any of it is sent.
+	limit, sized := sizeLimit(c)
+	if sized && limit > 0 && int64(len(data)) > limit {
+		return nil, &textproto.Error{Code: 552, Msg: "5.3.4 the message is larger than the receiving mail server takes"}
+	}
 	deadline(commandTimeout)
-	if err := c.Mail(from); err != nil {
+	if err := mailFrom(c, from, len(data), sized); err != nil {
+		var te *textproto.Error
+		if sized && errors.As(err, &te) && te.Code == 552 {
+			// A size refusal is about this message, not the sending service.
+			return nil, fmt.Errorf("smtp mail from: %w", err)
+		}
 		return nil, SetupError{fmt.Errorf("smtp mail from: %w", err)}
 	}
 	for i, rcpt := range rcpts {
@@ -344,4 +357,45 @@ func CanonicalLines(raw []byte) []byte {
 		}
 	}
 	return out
+}
+
+// sizeLimit reads the SIZE keyword of the EHLO answer (RFC 1870 section 4).
+// ok is false when the server does not offer SIZE. A limit of 0 means the
+// server names no fixed limit.
+func sizeLimit(c *smtp.Client) (limit int64, ok bool) {
+	ok, param := c.Extension("SIZE")
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(param), 10, 64)
+	if err != nil || n < 0 {
+		return 0, true
+	}
+	return n, true
+}
+
+// mailFrom sends MAIL FROM as net/smtp does, plus SIZE= when the server
+// offers SIZE. net/smtp has no way to add a parameter of its own.
+func mailFrom(c *smtp.Client, from string, size int, sized bool) error {
+	if strings.ContainsAny(from, "\r\n") {
+		return errors.New("smtp: a line must not contain CR or LF")
+	}
+	cmd := "MAIL FROM:<%s>"
+	if ok, _ := c.Extension("8BITMIME"); ok {
+		cmd += " BODY=8BITMIME"
+	}
+	if ok, _ := c.Extension("SMTPUTF8"); ok {
+		cmd += " SMTPUTF8"
+	}
+	if sized {
+		cmd += " SIZE=" + strconv.Itoa(size)
+	}
+	id, err := c.Text.Cmd(cmd, from)
+	if err != nil {
+		return err
+	}
+	c.Text.StartResponse(id)
+	defer c.Text.EndResponse(id)
+	_, _, err = c.Text.ReadResponse(250)
+	return err
 }
