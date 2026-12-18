@@ -8,3 +8,7 @@
 # the generic-api-key rule. Commit 2b58b55 renamed it. This ignores only that
 # line in that one old commit.
 b7ed2627711d656562d4a6d4e88e7f52f71d494f:cmd/aliaszero/peer_test.go:generic-api-key:318
+# The same made-up test mail body reached feat/v2.1 through the merge commit
+# 6d52f64, which gitleaks reads as its own change. This ignores only that line
+# in that merge commit.
+6d52f641920e9d8d2d2df386ce7c405a631260ec:cmd/aliaszero/peer_test.go:generic-api-key:318
