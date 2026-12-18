@@ -81,8 +81,18 @@ type Sender struct {
 	// through a SOCKS5 proxy. Nil dials directly.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 
+	// Policies, when set, keeps MTA-STS policies across restarts until their
+	// max_age runs out (RFC 8461 section 5.1). Nil keeps them in memory only.
+	Policies PolicyCache
+
 	mu       sync.Mutex
 	policies map[string]cached
+}
+
+// PolicyCache stores MTA-STS policies, for example in the database.
+type PolicyCache interface {
+	MTASTSPolicy(ctx context.Context, domain string) (id string, p mtasts.Policy, expires time.Time, ok bool, err error)
+	SaveMTASTSPolicy(ctx context.Context, domain, id string, p mtasts.Policy, expires time.Time) error
 }
 
 type cached struct {
@@ -318,6 +328,21 @@ func (s *Sender) policy(ctx context.Context, domain string) (mtasts.Policy, erro
 	if have && now.After(c.expires) {
 		have = false
 	}
+	if !have && s.Policies != nil {
+		id, p, exp, ok, err := s.Policies.MTASTSPolicy(ctx, domain)
+		switch {
+		case err != nil && s.Log != nil:
+			s.Log("the stored MTA-STS policy could not be read", "err", redact.Err(err))
+		case ok && now.Before(exp):
+			c, have = cached{id: id, policy: p, expires: exp}, true
+			s.mu.Lock()
+			if s.policies == nil {
+				s.policies = map[string]cached{}
+			}
+			s.policies[domain] = c
+			s.mu.Unlock()
+		}
+	}
 	id := ""
 	txt, err := s.resolver().LookupTXT(ctx, "_mta-sts."+domain)
 	if err == nil {
@@ -354,6 +379,11 @@ func (s *Sender) policy(ctx context.Context, domain string) (mtasts.Policy, erro
 	}
 	s.policies[domain] = cached{id: id, policy: p, expires: now.Add(p.MaxAge)}
 	s.mu.Unlock()
+	if s.Policies != nil {
+		if err := s.Policies.SaveMTASTSPolicy(ctx, domain, id, p, now.Add(p.MaxAge)); err != nil && s.Log != nil {
+			s.Log("the MTA-STS policy could not be stored", "err", redact.Err(err))
+		}
+	}
 	return p, nil
 }
 

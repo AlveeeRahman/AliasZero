@@ -512,6 +512,9 @@ func serve(log *slog.Logger) error {
 		if err != nil {
 			return err
 		}
+		if ds, ok := direct.(*directsend.Sender); ok {
+			ds.Policies = st
+		}
 		oq := &outqueue.Queue{
 			Next: direct, Store: st, Keep: ownerMailbox(cfg), Late: lateNotice(cfg, direct, log),
 			First: cfg.QueueFirstRetry, Max: cfg.QueueMaxRetryGap, GiveUp: cfg.QueueGiveUp,

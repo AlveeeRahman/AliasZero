@@ -195,6 +195,11 @@ CREATE TABLE IF NOT EXISTS directory_rev (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	rev INTEGER NOT NULL           -- goes up on every change to domains or support_addresses
 );
+CREATE TABLE IF NOT EXISTS mtasts_cache (
+	id TEXT PRIMARY KEY,           -- keyed index of the recipient domain
+	policy TEXT NOT NULL,          -- sealed: the record id and the policy, as JSON
+	expires TEXT NOT NULL          -- when max_age runs out (RFC 8461 section 5.1)
+);
 CREATE TABLE IF NOT EXISTS key_check (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	value TEXT NOT NULL            -- sealed: a fixed text, so a wrong key is caught at once

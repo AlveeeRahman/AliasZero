@@ -11,8 +11,10 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"io"
 	"math/big"
 	"net"
+	"net/http"
 	"net/mail"
 	"net/textproto"
 	"path/filepath"
@@ -417,6 +419,68 @@ func TestReceivedNameFallsBack(t *testing.T) {
 	if line != "Received: by localhost (AliasZero); Fri, 18 Dec 2026 01:02:03 +0000\r\n" {
 		t.Fatalf("got %q", line)
 	}
+}
+
+type memPolicies struct {
+	mu   sync.Mutex
+	rows map[string]cached
+	puts int
+}
+
+func (m *memPolicies) MTASTSPolicy(_ context.Context, d string) (string, mtasts.Policy, time.Time, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.rows[d]
+	return c.id, c.policy, c.expires, ok, nil
+}
+
+func (m *memPolicies) SaveMTASTSPolicy(_ context.Context, d, id string, p mtasts.Policy, exp time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.rows == nil {
+		m.rows = map[string]cached{}
+	}
+	m.rows[d] = cached{id: id, policy: p, expires: exp}
+	m.puts++
+	return nil
+}
+
+// After a restart, a stored enforce policy still applies even when the
+// _mta-sts TXT record has been stripped (RFC 8461 section 5.1).
+func TestStoredPolicyStillAppliesAfterARestart(t *testing.T) {
+	cert, pool := testCert(t)
+	m := newMX(t, cert, &mx{starttls: true})
+	store := &memPolicies{rows: map[string]cached{"mail.example": {
+		id: "7", policy: mtasts.Policy{Mode: mtasts.ModeEnforce, MX: []string{"mx.mail.example"}, MaxAge: time.Hour},
+		expires: time.Now().Add(time.Hour),
+	}}}
+	s := &Sender{Port: m.port, RootCAs: pool, Resolver: oneMX(m.port), Policies: store}
+	if err := s.Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err == nil {
+		t.Fatal("the stored enforce policy was ignored after a restart")
+	}
+	if _, ok := m.received(); ok {
+		t.Fatal("delivered to a host the stored policy does not list")
+	}
+}
+
+func TestAFetchedPolicyIsStored(t *testing.T) {
+	store := &memPolicies{}
+	s := &Sender{Log: func(m string, a ...any) { t.Log(m, a) }, Policies: store, Resolver: fakeDNS{txt: map[string][]string{"_mta-sts.mail.example": {"v=STSv1; id=8"}}},
+		HTTP: &http.Client{Transport: policyServer("version: STSv1\nmode: testing\nmx: mx.mail.example\nmax_age: 86400\n")}}
+	p, err := s.policy(context.Background(), "mail.example")
+	if err != nil || p.Mode != mtasts.ModeTesting {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if store.puts != 1 || store.rows["mail.example"].id != "8" {
+		t.Fatalf("not stored: %+v", store.rows)
+	}
+}
+
+type policyServer string
+
+func (p policyServer) RoundTrip(r *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/plain"}},
+		Body: io.NopCloser(strings.NewReader(string(p))), Request: r}, nil
 }
 
 func TestLoadKeyRoundTrip(t *testing.T) {

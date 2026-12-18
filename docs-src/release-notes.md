@@ -31,6 +31,7 @@ Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings toge
 - With your own server, each mail AliasZero sends carries one Received line for its own hop, as RFC 5321 section 4.4 asks. It names only your server, not the hops before it.
 - AliasZero reads the size limit a mail server names in EHLO and gives the message size in MAIL FROM (RFC 1870). A message over that limit bounces at once with 552 5.3.4, before any of it is sent, and is not retried.
 - With your own server, aliaszero doctor checks forward-confirmed reverse DNS: each address of the EHLO name must have a PTR record that names it again.
+- With your own server, MTA-STS policies are kept in the database until their max_age runs out (RFC 8461 section 5.1), so a restart no longer forgets them. The domain and the policy are sealed like the rest of the database.
 - The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1
