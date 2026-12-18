@@ -138,7 +138,7 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, c Customer, msg, 
 	for _, dom := range domains {
 		v := domainView{Domain: dom, Verified: !dom.VerifiedAt.IsZero(), Ownership: Check{
 			Label: "Proves you own the domain", Name: VerifyName(dom.Name), Type: "TXT", Want: VerifyValue(dom.VerifyToken), Required: true,
-			OK: dom.BackendID != "",
+			OK: !dom.ProvenAt.IsZero(),
 		}}
 		if res, ok := p.results[dom.ID]; ok && len(res) > 0 {
 			v.Ownership = res[0]
@@ -215,6 +215,10 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := p.Store.Domain(r.Context(), c.ID, r.PathValue("name"))
 	if err != nil {
+		if taken, _ := p.Store.Proven(r.Context(), r.PathValue("name")); taken {
+			p.render(w, r, c, "", "Another account proved this domain first, so it can't be added here.")
+			return
+		}
 		p.render(w, r, c, "", "That domain isn't in your list.")
 		return
 	}
@@ -232,6 +236,10 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	checks, ready, err := p.runCheck(r.Context(), d)
+	if errors.Is(err, ErrTaken) {
+		p.render(w, r, c, "", "Another account proved this domain first, so it can't be added here.")
+		return
+	}
 	if err != nil {
 		p.Log.Error("mailhost: check domain", "err", err)
 		p.render(w, r, c, "", "The mail server didn't answer. Please try again in a minute.")
@@ -250,15 +258,21 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 }
 
 // runCheck checks ownership first. Only a proven domain is added to the mail
-// server, so nobody can claim a domain that isn't theirs. Then it compares
-// the server's records with DNS and marks the domain ready when every
-// required one is published.
+// server, so nobody can claim a domain that isn't theirs, and the first
+// customer to publish their ownership record wins a name two have claimed.
+// Then it compares the server's records with DNS and marks the domain ready
+// when every required one is published.
 func (p *Panel) runCheck(ctx context.Context, d Domain) ([]Check, bool, error) {
 	own := CheckOwnership(ctx, p.Resolver, d.Name, d.VerifyToken)
-	if !own.OK && d.BackendID == "" {
+	if !own.OK && d.ProvenAt.IsZero() {
 		return []Check{own}, false, nil
 	}
 	own.OK = true // proven once is enough, the record may be removed later
+	if d.ProvenAt.IsZero() {
+		if err := p.Store.Prove(ctx, d, p.now()); err != nil {
+			return nil, false, err
+		}
+	}
 	if d.BackendID == "" {
 		id, err := p.Backend.EnsureDomain(ctx, d.Name)
 		if err != nil {

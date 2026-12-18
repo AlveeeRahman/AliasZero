@@ -16,7 +16,7 @@ Reading a hosted mailbox in Gmail or Outlook is open for testers. If you try it,
 4. The customer adds the records and presses Check. When every required record is right, the domain is ready.
 5. The customer makes mailboxes, each with its own password, and signs in to them from any mail app.
 
-A domain is never added to Stalwart before its owner is proven, so nobody can claim a domain they don't control.
+A domain is never added to Stalwart before its owner is proven, so nobody can claim a domain they don't control. Until then a domain is only a claim. Two customers can claim the same name, and the first to publish their ownership record wins it, so a stranger who types your domain first can't lock you out. A claim nobody proves is dropped after a while.
 
 ## What the DNS check asks for
 

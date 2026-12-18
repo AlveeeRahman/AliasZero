@@ -30,15 +30,23 @@ type Customer struct {
 	CreatedAt    time.Time
 }
 
-// Domain is a customer's domain.
+// Domain is a customer's domain. Until ProvenAt is set it is only a claim:
+// another customer may claim the same name, and whoever publishes their
+// ownership record first wins it.
 type Domain struct {
 	ID          int64
 	CustomerID  int64
 	Name        string
 	VerifyToken string
 	BackendID   string // the mail server's id, set once ownership is proven
+	CreatedAt   time.Time
+	ProvenAt    time.Time
 	VerifiedAt  time.Time
 }
+
+// ClaimTTL is how long an unproven domain claim is kept. After that it is
+// dropped, so a name nobody can prove doesn't stay tied to an account.
+const ClaimTTL = 7 * 24 * time.Hour
 
 // Mailbox is a mailbox on a customer's domain.
 type Mailbox struct {
@@ -57,6 +65,18 @@ var (
 	ErrLimit = errors.New("limit reached")
 )
 
+const storeDomainsDDL = `CREATE TABLE IF NOT EXISTS domains (
+	id INTEGER PRIMARY KEY,
+	customer_id INTEGER NOT NULL REFERENCES customers(id),
+	name TEXT NOT NULL,
+	verify_token TEXT NOT NULL,
+	backend_id TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL DEFAULT '',
+	proven_at TEXT NOT NULL DEFAULT '',
+	verified_at TEXT NOT NULL DEFAULT '',
+	UNIQUE(customer_id, name)
+);`
+
 const storeSchema = `
 CREATE TABLE IF NOT EXISTS customers (
 	id INTEGER PRIMARY KEY,
@@ -67,14 +87,7 @@ CREATE TABLE IF NOT EXISTS customers (
 	quota_mb INTEGER NOT NULL,
 	created_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS domains (
-	id INTEGER PRIMARY KEY,
-	customer_id INTEGER NOT NULL REFERENCES customers(id),
-	name TEXT NOT NULL UNIQUE,
-	verify_token TEXT NOT NULL,
-	backend_id TEXT NOT NULL DEFAULT '',
-	verified_at TEXT NOT NULL DEFAULT ''
-);
+` + storeDomainsDDL + `
 CREATE TABLE IF NOT EXISTS mailboxes (
 	id INTEGER PRIMARY KEY,
 	domain_id INTEGER NOT NULL REFERENCES domains(id),
@@ -84,6 +97,47 @@ CREATE TABLE IF NOT EXISTS mailboxes (
 	UNIQUE(domain_id, local)
 );
 `
+
+// A name is unique only among proven domains, so an unproven claim can't
+// block the real owner.
+const domainIndex = `CREATE UNIQUE INDEX IF NOT EXISTS domains_proven_name ON domains(name) WHERE proven_at <> '';`
+
+// Before 2.2.0 the domains table made every name unique on its own, which
+// let a claim nobody proved lock the name. migrateDomains rebuilds an old
+// table in the new shape and counts every domain the mail server already
+// has as proven.
+func migrateDomains(db *sql.DB) error {
+	var ddl string
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'domains'`).Scan(&ddl); err != nil {
+		return err
+	}
+	if strings.Contains(ddl, "proven_at") {
+		return nil
+	}
+	if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
+		return err
+	}
+	defer db.Exec(`PRAGMA foreign_keys = ON`)
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().UTC().Format(stamp)
+	for _, q := range []string{
+		strings.Replace(storeDomainsDDL, "domains (", "domains_new (", 1),
+		`INSERT INTO domains_new (id, customer_id, name, verify_token, backend_id, created_at, proven_at, verified_at)
+			SELECT id, customer_id, name, verify_token, backend_id, '` + now + `',
+				CASE WHEN backend_id <> '' THEN '` + now + `' ELSE '' END, verified_at FROM domains`,
+		`DROP TABLE domains`,
+		`ALTER TABLE domains_new RENAME TO domains`,
+	} {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
 
 const stamp = time.RFC3339
 
@@ -95,6 +149,14 @@ func OpenStore(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(storeSchema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := migrateDomains(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(domainIndex); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -178,14 +240,28 @@ func (s *Store) Customers(ctx context.Context) ([]Customer, error) {
 	return out, rows.Err()
 }
 
-// AddDomain records a domain for a customer, within their allowance, with a
-// fresh ownership token.
+// AddDomain records a claim on a domain for a customer, within their
+// allowance, with a fresh ownership token. A name another customer has
+// proven is taken. A name another customer has only claimed is not: the
+// first to publish their ownership record wins it (see Prove).
 func (s *Store) AddDomain(ctx context.Context, c Customer, name string) (Domain, error) {
+	now := time.Now().UTC()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Domain{}, err
 	}
 	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM domains WHERE proven_at = '' AND created_at <> '' AND created_at < ?
+		AND id NOT IN (SELECT domain_id FROM mailboxes)`, now.Add(-ClaimTTL).Format(stamp)); err != nil {
+		return Domain{}, err
+	}
+	var proven int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM domains WHERE name = ? AND proven_at <> ''`, name).Scan(&proven); err != nil {
+		return Domain{}, err
+	}
+	if proven > 0 {
+		return Domain{}, ErrTaken
+	}
 	var n int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM domains WHERE customer_id = ?`, c.ID).Scan(&n); err != nil {
 		return Domain{}, err
@@ -193,8 +269,9 @@ func (s *Store) AddDomain(ctx context.Context, c Customer, name string) (Domain,
 	if n >= c.MaxDomains {
 		return Domain{}, ErrLimit
 	}
-	d := Domain{CustomerID: c.ID, Name: name, VerifyToken: newToken(18)}
-	res, err := tx.ExecContext(ctx, `INSERT INTO domains (customer_id, name, verify_token) VALUES (?, ?, ?)`, c.ID, name, d.VerifyToken)
+	d := Domain{CustomerID: c.ID, Name: name, VerifyToken: newToken(18), CreatedAt: now.Truncate(time.Second)}
+	res, err := tx.ExecContext(ctx, `INSERT INTO domains (customer_id, name, verify_token, created_at) VALUES (?, ?, ?, ?)`,
+		c.ID, name, d.VerifyToken, now.Format(stamp))
 	if isUnique(err) {
 		return Domain{}, ErrTaken
 	}
@@ -205,17 +282,65 @@ func (s *Store) AddDomain(ctx context.Context, c Customer, name string) (Domain,
 	return d, tx.Commit()
 }
 
-const domainCols = `id, customer_id, name, verify_token, backend_id, verified_at`
+// Prove marks a claim as proven once its ownership record is published, and
+// drops every other customer's claim on the same name. It must run before
+// the domain is added to the mail server. If someone else proved the name
+// first it returns ErrTaken and changes nothing.
+func (s *Store) Prove(ctx context.Context, d Domain, at time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE domains SET proven_at = ? WHERE id = ? AND proven_at = ''
+		AND NOT EXISTS (SELECT 1 FROM domains WHERE name = ? AND proven_at <> '')`, at.UTC().Format(stamp), d.ID, d.Name)
+	if isUnique(err) {
+		return ErrTaken
+	}
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		var mine string
+		err := tx.QueryRowContext(ctx, `SELECT proven_at FROM domains WHERE id = ?`, d.ID).Scan(&mine)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrTaken // our claim lost and was dropped
+		}
+		if err != nil {
+			return err
+		}
+		if mine == "" {
+			return ErrTaken
+		}
+		return nil // already ours
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM domains WHERE name = ? AND id <> ? AND proven_at = ''
+		AND id NOT IN (SELECT domain_id FROM mailboxes)`, d.Name, d.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Proven reports whether any customer has proven the name.
+func (s *Store) Proven(ctx context.Context, name string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM domains WHERE name = ? AND proven_at <> ''`, name).Scan(&n)
+	return n > 0, err
+}
+
+const domainCols = `id, customer_id, name, verify_token, backend_id, created_at, proven_at, verified_at`
 
 func scanDomain(sc interface{ Scan(...any) error }) (Domain, error) {
 	var d Domain
-	var verified string
-	if err := sc.Scan(&d.ID, &d.CustomerID, &d.Name, &d.VerifyToken, &d.BackendID, &verified); err != nil {
+	var created, proven, verified string
+	if err := sc.Scan(&d.ID, &d.CustomerID, &d.Name, &d.VerifyToken, &d.BackendID, &created, &proven, &verified); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return d, ErrNotFound
 		}
 		return d, err
 	}
+	d.CreatedAt, _ = time.Parse(stamp, created)
+	d.ProvenAt, _ = time.Parse(stamp, proven)
 	d.VerifiedAt, _ = time.Parse(stamp, verified)
 	return d, nil
 }
