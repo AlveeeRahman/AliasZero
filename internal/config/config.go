@@ -185,6 +185,12 @@ type Config struct {
 	// socks5://user:password@host:port) that outgoing port 25 connections
 	// go through. Empty dials directly.
 	SOCKS5 string
+	// DirectIPFamily is ALIASZERO_DIRECT_IP_FAMILY: ipv4 or ipv6 holds
+	// direct delivery to that family, empty uses either. DirectSourceIP is
+	// ALIASZERO_DIRECT_SOURCE_IP, the local address direct delivery leaves
+	// from, empty for the system's choice. Each sending IP needs reverse DNS
+	// naming EHLOName, so a host with more than one can pick the one set up.
+	DirectIPFamily, DirectSourceIP string
 	// ExitIPs is ALIASZERO_EXIT_IP: the public IPs that outgoing mail
 	// leaves from, when they are not the EHLO name's own addresses (an exit
 	// server, or a NAT). doctor checks their reverse DNS. Empty is none.
@@ -388,6 +394,7 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.SOCKS5 != "" && !c.CanDirect() {
 		errs = append(errs, errors.New("ALIASZERO_SOCKS5 only applies to direct delivery, which needs ALIASZERO_DKIM_KEY"))
 	}
+	errs = append(errs, c.directSource(get)...)
 	if c.CanRelay() {
 		if p, err := strconv.Atoi(c.SMTPPort); err != nil || p <= 0 || p > 65535 {
 			errs = append(errs, errors.New("ALIASZERO_SMTP_PORT must be a port number such as 587 or 465"))
@@ -948,6 +955,37 @@ func validPort(p string) bool {
 // CanRelay reports whether mail may go out through the SMTP relay: an SMTP
 // host is set and ALIASZERO_SEND is not direct.
 func (c Config) CanRelay() bool { return c.SMTPHost != "" && c.Send != "direct" }
+
+// directSource reads ALIASZERO_DIRECT_IP_FAMILY and
+// ALIASZERO_DIRECT_SOURCE_IP.
+func (c *Config) directSource(get func(k, def string) string) (errs []error) {
+	c.DirectIPFamily = strings.ToLower(get("ALIASZERO_DIRECT_IP_FAMILY", ""))
+	switch c.DirectIPFamily {
+	case "", "ipv4", "ipv6":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_DIRECT_IP_FAMILY must be ipv4, ipv6 or empty for either"))
+	}
+	if v := get("ALIASZERO_DIRECT_SOURCE_IP", ""); v != "" {
+		ip := net.ParseIP(v)
+		switch {
+		case ip == nil || ip.IsUnspecified() || ip.IsMulticast():
+			errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP: %q is not an address of this machine", v))
+		case c.DirectIPFamily == "ipv4" && ip.To4() == nil, c.DirectIPFamily == "ipv6" && ip.To4() != nil:
+			errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP %s is not an %s address, as ALIASZERO_DIRECT_IP_FAMILY asks", v, c.DirectIPFamily))
+		default:
+			c.DirectSourceIP = ip.String()
+		}
+	}
+	if c.DirectIPFamily == "" && c.DirectSourceIP == "" {
+		return errs
+	}
+	if c.SOCKS5 != "" {
+		errs = append(errs, errors.New("ALIASZERO_DIRECT_IP_FAMILY and ALIASZERO_DIRECT_SOURCE_IP don't apply with ALIASZERO_SOCKS5: the exit server picks the address mail leaves from"))
+	} else if !c.CanDirect() {
+		errs = append(errs, errors.New("ALIASZERO_DIRECT_IP_FAMILY and ALIASZERO_DIRECT_SOURCE_IP only apply to direct delivery, which needs ALIASZERO_DKIM_KEY"))
+	}
+	return errs
+}
 
 // CanDirect reports whether AliasZero may deliver mail itself: a DKIM key is
 // set and ALIASZERO_SEND is not relay.

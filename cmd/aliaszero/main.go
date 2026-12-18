@@ -726,6 +726,8 @@ func outSender(cfg config.Config, log *slog.Logger) (relay.Sender, error) {
 	return &directsend.Sender{
 		HelloName: cfg.EHLOName,
 		Dial:      dial,
+		IPFamily:  cfg.DirectIPFamily,
+		SourceIP:  net.ParseIP(cfg.DirectSourceIP),
 		DANE:      dane,
 		DKIM:      signer,
 		TLS:       cfg.DirectTLS,
@@ -789,10 +791,11 @@ func addrDomain(addr string) string {
 }
 
 // outDialer is how outgoing port 25 connections are opened: directly (nil),
+// directly from ALIASZERO_DIRECT_IP_FAMILY and ALIASZERO_DIRECT_SOURCE_IP,
 // or through the SOCKS5 proxy in ALIASZERO_SOCKS5.
 func outDialer(cfg config.Config) (func(ctx context.Context, network, addr string) (net.Conn, error), error) {
 	if cfg.SOCKS5 == "" {
-		return nil, nil
+		return familyDialer(cfg), nil
 	}
 	addr, user, err := config.SOCKS5Parts(cfg.SOCKS5)
 	if err != nil {
@@ -836,6 +839,28 @@ func inboxOwner(cfg config.Config, alias, skip string) string {
 		}
 	}
 	return first
+}
+
+// familyDialer dials directly over cfg.DirectIPFamily from
+// cfg.DirectSourceIP, or is nil when neither is set. doctor's port 25 test
+// then goes the same way as direct delivery.
+func familyDialer(cfg config.Config) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	if cfg.DirectIPFamily == "" && cfg.DirectSourceIP == "" {
+		return nil
+	}
+	d := &net.Dialer{Timeout: 10 * time.Second}
+	if ip := net.ParseIP(cfg.DirectSourceIP); ip != nil {
+		d.LocalAddr = &net.TCPAddr{IP: ip}
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		switch cfg.DirectIPFamily {
+		case "ipv4":
+			network = "tcp4"
+		case "ipv6":
+			network = "tcp6"
+		}
+		return d.DialContext(ctx, network, addr)
+	}
 }
 
 // ownerMailbox reports the owners' own mailboxes from the settings. The

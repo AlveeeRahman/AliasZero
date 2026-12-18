@@ -93,6 +93,11 @@ type Sender struct {
 	// Dial, when set, opens connections to mail servers, for example
 	// through a SOCKS5 proxy. Nil dials directly.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// IPFamily ("ipv4", "ipv6" or empty for either) and SourceIP (empty for
+	// the system's choice) set where connections to mail servers leave
+	// from, from ALIASZERO_DIRECT_IP_FAMILY and ALIASZERO_DIRECT_SOURCE_IP.
+	IPFamily string
+	SourceIP net.IP
 
 	// Policies, when set, keeps MTA-STS policies across restarts until their
 	// max_age runs out (RFC 8461 sections 3.2 and 3.3). Nil keeps them in
@@ -231,6 +236,7 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		c := smtpout.Relay{
 			Host: h, Port: s.port(), HelloName: s.HelloName, Prepared: true,
 			SkipVerify: skipVerify, RootCAs: s.RootCAs, Dial: s.Dial,
+			IPFamily: s.IPFamily, SourceIP: s.SourceIP,
 		}
 		if recs, ok := dane[h]; ok {
 			c.SkipVerify = true // the TLSA records replace the CA check

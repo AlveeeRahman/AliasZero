@@ -62,6 +62,13 @@ type Relay struct {
 	// delivered despite TLS failures) to a server whose TLS just failed.
 	// It is refused with a Username, so no password ever goes in clear.
 	Plain bool
+	// IPFamily is "ipv4" or "ipv6" to connect over that family only, empty
+	// for either. SourceIP, when set, is the local address the connection
+	// leaves from. Both serve direct delivery, where each sending IP needs
+	// its own reverse DNS. With Dial set, only IPFamily applies, as the
+	// network Dial is given.
+	IPFamily string
+	SourceIP net.IP
 
 	roots *x509.CertPool // tests only: trust this pool instead of the system's
 }
@@ -365,9 +372,9 @@ func (r Relay) open(ctx context.Context, from string) (*client, func(time.Durati
 	tlsCfg := r.tlsConfig()
 	dial := r.Dial
 	if dial == nil {
-		dial = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
+		dial = (&net.Dialer{Timeout: 10 * time.Second, LocalAddr: r.localAddr()}).DialContext
 	}
-	conn, err := dial(ctx, "tcp", addr)
+	conn, err := dial(ctx, r.network(), addr)
 	if err == nil && r.Port == "465" {
 		tc := tls.Client(conn, tlsCfg)
 		hctx, cancel := context.WithTimeout(ctx, commandTimeout)
@@ -461,6 +468,25 @@ func (r Relay) open(ctx context.Context, from string) (*client, func(time.Durati
 		return fail(TLSError{err})
 	}
 	return c, deadline, nil
+}
+
+// network is the dial network for IPFamily.
+func (r Relay) network() string {
+	switch r.IPFamily {
+	case "ipv4":
+		return "tcp4"
+	case "ipv6":
+		return "tcp6"
+	}
+	return "tcp"
+}
+
+// localAddr is SourceIP as a dialer's LocalAddr, nil when unset.
+func (r Relay) localAddr() net.Addr {
+	if r.SourceIP == nil {
+		return nil
+	}
+	return &net.TCPAddr{IP: r.SourceIP}
 }
 
 // CanonicalLines turns every bare CR into CRLF. net/smtp dot-stuffs a line

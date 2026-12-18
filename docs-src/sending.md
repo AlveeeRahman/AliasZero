@@ -111,6 +111,13 @@ When mail leaves from another IP than the EHLO name's own address, such as an ex
 ALIASZERO_EXIT_IP=203.0.113.25
 ```
 
+When the machine has both IPv4 and IPv6, mail may leave over either, and each needs its own reverse DNS. `aliaszero doctor` warns about this when neither setting below is set. Either set PTR for both, or hold delivery to one family, and to one address if it has several:
+
+```text
+ALIASZERO_DIRECT_IP_FAMILY=ipv4
+ALIASZERO_DIRECT_SOURCE_IP=203.0.113.10
+```
+
 Run `sudo aliaszero doctor`. It checks the DKIM record, the SPF record, port 25 and reverse DNS. For reverse DNS it checks the EHLO name's addresses, each `ALIASZERO_EXIT_IP`, and the IP the probed mail server reports seeing, when it reports one.
 
 ## 5. Exit server
