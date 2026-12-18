@@ -46,6 +46,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/mimefix"
 	"github.com/AlveeeRahman/AliasZero/internal/mtasts"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
+	"github.com/AlveeeRahman/AliasZero/internal/safenet"
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/tlsrpt"
 	"golang.org/x/net/dns/dnsmessage"
@@ -84,7 +85,7 @@ type Sender struct {
 	Report func(tlsrpt.Session)
 
 	Resolver Resolver     // nil uses net.DefaultResolver
-	HTTP     *http.Client // MTA-STS policy fetches, nil uses a 30s client
+	HTTP     *http.Client // MTA-STS policy fetches, nil uses a 30s public-only client
 	Port     string       // tests only, empty means 25
 	RootCAs  *x509.CertPool
 	// DANE, when set, checks TLSA records through a validating resolver.
@@ -532,9 +533,11 @@ func (s *Sender) policy(ctx context.Context, domain string) (p mtasts.Policy, fe
 		// A refresh with the TXT record gone keeps the id the policy came with.
 		id = c.id
 	}
+	// The policy host is named by the recipient domain, so the default
+	// client connects only to public addresses (safenet).
 	client := s.HTTP
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+		client = safenet.Client(30 * time.Second)
 	}
 	p, err = mtasts.Fetch(ctx, client, domain)
 	if err != nil {

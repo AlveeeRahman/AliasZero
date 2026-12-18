@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/safenet"
 )
 
 // Modes a policy can have. Testing asks senders to report failures and
@@ -250,9 +252,11 @@ var ErrRedirect = errors.New("the policy URL redirects, and senders do not follo
 
 // Fetch gets and parses the policy for domain the way a sender does: over
 // HTTPS with a valid certificate, no redirects, a 200 answer with media type
-// text/plain. A nil client uses a 15 second timeout.
+// text/plain. A nil client uses safenet's client with a 15 second
+// timeout, which connects only to public addresses: the policy host is
+// named by the recipient domain's DNS, so it may point anywhere.
 func Fetch(ctx context.Context, client *http.Client, domain string) (Policy, error) {
-	c := http.Client{Timeout: 15 * time.Second}
+	c := *safenet.Client(15 * time.Second)
 	if client != nil {
 		c = *client
 	}

@@ -14,9 +14,9 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/safenet"
 	"github.com/ProtonMail/gopenpgp/v3/crypto"
 )
 
@@ -79,45 +79,10 @@ func SafeClient() *http.Client {
 
 // publicOnly runs after the name is resolved, on the address actually
 // dialled, so a name that points at 127.0.0.1 or 10.x is still refused.
-func publicOnly(network, address string, _ syscall.RawConn) error {
-	ap, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return err
-	}
-	if !Public(ap.Addr()) {
-		return fmt.Errorf("refusing to connect to %s, it is not a public address", ap.Addr())
-	}
-	return nil
-}
-
-var notPublic = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("192.0.2.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("198.51.100.0/24"),
-	netip.MustParsePrefix("203.0.113.0/24"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("100::/64"),
-	netip.MustParsePrefix("2001:db8::/32"),
-}
+var publicOnly = safenet.PublicOnly
 
 // Public reports whether a is an ordinary public internet address.
-func Public(a netip.Addr) bool {
-	a = a.Unmap()
-	if !a.IsValid() || a.IsLoopback() || a.IsPrivate() || a.IsUnspecified() || a.IsMulticast() ||
-		a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast() {
-		return false
-	}
-	for _, p := range notPublic {
-		if p.Contains(a) {
-			return false
-		}
-	}
-	return true
-}
+func Public(a netip.Addr) bool { return safenet.Public(a) }
 
 // zbase32 is the Z-Base-32 alphabet of RFC 6189, section 5.1.6.
 const zbase32 = "ybndrfg8ejkmcpqxot1uwisza345h769"

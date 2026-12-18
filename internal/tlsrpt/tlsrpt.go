@@ -27,6 +27,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/safenet"
 )
 
 // Policy types (RFC 8460 section 4.4).
@@ -239,9 +241,19 @@ func ParseRecord(txts []string) ([]*url.URL, error) {
 // Post sends a gzipped report to an https rua (RFC 8460 section 5.4). Any
 // 2xx answer means it was taken. The server's certificate is checked,
 // which section 3 allows a sender to skip but does not ask for.
+//
+// The rua comes from the recipient domain's own DNS, so a nil c uses
+// safenet's client, which connects only to public addresses. A redirect is
+// never followed, whatever client is given: it could point the report at
+// a private address or at plain http. Stalwart's TLS report client does the
+// same (Redirects::None, crates/common/src/config/smtp/mod.rs).
 func Post(ctx context.Context, c *http.Client, to *url.URL, gz []byte) error {
 	if c == nil {
-		c = &http.Client{Timeout: 30 * time.Second}
+		c = safenet.Client(30 * time.Second)
+	} else {
+		cc := *c
+		cc.CheckRedirect = safenet.NoRedirect
+		c = &cc
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, to.String(), bytes.NewReader(gz))
 	if err != nil {
@@ -465,7 +477,7 @@ func (r *Reporter) send(ctx context.Context, domain string, start time.Time, g [
 	// Section 3 counts the report delivered once any endpoint accepts it.
 	hc := r.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: 2 * time.Minute}
+		hc = safenet.Client(2 * time.Minute)
 	}
 	var lastErr error
 	for _, u := range ruas {

@@ -48,6 +48,7 @@ Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings toge
 - Direct sending counts a message as sent once the receiving server accepts it. A failed goodbye after that no longer makes AliasZero send the message again (RFC 5321 section 6.1).
 - Each step of a direct send now waits as long as RFC 5321 section 4.5.3.2 asks. When a server goes silent after receiving the whole message, AliasZero does not try another server at once and waits longer before the next try, so the recipient gets one copy.
 - With DANE on, the list of mail servers now comes from the validating resolver, so a forged MX answer can't turn DANE off (RFC 7672 section 2.2.1).
+- MTA-STS policy fetches and TLS reports sent over HTTPS now connect only to public internet addresses and never follow a redirect. A recipient domain could otherwise point them at the server running AliasZero or at its private network (RFC 8460 section 5.4, RFC 8461 section 3.3).
 - The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.
 
 ## 2.1.1
