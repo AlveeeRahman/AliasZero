@@ -1,11 +1,28 @@
 package config
 
 import (
+	"errors"
+	"net"
 	"strings"
 	"testing"
 )
 
+// fakeInterfaces makes Load see addrs as this machine's addresses.
+func fakeInterfaces(t *testing.T, addrs []net.Addr, err error) {
+	t.Helper()
+	old := interfaceAddrs
+	interfaceAddrs = func() ([]net.Addr, error) { return addrs, err }
+	t.Cleanup(func() { interfaceAddrs = old })
+}
+
+var testInterfaces = []net.Addr{
+	&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)},
+	&net.IPNet{IP: net.ParseIP("192.0.2.25"), Mask: net.CIDRMask(24, 32)},
+	&net.IPNet{IP: net.ParseIP("2001:db8::25"), Mask: net.CIDRMask(64, 128)},
+}
+
 func TestDirectIPFamilyAndSourceIP(t *testing.T) {
+	fakeInterfaces(t, testInterfaces, nil)
 	c, err := Load(env(base()))
 	if err != nil || c.DirectIPFamily != "" || c.DirectSourceIP != "" {
 		t.Fatalf("defaults: %q %q %v", c.DirectIPFamily, c.DirectSourceIP, err)
@@ -45,5 +62,29 @@ func TestDirectIPFamilyAndSourceIP(t *testing.T) {
 		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), bad.name) {
 			t.Fatalf("%+v: %v", bad, err)
 		}
+	}
+}
+
+// The source address must be one this machine has, and not loopback,
+// which can't reach another mail server. The error says which.
+func TestDirectSourceIPMustBeAnAddressOfThisMachine(t *testing.T) {
+	fakeInterfaces(t, testInterfaces, nil)
+	for _, bad := range []struct{ ip, says string }{
+		{"127.0.0.1", "loopback"},
+		{"::1", "loopback"},
+		{"192.0.2.26", "is not an address of this machine"},
+		{"2001:db8::26", "is not an address of this machine"},
+	} {
+		m := base()
+		m["ALIASZERO_DIRECT_SOURCE_IP"] = bad.ip
+		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "ALIASZERO_DIRECT_SOURCE_IP") || !strings.Contains(err.Error(), bad.says) {
+			t.Fatalf("%s: %v, want an error that says %q", bad.ip, err, bad.says)
+		}
+	}
+	fakeInterfaces(t, nil, errors.New("no netlink"))
+	m := base()
+	m["ALIASZERO_DIRECT_SOURCE_IP"] = "192.0.2.25"
+	if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "could not list") {
+		t.Fatalf("listing failed: %v", err)
 	}
 }

@@ -969,11 +969,17 @@ func (c *Config) directSource(get func(k, def string) string) (errs []error) {
 		ip := net.ParseIP(v)
 		switch {
 		case ip == nil || ip.IsUnspecified() || ip.IsMulticast():
-			errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP: %q is not an address of this machine", v))
+			errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP: %q is not a single unicast IP address", v))
+		case ip.IsLoopback():
+			errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP %s is a loopback address, which can't reach other mail servers", v))
 		case c.DirectIPFamily == "ipv4" && ip.To4() == nil, c.DirectIPFamily == "ipv6" && ip.To4() != nil:
 			errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP %s is not an %s address, as ALIASZERO_DIRECT_IP_FAMILY asks", v, c.DirectIPFamily))
 		default:
-			c.DirectSourceIP = ip.String()
+			if err := isLocalAddr(ip); err != nil {
+				errs = append(errs, fmt.Errorf("ALIASZERO_DIRECT_SOURCE_IP %s: %w", v, err))
+			} else {
+				c.DirectSourceIP = ip.String()
+			}
 		}
 	}
 	if c.DirectIPFamily == "" && c.DirectSourceIP == "" {
@@ -985,6 +991,33 @@ func (c *Config) directSource(get func(k, def string) string) (errs []error) {
 		errs = append(errs, errors.New("ALIASZERO_DIRECT_IP_FAMILY and ALIASZERO_DIRECT_SOURCE_IP only apply to direct delivery, which needs ALIASZERO_DKIM_KEY"))
 	}
 	return errs
+}
+
+// interfaceAddrs lists the addresses of this machine's network
+// interfaces. Tests replace it.
+var interfaceAddrs = net.InterfaceAddrs
+
+// isLocalAddr checks that ip is on one of this machine's interfaces, since
+// a connection can only leave from such an address (bind(2) gives
+// EADDRNOTAVAIL otherwise).
+func isLocalAddr(ip net.IP) error {
+	addrs, err := interfaceAddrs()
+	if err != nil {
+		return fmt.Errorf("could not list this machine's addresses to check it: %w", err)
+	}
+	for _, a := range addrs {
+		var have net.IP
+		switch a := a.(type) {
+		case *net.IPNet:
+			have = a.IP
+		case *net.IPAddr:
+			have = a.IP
+		}
+		if have.Equal(ip) {
+			return nil
+		}
+	}
+	return errors.New("is not an address of this machine")
 }
 
 // CanDirect reports whether AliasZero may deliver mail itself: a DKIM key is
