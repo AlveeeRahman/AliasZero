@@ -193,8 +193,8 @@ func checkSPF(ctx context.Context, r Resolver, rec Record) Check {
 
 // checkDMARC passes when the domain has exactly one DMARC record with a
 // policy. It follows RFC 9989 (May 2026), which obsoletes RFC 7489: section
-// 4.10 discards every record when there is more than one, and section 4.7
-// treats a record with no valid p= as p=none when it names a valid rua=
+// 4.10 discards the records when one name has more than one, and section
+// 4.10.1 treats a record with no valid p= as p=none when it names a valid rua=
 // report address, and as no DMARC at all otherwise. Tags are read wherever
 // they sit in the record. reject and quarantine pass cleanly. p=none passes
 // with a warning: it meets the large mailbox providers' sender rules, but it

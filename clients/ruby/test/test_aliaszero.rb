@@ -227,7 +227,9 @@ unless DEV_URL.empty?
       h, = parse(out[0]["raw"].gsub("\r\n", "\n").gsub("\n", "\r\n"))
       assert_match(/<reply\+[^@>]+@example\.com>/, h["reply-to"])
       assert_equal "Résumé ✓ from Ruby", decode_words(h["subject"])
-      assert_equal r[:message_id], h["message-id"]
+      # The forward has its own Message-ID, with the returned id last in References.
+      assert_equal r[:message_id], h["references"].split.last
+      refute_equal r[:message_id], h["message-id"]
     end
 
     def test_rack_app_posts_through

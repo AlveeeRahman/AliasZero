@@ -31,7 +31,9 @@ def test_contact_form_is_forwarded_with_a_reply_address(dev):
     # the folding space as well as the encoded one, so compare words, not spaces.
     assert m["From"].addresses[0].display_name.split() == "Jané Doe (jane@customer.example) via Example Support".split()
     assert str(m["Subject"]) == "Résumé ✓"
-    assert m["Message-ID"] == r["message_id"]
+    # The forward has its own Message-ID, with the returned id last in References.
+    assert str(m["References"]).split()[-1] == r["message_id"]
+    assert m["Message-ID"] != r["message_id"]
     assert "Hello from Python" in m.get_content()
 
 
