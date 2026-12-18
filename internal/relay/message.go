@@ -12,6 +12,7 @@ import (
 	"net/textproto"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -243,13 +244,31 @@ func fold(line string) string {
 	return b.String()
 }
 
-// DisplayName decodes an RFC 2047 name for showing in another header.
+// maxNameRunes caps a display name shown to the owner.
+const maxNameRunes = 64
+
+// DisplayName decodes an RFC 2047 name for showing in another header. Format
+// characters (bidi overrides and isolates, zero width characters), line and
+// paragraph separators and control characters are dropped, because they can
+// make the name read as something else beside the real address (Unicode TR
+// #36 section 2.1). The name is cut to maxNameRunes runes. A name with
+// nothing left shows the address.
 func DisplayName(a *mail.Address) string {
-	if a.Name == "" {
+	name := a.Name
+	if dec, err := new(mime.WordDecoder).DecodeHeader(name); err == nil {
+		name = dec
+	}
+	name = strings.Map(func(r rune) rune {
+		if unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Cc) {
+			return -1
+		}
+		return r
+	}, name)
+	if utf8.RuneCountInString(name) > maxNameRunes {
+		name = string([]rune(name)[:maxNameRunes])
+	}
+	if name = strings.TrimSpace(name); name == "" {
 		return a.Address
 	}
-	if dec, err := new(mime.WordDecoder).DecodeHeader(a.Name); err == nil {
-		return dec
-	}
-	return a.Name
+	return name
 }
