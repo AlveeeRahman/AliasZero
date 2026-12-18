@@ -156,6 +156,11 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	}
 	skipVerify := s.TLS == Encrypt && !enforce
 	var last error
+	// RFC 5321 section 5.1: a host that can't be reached or won't open a
+	// session (a 5xx greeting, EHLO or MAIL FROM) is skipped for the next MX.
+	// Only a 5xx to RCPT or DATA is an answer about this message.
+	var setupRefusal *textproto.Error
+	allSetupRefused := true
 	for _, h := range hosts {
 		c := smtpout.Relay{
 			Host: h, Port: s.port(), HelloName: s.HelloName, Prepared: true,
@@ -174,8 +179,20 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 			return nil
 		}
 		var te *textproto.Error
-		if errors.As(err, &te) && te.Code >= 500 {
-			return err // the domain's server refused it; another MX would too
+		var se smtpout.SetupError
+		switch {
+		case errors.As(err, &se):
+			if errors.As(err, &te) && te.Code >= 500 {
+				if setupRefusal == nil {
+					setupRefusal = te
+				}
+			} else {
+				allSetupRefused = false
+			}
+		case errors.As(err, &te) && te.Code >= 500:
+			return err // the domain's server refused this message; another MX would too
+		default:
+			allSetupRefused = false
 		}
 		if policy.Mode == mtasts.ModeTesting && s.Log != nil {
 			s.Log("delivery to an MX host failed under an MTA-STS testing policy", "host", h, "err", redact.Err(err))
@@ -184,6 +201,11 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		if ctx.Err() != nil {
 			break
 		}
+	}
+	if allSetupRefused && setupRefusal != nil && ctx.Err() == nil {
+		// Every MX refused the session with a 5xx. Hand back the answer as a
+		// plain SMTP error, so the queue treats it as final and bounces it.
+		return &textproto.Error{Code: setupRefusal.Code, Msg: setupRefusal.Msg}
 	}
 	return fmt.Errorf("directsend: no mail server of %s took the message: %w", domain, last)
 }

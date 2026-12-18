@@ -51,6 +51,7 @@ type mx struct {
 	port     string
 	starttls bool
 	rcptCode string // answer to RCPT, "250 ok" by default
+	mailCode string // answer to MAIL FROM, "250 ok" by default
 	mu       sync.Mutex
 	data     []byte
 	got      bool
@@ -109,7 +110,11 @@ func (m *mx) serve(c net.Conn, cert tls.Certificate) {
 			}
 			conn, r, inTLS = tc, bufio.NewReader(tc), true
 		case strings.HasPrefix(cmd, "MAIL FROM"):
-			w("250 ok\r\n")
+			if m.mailCode != "" {
+				w(m.mailCode + "\r\n")
+			} else {
+				w("250 ok\r\n")
+			}
 		case strings.HasPrefix(cmd, "RCPT TO"):
 			if m.rcptCode != "" {
 				w(m.rcptCode + "\r\n")
@@ -308,6 +313,78 @@ func TestNextMXWhenFirstIsDown(t *testing.T) {
 	}
 	if _, ok := m.received(); !ok {
 		t.Fatal("second MX not used")
+	}
+}
+
+// twoMX lists a.mail.example then b.mail.example and sends each to its own
+// test server.
+func twoMX(a, b *mx) *Sender {
+	addr := map[string]string{"a.mail.example": "127.0.0.1:" + a.port, "b.mail.example": "127.0.0.1:" + b.port}
+	return &Sender{
+		TLS: Encrypt,
+		Resolver: fakeDNS{mx: map[string][]*net.MX{"mail.example": {
+			{Host: "a.mail.example.", Pref: 5}, {Host: "b.mail.example.", Pref: 10},
+		}}},
+		Dial: func(ctx context.Context, network, hostport string) (net.Conn, error) {
+			h, _, _ := net.SplitHostPort(hostport)
+			return (&net.Dialer{}).DialContext(ctx, network, addr[h])
+		},
+	}
+}
+
+func TestNextMXWhenFirstRefusesTheSession(t *testing.T) {
+	cert, _ := testCert(t)
+	a := newMX(t, cert, &mx{starttls: true, mailCode: "554 5.7.1 no service here"})
+	b := newMX(t, cert, &mx{starttls: true})
+	if err := twoMX(a, b).Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.received(); !ok {
+		t.Fatal("second MX not used after the first refused MAIL FROM")
+	}
+}
+
+func TestEveryMXRefusingTheSessionIsFinal(t *testing.T) {
+	cert, _ := testCert(t)
+	a := newMX(t, cert, &mx{starttls: true, mailCode: "554 5.7.1 no service here"})
+	b := newMX(t, cert, &mx{starttls: true, mailCode: "550 5.7.1 blocked"})
+	err := twoMX(a, b).Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	var te *textproto.Error
+	if !errors.As(err, &te) || te.Code != 554 {
+		t.Fatalf("want the first 554 as a plain SMTP error, got %v", err)
+	}
+	var sf interface{ SendingServiceFault() bool }
+	if errors.As(err, &sf) {
+		t.Fatal("the error still reads as a sending-service fault, so the queue would retry it")
+	}
+}
+
+func TestRefusalOfTheRecipientDoesNotTryTheNextMX(t *testing.T) {
+	cert, _ := testCert(t)
+	a := newMX(t, cert, &mx{starttls: true, rcptCode: "550 5.1.1 no such user"})
+	b := newMX(t, cert, &mx{starttls: true})
+	err := twoMX(a, b).Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	var te *textproto.Error
+	if !errors.As(err, &te) || te.Code != 550 {
+		t.Fatalf("want the 550, got %v", err)
+	}
+	if _, ok := b.received(); ok {
+		t.Fatal("tried the next MX after the recipient was refused")
+	}
+}
+
+func TestOneMXDownAndOneRefusingIsNotFinal(t *testing.T) {
+	cert, _ := testCert(t)
+	a := newMX(t, cert, &mx{starttls: true, mailCode: "554 5.7.1 no service here"})
+	b := &mx{port: "1"} // nothing listens there
+	err := twoMX(a, b).Send(context.Background(), "a@relay.example", "someone@mail.example", []byte(msg))
+	if err == nil {
+		t.Fatal("sent with no server taking it")
+	}
+	var sf interface{ SendingServiceFault() bool }
+	var te *textproto.Error
+	if errors.As(err, &te) && te.Code >= 500 && !(errors.As(err, &sf) && sf.SendingServiceFault()) {
+		t.Fatalf("a host that could not be reached made it final: %v", err)
 	}
 }
 
