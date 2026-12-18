@@ -23,6 +23,7 @@ import (
 	"net/mail"
 	"net/textproto"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -598,6 +599,13 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	if msg.Incomplete {
 		return "", Rejected{"malformed header"}
 	}
+	// RFC 5321 section 6.3: stop a loop. The count goes on in the forward's
+	// hop header, so two forwarders pointed at each other also stop.
+	hopCount := hops(msg)
+	if hopCount > maxHops {
+		r.log.Warn("loop stopped", "alias", alias.Address, "hops", hopCount)
+		return "", Rejected{"too many hops, possible mail loop"}
+	}
 	from, err := mail.ParseAddress(msg.Header.Get("From"))
 	if err != nil || !plainAddress(from.Address) {
 		return "", Rejected{"no valid From address"}
@@ -789,6 +797,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		Extra: [][2]string{
 			{"X-AliasZero-From", customer.Address},
 			{"X-AliasZero-To", alias.Address},
+			{hopHeader, strconv.Itoa(hopCount)},
 		},
 	}
 	src := msg
