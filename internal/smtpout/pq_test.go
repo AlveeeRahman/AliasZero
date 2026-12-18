@@ -64,6 +64,13 @@ type tlsServer struct {
 	refuse string
 	// dropQuit closes the connection on QUIT without an answer.
 	dropQuit bool
+	// dataPause is how long the server waits after 354 before it reads the
+	// message, and endPause how long after the end-of-data dot before it
+	// answers with endAnswer ("250 queued" when empty). dropAfterDot closes
+	// the connection after the dot without an answer.
+	dataPause, endPause time.Duration
+	endAnswer           string
+	dropAfterDot        bool
 }
 
 func (s *tlsServer) after() []string {
@@ -135,7 +142,15 @@ func (s *tlsServer) serveTLS(c net.Conn) {
 		if data {
 			if line == ".\r\n" {
 				data = false
-				c.Write([]byte("250 queued\r\n"))
+				if s.dropAfterDot {
+					return
+				}
+				time.Sleep(s.endPause)
+				if s.endAnswer != "" {
+					c.Write([]byte(s.endAnswer + "\r\n"))
+				} else {
+					c.Write([]byte("250 queued\r\n"))
+				}
 				continue
 			}
 			s.mu.Lock()
@@ -163,6 +178,7 @@ func (s *tlsServer) serveTLS(c net.Conn) {
 			s.data = nil
 			s.mu.Unlock()
 			c.Write([]byte("354 go\r\n"))
+			time.Sleep(s.dataPause)
 		case u == "QUIT":
 			if !s.dropQuit {
 				c.Write([]byte("221 bye\r\n"))

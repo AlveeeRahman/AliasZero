@@ -243,7 +243,14 @@ func (s *Sender) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		err = atHost(h, err)
 		var te *textproto.Error
 		var se smtpout.SetupError
+		var ad smtpout.AfterDataError
 		switch {
+		case errors.As(err, &ad):
+			// The host got the whole message and then went silent, so it may
+			// have taken it. Another MX would deliver a second copy, so the
+			// message waits for a later try instead (RFC 5321 section
+			// 4.5.3.2.6).
+			return err
 		case errors.As(err, &se):
 			if errors.As(err, &te) && te.Code >= 500 {
 				if setupRefusal == nil {

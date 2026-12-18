@@ -56,6 +56,7 @@ type mx struct {
 	rcptCode string // answer to RCPT, "250 ok" by default
 	mailCode string // answer to MAIL FROM, "250 ok" by default
 	dropQuit bool   // close on QUIT without an answer
+	dropDot  bool   // close after the end-of-data dot without an answer
 	mu       sync.Mutex
 	data     []byte
 	got      bool
@@ -135,6 +136,9 @@ func (m *mx) serve(c net.Conn, cert tls.Certificate) {
 					return
 				}
 				if l == ".\r\n" {
+					if m.dropDot {
+						return
+					}
 					break
 				}
 				b.WriteString(strings.TrimPrefix(l, "."))

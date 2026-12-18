@@ -171,3 +171,29 @@ func TestARefusedOwnerMailStopsButIsKept(t *testing.T) {
 		t.Fatalf("stopped mail tried again: %d %v", sent, late)
 	}
 }
+
+type maybeDelivered struct{}
+
+func (maybeDelivered) Error() string        { return "no answer after the end of data" }
+func (maybeDelivered) MaybeDelivered() bool { return true }
+
+// A send that may already have arrived waits at least the 30 minutes of
+// RFC 5321 section 4.5.4.1 before the next try, not the short first gap.
+func TestAMaybeDeliveredSendWaitsLonger(t *testing.T) {
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	st := &memStore{m: map[string]*store.Queued{}}
+	q := &Queue{Next: &fakeSender{errs: []error{maybeDelivered{}, maybeDelivered{}}}, Store: st, now: func() time.Time { return now }}
+	if err := q.Send(context.Background(), "a@example.com", "r@x.example", []byte("m")); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.m["r@x.example"].Next.Sub(now); got < SecondGap {
+		t.Fatalf("queued for %v, want at least %v", got, SecondGap)
+	}
+	now = now.Add(SecondGap)
+	if _, err := q.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.m["r@x.example"].Next.Sub(now); got < SecondGap {
+		t.Fatalf("requeued for %v, want at least %v", got, SecondGap)
+	}
+}
