@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/safenet"
 )
 
 // Source says where a domain's Line pin came from.
@@ -378,17 +380,19 @@ func (r *Resolver) danePins(ctx context.Context, domain string) ([]string, strin
 	return pins, ""
 }
 
+// policyURL is the address of a domain's policy file. Tests point it at a
+// local server.
+var policyURL = func(domain string) string { return "https://" + PolicyHost(domain) + PolicyPath }
+
 // FetchPolicy gets https://aliaszero.<domain>/.well-known/aliaszero.txt. As
 // RFC 8461 section 3.3 asks of MTA-STS, redirects are not followed, the
 // certificate must be valid for the policy host, and only 200 is accepted.
+// The policy host is named by the other domain's DNS, so, like the MTA-STS
+// and TLS report clients, the fetch connects only to public addresses
+// (safenet), and another domain can't point it at our own network.
 func FetchPolicy(ctx context.Context, domain string) ([]byte, error) {
-	c := &http.Client{
-		Timeout: 15 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("redirects are not followed for a policy")
-		},
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+PolicyHost(domain)+PolicyPath, nil)
+	c := safenet.Client(15 * time.Second)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, policyURL(domain), nil)
 	if err != nil {
 		return nil, err
 	}
