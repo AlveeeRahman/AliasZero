@@ -20,14 +20,14 @@ func withReceived(n int, extra string) string {
 // Two forwarders pointed at each other pass one message back and forth.
 // Each forward is a new message, so the Received count alone starts again
 // at one: the hop count goes with the forward and the relay stops the loop
-// above 50 hops (RFC 5321 section 6.3).
+// above 100 hops (RFC 5321 section 6.3).
 func TestForwardingLoopIsStopped(t *testing.T) {
 	cases := []struct {
 		name string
 		raw  string
 	}{
-		{"51 Received lines", withReceived(51, "")},
-		{"hop count carried by an earlier forward", withReceived(2, "X-AliasZero-Hops: 49\n")},
+		{"101 Received lines", withReceived(101, "")},
+		{"hop count carried by an earlier forward", withReceived(2, "X-AliasZero-Hops: 99\n")},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -49,5 +49,15 @@ func TestForwardCarriesTheHopCount(t *testing.T) {
 	}
 	if got := header(t, f.sender.out[0].raw).Header.Get("X-AliasZero-Hops"); got != "7" {
 		t.Fatalf("X-AliasZero-Hops %q, want 7", got)
+	}
+}
+
+// A message with 100 hops is still delivered: RFC 5321 section 6.3 asks for a
+// threshold of at least 100.
+func TestHundredHopsIsNotALoop(t *testing.T) {
+	f := newFixture(t)
+	res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(withReceived(60, "X-AliasZero-Hops: 40\n")))
+	if err != nil || res != Forwarded {
+		t.Fatalf("got %v %v", res, err)
 	}
 }
