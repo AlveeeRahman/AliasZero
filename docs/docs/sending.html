@@ -601,7 +601,7 @@
 <td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code>, plus WireGuard or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SOCKS5</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p>How mail leaves</p></td>
-<td><p>Through an SMTP account at a sending service such as Resend, as in 1.x.</p></td>
+<td><p>Through an SMTP account at a sending service such as Resend or Amazon SES, as in 1.x.</p></td>
 <td><p>AliasZero delivers each mail itself to the recipient’s mail servers on port 25.</p></td>
 <td><p>The same, through a small VPS that allows port 25.</p></td>
 </tr>
@@ -638,7 +638,25 @@ ALIASZERO_SMTP_PASSWORD=&lt;the API key&gt;
 </pre></div>
 </div>
 <p>Any SMTP service works the same way with its own host, port, user name and password. The relay is only used over TLS: port 465 is TLS from the start, port 587 must offer STARTTLS. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PQ=require</span></code> refuses a relay that does not agree on a post-quantum key exchange. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> connects to the relay, shows the key exchange it agreed, and checks the DKIM and SPF records for Resend, SendGrid and Mailjet.</p>
+<section id="amazon-ses">
+<h3>Amazon SES<a class="headerlink" href="#amazon-ses" title="Link to this heading">#</a></h3>
+<ol class="arabic simple">
+<li><p><strong>Verify your domain.</strong> In the SES console, pick a Region and create an identity of type Domain with Easy DKIM. Add the three CNAME records it shows at your DNS provider. In Cloudflare, set them to DNS only. Verify the whole domain and not a single address, because each forward leaves from a <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address on it. Do the same for every domain in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MORE_DOMAINS</span></code>.</p></li>
+<li><p><strong>Ask for production access.</strong> A new SES account is in a sandbox and sends only to addresses you verified. Amazon refuses everything else for good, so a customer whose mail can’t be forwarded gets a bounce. Wait for Amazon’s approval before you send real mail through it.</p></li>
+<li><p><strong>Make SMTP credentials.</strong> Choose <strong>SMTP settings</strong>, then <strong>Create SMTP credentials</strong>, in the same Region. This makes an IAM user for sending. Its user name and password work in that Region only, and they are not your AWS access keys. The steps here are for a host that starts with <code class="docutils literal notranslate"><span class="pre">email-smtp</span></code>, not for a Mail Manager endpoint.</p></li>
+</ol>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>ALIASZERO_SMTP_HOST=email-smtp.us-east-1.amazonaws.com
+ALIASZERO_SMTP_PORT=465
+ALIASZERO_SMTP_USERNAME=&lt;the SMTP user name&gt;
+ALIASZERO_SMTP_PASSWORD=&lt;the SMTP password&gt;
+</pre></div>
+</div>
+<p>Put your own Region in the host name. Keep <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code> within the daily quota your SES account shows.</p>
+<p><strong>Later bounces reach you.</strong> SES replaces the Message-ID of every mail, so a bounce can’t be matched by it. So with an SES host, AliasZero sends each reply and start mail with a bounce address (<code class="docutils literal notranslate"><span class="pre">reply+b.</span></code>) as the envelope sender. SES mails the report there. You get it as a note with the report attached. The customer doesn’t see the bounce address, because SES puts its own in the Return-Path. When reports a day or more apart say the same address failed for good, AliasZero stops replies to it, as described for own server below. A reply to several people still leaves as one mail, and a report on one of them reaches you without stopping that address.</p>
+<p>Leave <strong>Email Feedback Forwarding</strong> on for the domain. It is on by default, and without it SES sends no report by mail. To try it, write to your support address from your own mailbox with the Subject <code class="docutils literal notranslate"><span class="pre">bounce&#64;simulator.amazonses.com:</span> <span class="pre">Bounce</span> <span class="pre">test</span></code>. That address is Amazon’s own test for a bounce, it works in the sandbox too, and a note named “Your mail was not delivered” should come back to you.</p>
+<p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> can’t look up SES DKIM records, because their names are random. It prints a <code class="docutils literal notranslate"><span class="pre">note</span></code> line that says what to check in the SES console. A custom MAIL FROM domain is optional. If you set one up, give it a subdomain that nothing else uses.</p>
 <p>The rest of this page is for own server and exit server.</p>
+</section>
 </section>
 <section id="own-server-and-exit-server">
 <h2>Own server and exit server<a class="headerlink" href="#own-server-and-exit-server" title="Link to this heading">#</a></h2>
@@ -913,7 +931,10 @@ ALIASZERO_DIRECT_SOURCE_IP=203.0.113.10
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="pst-show_toc_level nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#smtp-relay-the-default">SMTP relay (the default)</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#smtp-relay-the-default">SMTP relay (the default)</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#amazon-ses">Amazon SES</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#own-server-and-exit-server">Own server and exit server</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#check-port-25">1. Check port 25</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#make-the-dkim-key">2. Make the DKIM key</a><ul class="pst-show_toc_level nav section-nav flex-column">

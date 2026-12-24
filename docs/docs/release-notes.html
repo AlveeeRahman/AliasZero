@@ -585,6 +585,15 @@
   <section class="tex2jax_ignore mathjax_ignore" id="release-notes">
 <h1>Release notes<a class="headerlink" href="#release-notes" title="Link to this heading">#</a></h1>
 <p>These are the changes that matter to someone running AliasZero, newest first. Every release is built from <code class="docutils literal notranslate"><span class="pre">main</span></code>. The tagged ones are on the <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/releases">releases page</a>.</p>
+<section id="unreleased">
+<h2>Unreleased<a class="headerlink" href="#unreleased" title="Link to this heading">#</a></h2>
+<ul class="simple">
+<li><p>With Amazon SES as the SMTP relay, a reply that bounces later now reaches you. SES puts its own Message-ID on every mail, so the report matched no conversation and was dropped. Replies and start mail sent through an SES host now leave with a bounce address, SES mails the report there, and AliasZero passes it on to you with the report attached.</p></li>
+<li><p>A bounce report that names an international domain in its ASCII form (<code class="docutils literal notranslate"><span class="pre">xn--</span></code>) is now matched to its conversation.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span></code> knows Amazon SES. It no longer warns that it can’t find the DKIM key, and prints <code class="docutils literal notranslate"><span class="pre">note</span></code> lines that say what to check in the SES console.</p></li>
+<li><p>The docs have <a class="reference internal" href="sending.html#amazon-ses"><span class="std std-ref">setup steps for Amazon SES</span></a>.</p></li>
+</ul>
+</section>
 <section id="id1">
 <span id="220"></span><h2>2.2.0<a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
 <p>Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings together the fixes for mail held by the daily sending limit.</p>
@@ -952,6 +961,7 @@
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#unreleased">Unreleased</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">2.2.0</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id2">2.1.1</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id3">2.1.0</a></li>

@@ -72,6 +72,15 @@ Someone ran `aliaszero revoke` on this conversation. Open it again with `aliasze
 
 The reply address doesn't match a conversation the server knows. The conversation may have been quiet for longer than `ALIASZERO_KEEP_DAYS` and been deleted. Ask the customer to write to the support address again.
 
+## A reply sent through Amazon SES bounced later and you got no note
+
+Check these in the SES console, in the Region of your SMTP host:
+
+- **Email Feedback Forwarding** is on for your domain. Without it, SES sends no bounce report by mail.
+- The domain itself is verified, and not only your support address.
+
+Then check that mail to `reply+` addresses reaches the Email Worker, as [the setup guide](setup.md) shows. The report comes back to an address that starts with `reply+b.`. [Amazon SES](sending.md#amazon-ses) has a test you can run.
+
 ## Your reply is late, or your mail app shows "421 4.3.0 Upstream error"
 
 Your reply is not lost. The relay asked your mail provider to try again later, so the provider is holding it and sends it again on its own. With the Email Worker, Cloudflare reports this to your provider as `421 4.3.0 Upstream error`. Don't send the reply a second time.
@@ -134,7 +143,7 @@ Their mail app sent no threading headers. The mail still reaches you.
 
 ### The Message-ID on the customer's copy is not the one AliasZero set
 
-Some receiving servers put in their own Message-ID. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
+Some receiving servers put in their own Message-ID, and so do some sending services, such as Amazon SES. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
 
 ### Mail lands in spam
 

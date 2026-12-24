@@ -2,6 +2,13 @@
 
 These are the changes that matter to someone running AliasZero, newest first. Every release is built from `main`. The tagged ones are on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
+## Unreleased
+
+- With Amazon SES as the SMTP relay, a reply that bounces later now reaches you. SES puts its own Message-ID on every mail, so the report matched no conversation and was dropped. Replies and start mail sent through an SES host now leave with a bounce address, SES mails the report there, and AliasZero passes it on to you with the report attached.
+- A bounce report that names an international domain in its ASCII form (`xn--`) is now matched to its conversation.
+- `aliaszero doctor` knows Amazon SES. It no longer warns that it can't find the DKIM key, and prints `note` lines that say what to check in the SES console.
+- The docs have [setup steps for Amazon SES](sending.md#amazon-ses).
+
 ## 2.2.0
 
 Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings together the fixes for mail held by the daily sending limit.

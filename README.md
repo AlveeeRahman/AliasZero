@@ -341,7 +341,7 @@ The Go client is the reference and the one tested with real mail. The TypeScript
 
 AliasZero sends your replies one of two ways, set with `ALIASZERO_SEND`.
 
-- **Through an SMTP relay.** AliasZero hands the mail to a relay such as Resend over TLS, and the relay delivers it. The relay can read the mail it sends. Set up only a relay and this is what AliasZero uses. It is the setup in the examples, and it works on hosts that block port 25.
+- **Through an SMTP relay.** AliasZero hands the mail to a relay such as Resend or Amazon SES over TLS, and the relay delivers it. The relay can read the mail it sends. Set up only a relay and this is what AliasZero uses. It is the setup in the examples, and it works on hosts that block port 25.
 - **Direct.** AliasZero signs the mail with your own DKIM key and delivers it to the receiving server itself on port 25. No relay company handles the mail. Any VPS or cloud server works if its host allows outgoing port 25 and lets you set reverse DNS. If your main server can't send on port 25, a small VPS can carry port 25 for it over WireGuard or SOCKS5. The mail passes through that VPS inside TLS.
 
 With both set up, the default `auto` checks port 25 at each start. It delivers directly when port 25 answers and uses the relay when it doesn't. Two low-cost VPS hosts to look at:

@@ -727,7 +727,7 @@
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
 </pre></div>
 </div>
-<p>The doctor prints one line per check. Each line starts with <code class="docutils literal notranslate"><span class="pre">ok</span></code>, <code class="docutils literal notranslate"><span class="pre">WARN</span></code> or <code class="docutils literal notranslate"><span class="pre">FAIL</span></code>. A <code class="docutils literal notranslate"><span class="pre">FAIL</span></code> line means the service should not run until you fix it, and the command exits with status 1. A <code class="docutils literal notranslate"><span class="pre">WARN</span></code> line never stops mail. The installer runs the doctor after every install and stops the service on any <code class="docutils literal notranslate"><span class="pre">FAIL</span></code>.</p>
+<p>The doctor prints one line per check. Each line starts with <code class="docutils literal notranslate"><span class="pre">ok</span></code>, <code class="docutils literal notranslate"><span class="pre">note</span></code>, <code class="docutils literal notranslate"><span class="pre">WARN</span></code> or <code class="docutils literal notranslate"><span class="pre">FAIL</span></code>. A <code class="docutils literal notranslate"><span class="pre">FAIL</span></code> line means the service should not run until you fix it, and the command exits with status 1. A <code class="docutils literal notranslate"><span class="pre">WARN</span></code> line never stops mail. A <code class="docutils literal notranslate"><span class="pre">note</span></code> line names something the doctor can’t check for you, and is not a problem. The installer runs the doctor after every install and stops the service on any <code class="docutils literal notranslate"><span class="pre">FAIL</span></code>.</p>
 <p>It checks these, in order:</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
@@ -780,6 +780,10 @@
 <tr class="row-even"><td><p>TLS-RPT</p></td>
 <td><p>A record exists at <code class="docutils literal notranslate"><span class="pre">_smtp._tls</span></code>.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">WARN</span></code>: you won’t hear about TLS failures.</p></td>
+</tr>
+<tr class="row-odd"><td><p>SMTP relay’s DKIM and SPF</p></td>
+<td><p>The records are there (Resend, SendGrid, Mailjet).</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">WARN</span></code> with what is missing. <code class="docutils literal notranslate"><span class="pre">note</span></code> for Amazon SES, whose record names are random.</p></td>
 </tr>
 </tbody>
 </table>

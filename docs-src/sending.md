@@ -5,7 +5,7 @@ AliasZero sends forwards and replies one of two ways: through an SMTP relay, or 
 | | SMTP relay (default) | Own server | Exit server |
 | --- | --- | --- | --- |
 | Set up | `ALIASZERO_SMTP_HOST` and the rest | `ALIASZERO_DKIM_KEY` | `ALIASZERO_DKIM_KEY`, plus WireGuard or `ALIASZERO_SOCKS5` |
-| How mail leaves | Through an SMTP account at a sending service such as Resend, as in 1.x. | AliasZero delivers each mail itself to the recipient's mail servers on port 25. | The same, through a small VPS that allows port 25. |
+| How mail leaves | Through an SMTP account at a sending service such as Resend or Amazon SES, as in 1.x. | AliasZero delivers each mail itself to the recipient's mail servers on port 25. | The same, through a small VPS that allows port 25. |
 | When | Your host blocks port 25 and you would rather not run a second server, or you want the quickest start. | The machine can open port 25 (most small VPS hosts once asked, a home server where the ISP allows it). | The machine's host blocks port 25 (most large clouds). |
 | What you need | An account with the service and its DKIM and SPF records. | A DKIM key, SPF and reverse DNS. | The same, plus the VPS and a WireGuard tunnel to it. |
 | Who sees the mail | The sending service reads each mail it sends and may keep it for a time set by its own policy. | Only the recipient's server. | Only the recipient's server. The exit VPS sees which server you connect to and the EHLO greeting, and the mail passes it inside TLS. |
@@ -23,6 +23,27 @@ ALIASZERO_SMTP_PASSWORD=<the API key>
 ```
 
 Any SMTP service works the same way with its own host, port, user name and password. The relay is only used over TLS: port 465 is TLS from the start, port 587 must offer STARTTLS. `ALIASZERO_SMTP_PQ=require` refuses a relay that does not agree on a post-quantum key exchange. `sudo aliaszero doctor` connects to the relay, shows the key exchange it agreed, and checks the DKIM and SPF records for Resend, SendGrid and Mailjet.
+
+### Amazon SES
+
+1. **Verify your domain.** In the SES console, pick a Region and create an identity of type Domain with Easy DKIM. Add the three CNAME records it shows at your DNS provider. In Cloudflare, set them to DNS only. Verify the whole domain and not a single address, because each forward leaves from a `reply+` address on it. Do the same for every domain in `ALIASZERO_MORE_DOMAINS`.
+2. **Ask for production access.** A new SES account is in a sandbox and sends only to addresses you verified. Amazon refuses everything else for good, so a customer whose mail can't be forwarded gets a bounce. Wait for Amazon's approval before you send real mail through it.
+3. **Make SMTP credentials.** Choose **SMTP settings**, then **Create SMTP credentials**, in the same Region. This makes an IAM user for sending. Its user name and password work in that Region only, and they are not your AWS access keys. The steps here are for a host that starts with `email-smtp`, not for a Mail Manager endpoint.
+
+```text
+ALIASZERO_SMTP_HOST=email-smtp.us-east-1.amazonaws.com
+ALIASZERO_SMTP_PORT=465
+ALIASZERO_SMTP_USERNAME=<the SMTP user name>
+ALIASZERO_SMTP_PASSWORD=<the SMTP password>
+```
+
+Put your own Region in the host name. Keep `ALIASZERO_DAILY_SEND_LIMIT` within the daily quota your SES account shows.
+
+**Later bounces reach you.** SES replaces the Message-ID of every mail, so a bounce can't be matched by it. So with an SES host, AliasZero sends each reply and start mail with a bounce address (`reply+b.`) as the envelope sender. SES mails the report there. You get it as a note with the report attached. The customer doesn't see the bounce address, because SES puts its own in the Return-Path. When reports a day or more apart say the same address failed for good, AliasZero stops replies to it, as described for own server below. A reply to several people still leaves as one mail, and a report on one of them reaches you without stopping that address.
+
+Leave **Email Feedback Forwarding** on for the domain. It is on by default, and without it SES sends no report by mail. To try it, write to your support address from your own mailbox with the Subject `bounce@simulator.amazonses.com: Bounce test`. That address is Amazon's own test for a bounce, it works in the sandbox too, and a note named "Your mail was not delivered" should come back to you.
+
+`sudo aliaszero doctor` can't look up SES DKIM records, because their names are random. It prints a `note` line that says what to check in the SES console. A custom MAIL FROM domain is optional. If you set one up, give it a subdomain that nothing else uses.
 
 The rest of this page is for own server and exit server.
 
