@@ -98,11 +98,11 @@ type Server struct {
 	limitOnce                  sync.Once
 	fails, publicLimit, misses *ratelimit.Limiter
 
-	once sync.Once
-	mu   sync.Mutex
+	once  sync.Once
+	mu    sync.Mutex
 	seen  map[string]time.Time
 	using map[string]bool // signatures of requests with no answer yet
-	held int64 // bytes of unverified bodies in memory, under mu
+	held  int64           // bytes of unverified bodies in memory, under mu
 }
 
 func (s *Server) init() {
