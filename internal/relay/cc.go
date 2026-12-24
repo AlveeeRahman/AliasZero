@@ -95,6 +95,28 @@ func (r *Relay) sendAll(ctx context.Context, from string, rcpts []string, raw []
 	return refused, nil
 }
 
+// sendReply sends an owner's reply to the customer and the people on Cc.
+// With BounceAddress each recipient gets a transaction of its own. A relay
+// service gets one transaction for all, as always, so its rate limit can't
+// refuse the later copies. With ServiceBounces, a reply to one person leaves
+// with that person's bounce address, and one to several with the
+// conversation's bounce address without a tag, whose reports are passed on
+// to the owner and act on no one.
+func (r *Relay) sendReply(ctx context.Context, token, alias string, rcpts []string, raw []byte) (map[string]error, error) {
+	if r.cfg.BounceAddress {
+		return r.sendTagged(ctx, token, alias, rcpts, raw)
+	}
+	only := ""
+	if len(rcpts) == 1 {
+		only = rcpts[0]
+	}
+	from, err := r.envelopeFrom(ctx, token, alias, only)
+	if err != nil {
+		return nil, err
+	}
+	return r.sendAll(ctx, from, rcpts, raw)
+}
+
 // sendTagged sends raw to each recipient in a transaction of its own, with
 // that recipient's own bounce address as the envelope sender, so a later
 // delivery report names the one recipient it is about. The first recipient

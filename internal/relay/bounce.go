@@ -21,7 +21,7 @@ import (
 )
 
 // BounceMarker starts the token part of a bounce address. With
-// Config.BounceAddress on, an owner's reply or start mail leaves with the
+// Config.BounceAddress or Config.ServiceBounces on, an owner's reply or start mail leaves with the
 // envelope sender reply+b.<bounce token>.<recipient tag>@domain, one
 // transaction per recipient (VERP, as Mailman does for its members), so a
 // delivery report that comes back later names its conversation and the one
@@ -61,16 +61,21 @@ const reportStopAfter = 24 * time.Hour
 const bounceTagLen = 8
 
 // envelopeFrom is the envelope sender of an owner's reply or start mail in
-// the conversation token from alias, for the copy that goes to rcpt.
+// the conversation token from alias, for the copy that goes to rcpt. An empty
+// rcpt leaves out the recipient tag, for one transaction to several people.
 func (r *Relay) envelopeFrom(ctx context.Context, token, alias, rcpt string) (string, error) {
-	if !r.cfg.BounceAddress || token == "" {
+	if !r.cfg.BounceAddress && !r.cfg.ServiceBounces || token == "" {
 		return alias, nil
 	}
 	bounce, err := r.store.BounceToken(ctx, token)
 	if err != nil {
 		return "", fmt.Errorf("bounce address: %w", err)
 	}
-	return r.cfg.ReplyPrefix + BounceMarker + bounce + "." + r.bounceTag(bounce, rcpt) + "@" + r.domainOf(alias), nil
+	local := r.cfg.ReplyPrefix + BounceMarker + bounce
+	if rcpt != "" {
+		local += "." + r.bounceTag(bounce, rcpt)
+	}
+	return local + "@" + r.domainOf(alias), nil
 }
 
 // bounceTag names one recipient inside a bounce address. It is derived from
@@ -103,6 +108,11 @@ func (r *Relay) bounceRecipient(ctx context.Context, t store.Thread, bounce, tag
 // made for. One to an address without a tag, or with a tag that matches no
 // one in the conversation, is still passed on to the owner but acts on no
 // one.
+//
+// A relay service (ServiceBounces) also mails complaints and other automatic
+// answers to the envelope sender it was handed. Those are not delivery
+// reports, so they are handled as the mail to the support address they would
+// be without a bounce address, and nothing the owner used to get is lost.
 func (r *Relay) bounceTo(ctx context.Context, envFrom, spec string, msg *Message, raw []byte) (Result, error) {
 	bounce, tag, _ := strings.Cut(spec, ".")
 	t, err := r.store.BounceThread(ctx, bounce)
@@ -111,6 +121,13 @@ func (r *Relay) bounceTo(ctx context.Context, envFrom, spec string, msg *Message
 	}
 	if err != nil {
 		return "", err
+	}
+	if r.cfg.ServiceBounces && !deliveryReport(msg) {
+		for _, a := range r.aliases() {
+			if strings.EqualFold(a.Address, aliasAddress(t.Alias)) {
+				return r.customerMail(ctx, a, envFrom, msg, raw)
+			}
+		}
 	}
 	rcpt := ""
 	if tag != "" {
@@ -263,29 +280,39 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 // receiving server that forwards the mail names the new address in
 // Final-Recipient and the one the relay sent to in Original-Recipient. A
 // block about any other address, such as an owner's own mailbox or an
-// address a forged report names, is left out.
+// address a forged report names, is left out. Domains are compared in their
+// ASCII form, since that is what went on the wire and what a report names.
 func (r *Relay) threadStatuses(ctx context.Context, t store.Thread, all []recipientStatus) ([]recipientStatus, error) {
-	addrs := map[string]bool{strings.ToLower(t.CustomerAddr): true}
+	addrs := map[string]string{asciiAddr(t.CustomerAddr): strings.ToLower(t.CustomerAddr)}
 	cc, err := r.store.ThreadCc(ctx, t.Token)
 	if err != nil {
 		return nil, err
 	}
 	for _, a := range cc {
-		addrs[strings.ToLower(a)] = true
+		addrs[asciiAddr(a)] = strings.ToLower(a)
 	}
 	private := group{owners: r.privateAddresses()}
 	var out []recipientStatus
 	for _, s := range all {
 		for _, a := range []string{s.Recipient, s.Original} {
-			a = strings.ToLower(a)
-			if a != "" && addrs[a] && !private.has(a) {
-				s.addr = a
+			if known := addrs[asciiAddr(a)]; known != "" && !private.has(known) {
+				s.addr = known
 				out = append(out, s)
 				break
 			}
 		}
 	}
 	return out, nil
+}
+
+// asciiAddr is addr in lower case with its domain in ASCII form.
+func asciiAddr(addr string) string {
+	addr = strings.ToLower(addr)
+	at := strings.LastIndexByte(addr, '@')
+	if at < 0 {
+		return addr
+	}
+	return addr[:at+1] + asciiDomain(addr[at+1:])
 }
 
 // reportSender reports whether envFrom is an envelope sender a delivery

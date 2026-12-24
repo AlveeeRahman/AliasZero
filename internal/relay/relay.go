@@ -104,10 +104,18 @@ type Config struct {
 	// sender reply+b.<bounce token>@domain, so a delivery report that comes back
 	// is matched to its conversation and passed on to the owner. On when
 	// the relay delivers mail itself. A relay service puts its own
-	// envelope sender on mail, so its reports come by webhook instead.
+	// envelope sender on mail, so its reports come by webhook instead,
+	// unless it is one ServiceBounces is for.
 	BounceAddress bool
-	ReplyPrefix   string // local part prefix of reply addresses, for example "reply+"
-	RequireDKIM   bool   // check the owner's DKIM signature (keep on outside tests)
+	// ServiceBounces is BounceAddress for a relay service that gives mail a
+	// Message-ID of its own and mails each delivery report to the envelope
+	// sender it was handed, as Amazon SES does. The report then never quotes
+	// an id the relay knows, so the bounce address is what matches it. The
+	// customer never sees that address, because the service puts its own in
+	// the Return-Path. See sendReply for how it differs from BounceAddress.
+	ServiceBounces bool
+	ReplyPrefix    string // local part prefix of reply addresses, for example "reply+"
+	RequireDKIM    bool   // check the owner's DKIM signature (keep on outside tests)
 	// AllowUnsignedTo accepts an owner reply whose DKIM signature doesn't
 	// cover To, as Outlook.com and Microsoft 365 sign. Anyone holding a
 	// recent signed mail of the owner's can then send it to a reply or
@@ -1370,12 +1378,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	for _, a := range cc {
 		rcpts = append(rcpts, a.Address)
 	}
-	var refused map[string]error
-	if r.cfg.BounceAddress {
-		refused, err = r.sendTagged(ctx, token, alias.Address, rcpts, out.Build(reply))
-	} else {
-		refused, err = r.sendAll(ctx, alias.Address, rcpts, out.Build(reply))
-	}
+	refused, err := r.sendReply(ctx, token, alias.Address, rcpts, out.Build(reply))
 	if err != nil {
 		r.markMaybeSent(ctx, "reply", dedupe, err)
 		_ = r.store.Forget(ctx, reserve)

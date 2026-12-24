@@ -665,6 +665,10 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
 		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup, BounceAddress: delivers(base),
+		// Amazon SES replaces the Message-ID and mails bounces to the
+		// envelope sender it was given (docs.aws.amazon.com/ses/latest/dg:
+		// header-fields, monitor-sending-activity-using-notifications-email).
+		ServiceBounces: !delivers(base) && sesHost(cfg.SMTPHost),
 		// Direct delivery DKIM-signs and seals the edge's result into ARC.
 		SealResults: delivers(base),
 	}, st, sender, log)
