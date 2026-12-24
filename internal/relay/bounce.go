@@ -260,6 +260,11 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 		key = rawKey(raw)
 	}
 	seen := r.store.Index("bounce", token+" "+key)
+	// The same report can come to two addresses of a conversation at once.
+	if !r.begin(seen) {
+		return "", ErrInFlight
+	}
+	defer r.end(seen)
 	if held, err := r.heldAfterMaybe(ctx, "note", seen); err != nil {
 		return "", err
 	} else if held {

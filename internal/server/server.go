@@ -100,13 +100,15 @@ type Server struct {
 
 	once sync.Once
 	mu   sync.Mutex
-	seen map[string]time.Time
+	seen  map[string]time.Time
+	using map[string]bool // signatures of requests with no answer yet
 	held int64 // bytes of unverified bodies in memory, under mu
 }
 
 func (s *Server) init() {
 	s.once.Do(func() {
 		s.seen = make(map[string]time.Time)
+		s.using = make(map[string]bool)
 	})
 }
 
@@ -161,10 +163,16 @@ func (s *Server) readBody(w http.ResponseWriter, r *http.Request) ([]byte, int64
 
 // firstUse records a signature and reports whether it is new. A signed
 // request can only be replayed inside the skew window, so remembering
-// signatures for twice that window stops every replay.
-func (s *Server) firstUse(sig string, now time.Time) (fresh, full bool) {
+// signatures for twice that window stops every replay. busy means the caller
+// has to try later: the first request with this signature has no answer yet,
+// or no more signatures can be remembered.
+func (s *Server) firstUse(sig string, now time.Time) (fresh, busy bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.using[sig] {
+		// The first one may still fail, so this is no duplicate yet.
+		return false, true
+	}
 	if _, ok := s.seen[sig]; ok {
 		return false, false
 	}
@@ -179,14 +187,19 @@ func (s *Server) firstUse(sig string, now time.Time) (fresh, full bool) {
 		}
 	}
 	s.seen[sig] = now
+	s.using[sig] = true
 	return true, false
 }
 
-// forgetUse lets a signature be used again.
-func (s *Server) forgetUse(sig string) {
+// endUse ends the use firstUse began. One that settled nothing, since the
+// message was neither taken nor refused for good, can come again.
+func (s *Server) endUse(sig string, settled bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.seen, sig)
+	delete(s.using, sig)
+	if !settled {
+		delete(s.seen, sig)
+	}
 }
 
 // Sign is the signature the Worker sends: HMAC-SHA256 over the timestamp,
@@ -334,8 +347,8 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		s.failed(w, r, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
 		return
 	}
-	fresh, full := s.firstUse(got, now())
-	if full {
+	fresh, busy := s.firstUse(got, now())
+	if busy {
 		w.Header().Set("Retry-After", "60")
 		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
 		return
@@ -346,6 +359,8 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		s.reply(w, http.StatusOK, map[string]string{"status": "duplicate"})
 		return
 	}
+	settled := false
+	defer func() { s.endUse(got, settled) }()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), RelayTime)
 	defer cancel()
 	var res relay.Result
@@ -353,11 +368,9 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		res, err = s.Relay.Handle(ctx, from, to, body)
 	}
 	var rej relay.Rejected
-	if err != nil && !errors.As(err, &rej) {
-		// The answer asks for the message again, so the same request may
-		// come again. The relay knows a message it already took.
-		s.forgetUse(got)
-	}
+	// Any other error asks for the message again, so the same request may
+	// come again. The relay knows a message it already took.
+	settled = err == nil || errors.As(err, &rej)
 	switch {
 	case errors.As(err, &rej):
 		s.reply(w, http.StatusUnprocessableEntity, map[string]string{"reject": rej.Reason})

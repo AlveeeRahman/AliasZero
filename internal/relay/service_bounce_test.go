@@ -471,3 +471,37 @@ func TestATagNamesThePersonWhateverTheSender(t *testing.T) {
 		t.Fatalf("note:\n%s", note)
 	}
 }
+
+// The same report at two addresses of the conversation at once makes one
+// note.
+func TestOneReportAtTwoAddressesMakesOneNote(t *testing.T) {
+	f := serviceFixture(t, false)
+	ctx := context.Background()
+	out := f.ownerTo(t, f.forward(t))
+	report := dsnWith("a", "jane@customer.example", "", serviceID, "failed", "5.1.1")
+	local, dom, _ := strings.Cut(out[0].from, "@")
+	untagged := local[:strings.LastIndex(local, ".")] + "@" + dom
+	before := len(f.sender.out)
+	var second error
+	f.relay.send = &duringSend{fakeSender: f.sender, do: func() { _, second = f.relay.Handle(ctx, "", untagged, report) }}
+	if _, err := f.relay.Handle(ctx, "", out[0].from, report); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(f.sender.out) - before; n != 1 || !errors.Is(second, ErrInFlight) {
+		t.Fatalf("%d notes, second copy %v, want 1 and ErrInFlight", n, second)
+	}
+}
+
+// duringSend runs do once while a mail is being sent.
+type duringSend struct {
+	*fakeSender
+	do func()
+}
+
+func (d *duringSend) Send(ctx context.Context, from, rcpt string, raw []byte) error {
+	if do := d.do; do != nil {
+		d.do = nil
+		do()
+	}
+	return d.fakeSender.Send(ctx, from, rcpt, raw)
+}
