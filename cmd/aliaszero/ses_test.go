@@ -160,6 +160,7 @@ func TestEndToEndAnSESAccountProblemBouncesNoCustomer(t *testing.T) {
 		"554 Message rejected: Account is paused",
 		"554 Message rejected: Mail FROM domain is not verified",
 		"554 Configuration set does not exist",
+		"554 Message rejected: Configuration set <example-set> does not exist.",
 		"554 Access denied: User `arn:aws:iam::000000000000:user/x' is not authorized to perform `ses:SendRawEmail'",
 		"454 Throttling failure: Daily message quota exceeded",
 	} {

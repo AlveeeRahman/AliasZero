@@ -148,9 +148,6 @@ func (r *Relay) bounceTo(ctx context.Context, envFrom, spec string, msg *Message
 			return "", err
 		}
 	}
-	if r.cfg.ServiceBounces && !reportSender(envFrom) {
-		rcpt = "" // passed on, but it acts on no one
-	}
 	return r.ownerBounce(ctx, envFrom, t.Token, rcpt, msg, raw)
 }
 
@@ -199,7 +196,8 @@ type recipientStatus struct {
 // note to the owner.
 type reportOutcome struct {
 	key      string   // the report's record in the store
-	to       []string // who the mail went to, when no block names them
+	to       string   // whose mail it was, when no block says it
+	readable bool     // the report has status blocks, whoever they name
 	verified bool     // the report came to a recipient's own bounce address
 	stopped  []string // addresses stopped by this report
 	waiting  []string // addresses with a first failure, not stopped yet
@@ -226,13 +224,14 @@ type reportOutcome struct {
 // Anything else to a bounce address is dropped, because no person writes to
 // it. With ServiceBounces only the service sees the address, so mail there
 // that can't be read as a report on the conversation is passed on instead,
-// unless it is about an owner's mailbox, and it acts on no one.
+// unless it is about an owner's mailbox, and it acts on no one. Neither does
+// a report whose sender is not a mail system.
 //
-// The note has no queue behind it when a relay service sends it. When it
-// can't go out for a passing reason, the report is not marked as seen and
-// the error goes back, so the reporting server sends it again.
-func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, msg *Message, raw []byte) (res Result, err error) {
-	verified := rcpt != ""
+// The note has no queue behind it when a relay service sends it. The report
+// is marked as seen only once the note is out, so when that fails, or the
+// relay stops in between, the reporting server sends the report again.
+func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, msg *Message, raw []byte) (Result, error) {
+	verified := rcpt != "" && reportSender(envFrom)
 	service := r.cfg.ServiceBounces && token != ""
 	if !service && (!reportSender(envFrom) || !deliveryReport(msg)) {
 		r.log.Info("mail to a bounce address that is not a delivery report dropped", "sender", senderKind(envFrom))
@@ -266,16 +265,11 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 	} else if held {
 		return "", ErrInFlight
 	}
-	if first, err := r.store.FirstTime(ctx, seen); err != nil {
-		return "", err
-	} else if !first {
+	if _, err := r.store.MarkedAt(ctx, seen); err == nil {
 		return Dropped, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return "", err
 	}
-	defer func() {
-		if err != nil {
-			_ = r.store.Forget(context.WithoutCancel(ctx), seen)
-		}
-	}()
 	all := reportStatuses(msg)
 	statuses, err := r.threadStatuses(ctx, t, all)
 	if err != nil {
@@ -289,13 +283,17 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 		r.log.Info("delivery report on no address of its conversation dropped", "thread", redact.Token(token))
 		return Dropped, nil
 	}
-	out := reportOutcome{verified: verified, key: seen, to: []string{rcpt}}
+	out := reportOutcome{verified: verified, readable: len(all) > 0, key: seen, to: "to " + rcpt}
 	if rcpt == "" {
 		cc, err := r.store.ThreadCc(ctx, t.Token)
 		if err != nil {
 			return "", err
 		}
-		out.to = append([]string{strings.ToLower(t.CustomerAddr)}, cc...)
+		out.to = "to " + strings.ToLower(t.CustomerAddr)
+		if len(cc) > 0 {
+			// Not everyone in the conversation got every mail in it.
+			out.to = "in the conversation with " + strings.Join(append([]string{strings.ToLower(t.CustomerAddr)}, cc...), ", ")
+		}
 	}
 	done := map[string]bool{}
 	for _, s := range statuses {
@@ -319,15 +317,20 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 			return "", err
 		}
 		// A report that comes again because its note failed counts once.
-		if once, err := r.store.FirstTime(ctx, r.store.Index("bounce-counted", seen+" "+s.addr)); err != nil {
+		counted := r.store.Index("bounce-counted", seen+" "+s.addr)
+		if once, err := r.store.FirstTime(ctx, counted); err != nil {
 			return "", err
 		} else if !once {
 			out.waiting = append(out.waiting, s.addr)
 			continue
 		}
+		uncount := func(err error) (Result, error) {
+			_ = r.store.Forget(context.WithoutCancel(ctx), counted)
+			return "", err
+		}
 		first, err := r.store.RecordBounceFailure(ctx, s.addr, r.now())
 		if err != nil {
-			return "", err
+			return uncount(err)
 		}
 		if r.now().Sub(first) < reportStopAfter {
 			out.waiting = append(out.waiting, s.addr)
@@ -335,7 +338,7 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 		}
 		n, err := r.store.CountEvents(ctx, eventReportStop, "", r.now().Add(-24*time.Hour))
 		if err != nil {
-			return "", err
+			return uncount(err)
 		}
 		if n >= reportStopDailyLimit {
 			r.log.Warn("daily limit of addresses stopped by delivery reports reached", "thread", redact.Token(token))
@@ -343,7 +346,7 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 			continue
 		}
 		if err := r.store.Suppress(ctx, s.addr, store.SuppressBounced); err != nil {
-			return "", err
+			return uncount(err)
 		}
 		r.sent(ctx, eventReportStop)
 		out.stopped = append(out.stopped, s.addr)
@@ -351,6 +354,9 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 	}
 	if err := r.passReport(ctx, alias, token, statuses, out, raw); err != nil {
 		return "", err
+	}
+	if _, err := r.store.FirstTime(context.WithoutCancel(ctx), seen); err != nil {
+		r.log.Error("passed report not recorded", "err", redact.Err(err))
 	}
 	return Dropped, nil
 }
@@ -437,7 +443,7 @@ func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token strin
 		return nil
 	}
 	event := eventOwnerBounce
-	if len(statuses) == 0 {
+	if !out.readable {
 		event = eventOwnerNews
 	}
 	n, err := r.store.CountEvents(ctx, event, "", r.now().Add(-24*time.Hour))
@@ -460,10 +466,10 @@ func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token strin
 		return strings.Join(to, ", ")
 	}
 	who, failed, delayed := about(""), about("failed"), about("delayed")
-	if who == "" {
-		who = strings.Join(out.to, ", ")
+	if who = "to " + who; len(statuses) == 0 {
+		who = out.to
 	}
-	subject, lead := "News about your mail", "A mail server sent this about your mail to "+who+". It is attached."
+	subject, lead := "News about your mail", "A mail server sent this about your mail "+who+". It is attached."
 	switch {
 	case failed != "":
 		subject, lead = "Your mail was not delivered", "The receiving mail server could not deliver your mail to "+failed+". Its report is attached."

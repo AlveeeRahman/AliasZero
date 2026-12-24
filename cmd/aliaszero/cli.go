@@ -717,12 +717,13 @@ func sesHost(host string) bool {
 func sesAccountFault(te *textproto.Error) bool {
 	msg := strings.TrimPrefix(strings.ToLower(te.Msg), "message rejected: ")
 	for _, s := range []string{"access denied", "email address is not verified", "account is paused",
-		"sending paused", "sending suspended", "mail from domain is not verified", "configuration set does not exist"} {
+		"sending paused", "sending suspended", "mail from domain is not verified"} {
 		if strings.HasPrefix(msg, s) {
 			return true
 		}
 	}
-	return false
+	// SES puts the name of the set in the middle.
+	return strings.HasPrefix(msg, "configuration set ") && strings.Contains(msg, "does not exist")
 }
 
 func providerFor(smtpHost string) (sendingProvider, bool) {

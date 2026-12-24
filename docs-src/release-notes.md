@@ -7,6 +7,7 @@ These are the changes that matter to someone running AliasZero, newest first. Ev
 - With Amazon SES as the SMTP relay, a reply that bounces later now reaches you. SES puts its own Message-ID on every mail, so the report matched no conversation and was dropped. Replies and start mail sent through an SES host now leave with a bounce address, SES mails the report there, and AliasZero passes it on to you with the report attached. Answers from a mail system that are no readable report, such as a plain text bounce, reach you the same way.
 - When Amazon SES pauses your account or your domain is no longer verified there, a customer's mail now waits and is tried again. Before, it bounced for good.
 - A note about a bounce now names the address you wrote to, also when that mail was sent on to another one. If the note can't go out for a moment, the report is taken again later instead of being lost.
+- A message the relay could not take for a moment is no longer answered as a duplicate when it comes again within the same second.
 - Port 2465, the second TLS port of Amazon SES, now works.
 - A bounce report that names an international domain in its ASCII form (`xn--`) is now matched to its conversation.
 - `aliaszero doctor` knows Amazon SES. It no longer warns that it can't find the DKIM key, and prints `note` lines that say what to check in the SES console.

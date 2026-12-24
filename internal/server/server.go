@@ -182,6 +182,13 @@ func (s *Server) firstUse(sig string, now time.Time) (fresh, full bool) {
 	return true, false
 }
 
+// forgetUse lets a signature be used again.
+func (s *Server) forgetUse(sig string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.seen, sig)
+}
+
 // Sign is the signature the Worker sends: HMAC-SHA256 over the timestamp,
 // the envelope sender and recipient and the SHA-256 of the body.
 func Sign(secret []byte, ts, from, to string, body []byte) string {
@@ -346,6 +353,11 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		res, err = s.Relay.Handle(ctx, from, to, body)
 	}
 	var rej relay.Rejected
+	if err != nil && !errors.As(err, &rej) {
+		// The answer asks for the message again, so the same request may
+		// come again. The relay knows a message it already took.
+		s.forgetUse(got)
+	}
 	switch {
 	case errors.As(err, &rej):
 		s.reply(w, http.StatusUnprocessableEntity, map[string]string{"reject": rej.Reason})

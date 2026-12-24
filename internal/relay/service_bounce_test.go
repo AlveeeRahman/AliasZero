@@ -357,7 +357,7 @@ func TestAnUnreadableReportOnAReplyToSeveralNamesThemAll(t *testing.T) {
 	if len(f.sender.out) != before+1 {
 		t.Fatalf("%d notes, want 1", len(f.sender.out)-before)
 	}
-	if note := noteText(t, f.sender.out[before].raw); !strings.Contains(note, "jane@customer.example, bob@customer.example, carol@partner.example") {
+	if note := noteText(t, f.sender.out[before].raw); !strings.Contains(note, "in the conversation with jane@customer.example, bob@customer.example, carol@partner.example") {
 		t.Fatalf("note:\n%s", note)
 	}
 }
@@ -435,6 +435,39 @@ func TestAutomaticAnswersLeaveRoomForBounces(t *testing.T) {
 		t.Fatalf("%v, %d notes for a bounce", err, len(f.sender.out)-before)
 	}
 	if note := noteText(t, f.sender.out[before].raw); !strings.Contains(note, "could not deliver your mail to bob@customer.example. ") {
+		t.Fatalf("note:\n%s", note)
+	}
+}
+
+// The relay can stop while a note is being sent. The report is not seen yet
+// then, so it is taken when it comes again.
+func TestAReportSurvivesACrashDuringItsNote(t *testing.T) {
+	f := serviceFixture(t, false)
+	out := f.ownerTo(t, f.forward(t))
+	report := dsnWith("a", "jane@customer.example", "", serviceID, "failed", "5.1.1")
+	f.relay.send = cancelSender(func() { panic("stop") })
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = f.relay.Handle(context.Background(), "", out[0].from, report)
+	}()
+	f.relay.send = f.sender
+	before := len(f.sender.out)
+	for range 2 {
+		if _, err := f.relay.Handle(context.Background(), "", out[0].from, report); err != nil || len(f.sender.out) != before+1 {
+			t.Fatalf("%v, %d notes, want 1", err, len(f.sender.out)-before)
+		}
+	}
+}
+
+// The tag names the person also when the mail's sender keeps it from acting.
+func TestATagNamesThePersonWhateverTheSender(t *testing.T) {
+	f := serviceFixture(t, false)
+	out := f.ownerTo(t, f.forward(t))
+	before := len(f.sender.out)
+	if _, err := f.relay.Handle(context.Background(), "bounces@mx.customer.example", out[0].from, dsnWith("a", "j.doe@elsewhere.example", "", serviceID, "failed", "5.1.1")); err != nil || len(f.sender.out) != before+1 {
+		t.Fatalf("%v, %d notes", err, len(f.sender.out)-before)
+	}
+	if note := noteText(t, f.sender.out[before].raw); !strings.Contains(note, "your mail to jane@customer.example.") {
 		t.Fatalf("note:\n%s", note)
 	}
 }
