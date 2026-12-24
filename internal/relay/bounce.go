@@ -37,6 +37,11 @@ const BounceMarker = "b."
 // eventOwnerBounce counts reports passed on to an owner.
 const eventOwnerBounce = "owner-bounce"
 
+// eventOwnerNews counts the other mail from a mail system passed on to an
+// owner, such as automatic answers. It has a limit of its own, so a day of
+// those can't keep a bounce from the owner.
+const eventOwnerNews = "owner-news"
+
 // ownerBounceDailyLimit caps the reports passed on in 24 hours, so a burst
 // of reports can't fill an owner's inbox.
 const ownerBounceDailyLimit = 50
@@ -193,7 +198,8 @@ type recipientStatus struct {
 // reportOutcome is what the relay did with a report's failures, for the
 // note to the owner.
 type reportOutcome struct {
-	to       string   // the address the mail went to, when no block names it
+	key      string   // the report's record in the store
+	to       []string // who the mail went to, when no block names them
 	verified bool     // the report came to a recipient's own bounce address
 	stopped  []string // addresses stopped by this report
 	waiting  []string // addresses with a first failure, not stopped yet
@@ -255,6 +261,11 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 		key = rawKey(raw)
 	}
 	seen := r.store.Index("bounce", token+" "+key)
+	if held, err := r.heldAfterMaybe(ctx, "note", seen); err != nil {
+		return "", err
+	} else if held {
+		return "", ErrInFlight
+	}
 	if first, err := r.store.FirstTime(ctx, seen); err != nil {
 		return "", err
 	} else if !first {
@@ -262,7 +273,7 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 	}
 	defer func() {
 		if err != nil {
-			_ = r.store.Forget(ctx, seen)
+			_ = r.store.Forget(context.WithoutCancel(ctx), seen)
 		}
 	}()
 	all := reportStatuses(msg)
@@ -278,9 +289,13 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 		r.log.Info("delivery report on no address of its conversation dropped", "thread", redact.Token(token))
 		return Dropped, nil
 	}
-	out := reportOutcome{verified: verified, to: rcpt}
-	if out.to == "" {
-		out.to = strings.ToLower(t.CustomerAddr)
+	out := reportOutcome{verified: verified, key: seen, to: []string{rcpt}}
+	if rcpt == "" {
+		cc, err := r.store.ThreadCc(ctx, t.Token)
+		if err != nil {
+			return "", err
+		}
+		out.to = append([]string{strings.ToLower(t.CustomerAddr)}, cc...)
 	}
 	done := map[string]bool{}
 	for _, s := range statuses {
@@ -302,6 +317,13 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 			continue
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return "", err
+		}
+		// A report that comes again because its note failed counts once.
+		if once, err := r.store.FirstTime(ctx, r.store.Index("bounce-counted", seen+" "+s.addr)); err != nil {
+			return "", err
+		} else if !once {
+			out.waiting = append(out.waiting, s.addr)
+			continue
 		}
 		first, err := r.store.RecordBounceFailure(ctx, s.addr, r.now())
 		if err != nil {
@@ -414,7 +436,11 @@ func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token strin
 	if owner == "" {
 		return nil
 	}
-	n, err := r.store.CountEvents(ctx, eventOwnerBounce, "", r.now().Add(-24*time.Hour))
+	event := eventOwnerBounce
+	if len(statuses) == 0 {
+		event = eventOwnerNews
+	}
+	n, err := r.store.CountEvents(ctx, event, "", r.now().Add(-24*time.Hour))
 	if err != nil {
 		return err
 	}
@@ -424,25 +450,25 @@ func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token strin
 	}
 	// The addresses are the ones the owner wrote to, so a bounce of mail
 	// that was forwarded on still says which mail it is about.
-	var to []string
-	failed, delayed := false, false
-	for _, s := range statuses {
-		failed = failed || s.Action == "failed"
-		delayed = delayed || s.Action == "delayed"
-		if !slices.Contains(to, s.addr) {
-			to = append(to, s.addr)
+	about := func(action string) string {
+		var to []string
+		for _, s := range statuses {
+			if (action == "" || s.Action == action) && !slices.Contains(to, s.addr) {
+				to = append(to, s.addr)
+			}
 		}
+		return strings.Join(to, ", ")
 	}
-	if len(to) == 0 {
-		to = []string{out.to}
+	who, failed, delayed := about(""), about("failed"), about("delayed")
+	if who == "" {
+		who = strings.Join(out.to, ", ")
 	}
-	who := strings.Join(to, ", ")
 	subject, lead := "News about your mail", "A mail server sent this about your mail to "+who+". It is attached."
 	switch {
-	case failed:
-		subject, lead = "Your mail was not delivered", "The receiving mail server could not deliver your mail to "+who+". Its report is attached."
-	case delayed:
-		subject, lead = "Your mail is delayed", "The receiving mail server has not taken your mail to "+who+" yet and is still trying. Its report is attached."
+	case failed != "":
+		subject, lead = "Your mail was not delivered", "The receiving mail server could not deliver your mail to "+failed+". Its report is attached."
+	case delayed != "":
+		subject, lead = "Your mail is delayed", "The receiving mail server has not taken your mail to "+delayed+" yet and is still trying. Its report is attached."
 	}
 	var text strings.Builder
 	text.WriteString(lead + "\n\n")
@@ -458,8 +484,8 @@ func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token strin
 		text.WriteString("\n")
 	}
 	text.WriteString("This report is what the receiving side says. Delivery reports can be forged, so check it before you act on it.\n")
-	if failed && !out.verified {
-		text.WriteString("AliasZero did not act on it, because it did not come back to a recipient's own bounce address.\n")
+	if failed != "" && !out.verified {
+		text.WriteString("AliasZero did not act on it, because it did not come back the way a report to a recipient's own bounce address does.\n")
 	}
 	if len(out.other) > 0 {
 		fmt.Fprintf(&text, "AliasZero did not act on the part about %s, because the report came back to the bounce address of another recipient.\n",
@@ -473,19 +499,20 @@ func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token strin
 		fmt.Fprintf(&text, "AliasZero stopped replies and start mail to %s, which failed again at least a day after an earlier report. "+
 			"After fixing the address, `aliaszero unsuppress ADDRESS` allows it again.\n", strings.Join(out.stopped, ", "))
 	}
-	if r.cfg.ServiceBounces && failed {
+	if r.cfg.ServiceBounces && failed != "" {
 		text.WriteString("The service that sends your mail may keep a suppression list of its own. If the address works again, remove it there too, or later mail to it is dropped without a word.\n")
 	}
 	text.WriteString("\nConversation: " + redact.Token(token) + "\n")
 	if err := r.send.Send(ctx, r.noteFrom(alias.Address), owner, r.reportNote(alias, owner, subject, text.String(), raw)); err != nil {
 		r.failed(ctx, FailedNote, owner, err)
+		r.markMaybeSent(context.WithoutCancel(ctx), "note", out.key, err)
 		if err := sendFailed("pass on delivery report", err, true); !errors.As(err, new(Rejected)) {
 			return err
 		}
 		r.log.Error("pass on delivery report", "err", redact.Err(err))
 		return nil
 	}
-	r.sent(ctx, eventOwnerBounce)
+	r.sent(ctx, event)
 	return nil
 }
 

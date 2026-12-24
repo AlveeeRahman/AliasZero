@@ -157,6 +157,9 @@ func TestEndToEndAnSESAccountProblemBouncesNoCustomer(t *testing.T) {
 	for _, answer := range []string{
 		"554 Message rejected: Sending paused for this account. For more information, please check the inbox of the email address associated with your AWS account.",
 		"554 Message rejected: Email address is not verified. The following identities failed the check in region US-EAST-2: support@example.com",
+		"554 Message rejected: Account is paused",
+		"554 Message rejected: Mail FROM domain is not verified",
+		"554 Configuration set does not exist",
 		"554 Access denied: User `arn:aws:iam::000000000000:user/x' is not authorized to perform `ses:SendRawEmail'",
 		"454 Throttling failure: Daily message quota exceeded",
 	} {

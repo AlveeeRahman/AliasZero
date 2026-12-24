@@ -708,13 +708,16 @@ func sesHost(host string) bool {
 
 // sesAccountFault reports whether an Amazon SES refusal is about the account
 // or the sending domain: sending paused, an identity that is not verified,
-// which in the sandbox can be the recipient, or an IAM policy that does not
-// allow it (docs.aws.amazon.com/ses/latest/dg/troubleshoot-smtp.html). SES
-// gives these as a 554 to the message, although no mail would get through.
+// which in the sandbox can be the recipient, a broken MAIL FROM domain or
+// configuration set, or an IAM policy that does not allow it. The texts are
+// from docs.aws.amazon.com/ses/latest/dg, troubleshoot-smtp.html and
+// troubleshoot-error-messages.html, and the two "sending" ones are what users
+// report. SES gives them as a 554 to the message, although no mail would get
+// through.
 func sesAccountFault(te *textproto.Error) bool {
-	msg := strings.ToLower(te.Msg)
-	for _, s := range []string{"access denied", "message rejected: email address is not verified",
-		"message rejected: sending paused", "message rejected: sending suspended"} {
+	msg := strings.TrimPrefix(strings.ToLower(te.Msg), "message rejected: ")
+	for _, s := range []string{"access denied", "email address is not verified", "account is paused",
+		"sending paused", "sending suspended", "mail from domain is not verified", "configuration set does not exist"} {
 		if strings.HasPrefix(msg, s) {
 			return true
 		}

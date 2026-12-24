@@ -2,10 +2,15 @@ package relay
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"net/mail"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 )
 
 // The tests here are for Config.ServiceBounces: a relay service such as
@@ -337,5 +342,99 @@ func TestALongReplyPrefixKeepsTheBounceAddressInItsLimit(t *testing.T) {
 	}
 	if local, _, _ := strings.Cut(from, "@"); len(local) > 64 || !strings.Contains(local, "+b.") {
 		t.Fatalf("local part of %d octets: %s", len(local), from)
+	}
+}
+
+// After a reply to several people the bounce address names none of them, so
+// a report the relay can't read must not be pinned on the first.
+func TestAnUnreadableReportOnAReplyToSeveralNamesThemAll(t *testing.T) {
+	f := serviceFixture(t, true)
+	out := f.ownerTo(t, f.forwardRaw(t, dmarcPass+groupMail))
+	before := len(f.sender.out)
+	if _, err := f.relay.Handle(context.Background(), "", out[0].from, dsnWith("a", "b.new@elsewhere.example", "", serviceID, "failed", "5.1.1")); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sender.out) != before+1 {
+		t.Fatalf("%d notes, want 1", len(f.sender.out)-before)
+	}
+	if note := noteText(t, f.sender.out[before].raw); !strings.Contains(note, "jane@customer.example, bob@customer.example, carol@partner.example") {
+		t.Fatalf("note:\n%s", note)
+	}
+}
+
+// A report whose note fails comes again. It counts against the address once,
+// however late it comes, and waits while the first note may have arrived.
+func TestAReportThatComesAgainCountsOnce(t *testing.T) {
+	const jane = "jane@customer.example"
+	f := serviceFixture(t, false)
+	ctx := context.Background()
+	out := f.ownerTo(t, f.forward(t))
+	report := dsnWith("a", jane, "", serviceID, "failed", "5.1.1")
+	before := len(f.sender.out)
+	f.sender.err = fmt.Errorf("send: %w", smtpout.AfterDataError{Err: io.ErrUnexpectedEOF})
+	if _, err := f.relay.Handle(ctx, "", out[0].from, report); err == nil {
+		t.Fatal("a failed note was not reported back")
+	}
+	f.sender.err = nil
+	if _, err := f.relay.Handle(ctx, "", out[0].from, report); !errors.Is(err, ErrInFlight) {
+		t.Fatalf("a second note went out at once: %v", err)
+	}
+	f.at(25 * time.Hour)
+	if _, err := f.relay.Handle(ctx, "", out[0].from, report); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(f.sender.out) - before; n != 1 {
+		t.Fatalf("%d notes, want 1", n)
+	}
+	if f.stopped(t, jane) {
+		t.Fatal("one report that came twice stopped the address")
+	}
+}
+
+// The time for a request can run out while the note is being sent. The
+// report must still be taken when it comes again.
+func TestAReportOutOfTimeIsTakenAgain(t *testing.T) {
+	f := serviceFixture(t, false)
+	out := f.ownerTo(t, f.forward(t))
+	report := dsnWith("a", "jane@customer.example", "", serviceID, "failed", "5.1.1")
+	ctx, cancel := context.WithCancel(context.Background())
+	f.relay.send = cancelSender(cancel)
+	if _, err := f.relay.Handle(ctx, "", out[0].from, report); err == nil {
+		t.Fatal("a failed note was not reported back")
+	}
+	f.relay.send = f.sender
+	before := len(f.sender.out)
+	if _, err := f.relay.Handle(context.Background(), "", out[0].from, report); err != nil || len(f.sender.out) != before+1 {
+		t.Fatalf("%v, %d notes", err, len(f.sender.out)-before)
+	}
+}
+
+// cancelSender ends the request's context during a send.
+type cancelSender context.CancelFunc
+
+func (c cancelSender) Send(ctx context.Context, _, _ string, _ []byte) error {
+	c()
+	return ctx.Err()
+}
+
+// A day full of automatic answers does not use up the notes for bounces, and
+// a note names only the people the mail did not reach.
+func TestAutomaticAnswersLeaveRoomForBounces(t *testing.T) {
+	f := serviceFixture(t, true)
+	out := f.ownerTo(t, f.forwardRaw(t, dmarcPass+groupMail))
+	for i := range ownerBounceDailyLimit + 5 {
+		away := crlf(fmt.Sprintf("From: MAILER-DAEMON@us-east-2.amazonses.com\nTo: x@example.com\nSubject: Out of office\nMessage-ID: <away%d@amazonses.com>\n\nAway.\n", i))
+		if _, err := f.relay.Handle(context.Background(), "", out[0].from, []byte(away)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := len(f.sender.out)
+	report := strings.Replace(string(dsnWith("a", "bob@customer.example", "", serviceID, "failed", "5.1.1")), "Diagnostic-Code: smtp; 550 5.1.1 user unknown\r\n",
+		"\r\nFinal-Recipient: rfc822; jane@customer.example\r\nAction: relayed\r\nStatus: 2.0.0\r\n", 1)
+	if _, err := f.relay.Handle(context.Background(), "", out[0].from, []byte(report)); err != nil || len(f.sender.out) != before+1 {
+		t.Fatalf("%v, %d notes for a bounce", err, len(f.sender.out)-before)
+	}
+	if note := noteText(t, f.sender.out[before].raw); !strings.Contains(note, "could not deliver your mail to bob@customer.example. ") {
+		t.Fatalf("note:\n%s", note)
 	}
 }

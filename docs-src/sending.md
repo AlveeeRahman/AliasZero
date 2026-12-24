@@ -46,7 +46,7 @@ To:      support@example.com
 Subject: jane@customer.example: Your listing is live
 ```
 
-Jane gets the mail from `support@example.com` with the Subject `Your listing is live`. If it bounces later, the note you get says it was your mail to `jane@customer.example`.
+Jane gets the mail from `support@example.com` with the Subject `Your listing is live`. If it bounces later, the note you get says it was your mail to `jane@customer.example`. From Outlook, first answer the [confirmation note](concepts.md#outlook-and-start-addresses) AliasZero sends you, because the mail waits for it.
 
 **Later bounces reach you.** SES replaces the Message-ID of every mail, so a bounce can't be matched by it. That is why, with an SES host, AliasZero sends each reply and start mail with a bounce address (`reply+b.`) as the envelope sender. SES mails the report there. You get it as a note that names the person, with the report attached. The customer doesn't see the bounce address, because SES puts its own in the Return-Path. When reports a day or more apart say the same address failed for good, AliasZero stops replies to it, as described for own server below. A reply to several people still leaves as one mail, and a report on one of them reaches you without stopping that address.
 
@@ -57,7 +57,7 @@ To:      support@example.com
 Subject: bounce+1@simulator.amazonses.com: Bounce test
 ```
 
-A note named "Your mail was not delivered" should come back to you. Use another number after the plus sign each time, because AliasZero stops an address that keeps failing.
+From Outlook, answer the confirmation note first here too. A note named "Your mail was not delivered" should then come back to you. Use another number after the plus sign each time, because AliasZero stops an address that keeps failing.
 
 **Check the suppression list.** SES can keep a list of addresses that bounced or complained. An account that started with SES after November 25, 2019 has it on by default. SES takes mail to an address on the list and drops it without an error. If your own mailbox gets on it, for example because your provider reported a forward that you marked as spam, no mail reaches you. Look under **Configuration**, then **Suppression list** in the SES console when forwards stop, and remove your address. You can also turn the list off there. A customer's address that bounced for good has to come off the list too before a new mail can reach them.
 

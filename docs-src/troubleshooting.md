@@ -110,7 +110,7 @@ Your provider signed the mail without the Subject, so a Subject start can't be t
 
 ### Your mail from Outlook didn't go out
 
-That is expected. Mail from Outlook or Microsoft 365 to a start address is held until you confirm it. Look for a note from the support name with "confirmation" after it, and reply to it within 24 hours. If you set `ALIASZERO_OUTLOOK_START=refuse`, the mail bounces instead.
+That is expected. A Subject start or a mail to a start address from Outlook or Microsoft 365 is held until you confirm it. Look for a note from the support name with "confirmation" after it, and reply to it within 24 hours. If you set `ALIASZERO_OUTLOOK_START=refuse`, the mail bounces instead.
 
 ### "this mail was already used for another start address"
 
