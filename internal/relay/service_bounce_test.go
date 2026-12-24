@@ -124,8 +124,8 @@ func TestAServiceReplyToSeveralIsOneTransaction(t *testing.T) {
 }
 
 // A service also mails complaints (RFC 5965) and automatic answers to the
-// envelope sender. They reach the owner as they do at the support address,
-// and mail with an empty envelope sender is dropped there as here.
+// envelope sender. With a sender of its own such mail reaches the owner as it
+// does at the support address.
 func TestOtherMailToAServiceBounceAddressIsHandledAsSupportMail(t *testing.T) {
 	complaint := crlf(`From: complaints@email-abuse.amazonses.com
 To: x@example.com
@@ -169,7 +169,6 @@ I am away until Monday.
 	}{
 		{"complaint", "no-reply@amazonses.com", complaint, Forwarded},
 		{"automatic answer", "jane@customer.example", away, Forwarded},
-		{"complaint, empty sender", "", complaint, Dropped},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := serviceFixture(t, false)
@@ -236,5 +235,107 @@ func TestOtherMailForARemovedSupportAddressIsDropped(t *testing.T) {
 	res, err := f.relay.Handle(context.Background(), envFrom, out[0].from, []byte(crlf(strings.Replace(customerMail, "<c1@", "<c2@", 1))))
 	if err != nil || res != Dropped || len(f.sender.out) != before {
 		t.Fatalf("%v %v, %d mails", res, err, len(f.sender.out)-before)
+	}
+}
+
+// Mail a mail system wrote to the bounce address reaches the owner in a note
+// that names the person the mail was for, also when it is no report the relay
+// can read. It stops no one, and none is about an owner's own mailbox.
+func TestWhatAMailSystemSendsToAServiceBounceAddressReachesTheOwner(t *testing.T) {
+	noType := strings.Replace(string(dsnWith("a", "jane@customer.example", "", serviceID, "failed", "5.1.1")), " report-type=delivery-status;", "", 1)
+	plain := crlf(`From: MAILER-DAEMON@mx.customer.example
+To: x@example.com
+Subject: failure notice
+Date: Mon, 30 Nov 2026 10:00:00 +0000
+Message-ID: <q1@mx.customer.example>
+
+Hi. This is the mail program. Your message could not be delivered.
+`)
+	away := strings.NewReplacer("failure notice", "Out of office", "MAILER-DAEMON@mx.customer.example", "MAILER-DAEMON@us-east-2.amazonses.com").Replace(plain)
+	const jane = "jane@customer.example"
+	for _, tc := range []struct {
+		name, envFrom, raw, title string
+		notes                     int
+	}{
+		{"plain text bounce", "", plain, "News about your mail", 1},
+		{"automatic answer with a sender", "MAILER-DAEMON@us-east-2.amazonses.com", away, "News about your mail", 1},
+		{"report on the address it was sent on to", "", string(dsnWith("a", "j.doe@elsewhere.example", "", serviceID, "failed", "5.1.1")), "News about your mail", 1},
+		{"report without a report-type", "", noType, "was not delivered", 1},
+		{"report with a sender", "bounce@mx.customer.example", string(dsnWith("a", jane, "", serviceID, "failed", "5.1.1")), "was not delivered", 1},
+		{"report about the owner's mailbox", "", string(dsnWith("a", "owner@gmail.example", "", serviceID, "failed", "5.1.1")), "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := serviceFixture(t, false)
+			out := f.ownerTo(t, f.forward(t))
+			before := len(f.sender.out)
+			if res, err := f.relay.Handle(context.Background(), tc.envFrom, out[0].from, []byte(tc.raw)); err != nil || res != Dropped {
+				t.Fatalf("%v %v", res, err)
+			}
+			if n := len(f.sender.out) - before; n != tc.notes {
+				t.Fatalf("%d notes, want %d", n, tc.notes)
+			}
+			if tc.notes == 0 {
+				return
+			}
+			note := f.sender.out[before]
+			if note.rcpt != "owner@gmail.example" || !strings.Contains(header(t, note.raw).Header.Get("Subject"), tc.title) || !strings.Contains(noteText(t, note.raw), "your mail to "+jane) {
+				t.Fatalf("to %s:\n%s", note.rcpt, note.raw)
+			}
+		})
+	}
+	// A report with a sender of its own never counts against the address.
+	f := serviceFixture(t, false)
+	out := f.ownerTo(t, f.forward(t))
+	for i, d := range []time.Duration{0, 25 * time.Hour} {
+		f.at(d)
+		if _, err := f.relay.Handle(context.Background(), "bounce@mx.customer.example", out[0].from, dsnWith(string(rune('a'+i)), jane, "", serviceID, "failed", "5.1.1")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.stopped(t, jane) {
+		t.Fatal("reports with an ordinary sender stopped the address")
+	}
+}
+
+// Both ways to write first leave with the person's own bounce address: a
+// Subject start at once, and one held for the owner's confirm once it goes
+// out. A report on either names the person.
+func TestASubjectStartGetsAServiceBounceAddress(t *testing.T) {
+	_, f := newInboxFixture(t, true)
+	f.relay.cfg.ServiceBounces = true
+	raw := signNoTime(t, f, subjectStartMail(founderOwner, "founder@example.com", "dan@dan.example: Your listing is live", "s1@outlook.com"), outlookKeys)
+	if res, err := f.relay.Handle(context.Background(), envFrom, "founder@example.com", raw); err != nil || res != Replied {
+		t.Fatalf("got %v %v", res, err)
+	}
+	confirmHeld(t, f, founderOwner, "c1@outlook.com")
+	last := f.sender.out[len(f.sender.out)-1]
+	if last.rcpt != "dan@dan.example" || !strings.HasPrefix(last.from, "reply+b.") {
+		t.Fatalf("start left as %q to %q", last.from, last.rcpt)
+	}
+	before := len(f.sender.out)
+	if _, err := f.relay.Handle(context.Background(), "", last.from, dsnWith("a", "dan@dan.example", "", serviceID, "failed", "5.1.1")); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sender.out) != before+1 {
+		t.Fatalf("%d notes, want 1", len(f.sender.out)-before)
+	}
+	if n := f.sender.out[before]; n.rcpt != founderOwner || n.from != "founder@example.com" || !strings.Contains(noteText(t, n.raw), "your mail to dan@dan.example") {
+		t.Fatalf("note %q -> %q:\n%s", n.from, n.rcpt, noteText(t, n.raw))
+	}
+}
+
+// A long reply prefix leaves no room for the recipient tag in the 64 octets
+// of a local part (RFC 5321 section 4.5.3.1.1).
+func TestALongReplyPrefixKeepsTheBounceAddressInItsLimit(t *testing.T) {
+	f := serviceFixture(t, false)
+	ctx := context.Background()
+	token := f.forward(t)
+	f.relay.cfg.ReplyPrefix = strings.Repeat("r", 40) + "+"
+	from, err := f.relay.envelopeFrom(ctx, token, "support@example.com", "jane@customer.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if local, _, _ := strings.Cut(from, "@"); len(local) > 64 || !strings.Contains(local, "+b.") {
+		t.Fatalf("local part of %d octets: %s", len(local), from)
 	}
 }

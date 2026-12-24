@@ -38,7 +38,7 @@ You can close a conversation with `aliaszero revoke`, and its reply address stop
 
 ## Subject start
 
-The easiest way to write first. Write a new mail to the support address itself and put the person's address and a colon at the front of the Subject:
+The standard way to write first. Write a new mail to the support address itself and put the person's address and a colon at the front of the Subject:
 
 ```text
 To:      founder@example.com
@@ -68,11 +68,11 @@ A start address is refused when it names no valid address, names the support dom
 | The mail you are answering | What you do | What the customer sees |
 | --- | --- | --- |
 | A customer wrote to `support@` | Press Reply. Change nothing. | Your answer from `support@` |
-| A customer wrote to your own mailbox | Write a new mail to their start address | Your answer from `support@` |
+| A customer wrote to your own mailbox | Write to `support@` with `their@address: Subject` | Your answer from `support@` |
 | You want to write first | Write to `support@` with `their@address: Subject`, or to their start address | A mail from `support@` |
 
 ```{note}
-If someone wrote to your personal address before you set up AliasZero, that conversation lives in your personal mailbox. Pressing Reply there goes straight out from your own address. AliasZero never sees that mail, so it can't stop it. Use their start address instead.
+If someone wrote to your personal address before you set up AliasZero, that conversation lives in your personal mailbox. Pressing Reply there goes straight out from your own address. AliasZero never sees that mail, so it can't stop it. Write a Subject start instead.
 ```
 
 ## Outlook and start addresses

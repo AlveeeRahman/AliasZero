@@ -197,7 +197,7 @@ Now test from a mailbox you control that is not one of your owners:
 
 For each support address, change its Email Routing rule from "Send to an email" to "Send to a Worker" with `aliaszero-inbound`. Remove the rule for the test address, take the test address out of `ALIASZERO_ALIASES`, and restart the service.
 
-From now on, reply to customer mail that came "via" your support name. Older mail that reached you straight from a customer still replies from your personal address. Answer those with a [start address](concepts.md#start-addresses), or ask the customer to write to support again.
+From now on, reply to customer mail that came "via" your support name. Older mail that reached you straight from a customer still replies from your personal address. To answer those, or to write to someone first, write a [Subject start](concepts.md#subject-start): a new mail to your support address with the person's address and a colon in front of the Subject. You can also ask the customer to write to support again.
 
 ## 7. Tighten DMARC and transport
 

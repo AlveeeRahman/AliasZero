@@ -656,7 +656,8 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 <h2>A reply sent through Amazon SES bounced later and you got no note<a class="headerlink" href="#a-reply-sent-through-amazon-ses-bounced-later-and-you-got-no-note" title="Link to this heading">#</a></h2>
 <p>Check these in the SES console, in the Region of your SMTP host:</p>
 <ul class="simple">
-<li><p><strong>Email Feedback Forwarding</strong> is on for your domain. Without it, SES sends no bounce report by mail.</p></li>
+<li><p><strong>Email Feedback Forwarding</strong> is on for your domain. Without it, SES may send no bounce report by mail.</p></li>
+<li><p>Your own mailbox is not on the <strong>Suppression list</strong> under <strong>Configuration</strong>. SES drops mail to every address on it without an error, forwards and notes included.</p></li>
 <li><p>The domain itself is verified, and not only your support address.</p></li>
 </ul>
 <p>Then check that mail to <code class="docutils literal notranslate"><span class="pre">reply+</span></code> addresses reaches the Email Worker, as <a class="reference internal" href="setup.html"><span class="std std-doc">the setup guide</span></a> shows. The report comes back to an address that starts with <code class="docutils literal notranslate"><span class="pre">reply+b.</span></code>. <a class="reference internal" href="sending.html#amazon-ses"><span class="std std-ref">Amazon SES</span></a> has a test you can run.</p>

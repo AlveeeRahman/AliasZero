@@ -76,7 +76,8 @@ The reply address doesn't match a conversation the server knows. The conversatio
 
 Check these in the SES console, in the Region of your SMTP host:
 
-- **Email Feedback Forwarding** is on for your domain. Without it, SES sends no bounce report by mail.
+- **Email Feedback Forwarding** is on for your domain. Without it, SES may send no bounce report by mail.
+- Your own mailbox is not on the **Suppression list** under **Configuration**. SES drops mail to every address on it without an error, forwards and notes included.
 - The domain itself is verified, and not only your support address.
 
 Then check that mail to `reply+` addresses reaches the Email Worker, as [the setup guide](setup.md) shows. The report comes back to an address that starts with `reply+b.`. [Amazon SES](sending.md#amazon-ses) has a test you can run.

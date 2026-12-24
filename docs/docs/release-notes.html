@@ -588,7 +588,10 @@
 <section id="unreleased">
 <h2>Unreleased<a class="headerlink" href="#unreleased" title="Link to this heading">#</a></h2>
 <ul class="simple">
-<li><p>With Amazon SES as the SMTP relay, a reply that bounces later now reaches you. SES puts its own Message-ID on every mail, so the report matched no conversation and was dropped. Replies and start mail sent through an SES host now leave with a bounce address, SES mails the report there, and AliasZero passes it on to you with the report attached.</p></li>
+<li><p>With Amazon SES as the SMTP relay, a reply that bounces later now reaches you. SES puts its own Message-ID on every mail, so the report matched no conversation and was dropped. Replies and start mail sent through an SES host now leave with a bounce address, SES mails the report there, and AliasZero passes it on to you with the report attached. Answers from a mail system that are no readable report, such as a plain text bounce, reach you the same way.</p></li>
+<li><p>When Amazon SES pauses your account or your domain is no longer verified there, a customer’s mail now waits and is tried again. Before, it bounced for good.</p></li>
+<li><p>A note about a bounce now names the address you wrote to, also when that mail was sent on to another one. If the note can’t go out for a moment, the report is taken again later instead of being lost.</p></li>
+<li><p>Port 2465, the second TLS port of Amazon SES, now works.</p></li>
 <li><p>A bounce report that names an international domain in its ASCII form (<code class="docutils literal notranslate"><span class="pre">xn--</span></code>) is now matched to its conversation.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span></code> knows Amazon SES. It no longer warns that it can’t find the DKIM key, and prints <code class="docutils literal notranslate"><span class="pre">note</span></code> lines that say what to check in the SES console.</p></li>
 <li><p>The docs have <a class="reference internal" href="sending.html#amazon-ses"><span class="std std-ref">setup steps for Amazon SES</span></a>.</p></li>

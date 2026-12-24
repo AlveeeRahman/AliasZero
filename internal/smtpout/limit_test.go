@@ -134,3 +134,42 @@ func TestImplicitTLSHasTheReplyLimit(t *testing.T) {
 		t.Fatalf("a normal port 465 session must still work: %v", err)
 	}
 }
+
+// Port 2465 starts with TLS as 465 does (docs.aws.amazon.com/ses/latest/dg/
+// smtp-connect.html). An answer to the message that AccountFault knows as
+// the account's comes back as a SetupError, and any other as the message's.
+func TestAnAccountFaultAfterTheMessageIsASetupError(t *testing.T) {
+	for answer, want := range map[string]bool{"554 Sending paused": true, "554 Bad attachment": false, "454 Sending paused": false} {
+		r := implicitTLS(t, func(c net.Conn) {
+			tp := textproto.NewConn(c)
+			_ = tp.PrintfLine("220 example.com ready")
+			for {
+				line, err := tp.ReadLine()
+				if err != nil {
+					return
+				}
+				if line != "DATA" {
+					_ = tp.PrintfLine("250 ok")
+					continue
+				}
+				_ = tp.PrintfLine("354 go on")
+				if _, err := tp.ReadDotBytes(); err != nil {
+					return
+				}
+				_ = tp.PrintfLine("%s", answer)
+			}
+		})
+		r.Port = "2465"
+		r.AccountFault = func(te *textproto.Error) bool { return te.Msg == "Sending paused" }
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := r.Send(ctx, "a@relay.example", "b@mail.example", []byte("Subject: x\r\n\r\nhi\r\n"))
+		cancel()
+		var te *textproto.Error
+		if !errors.As(err, &te) {
+			t.Fatalf("%q: %v, want the server's answer", answer, err)
+		}
+		if got := errors.As(err, new(SetupError)); got != want {
+			t.Errorf("%q: SetupError %v, want %v", answer, got, want)
+		}
+	}
+}

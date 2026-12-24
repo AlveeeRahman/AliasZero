@@ -1,7 +1,8 @@
 // Package smtpout hands finished messages to an SMTP server: the SMTP relay
 // with ALIASZERO_SEND=relay, or the receiving mail server when
 // internal/directsend delivers mail itself. It
-// only talks over TLS: STARTTLS on port 587 or 25, implicit TLS on port 465.
+// only talks over TLS: STARTTLS on port 587 or 25, implicit TLS on port 465,
+// and on 2465, the second port Amazon SES has for it.
 package smtpout
 
 import (
@@ -75,6 +76,11 @@ type Relay struct {
 	// network Dial is given.
 	IPFamily string
 	SourceIP net.IP
+
+	// AccountFault, when set, reports whether a 5xx answer to RCPT or to the
+	// message is about the account or domain that sends and not about the
+	// message. Such an answer comes back as a SetupError.
+	AccountFault func(*textproto.Error) bool
 
 	roots *x509.CertPool // tests only: trust this pool instead of the system's
 }
@@ -165,7 +171,8 @@ func (e TLSError) Error() string { return e.Err.Error() }
 func (e TLSError) Unwrap() error { return e.Err }
 
 // SetupError is a failure before any message was offered: the connection,
-// the greeting, EHLO, STARTTLS, AUTH or MAIL FROM. A 5xx here says the
+// the greeting, EHLO, STARTTLS, AUTH or MAIL FROM, or one that AccountFault
+// knows from a later answer. A 5xx here says the
 // sending service won't take mail from this relay at all, for example a
 // revoked API key or an unverified sending domain. It says nothing about the
 // message, so the message must not bounce for it.
@@ -308,13 +315,13 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 		deadline(commandTimeout)
 		if err := c.Rcpt(wire); err != nil {
 			if i == 0 {
-				return nil, fmt.Errorf("smtp rcpt: %w", err)
+				return nil, r.accountFault(fmt.Errorf("smtp rcpt: %w", err))
 			}
 			refused = addRefused(refused, rcpt, fmt.Errorf("smtp rcpt: %w", err))
 		}
 	}
 	if err := sendData(c.Client, deadline, data); err != nil {
-		return nil, err
+		return nil, r.accountFault(err)
 	}
 	// The 250 to the end of DATA means the server has taken the message
 	// (RFC 5321 section 6.1), and closing the connection now does not undo a
@@ -326,6 +333,18 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	quit(c.Client, deadline)
 	return refused, nil
 }
+
+// accountFault wraps err in a SetupError when AccountFault says so.
+func (r Relay) accountFault(err error) error {
+	var te *textproto.Error
+	if r.AccountFault != nil && errors.As(err, &te) && te.Code >= 500 && r.AccountFault(te) {
+		return SetupError{err}
+	}
+	return err
+}
+
+// implicitTLS reports whether TLS starts with the connection.
+func (r Relay) implicitTLS() bool { return r.Port == "465" || r.Port == "2465" }
 
 // sendData sends DATA, the message and the end-of-data dot, and reads the
 // answer. net/smtp's Data writer flushes the dot and reads the answer in one
@@ -438,7 +457,7 @@ func (r Relay) open(ctx context.Context, from string) (*client, func(time.Durati
 		dial = d.DialContext
 	}
 	conn, err := dial(ctx, r.network(), addr)
-	if err == nil && r.Port == "465" {
+	if err == nil && r.implicitTLS() {
 		tc := tls.Client(conn, tlsCfg)
 		hctx, cancel := context.WithTimeout(ctx, commandTimeout)
 		err = tc.HandshakeContext(hctx)
@@ -499,12 +518,12 @@ func (r Relay) open(ctx context.Context, from string) (*client, func(time.Durati
 		}
 	}
 	if r.Plain {
-		if r.Username != "" || r.Port == "465" {
+		if r.Username != "" || r.implicitTLS() {
 			return fail(errors.New("smtp: plain text is only for TLS reports, never with a login"))
 		}
 		return c, deadline, nil
 	}
-	if r.Port != "465" {
+	if !r.implicitTLS() {
 		deadline(commandTimeout)
 		if ok, _ := c.Extension("STARTTLS"); !ok {
 			return fail(ErrNoSTARTTLS)

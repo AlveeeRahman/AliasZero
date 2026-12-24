@@ -13,6 +13,7 @@ import (
 	"mime/quotedprintable"
 	"net/mail"
 	"net/textproto"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,8 +22,9 @@ import (
 )
 
 // BounceMarker starts the token part of a bounce address. With
-// Config.BounceAddress or Config.ServiceBounces on, an owner's reply or start mail leaves with the
-// envelope sender reply+b.<bounce token>.<recipient tag>@domain, one
+// Config.BounceAddress or Config.ServiceBounces on,
+// an owner's reply or start mail leaves with the envelope sender
+// reply+b.<bounce token>.<recipient tag>@domain, one
 // transaction per recipient (VERP, as Mailman does for its members), so a
 // delivery report that comes back later names its conversation and the one
 // recipient that copy went to. The receiving server copies
@@ -72,8 +74,10 @@ func (r *Relay) envelopeFrom(ctx context.Context, token, alias, rcpt string) (st
 		return "", fmt.Errorf("bounce address: %w", err)
 	}
 	local := r.cfg.ReplyPrefix + BounceMarker + bounce
-	if rcpt != "" {
-		local += "." + r.bounceTag(bounce, rcpt)
+	// RFC 5321 section 4.5.3.1.1 allows 64 octets before the @. A long reply
+	// prefix may leave no room for the tag, and the address works without it.
+	if tag := "." + r.bounceTag(bounce, rcpt); rcpt != "" && len(local)+len(tag) <= 64 {
+		local += tag
 	}
 	return local + "@" + r.domainOf(alias), nil
 }
@@ -109,10 +113,12 @@ func (r *Relay) bounceRecipient(ctx context.Context, t store.Thread, bounce, tag
 // one in the conversation, is still passed on to the owner but acts on no
 // one.
 //
-// A relay service (ServiceBounces) also mails complaints and other automatic
-// answers to the envelope sender it was handed. Those are not delivery
-// reports, so they are handled as the mail to the support address they would
-// be without a bounce address, and nothing the owner used to get is lost.
+// A relay service (ServiceBounces) also mails complaints and automatic
+// answers to the envelope sender it was handed. Those that a person's mail
+// could look like are handled as the mail to the support address they would
+// be without a bounce address. The rest come from a mail system, which the
+// support address drops because it can't tell what they are about. Here the
+// address says it, so the owner gets them in a note.
 func (r *Relay) bounceTo(ctx context.Context, envFrom, spec string, msg *Message, raw []byte) (Result, error) {
 	bounce, tag, _ := strings.Cut(spec, ".")
 	t, err := r.store.BounceThread(ctx, bounce)
@@ -122,12 +128,14 @@ func (r *Relay) bounceTo(ctx context.Context, envFrom, spec string, msg *Message
 	if err != nil {
 		return "", err
 	}
-	if r.cfg.ServiceBounces && !deliveryReport(msg) {
+	if r.cfg.ServiceBounces && !deliveryReport(msg) && !fromMailSystem(envFrom, msg) {
 		for _, a := range r.aliases() {
 			if strings.EqualFold(a.Address, aliasAddress(t.Alias)) {
 				return r.customerMail(ctx, a, envFrom, msg, raw)
 			}
 		}
+		r.log.Info("mail to a bounce address of a removed support address dropped", "sender", senderKind(envFrom))
+		return Dropped, nil
 	}
 	rcpt := ""
 	if tag != "" {
@@ -135,7 +143,31 @@ func (r *Relay) bounceTo(ctx context.Context, envFrom, spec string, msg *Message
 			return "", err
 		}
 	}
+	if r.cfg.ServiceBounces && !reportSender(envFrom) {
+		rcpt = "" // passed on, but it acts on no one
+	}
 	return r.ownerBounce(ctx, envFrom, t.Token, rcpt, msg, raw)
+}
+
+// fromMailSystem reports whether mail comes from a mail server and not from
+// a person: its envelope sender is empty, or that or its From is a
+// mailer-daemon or postmaster address.
+func fromMailSystem(envFrom string, msg *Message) bool {
+	from, err := mail.ParseAddress(msg.Header.Get("From"))
+	return reportSender(envFrom) || err == nil && reportSender(from.Address)
+}
+
+// warnOwnMailbox logs a delivery report that says an owner's own mailbox
+// refused mail for good. The report is dropped, since a note would go to that
+// same mailbox, so the log is the one place that can say it.
+func (r *Relay) warnOwnMailbox(msg *Message) {
+	private := group{owners: r.privateAddresses()}
+	for _, s := range reportStatuses(msg) {
+		if s.Action == "failed" && (private.has(s.Recipient) || private.has(s.Original)) {
+			r.log.Warn("a delivery report says your own mailbox refused a mail. If the service that sends your mail keeps a suppression list, check that your mailbox is not on it", "status", s.Status)
+			return
+		}
+	}
 }
 
 // noteFrom is the envelope sender of a note that passes on a report. With
@@ -161,6 +193,7 @@ type recipientStatus struct {
 // reportOutcome is what the relay did with a report's failures, for the
 // note to the owner.
 type reportOutcome struct {
+	to       string   // the address the mail went to, when no block names it
 	verified bool     // the report came to a recipient's own bounce address
 	stopped  []string // addresses stopped by this report
 	waiting  []string // addresses with a first failure, not stopped yet
@@ -185,10 +218,17 @@ type reportOutcome struct {
 // failed again at least a day after the first (RFC 3464 appendix C). The
 // report always goes on to the owner, marked as the sending server's claim.
 // Anything else to a bounce address is dropped, because no person writes to
-// it.
-func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, msg *Message, raw []byte) (Result, error) {
+// it. With ServiceBounces only the service sees the address, so mail there
+// that can't be read as a report on the conversation is passed on instead,
+// unless it is about an owner's mailbox, and it acts on no one.
+//
+// The note has no queue behind it when a relay service sends it. When it
+// can't go out for a passing reason, the report is not marked as seen and
+// the error goes back, so the reporting server sends it again.
+func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, msg *Message, raw []byte) (res Result, err error) {
 	verified := rcpt != ""
-	if !reportSender(envFrom) || !deliveryReport(msg) {
+	service := r.cfg.ServiceBounces && token != ""
+	if !service && (!reportSender(envFrom) || !deliveryReport(msg)) {
 		r.log.Info("mail to a bounce address that is not a delivery report dropped", "sender", senderKind(envFrom))
 		return Dropped, nil
 	}
@@ -214,20 +254,34 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 	if key == "" {
 		key = rawKey(raw)
 	}
-	if first, err := r.store.FirstTime(ctx, r.store.Index("bounce", token+" "+key)); err != nil {
+	seen := r.store.Index("bounce", token+" "+key)
+	if first, err := r.store.FirstTime(ctx, seen); err != nil {
 		return "", err
 	} else if !first {
 		return Dropped, nil
 	}
-	statuses, err := r.threadStatuses(ctx, t, reportStatuses(msg))
+	defer func() {
+		if err != nil {
+			_ = r.store.Forget(ctx, seen)
+		}
+	}()
+	all := reportStatuses(msg)
+	statuses, err := r.threadStatuses(ctx, t, all)
 	if err != nil {
 		return "", err
 	}
-	if len(statuses) == 0 {
+	private := group{owners: r.privateAddresses()}
+	about := slices.ContainsFunc(all, func(s recipientStatus) bool {
+		return private.has(s.Recipient) || private.has(s.Original)
+	})
+	if len(statuses) == 0 && (!service || about) {
 		r.log.Info("delivery report on no address of its conversation dropped", "thread", redact.Token(token))
 		return Dropped, nil
 	}
-	out := reportOutcome{verified: verified}
+	out := reportOutcome{verified: verified, to: rcpt}
+	if out.to == "" {
+		out.to = strings.ToLower(t.CustomerAddr)
+	}
 	done := map[string]bool{}
 	for _, s := range statuses {
 		if s.Action != "failed" || !strings.HasPrefix(s.Status, "5") || done[s.addr] {
@@ -241,7 +295,10 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 			out.other = append(out.other, s.addr)
 			continue
 		}
-		if _, err := r.store.Suppressed(ctx, s.addr); err == nil {
+		if why, err := r.store.Suppressed(ctx, s.addr); err == nil {
+			if why.Reason == store.SuppressBounced {
+				out.stopped = append(out.stopped, s.addr)
+			}
 			continue
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return "", err
@@ -270,7 +327,9 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 		out.stopped = append(out.stopped, s.addr)
 		r.log.Warn("customer address stopped after repeated delivery reports", "thread", redact.Token(token), "status", s.Status)
 	}
-	r.passReport(ctx, alias, token, statuses, out, raw)
+	if err := r.passReport(ctx, alias, token, statuses, out, raw); err != nil {
+		return "", err
+	}
 	return Dropped, nil
 }
 
@@ -348,33 +407,51 @@ func senderKind(envFrom string) string {
 }
 
 // passReport sends the owner of alias a short note on a report about their
-// mail, with the report itself attached. A failed note is only logged.
-func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token string, statuses []recipientStatus, out reportOutcome, raw []byte) {
+// mail, with the report itself attached. A note refused for good is only
+// logged. One that fails for a passing reason is returned as an error.
+func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token string, statuses []recipientStatus, out reportOutcome, raw []byte) error {
 	owner := r.groupFor(alias.Address).forwardTo
 	if owner == "" {
-		return
+		return nil
 	}
 	n, err := r.store.CountEvents(ctx, eventOwnerBounce, "", r.now().Add(-24*time.Hour))
 	if err != nil {
-		r.log.Error("count passed reports", "err", redact.Err(err))
-		return
+		return err
 	}
 	if n >= ownerBounceDailyLimit {
 		r.log.Warn("daily limit of passed delivery reports reached", "thread", redact.Token(token))
-		return
+		return nil
 	}
-	failed := false
+	// The addresses are the ones the owner wrote to, so a bounce of mail
+	// that was forwarded on still says which mail it is about.
+	var to []string
+	failed, delayed := false, false
 	for _, s := range statuses {
 		failed = failed || s.Action == "failed"
+		delayed = delayed || s.Action == "delayed"
+		if !slices.Contains(to, s.addr) {
+			to = append(to, s.addr)
+		}
 	}
-	subject, lead := "Your mail is delayed", "The receiving mail server has not taken your mail yet and is still trying."
-	if failed {
-		subject, lead = "Your mail was not delivered", "The receiving mail server could not deliver your mail."
+	if len(to) == 0 {
+		to = []string{out.to}
+	}
+	who := strings.Join(to, ", ")
+	subject, lead := "News about your mail", "A mail server sent this about your mail to "+who+". It is attached."
+	switch {
+	case failed:
+		subject, lead = "Your mail was not delivered", "The receiving mail server could not deliver your mail to "+who+". Its report is attached."
+	case delayed:
+		subject, lead = "Your mail is delayed", "The receiving mail server has not taken your mail to "+who+" yet and is still trying. Its report is attached."
 	}
 	var text strings.Builder
-	text.WriteString(lead + " Its report is attached.\n\n")
+	text.WriteString(lead + "\n\n")
 	for _, s := range statuses {
-		fmt.Fprintf(&text, "To: %s\nResult: %s %s\n", s.Recipient, s.Action, s.Status)
+		fmt.Fprintf(&text, "To: %s\n", s.addr)
+		if asciiAddr(s.Recipient) != asciiAddr(s.addr) {
+			fmt.Fprintf(&text, "Sent on to: %s\n", s.Recipient)
+		}
+		fmt.Fprintf(&text, "Result: %s %s\n", s.Action, s.Status)
 		if s.Diagnostic != "" {
 			fmt.Fprintf(&text, "Server said: %s\n", s.Diagnostic)
 		}
@@ -396,13 +473,20 @@ func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token strin
 		fmt.Fprintf(&text, "AliasZero stopped replies and start mail to %s, which failed again at least a day after an earlier report. "+
 			"After fixing the address, `aliaszero unsuppress ADDRESS` allows it again.\n", strings.Join(out.stopped, ", "))
 	}
+	if r.cfg.ServiceBounces && failed {
+		text.WriteString("The service that sends your mail may keep a suppression list of its own. If the address works again, remove it there too, or later mail to it is dropped without a word.\n")
+	}
 	text.WriteString("\nConversation: " + redact.Token(token) + "\n")
 	if err := r.send.Send(ctx, r.noteFrom(alias.Address), owner, r.reportNote(alias, owner, subject, text.String(), raw)); err != nil {
 		r.failed(ctx, FailedNote, owner, err)
+		if err := sendFailed("pass on delivery report", err, true); !errors.As(err, new(Rejected)) {
+			return err
+		}
 		r.log.Error("pass on delivery report", "err", redact.Err(err))
-		return
+		return nil
 	}
 	r.sent(ctx, eventOwnerBounce)
+	return nil
 }
 
 // reportNote is a note from alias to owner with report attached as

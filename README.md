@@ -175,7 +175,7 @@ Into one SQLite file on your own server, with addresses and names sealed. No mes
 5. It builds a new message from your support address to the customer, threaded onto the messages the customer already has. The body and attachments go through untouched.
 6. AliasZero signs it for your domain and delivers it over TLS. The customer's next message joins the same thread.
 
-To write first, or to answer someone who wrote to your own mailbox, send a new mail to their start address, `reply+new.jane=customer.example@yourdomain`. In version 2 you can also send it to the support address itself and put their address and a colon at the front of the Subject: `jane@customer.example: Your listing is live`. It goes out from that support address with the Subject `Your listing is live`. [docs/REPLY-ROUTING.md](docs/REPLY-ROUTING.md) explains each route, the leak they close and how to check routing. [AGENTS.md](AGENTS.md) has the same rules for AI agents that draft or send mail for you.
+To write first, or to answer someone who wrote to your own mailbox, send a new mail to the support address itself and put their address and a colon at the front of the Subject: `jane@customer.example: Your listing is live`. It goes out from that support address with the Subject `Your listing is live`. A mail to their start address, `reply+new.jane=customer.example@yourdomain`, does the same. [docs/REPLY-ROUTING.md](docs/REPLY-ROUTING.md) explains each route, the leak they close and how to check routing. [AGENTS.md](AGENTS.md) has the same rules for AI agents that draft or send mail for you.
 
 The three paths through the relay, drawn as sequence diagrams. [docs/V2-GUIDE.md](docs/V2-GUIDE.md) explains each step.
 

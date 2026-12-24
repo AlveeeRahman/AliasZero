@@ -27,7 +27,7 @@ Any SMTP service works the same way with its own host, port, user name and passw
 ### Amazon SES
 
 1. **Verify your domain.** In the SES console, pick a Region and create an identity of type Domain with Easy DKIM. Add the three CNAME records it shows at your DNS provider. In Cloudflare, set them to DNS only. Verify the whole domain and not a single address, because each forward leaves from a `reply+` address on it. Do the same for every domain in `ALIASZERO_MORE_DOMAINS`.
-2. **Ask for production access.** A new SES account is in a sandbox and sends only to addresses you verified. Amazon refuses everything else for good, so a customer whose mail can't be forwarded gets a bounce. Wait for Amazon's approval before you send real mail through it.
+2. **Ask for production access.** A new SES account is in a sandbox and sends only to addresses you verified. That includes your own mailbox, so verify it in SES too if you want to try AliasZero in the sandbox. Mail to anyone else waits, and goes back to its sender if the approval takes too long. Get Amazon's approval before you point your support address at SES.
 3. **Make SMTP credentials.** Choose **SMTP settings**, then **Create SMTP credentials**, in the same Region. This makes an IAM user for sending. Its user name and password work in that Region only, and they are not your AWS access keys. The steps here are for a host that starts with `email-smtp`, not for a Mail Manager endpoint.
 
 ```text
@@ -37,11 +37,31 @@ ALIASZERO_SMTP_USERNAME=<the SMTP user name>
 ALIASZERO_SMTP_PASSWORD=<the SMTP password>
 ```
 
-Put your own Region in the host name. Keep `ALIASZERO_DAILY_SEND_LIMIT` within the daily quota your SES account shows.
+Put your own Region in the host name. Keep `ALIASZERO_DAILY_SEND_LIMIT` below the daily quota your SES account shows, with some room, because SES counts every person on a reply and every note to you.
 
-**Later bounces reach you.** SES replaces the Message-ID of every mail, so a bounce can't be matched by it. So with an SES host, AliasZero sends each reply and start mail with a bounce address (`reply+b.`) as the envelope sender. SES mails the report there. You get it as a note with the report attached. The customer doesn't see the bounce address, because SES puts its own in the Return-Path. When reports a day or more apart say the same address failed for good, AliasZero stops replies to it, as described for own server below. A reply to several people still leaves as one mail, and a report on one of them reaches you without stopping that address.
+**Write first with a Subject start.** This works through SES as everywhere. Write to your support address from your own mailbox and put the person's address and a colon in front of the Subject:
 
-Leave **Email Feedback Forwarding** on for the domain. It is on by default, and without it SES sends no report by mail. To try it, write to your support address from your own mailbox with the Subject `bounce@simulator.amazonses.com: Bounce test`. That address is Amazon's own test for a bounce, it works in the sandbox too, and a note named "Your mail was not delivered" should come back to you.
+```text
+To:      support@example.com
+Subject: jane@customer.example: Your listing is live
+```
+
+Jane gets the mail from `support@example.com` with the Subject `Your listing is live`. If it bounces later, the note you get says it was your mail to `jane@customer.example`.
+
+**Later bounces reach you.** SES replaces the Message-ID of every mail, so a bounce can't be matched by it. That is why, with an SES host, AliasZero sends each reply and start mail with a bounce address (`reply+b.`) as the envelope sender. SES mails the report there. You get it as a note that names the person, with the report attached. The customer doesn't see the bounce address, because SES puts its own in the Return-Path. When reports a day or more apart say the same address failed for good, AliasZero stops replies to it, as described for own server below. A reply to several people still leaves as one mail, and a report on one of them reaches you without stopping that address.
+
+Leave **Email Feedback Forwarding** on for the domain. It is on by default, and without it SES may send no report by mail. Test it with a Subject start to Amazon's own bounce address:
+
+```text
+To:      support@example.com
+Subject: bounce+1@simulator.amazonses.com: Bounce test
+```
+
+A note named "Your mail was not delivered" should come back to you. Use another number after the plus sign each time, because AliasZero stops an address that keeps failing.
+
+**Check the suppression list.** SES can keep a list of addresses that bounced or complained. An account that started with SES after November 25, 2019 has it on by default. SES takes mail to an address on the list and drops it without an error. If your own mailbox gets on it, for example because your provider reported a forward that you marked as spam, no mail reaches you. Look under **Configuration**, then **Suppression list** in the SES console when forwards stop, and remove your address. You can also turn the list off there. A customer's address that bounced for good has to come off the list too before a new mail can reach them.
+
+**When SES refuses your account.** If Amazon pauses your sending or your domain is no longer verified, AliasZero does not bounce the customer's mail. The sender's server is asked to try again later, and the log says why.
 
 `sudo aliaszero doctor` can't look up SES DKIM records, because their names are random. It prints a `note` line that says what to check in the SES console. A custom MAIL FROM domain is optional. If you set one up, give it a subdomain that nothing else uses.
 

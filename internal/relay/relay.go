@@ -111,8 +111,8 @@ type Config struct {
 	// Message-ID of its own and mails each delivery report to the envelope
 	// sender it was handed, as Amazon SES does. The report then never quotes
 	// an id the relay knows, so the bounce address is what matches it. The
-	// customer never sees that address, because the service puts its own in
-	// the Return-Path. See sendReply for how it differs from BounceAddress.
+	// service puts its own address in the Return-Path, so the customer never
+	// sees that address in mail that goes out through it. See sendReply for how it differs from BounceAddress.
 	ServiceBounces bool
 	ReplyPrefix    string // local part prefix of reply addresses, for example "reply+"
 	RequireDKIM    bool   // check the owner's DKIM signature (keep on outside tests)
@@ -620,6 +620,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		if tok := r.reportThread(ctx, msg); tok != "" {
 			return r.ownerBounce(ctx, "", tok, "", msg, raw)
 		}
+		r.warnOwnMailbox(msg)
 	}
 	if e := strings.TrimSpace(envFrom); e == "" || e == "<>" {
 		r.log.Info("mail with an empty envelope sender dropped", "alias", alias.Address)

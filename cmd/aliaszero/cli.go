@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"slices"
@@ -705,6 +706,22 @@ func sesHost(host string) bool {
 	return slices.Contains(labels, "email-smtp") || slices.Contains(labels, "email-smtp-fips")
 }
 
+// sesAccountFault reports whether an Amazon SES refusal is about the account
+// or the sending domain: sending paused, an identity that is not verified,
+// which in the sandbox can be the recipient, or an IAM policy that does not
+// allow it (docs.aws.amazon.com/ses/latest/dg/troubleshoot-smtp.html). SES
+// gives these as a 554 to the message, although no mail would get through.
+func sesAccountFault(te *textproto.Error) bool {
+	msg := strings.ToLower(te.Msg)
+	for _, s := range []string{"access denied", "message rejected: email address is not verified",
+		"message rejected: sending paused", "message rejected: sending suspended"} {
+		if strings.HasPrefix(msg, s) {
+			return true
+		}
+	}
+	return false
+}
+
 func providerFor(smtpHost string) (sendingProvider, bool) {
 	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(smtpHost), "."))
 	switch {
@@ -728,6 +745,7 @@ func providerFor(smtpHost string) (sendingProvider, bool) {
 			"Amazon SES picks random names for the DKIM records of %s, so this check can't look them up. Open the domain in the SES console, in the Region of your SMTP host, and check that it and its DKIM show as verified",
 			"with Amazon SES, SPF for %s goes on the custom MAIL FROM subdomain if you set one up. Without one, DMARC passes on DKIM alone",
 			"Amazon SES mails the bounce of a reply back to a reply address on %s, and AliasZero passes it on to you. Keep Email Feedback Forwarding on for the domain in the SES console",
+			"Amazon SES can keep a suppression list for your account, and it silently drops mail to every address on it. Check in the SES console that your own mailbox is not on the list, or no mail to %s reaches you",
 		}}, true
 	}
 	return sendingProvider{}, false

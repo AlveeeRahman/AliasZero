@@ -53,6 +53,8 @@ type smtpSink struct {
 	tls  *tls.Config
 	mu   sync.Mutex
 	mail []sunk
+	// refuse, when set, is the answer to each message instead of 250.
+	refuse string
 }
 
 type sunk struct {
@@ -102,6 +104,14 @@ func newSMTPSink(t *testing.T) (*smtpSink, *x509.CertPool) {
 func (s *smtpSink) port() string {
 	_, p, _ := net.SplitHostPort(s.ln.Addr().String())
 	return p
+}
+
+// refuseWith has every message refused with answer from now on, or taken
+// again when answer is empty.
+func (s *smtpSink) refuseWith(answer string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refuse = answer
 }
 
 func (s *smtpSink) got() []sunk {
@@ -164,9 +174,13 @@ func (s *smtpSink) serve(c net.Conn) {
 			}
 			cur.data = b.Bytes()
 			s.mu.Lock()
-			s.mail = append(s.mail, cur)
+			answer := s.refuse
+			if answer == "" {
+				answer = "250 2.0.0 queued"
+				s.mail = append(s.mail, cur)
+			}
 			s.mu.Unlock()
-			say("250 2.0.0 queued")
+			say(answer)
 		case cmd == "RSET", cmd == "NOOP":
 			say("250 ok")
 		case cmd == "QUIT":
@@ -193,6 +207,7 @@ type e2e struct {
 	sink   *smtpSink
 	cfg    config.Config
 	key    *rsa.PrivateKey
+	tick   int64 // seconds added to the clock, so each try is signed anew
 }
 
 func startE2E(t *testing.T, extra map[string]string) *e2e {
@@ -269,7 +284,8 @@ func startE2E(t *testing.T, extra map[string]string) *e2e {
 // and body.
 func (e *e2e) post(t *testing.T, from, to string, raw []byte) (int, string) {
 	t.Helper()
-	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	e.tick++
+	ts := strconv.FormatInt(time.Now().Unix()+e.tick, 10)
 	req, _ := http.NewRequest("POST", e.srv.URL+"/inbound", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "message/rfc822")
 	req.Header.Set("X-AliasZero-Timestamp", ts)

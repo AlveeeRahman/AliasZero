@@ -136,9 +136,9 @@ func (r *Relay) noteSendingService(ctx context.Context, rcpt string) {
 		r.log.Error("count sending service note", "err", redact.Err(err))
 		return
 	}
-	text := "The service that sends AliasZero's mail refused the relay itself, before " +
-		"any message was offered. This usually means its API key or password was " +
-		"revoked or changed, or the sending domain is no longer verified there.\n\n" +
+	text := "The service that sends AliasZero's mail refused the relay itself, not " +
+		"one message. This usually means its API key or password was revoked or " +
+		"changed, sending is paused there, or the sending domain is not verified.\n\n" +
 		"No mail is lost. The relay asks each sender's mail server to try again later, " +
 		"and the mail goes out once the sending settings work again. Check the relay's " +
 		"log for the service's answer.\n\nYou get this note at most once a day.\n"
