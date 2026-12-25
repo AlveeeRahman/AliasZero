@@ -78,6 +78,7 @@ It checks these, in order:
 | DMARC | `p=reject`. | `WARN` with no record (add one with `p=none` first), or with a weaker policy. |
 | MTA-STS | A record exists at `_mta-sts`. | `WARN`: senders may fall back to plain SMTP. |
 | TLS-RPT | A record exists at `_smtp._tls`. | `WARN`: you won't hear about TLS failures. |
+| Delivery events | The line says whether `ALIASZERO_EVENTS_SERVICE` is on and for which service, never the password or the key. | `WARN` when events are on and `ALIASZERO_TRUSTED_PROXIES` is empty: behind Caddy or another proxy on the same host, set it to `127.0.0.1`. |
 | SMTP relay's DKIM and SPF | The records are there: DKIM for Resend, SendGrid, Mailtrap and Mailjet, SPF for Resend, Mailgun and Mailjet. | `WARN` with what is missing. `note` lines for Amazon SES, Postmark, Mailgun, Brevo, Zoho ZeptoMail and SMTP2GO, whose DKIM record names the service picks, saying what to check in its dashboard. `WARN` for an SMTP host AliasZero doesn't know. |
 
 It ends with "No blocking problems. WARN lines do not stop mail." or "Fix the FAIL lines before starting the service. WARN lines do not stop mail."
@@ -94,11 +95,11 @@ For a script or an AI agent that sets AliasZero up. It runs the same checks and 
 
 ```text
 {"level":"ok","message":"settings load, 1 support address(es), 1 owner mailbox(es), 0 address(es) with an inbox of their own"}
-{"level":"WARN","message":"no MTA-STS record at _mta-sts.example.com, senders may fall back to plain SMTP. Run: aliaszero mta-sts --domain example.com"}
+{"level":"warn","message":"no MTA-STS record at _mta-sts.example.com, senders may fall back to plain SMTP. Run: aliaszero mta-sts --domain example.com"}
 {"result":"pass"}
 ```
 
-`level` is `ok`, `note`, `WARN` or `FAIL`, as in the plain output. The last line is `{"result":"pass"}`, or `{"result":"fail"}` when a check failed, in place of the closing sentence. The exit status is the same as without `--json`: 0 when no check failed, 1 when one did. Read `result` or the exit status to decide whether to go on, and show every `WARN` and `note` line to the person who runs the server. [Set up on any host and sending service](setup-any-host.md) uses it at each step.
+`level` is `ok`, `note`, `warn` or `fail`, always in lower case. `warn` and `fail` are the `WARN` and `FAIL` lines of the plain output. `--json=true` works too. The last line is `{"result":"pass"}`, or `{"result":"fail"}` when a check failed, in place of the closing sentence. The exit status is the same as without `--json`: 0 when no check failed, 1 when one did. Read `result` or the exit status to decide whether to go on, and show every `warn` and `note` line to the person who runs the server. [Set up on any host and sending service](setup-any-host.md) uses it at each step.
 
 ## check
 

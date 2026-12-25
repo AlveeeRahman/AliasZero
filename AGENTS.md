@@ -57,10 +57,10 @@ Stop rules, for every step:
    ```bash
    sudo aliaszero doctor --json > doctor.jsonl; echo "exit $?"
    tail -n 1 doctor.jsonl
-   grep -E '"level":"(FAIL|WARN|note)"' doctor.jsonl
+   grep -E '"level":"(fail|warn|note)"' doctor.jsonl
    ```
 
-   The doctor prints JSON Lines: one `{"level","message"}` object per check, where level is `ok`, `note`, `WARN` or `FAIL`, and a last line `{"result":"pass"}` or `{"result":"fail"}`. It exits with status 0 when no check failed and 1 when one did. Pass: `exit 0` and `{"result":"pass"}`. Fix every `FAIL` line and run it again. Tell the owner each `WARN` and `note` line, because a `note` names something only the service's dashboard shows, such as DKIM records with names the service picks.
+   The doctor prints JSON Lines: one `{"level","message"}` object per check, where level is `ok`, `note`, `warn` or `fail` in lower case, and a last line `{"result":"pass"}` or `{"result":"fail"}`. It exits with status 0 when no check failed and 1 when one did. Pass: `exit 0` and `{"result":"pass"}`. Fix every `fail` line and run it again. Tell the owner each `warn` and `note` line, because a `note` names something only the service's dashboard shows, such as DKIM records with names the service picks.
 
 5. **Turn on delivery events (optional).** Only for `resend`, `postmark`, `mailgun` or `sendgrid`, and only when the owner asks for it. Make the password on the server, so it is never shown:
 
@@ -69,7 +69,7 @@ Stop rules, for every step:
    sudo awk -F= '/^ALIASZERO_EVENTS_PASSWORD=/{print length($2)}' /etc/aliaszero/env
    ```
 
-   Pass: `64`. Then set `ALIASZERO_EVENTS_SERVICE`, have the owner put the service's signing key in `ALIASZERO_EVENTS_SIGNING_KEY` (empty for Postmark), add the Caddy block from the setup page, reload Caddy, run step 4 again and restart the service. Check:
+   Pass: `64`. Then set `ALIASZERO_EVENTS_SERVICE`, have the owner put the service's signing key in `ALIASZERO_EVENTS_SIGNING_KEY` (empty for Postmark), set `ALIASZERO_TRUSTED_PROXIES=127.0.0.1` when Caddy runs on the same host, add the Caddy block from the setup page, reload Caddy, run step 4 again and restart the service. Check:
 
    ```bash
    sudo aliaszero check | grep 'delivery events'

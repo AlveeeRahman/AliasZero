@@ -2,7 +2,7 @@
 //
 //	aliaszero serve             run the HTTP inbound endpoint
 //	aliaszero check             load the config and print what it would do
-//	aliaszero doctor            check settings, key, database and DNS records
+//	aliaszero doctor [--json]   check settings, key, database and DNS records
 //	aliaszero init              print a starting settings file
 //	aliaszero threads           list conversations
 //	aliaszero revoke ID         close a conversation
@@ -76,7 +76,8 @@ var version = "dev"
 const usage = `usage: aliaszero COMMAND
 
   init --domain D --alias A --owners O   print a starting settings file
-  doctor                                 check settings, key, database and DNS
+  doctor [--json]                        check settings, key, database and DNS,
+                                         --json prints JSON Lines
   line keygen FILE | pin FILE | status   Line keys and fallback counts
   pipe setup | rotate | check DOMAIN     internal encryption between AliasZero
                                          servers: make keys, print the records,

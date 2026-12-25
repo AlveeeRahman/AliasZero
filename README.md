@@ -497,7 +497,8 @@ Remove the Caddy block and delete the Worker in the Cloudflare dashboard.
 
 ```
   init --domain D --alias A --owners O   print a starting settings file
-  doctor                                 check settings, key, database and DNS
+  doctor [--json]                        check settings, key, database and DNS,
+                                         --json prints JSON Lines
   line keygen FILE | pin FILE | status   Line keys and fallback counts
   pipe setup | rotate | check DOMAIN     internal encryption between AliasZero
                                          servers: make keys, print the records,

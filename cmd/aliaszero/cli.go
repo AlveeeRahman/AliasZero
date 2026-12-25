@@ -426,17 +426,14 @@ func shortID(id string) string {
 // may not be done yet.
 func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (failed bool) {
 	// --json prints one JSON object per line (JSON Lines), {"level": ...,
-	// "message": ...}, and a last {"result": "pass"} or "fail", for a
-	// script or an agent that sets AliasZero up. The exit status is the
-	// same either way.
-	asJSON := false
-	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool {
-		if a == "--json" || a == "-json" {
-			asJSON = true
-			return true
-		}
-		return false
-	})
+	// "message": ...} with the level in lower case (ok, warn, fail or note),
+	// and a last {"result": "pass"} or "fail", for a script or an agent that
+	// sets AliasZero up. The exit status is the same either way.
+	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	envFlag := fs.String("env", DefaultEnvFile, "settings file, read as KEY=value lines")
+	jsonFlag := fs.Bool("json", false, "print the checks as JSON Lines")
+	parseErr := fs.Parse(args)
+	asJSON := parseErr == nil && *jsonFlag
 	enc := json.NewEncoder(out)
 	if asJSON {
 		defer func() {
@@ -449,7 +446,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 	}
 	say := func(level, msg string, a ...any) {
 		if asJSON {
-			_ = enc.Encode(map[string]string{"level": strings.TrimSpace(level), "message": fmt.Sprintf(msg, a...)})
+			_ = enc.Encode(map[string]string{"level": strings.ToLower(strings.TrimSpace(level)), "message": fmt.Sprintf(msg, a...)})
 		} else {
 			fmt.Fprintf(out, "%-4s %s\n", level, fmt.Sprintf(msg, a...))
 		}
@@ -457,11 +454,11 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 			failed = true
 		}
 	}
-	env, _, err := flags("doctor", args)
-	if err != nil {
-		say("FAIL", "%v", err)
+	if parseErr != nil {
+		say("FAIL", "%v", parseErr)
 		return
 	}
+	env := *envFlag
 	cfg, err := loadConfig(env)
 	if err != nil {
 		say("FAIL", "settings: %v", err)
@@ -590,6 +587,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		mode, why := pickSend(cfg, lookup)
 		say("ok", "ALIASZERO_SEND=auto would send by %s now: %s", mode, why)
 	}
+	eventsDoctor(cfg, say)
 	lineDoctor(cfg, say)
 	pipeDoctor(cfg, say, lookup)
 	if asJSON {
@@ -601,6 +599,21 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		fmt.Fprintln(out, "No blocking problems. WARN lines do not stop mail.")
 	}
 	return failed
+}
+
+// eventsDoctor says whether delivery events are on, naming the service and
+// never the password or the key. Behind a proxy on the same host, such as
+// Caddy, every request comes from 127.0.0.1 unless the proxy is trusted, so
+// the limit on failed checks would count every sender as one.
+func eventsDoctor(cfg config.Config, say func(level, msg string, a ...any)) {
+	if cfg.EventsService == "" {
+		say("ok", "delivery events: off (ALIASZERO_EVENTS_SERVICE)")
+		return
+	}
+	say("ok", "delivery events: on for %s at POST /events/%s", cfg.EventsService, cfg.EventsService)
+	if len(cfg.TrustedProxies) == 0 {
+		say("WARN", "delivery events are on and ALIASZERO_TRUSTED_PROXIES is empty. Behind a proxy on this host, such as Caddy, set ALIASZERO_TRUSTED_PROXIES=127.0.0.1, or the limit on failed requests counts every sender as the proxy")
+	}
 }
 
 // keyReport says where the database key is, which keys it holds, and how
