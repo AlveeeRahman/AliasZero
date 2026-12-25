@@ -19,16 +19,18 @@ type EventHandler interface {
 // events takes one webhook request from the configured mail provider.
 //
 // The order is the one /inbound uses: credentials first, then the body read
-// against the shared budget for unchecked bodies, then the provider's
-// signature on the exact bytes read, and only then the JSON. A failed check
+// against the shared budget for unchecked bodies, then the provider's own
+// check (webhook.Receiver.Receive says what each one covers). A failed check
 // counts toward the per-source limit of failures.
 //
 // Answers: 401 for bad credentials, a bad signature or a stale timestamp,
 // 404 for another service's path, 413 for a body over webhook.MaxBody, 400
 // for a body that is not the provider's format (406 for Mailgun, which
-// stops retrying only on 406), 500 when the relay could not record an event
-// so the provider sends it again, and 200 otherwise, also for event types
-// the relay ignores so the provider does not retry them.
+// stops retrying only on 406, and 200 for a SendGrid body whose signature
+// is good, which SendGrid would retry for a long time), 500 when the relay
+// could not record an event so the provider sends it again, and 200
+// otherwise, also for event types the relay ignores so the provider does
+// not retry them.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	if !s.Webhook.Authorized(r) {
 		w.Header().Set("WWW-Authenticate", `Basic realm="aliaszero events", charset="UTF-8"`)
@@ -61,7 +63,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	batch, err := s.Webhook.Receive(r.Header, body)
+	batch, err := s.Webhook.Receive(r.Context(), r.Header, body)
 	malformed := http.StatusBadRequest
 	if service == webhook.Mailgun {
 		malformed = http.StatusNotAcceptable
@@ -81,6 +83,16 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, webhook.ErrBusy):
 		w.Header().Set("Retry-After", "60")
 		s.reply(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
+		return
+	case errors.Is(err, webhook.ErrMalformed) && service == webhook.SendGrid:
+		// SendGrid signed this body, so it really sent it, but it is not
+		// an array of events. SendGrid retries anything but a 2xx for a
+		// long time, and the same body would fail every time, so it is
+		// logged and taken.
+		if s.Log != nil {
+			s.Log.Warn("a signed SendGrid post that is not an array of events was dropped", "service", service)
+		}
+		s.reply(w, http.StatusOK, map[string]string{"status": "ok"})
 		return
 	case err != nil:
 		s.reply(w, malformed, map[string]string{"error": "bad event"})

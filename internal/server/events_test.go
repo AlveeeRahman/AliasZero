@@ -69,7 +69,7 @@ func webhookFixture(t *testing.T, name string) []byte {
 func eventsServer(t *testing.T, service, key string, h EventHandler) (*Server, string) {
 	t.Helper()
 	password := hex.EncodeToString(newTestSecret())
-	wh, err := webhook.New(service, password, key)
+	wh, err := webhook.New(service, password, key, newTestTokens())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestMailgunEventsThroughTheRoute(t *testing.T) {
 	if code := post(mailgunBody(t, []byte("another key, long enough"), data, strings.Repeat("m", 50), eventsNow)); code != http.StatusUnauthorized {
 		t.Fatalf("wrong key: %d", code)
 	}
-	if code := post(mailgunBody(t, key, data, strings.Repeat("n", 50), eventsNow.Add(-20*time.Minute))); code != http.StatusUnauthorized {
+	if code := post(mailgunBody(t, key, data, strings.Repeat("n", 50), eventsNow.Add(-webhook.MailgunWindow-time.Minute))); code != http.StatusUnauthorized {
 		t.Fatalf("stale: %d", code)
 	}
 	if code := post([]byte("{not json")); code != http.StatusNotAcceptable {
@@ -317,7 +317,9 @@ func TestSendGridBatchThroughTheRoute(t *testing.T) {
 	if len(addrs) != 5 {
 		t.Errorf("recipients: %v", addrs)
 	}
-	if code := post(sign([]byte("{}"), eventsNow), []byte("{}")); code != http.StatusBadRequest {
+	// Signed by SendGrid but not an array: taken, since SendGrid would
+	// send the same body again for a long time.
+	if code := post(sign([]byte("{}"), eventsNow), []byte("{}")); code != http.StatusOK {
 		t.Fatalf("not an array: %d", code)
 	}
 }

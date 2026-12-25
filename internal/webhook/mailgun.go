@@ -1,6 +1,7 @@
 package webhook
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,14 +16,25 @@ import (
 )
 
 // MailgunWindow is how far a Mailgun timestamp may be from the server clock.
-// Mailgun warns that webhooks can be delayed and advises against a strict
-// check, so this is wider than the other services' windows.
-const MailgunWindow = 15 * time.Minute
+// Mailgun retries a webhook that got no 2xx answer for about 8 hours, and
+// its documentation does not say whether a retry is signed again, so the
+// window covers the whole retry schedule. A token is used once, and tokens
+// are kept in the database, so the wide window lets no request be replayed.
+const MailgunWindow = 9 * time.Hour
 
-// maxTokens bounds the set of Mailgun tokens remembered. A token older than
-// the window is refused by its timestamp anyway, so the set only fills under
-// a flood of validly signed requests.
-const maxTokens = 20000
+// Tokens remembers one-time values across restarts. *store.Store is one:
+// FirstTime records key and reports whether it was new, Forget removes it.
+type Tokens interface {
+	FirstTime(ctx context.Context, key string) (bool, error)
+	Forget(ctx context.Context, key string) error
+}
+
+// mailgunTokenKey is the key a Mailgun token is remembered by. The token
+// is hashed, so the key has a fixed length.
+func mailgunTokenKey(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return "mailgun-token:" + hex.EncodeToString(sum[:])
+}
 
 // ParseMailgunKey checks a Mailgun HTTP webhook signing key. It is used as
 // the HMAC key exactly as Mailgun shows it.
@@ -134,13 +146,13 @@ func parseMailgun(d mailgunEventData) relay.DeliveryEvent {
 //
 // Source: https://documentation.mailgun.com/docs/mailgun/user-manual/webhooks/securing-webhooks.
 // The signature is hex HMAC-SHA256, keyed with the HTTP webhook signing key
-// (not the API key), over timestamp + token. It does not cover the event
-// data, so a signature seen once must not be honoured again: the token is
-// remembered and a second use refused, as the page suggests, and the
-// timestamp must be within MailgunWindow. The relay also dedupes on the
-// event id. A token whose first request failed may come again in Mailgun's
-// retry.
-func (r *Receiver) receiveMailgun(body []byte) (Batch, error) {
+// (not the API key), over timestamp + token. It sits inside the JSON body
+// and does not cover the event data, so a signature seen once must not be
+// honoured again: the token is recorded in the database and a second use
+// refused, as the page suggests, and the timestamp must be within
+// MailgunWindow. The relay also dedupes on the event id. A token whose
+// request failed is forgotten, so Mailgun's retry of it is taken.
+func (r *Receiver) receiveMailgun(ctx context.Context, body []byte) (Batch, error) {
 	var b mailgunBody
 	if err := json.Unmarshal(body, &b); err != nil {
 		return Batch{}, ErrMalformed
@@ -159,8 +171,7 @@ func (r *Receiver) receiveMailgun(body []byte) (Batch, error) {
 	if err != nil || !hmac.Equal(got, want) {
 		return Batch{}, ErrSignature
 	}
-	now := r.now()
-	if !fresh(now, sec, MailgunWindow) {
+	if !fresh(r.now(), sec, MailgunWindow) {
 		return Batch{}, ErrStale
 	}
 	d := b.EventData
@@ -175,61 +186,55 @@ func (r *Receiver) receiveMailgun(body []byte) (Batch, error) {
 		// No event id: the token is unique to this request.
 		id = "token:" + sig.Token
 	}
-	if err := r.tokens.take(sig.Token, now); err != nil {
-		return Batch{}, err
+	key := mailgunTokenKey(sig.Token)
+	if !r.inFlight.begin(key) {
+		// The same request is being handled right now.
+		return Batch{}, ErrBusy
 	}
-	token := sig.Token
+	first, err := r.tokens.FirstTime(ctx, key)
+	if err != nil {
+		r.inFlight.end(key)
+		return Batch{}, ErrBusy
+	}
+	if !first {
+		r.inFlight.end(key)
+		return Batch{}, ErrReplay
+	}
 	return Batch{
 		Events: []Event{{ID: Mailgun + ":" + id, Event: parseMailgun(*d)}},
-		done:   func(settled bool) { r.tokens.end(token, settled) },
+		done: func(settled bool) {
+			defer r.inFlight.end(key)
+			if !settled {
+				_ = r.tokens.Forget(context.WithoutCancel(ctx), key)
+			}
+		},
 	}, nil
 }
 
-// tokenSet remembers Mailgun tokens, like the server's replay set for
-// /inbound: a token is in use while its request has no answer, then
-// remembered for twice the window if the request settled, and forgotten if
-// it did not, so Mailgun's retry of a failed request is still taken.
-type tokenSet struct {
-	mu    sync.Mutex
-	seen  map[string]time.Time
-	using map[string]bool
+// inFlight is the set of Mailgun tokens whose request has no answer yet. It
+// holds only requests being handled, never a record of what was seen.
+type inFlight struct {
+	mu   sync.Mutex
+	keys map[string]bool
 }
 
-func newTokenSet() *tokenSet {
-	return &tokenSet{seen: make(map[string]time.Time), using: make(map[string]bool)}
+func (f *inFlight) begin(key string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.keys[key] {
+		return false
+	}
+	if f.keys == nil {
+		f.keys = map[string]bool{}
+	}
+	f.keys[key] = true
+	return true
 }
 
-func (t *tokenSet) take(token string, now time.Time) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.using[token] {
-		return ErrBusy
-	}
-	if _, ok := t.seen[token]; ok {
-		return ErrReplay
-	}
-	if len(t.seen) >= maxTokens {
-		for k, at := range t.seen {
-			if now.Sub(at) > 2*MailgunWindow {
-				delete(t.seen, k)
-			}
-		}
-		if len(t.seen) >= maxTokens {
-			return ErrBusy
-		}
-	}
-	t.seen[token] = now
-	t.using[token] = true
-	return nil
-}
-
-func (t *tokenSet) end(token string, settled bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	delete(t.using, token)
-	if !settled {
-		delete(t.seen, token)
-	}
+func (f *inFlight) end(key string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.keys, key)
 }
 
 // rawText is a JSON string or number as text, "" for null.

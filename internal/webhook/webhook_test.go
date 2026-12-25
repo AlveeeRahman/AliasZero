@@ -1,6 +1,7 @@
 package webhook
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -146,7 +147,7 @@ func TestParseResendFixtures(t *testing.T) {
 
 func newReceiver(t *testing.T, service, key string) *Receiver {
 	t.Helper()
-	r, err := New(service, testPassword, key)
+	r, err := New(service, testPassword, key, newMemTokens())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,10 +164,10 @@ func TestNewChecksTheSettings(t *testing.T) {
 		SendGrid: sg.b64,
 	}
 	for svc, key := range good {
-		if _, err := New(svc, testPassword, key); err != nil {
+		if _, err := New(svc, testPassword, key, newMemTokens()); err != nil {
 			t.Errorf("%s: %v", svc, err)
 		}
-		if _, err := New(svc, "short", key); err == nil {
+		if _, err := New(svc, "short", key, newMemTokens()); err == nil {
 			t.Errorf("%s: short password accepted", svc)
 		}
 	}
@@ -179,7 +180,7 @@ func TestNewChecksTheSettings(t *testing.T) {
 		"sendgrid garbage":  {SendGrid, "bm90IGEga2V5"},
 	}
 	for name, c := range bad {
-		if _, err := New(c[0], testPassword, c[1]); err == nil {
+		if _, err := New(c[0], testPassword, c[1], newMemTokens()); err == nil {
 			t.Errorf("%s accepted", name)
 		}
 	}
@@ -214,18 +215,18 @@ func TestResendReceive(t *testing.T) {
 	r := newReceiver(t, Resend, "whsec_"+base64.StdEncoding.EncodeToString(testKey))
 	body := fixture(t, "resend/bounced.json")
 	ts := strconv.FormatInt(testNow.Unix(), 10)
-	b, err := r.Receive(headers("msg_7", testNow, "v1,"+Sign(testKey, "msg_7", ts, body)), body)
+	b, err := r.Receive(context.Background(), headers("msg_7", testNow, "v1,"+Sign(testKey, "msg_7", ts, body)), body)
 	if err != nil || len(b.Events) != 1 || b.Events[0].ID != "resend:msg_7" || !b.Events[0].Event.Permanent {
 		t.Fatalf("%+v %v", b, err)
 	}
 	b.Done(true)
 	other := Secret(randomBytes(32))
-	if _, err := r.Receive(headers("msg_7", testNow, "v1,"+Sign(other, "msg_7", ts, body)), body); !errors.Is(err, ErrSignature) {
+	if _, err := r.Receive(context.Background(), headers("msg_7", testNow, "v1,"+Sign(other, "msg_7", ts, body)), body); !errors.Is(err, ErrSignature) {
 		t.Fatalf("wrong key: %v", err)
 	}
 	// A good signature over a body that is not JSON is malformed.
 	junk := []byte("{not json")
-	if _, err := r.Receive(headers("msg_8", testNow, "v1,"+Sign(testKey, "msg_8", ts, junk)), junk); !errors.Is(err, ErrMalformed) {
+	if _, err := r.Receive(context.Background(), headers("msg_8", testNow, "v1,"+Sign(testKey, "msg_8", ts, junk)), junk); !errors.Is(err, ErrMalformed) {
 		t.Fatalf("junk: %v", err)
 	}
 }
@@ -248,7 +249,7 @@ func TestPostmarkFixtures(t *testing.T) {
 		if c.trace != "" {
 			h.Set("X-PM-Webhook-Trace-Id", c.trace)
 		}
-		b, err := r.Receive(h, fixture(t, "postmark/"+c.file))
+		b, err := r.Receive(context.Background(), h, fixture(t, "postmark/"+c.file))
 		if err != nil || len(b.Events) != 1 {
 			t.Fatalf("%s: %+v %v", c.file, b, err)
 		}
@@ -261,12 +262,12 @@ func TestPostmarkFixtures(t *testing.T) {
 		}
 	}
 	// A record with no ID gets the same id when it is sent again.
-	a, _ := r.Receive(http.Header{}, fixture(t, "postmark/delivery.json"))
-	b, _ := r.Receive(http.Header{}, fixture(t, "postmark/delivery.json"))
+	a, _ := r.Receive(context.Background(), http.Header{}, fixture(t, "postmark/delivery.json"))
+	b, _ := r.Receive(context.Background(), http.Header{}, fixture(t, "postmark/delivery.json"))
 	if a.Events[0].ID != b.Events[0].ID {
 		t.Fatal("retry of a record with no ID got a new id")
 	}
-	if _, err := r.Receive(http.Header{}, []byte("[1,2")); !errors.Is(err, ErrMalformed) {
+	if _, err := r.Receive(context.Background(), http.Header{}, []byte("[1,2")); !errors.Is(err, ErrMalformed) {
 		t.Fatalf("junk: %v", err)
 	}
 }
@@ -345,7 +346,7 @@ func TestMailgunFixtures(t *testing.T) {
 		data := fixture(t, "mailgun/"+name)
 		var id struct{ ID string }
 		_ = json.Unmarshal(data, &id)
-		b, err := r.Receive(nil, mailgunBodyFor(t, []byte(key), data, "token"+strconv.Itoa(i)+strings.Repeat("t", 40), testNow))
+		b, err := r.Receive(context.Background(), nil, mailgunBodyFor(t, []byte(key), data, "token"+strconv.Itoa(i)+strings.Repeat("t", 40), testNow))
 		if err != nil || len(b.Events) != 1 {
 			t.Fatalf("%s: %+v %v", name, b, err)
 		}
@@ -379,27 +380,27 @@ func TestMailgunSignatureAndReplay(t *testing.T) {
 	token := strings.Repeat("a", 50)
 	body := mailgunBodyFor(t, key, data, token, testNow)
 
-	b, err := r.Receive(nil, body)
+	b, err := r.Receive(context.Background(), nil, body)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// While the first request has no answer, the same token is busy.
-	if _, err := r.Receive(nil, body); !errors.Is(err, ErrBusy) {
+	if _, err := r.Receive(context.Background(), nil, body); !errors.Is(err, ErrBusy) {
 		t.Fatalf("token in use: %v", err)
 	}
 	// The relay failed, so Mailgun's retry with the same token is taken.
 	b.Done(false)
-	b, err = r.Receive(nil, body)
+	b, err = r.Receive(context.Background(), nil, body)
 	if err != nil {
 		t.Fatalf("retry after a failure: %v", err)
 	}
 	b.Done(true)
 	// Once settled, the token is never honoured again, even with other
 	// event data under it.
-	if _, err := r.Receive(nil, body); !errors.Is(err, ErrReplay) {
+	if _, err := r.Receive(context.Background(), nil, body); !errors.Is(err, ErrReplay) {
 		t.Fatalf("replayed token: %v", err)
 	}
-	if _, err := r.Receive(nil, mailgunBodyFor(t, key, fixture(t, "mailgun/delivered.json"), token, testNow)); !errors.Is(err, ErrReplay) {
+	if _, err := r.Receive(context.Background(), nil, mailgunBodyFor(t, key, fixture(t, "mailgun/delivered.json"), token, testNow)); !errors.Is(err, ErrReplay) {
 		t.Fatalf("replayed token, other data: %v", err)
 	}
 
@@ -408,8 +409,8 @@ func TestMailgunSignatureAndReplay(t *testing.T) {
 		want error
 	}{
 		"wrong key": {mailgunBodyFor(t, randomBytes(16), data, strings.Repeat("b", 50), testNow), ErrSignature},
-		"stale":     {mailgunBodyFor(t, key, data, strings.Repeat("c", 50), testNow.Add(-16*time.Minute)), ErrStale},
-		"future":    {mailgunBodyFor(t, key, data, strings.Repeat("d", 50), testNow.Add(16*time.Minute)), ErrStale},
+		"stale":     {mailgunBodyFor(t, key, data, strings.Repeat("c", 50), testNow.Add(-MailgunWindow-time.Minute)), ErrStale},
+		"future":    {mailgunBodyFor(t, key, data, strings.Repeat("d", 50), testNow.Add(MailgunWindow+time.Minute)), ErrStale},
 		"no sig":    {[]byte(`{"event-data":` + string(data) + `}`), ErrSignature},
 		"forged": {[]byte(`{"signature":{"timestamp":"` + strconv.FormatInt(testNow.Unix(), 10) + `","token":"` + strings.Repeat("e", 50) +
 			`","signature":"` + strings.Repeat("0", 64) + `"},"event-data":` + string(data) + `}`), ErrSignature},
@@ -417,40 +418,24 @@ func TestMailgunSignatureAndReplay(t *testing.T) {
 		"junk":    {[]byte(`{"signature":`), ErrMalformed},
 	}
 	for name, c := range bad {
-		if _, err := r.Receive(nil, c.body); !errors.Is(err, c.want) {
+		if _, err := r.Receive(context.Background(), nil, c.body); !errors.Is(err, c.want) {
 			t.Errorf("%s: got %v, want %v", name, err, c.want)
 		}
 	}
-	// Within the window is fine, and a number timestamp works too.
-	ts := testNow.Add(-14 * time.Minute).Unix()
+	// Within the window, as late as a Mailgun retry, is fine, and a number
+	// timestamp works too.
+	ts := testNow.Add(-8 * time.Hour).Unix()
 	tok := strings.Repeat("f", 50)
 	flat := map[string]any{}
 	_ = json.Unmarshal(data, &flat)
 	flat["id"] = "flat-1"
 	flat["signature"] = map[string]any{"timestamp": ts, "token": tok, "signature": MailgunSign(key, strconv.FormatInt(ts, 10), tok)}
 	flatBody, _ := json.Marshal(flat)
-	b, err = r.Receive(nil, flatBody)
+	b, err = r.Receive(context.Background(), nil, flatBody)
 	if err != nil || len(b.Events) != 1 || b.Events[0].ID != "mailgun:flat-1" || !b.Events[0].Event.Permanent {
 		t.Fatalf("flat shape: %+v %v", b, err)
 	}
 	b.Done(true)
-}
-
-func TestMailgunTokenSetIsBounded(t *testing.T) {
-	ts := newTokenSet()
-	for i := range maxTokens {
-		if err := ts.take(strconv.Itoa(i), testNow); err != nil {
-			t.Fatal(err)
-		}
-		ts.end(strconv.Itoa(i), true)
-	}
-	if err := ts.take("one more", testNow); !errors.Is(err, ErrBusy) {
-		t.Fatalf("full set: %v", err)
-	}
-	// Old tokens are dropped once the window has passed twice.
-	if err := ts.take("later", testNow.Add(2*MailgunWindow+time.Second)); err != nil {
-		t.Fatalf("after the window: %v", err)
-	}
 }
 
 type sendgridKeyPair struct {
@@ -488,7 +473,7 @@ func TestSendGridBatch(t *testing.T) {
 	p := sendgridPair(t)
 	r := newReceiver(t, SendGrid, p.b64)
 	body := fixture(t, "sendgrid/batch.json")
-	b, err := r.Receive(p.headers(t, body, testNow), body)
+	b, err := r.Receive(context.Background(), p.headers(t, body, testNow), body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -560,11 +545,11 @@ func TestSendGridSignature(t *testing.T) {
 		"not an array":  {p.headers(t, []byte(`{"event":"bounce"}`), testNow), []byte(`{"event":"bounce"}`), ErrMalformed},
 	}
 	for name, c := range cases {
-		if _, err := r.Receive(c.h, c.body); !errors.Is(err, c.want) {
+		if _, err := r.Receive(context.Background(), c.h, c.body); !errors.Is(err, c.want) {
 			t.Errorf("%s: got %v, want %v", name, err, c.want)
 		}
 	}
-	if _, err := r.Receive(good, body); err != nil {
+	if _, err := r.Receive(context.Background(), good, body); err != nil {
 		t.Fatalf("good: %v", err)
 	}
 }

@@ -11,6 +11,7 @@
 package webhook
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -55,9 +56,10 @@ var (
 	ErrMalformed = errors.New("malformed webhook body")
 	// ErrReplay means a signature was used before (Mailgun's token).
 	ErrReplay = errors.New("webhook signature used before")
-	// ErrBusy means the replay set is full or the same token is being
-	// handled right now. The provider should try again later.
-	ErrBusy = errors.New("webhook replay set busy")
+	// ErrBusy means the same token is being handled right now, or the
+	// record of used tokens could not be read. The provider should try
+	// again later.
+	ErrBusy = errors.New("webhook replay check busy")
 )
 
 // Event is one delivery event and the id the relay dedupes it on. The id
@@ -95,7 +97,8 @@ type Receiver struct {
 	resendKey   Secret
 	mailgunKey  []byte
 	sendgridKey *ecdsa.PublicKey
-	tokens      *tokenSet
+	tokens      Tokens
+	inFlight    inFlight
 
 	// Now is the clock, time.Now when nil.
 	Now func() time.Time
@@ -104,7 +107,9 @@ type Receiver struct {
 // New makes a Receiver for service. password is the Basic auth password.
 // signingKey is the provider's key as its console shows it: required for
 // resend, mailgun and sendgrid, and refused for postmark, which has none.
-func New(service, password, signingKey string) (*Receiver, error) {
+// tokens is where Mailgun's one-time tokens are recorded, required for
+// mailgun and unused by the others.
+func New(service, password, signingKey string, tokens Tokens) (*Receiver, error) {
 	if len(password) < MinPassword || strings.ContainsAny(password, " \t\r\n") {
 		return nil, fmt.Errorf("webhook password must be at least %d characters with no spaces", MinPassword)
 	}
@@ -120,7 +125,10 @@ func New(service, password, signingKey string) (*Receiver, error) {
 		r.resendKey, err = ParseSecret(signingKey)
 	case Mailgun:
 		r.mailgunKey, err = ParseMailgunKey(signingKey)
-		r.tokens = newTokenSet()
+		if err == nil && tokens == nil {
+			err = errors.New("mailgun needs a place to record its one-time tokens")
+		}
+		r.tokens = tokens
 	case SendGrid:
 		r.sendgridKey, err = ParseSendGridKey(signingKey)
 	case Postmark:
@@ -156,17 +164,20 @@ func (r *Receiver) Authorized(req *http.Request) bool {
 	return ok && match == 1
 }
 
-// Receive checks the request's signature on the exact body bytes, before
-// any JSON parsing, and reads its events. The caller must call Done on the
+// Receive checks the request and reads its events. Resend's and SendGrid's
+// signatures cover the exact body bytes and are checked before any JSON is
+// read. Postmark signs nothing. Mailgun's signature is a field of the JSON
+// body and covers only its timestamp and token, not the event data, so its
+// token is used once (receiveMailgun). The caller must call Done on the
 // batch when err is nil.
-func (r *Receiver) Receive(h http.Header, body []byte) (Batch, error) {
+func (r *Receiver) Receive(ctx context.Context, h http.Header, body []byte) (Batch, error) {
 	switch r.service {
 	case Resend:
 		return r.receiveResend(h, body)
 	case Postmark:
 		return receivePostmark(h, body)
 	case Mailgun:
-		return r.receiveMailgun(body)
+		return r.receiveMailgun(ctx, body)
 	case SendGrid:
 		return r.receiveSendGrid(h, body)
 	}
