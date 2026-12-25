@@ -82,6 +82,18 @@ type Relay struct {
 	// message. Such an answer comes back as a SetupError.
 	AccountFault func(*textproto.Error) bool
 
+	// TLSFromStart, when set, reports whether TLS starts with the connection
+	// on the port, for a relay service with more such ports than 465 and
+	// 2465. It can only add ports: 465 and 2465 always start with TLS.
+	TLSFromStart func(port string) bool
+
+	// Headers, when set, returns header lines (each ending in CRLF) to put in
+	// front of a message, given the value of its Message-ID header. A relay
+	// service reads them, such as Postmark's X-PM-KeepID. They go on after
+	// the message's own header is checked and folded, and before any other
+	// header, the way a relay adds trace fields (RFC 5321 section 4.4).
+	Headers func(messageID string) string
+
 	roots *x509.CertPool // tests only: trust this pool instead of the system's
 }
 
@@ -254,6 +266,11 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 			return nil, ErrLongHeader
 		}
 	}
+	if r.Headers != nil {
+		if h := r.Headers(headerValue(folded, "Message-Id")); h != "" {
+			folded = append([]byte(h), folded...)
+		}
+	}
 	c, deadline, err := r.open(ctx, from)
 	if err != nil {
 		return nil, SetupError{err}
@@ -296,6 +313,11 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	deadline(commandTimeout)
 	if err := mailFrom(c, from, len(data), sized, utf8); err != nil {
 		var te *textproto.Error
+		if errors.As(err, &te) && te.Code >= 500 && r.AccountFault != nil && r.AccountFault(te) {
+			// Some services give a used-up allowance as a 552 here, which
+			// would otherwise read as a size refusal of this message.
+			return nil, SetupError{fmt.Errorf("smtp mail from: %w", err)}
+		}
 		if sized && errors.As(err, &te) && te.Code == 552 {
 			// A size refusal is about this message, not the sending service.
 			return nil, fmt.Errorf("smtp mail from: %w", err)
@@ -344,7 +366,31 @@ func (r Relay) accountFault(err error) error {
 }
 
 // implicitTLS reports whether TLS starts with the connection.
-func (r Relay) implicitTLS() bool { return r.Port == "465" || r.Port == "2465" }
+func (r Relay) implicitTLS() bool {
+	return r.Port == "465" || r.Port == "2465" || r.TLSFromStart != nil && r.TLSFromStart(r.Port)
+}
+
+// headerValue is the unfolded value of the first header field called name
+// in the header section of raw, "" when there is none.
+func headerValue(raw []byte, name string) string {
+	end := bytes.Index(raw, []byte("\r\n\r\n"))
+	if end < 0 {
+		end = len(raw)
+	}
+	lines := strings.Split(string(raw[:end]), "\r\n")
+	for i := 0; i < len(lines); i++ {
+		k, v, ok := strings.Cut(lines[i], ":")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), name) {
+			continue
+		}
+		for i+1 < len(lines) && (strings.HasPrefix(lines[i+1], " ") || strings.HasPrefix(lines[i+1], "\t")) {
+			i++
+			v += lines[i]
+		}
+		return strings.TrimSpace(v)
+	}
+	return ""
+}
 
 // sendData sends DATA, the message and the end-of-data dot, and reads the
 // answer. net/smtp's Data writer flushes the dot and reads the answer in one

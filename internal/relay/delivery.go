@@ -56,6 +56,12 @@ func (r *Relay) HandleDeliveryEvent(ctx context.Context, id string, ev DeliveryE
 		return nil
 	}
 	r.refresh(ctx)
+	if strings.TrimSpace(ev.From) == "" && ev.MessageID != "" {
+		// Some services (SendGrid) send events without the From. The
+		// Message-ID, or AliasZero's own id that the service echoes back,
+		// names a message the relay sent, and so its conversation.
+		ev.From = r.eventFrom(ctx, ev.MessageID)
+	}
 	from, err := mail.ParseAddress(ev.From)
 	if err != nil || !r.ownDomain(from.Address) {
 		// A provider account can send other mail too. Its events are
@@ -93,6 +99,12 @@ func (r *Relay) HandleDeliveryEvent(ctx context.Context, id string, ev DeliveryE
 			// The owner's own mailbox refused mail. Stopping mail to it
 			// would cut the owner off, so it is only logged.
 			r.log.Warn("an owner mailbox refused mail from the relay", "kind", ev.Kind, "detail", redact.Text(ev.Detail))
+			// Listed in aliaszero failures, as a delivery report on the
+			// owner's mailbox is: the service may now hold back every
+			// forward to it without a word.
+			if err := r.store.AddFailure(ctx, FailedForward, addr, strings.TrimSpace("the sending service says a mail to your own mailbox was not delivered, "+ev.Kind)); err != nil {
+				r.log.Error("record event on own mailbox", "err", redact.Err(err))
+			}
 			continue
 		}
 		if _, err := r.store.Suppressed(ctx, addr); err == nil {
@@ -107,6 +119,29 @@ func (r *Relay) HandleDeliveryEvent(ctx context.Context, id string, ev DeliveryE
 		r.noteStopped(ctx, from, addr, reason)
 	}
 	return nil
+}
+
+// eventFrom is the support address of the conversation a sent message
+// belongs to, found by its Message-ID, or "" when the relay never sent it.
+// A Message-ID is matched both as the id the message arrived with and as
+// the one the receiver saw (store.Lookup).
+func (r *Relay) eventFrom(ctx context.Context, messageID string) string {
+	id := firstID(messageID)
+	if id == "" {
+		return ""
+	}
+	token, _, err := r.store.Lookup(ctx, id)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			r.log.Error("look up the message of a delivery event", "err", redact.Err(err))
+		}
+		return ""
+	}
+	t, err := r.store.Thread(ctx, token)
+	if err != nil {
+		return ""
+	}
+	return t.Alias
 }
 
 // ownDomain reports whether addr is on one of the relay's domains.

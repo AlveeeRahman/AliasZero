@@ -42,7 +42,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/textproto"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -58,6 +57,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/outqueue"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/pipe"
+	"github.com/AlveeeRahman/AliasZero/internal/provider"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 	"github.com/AlveeeRahman/AliasZero/internal/safenet"
@@ -684,12 +684,14 @@ func delivers(base relay.Sender) bool {
 	return ok
 }
 
-// serviceBounces reports whether base is an Amazon SES relay. SES replaces
+// serviceBounces reports whether base is a relay service that mails reports
+// back, which internal/provider marks: Amazon SES. SES replaces
 // the Message-ID and mails bounces to the envelope sender it was given
 // (docs.aws.amazon.com/ses/latest/dg: header-fields,
 // monitor-sending-activity-using-notifications-email).
 func serviceBounces(cfg config.Config, base relay.Sender) bool {
-	return !delivers(base) && sesHost(cfg.SMTPHost)
+	prov, _ := provider.For(cfg.SMTPHost)
+	return !delivers(base) && prov.ServiceBounces
 }
 
 // mailWiring is what wireMail builds. out is the outgoing sender the relay
@@ -703,13 +705,16 @@ type mailWiring struct {
 
 func smtpRelay(cfg config.Config, log *slog.Logger) smtpout.Relay {
 	var warned atomic.Bool
-	var accountFault func(*textproto.Error) bool
-	if sesHost(cfg.SMTPHost) {
-		accountFault = sesAccountFault
+	// internal/provider knows what each relay service reads and answers.
+	// A host it doesn't know is sent to exactly as in 2.2.1.
+	prov, _ := provider.For(cfg.SMTPHost)
+	var headers func(string) string
+	if prov.KeepID != "" || prov.Tag != nil {
+		headers = prov.Headers
 	}
 	return smtpout.Relay{
-		AccountFault: accountFault,
-		Host:         cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
+		AccountFault: prov.AccountFault, TLSFromStart: prov.ImplicitTLS, Headers: headers,
+		Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
 		HelloName: cfg.Domain, RequirePQ: cfg.SMTPRequirePQ,
 		OnTLS: func(i smtpout.TLSInfo) {
 			log.Debug("smtp relay tls", "tls", i.String(), "post_quantum", i.PostQuantum())
