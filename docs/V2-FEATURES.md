@@ -2,7 +2,7 @@
 
 This file lists every feature asked for in version 2, where each one stands, and the proof for that status. The user guide ([V2-GUIDE.md](V2-GUIDE.md)) says how each feature works. This file says what proves it, and it wins where the two differ.
 
-Version 2 first shipped as 2.0 (tag `v2.0`). The current release is 2.2.0 (tag `v2.2.0`), and every row below is on `main`. The commits named in the last column are where each feature was built.
+Version 2 first shipped as 2.0 (tag `v2.0`). The current release is 2.2.1 (tag `v2.2.1`), and every row below is on `main`. The commits named in the last column are where each feature was built.
 
 ## Status words
 

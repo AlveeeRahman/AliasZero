@@ -94,7 +94,7 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
   <h1>Reply as support@yourdomain without paying for it</h1>
   <p class="tag">Email-forwarding services forward support mail to your inbox for free, then charge every month before you can reply from support@. Gmail's Send as was the free way around that, and Google is ending it for outside addresses in January 2027.</p>
   <p class="tag">AliasZero does both halves for free, as open source you run yourself. Mail to support@yourdomain reaches your Gmail, Proton, Outlook or iCloud inbox. You press Reply as usual, and the customer gets the answer from support@, in the same thread. Your personal address never reaches them.</p>
-  <p class="tag"><b>AliasZero 2.2.0 is the current release.</b> Stable since 1.5, and tested on full round trips with Proton Mail, iCloud Mail and Outlook.com. Send one test mail through it before you move support@, and <a href="https://github.com/AlveeeRahman/AliasZero/issues">open an issue</a> when something looks off.</p>
+  <p class="tag"><b>AliasZero 2.2.1 is the current release.</b> Stable since 1.5, and tested on full round trips with Proton Mail, iCloud Mail and Outlook.com. Send one test mail through it before you move support@, and <a href="https://github.com/AlveeeRahman/AliasZero/issues">open an issue</a> when something looks off.</p>
   <div class="ctas">
     <a class="cta primary" href="#install">Install</a>
     <a class="cta" href="docs/">Read the docs</a>
@@ -104,7 +104,7 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
 
 <section id="what">
   <h2>What you get</h2>
-  <p>A small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and sends through an SMTP relay such as Cloudflare Email Sending, so it works where port 25 is blocked, or straight to the receiving servers with no outside account.</p>
+  <p>A small Go server and a Cloudflare Email Worker. It runs on any Linux host you already have and sends through an SMTP relay such as Cloudflare Email Sending or Amazon SES, so it works where port 25 is blocked, or straight to the receiving servers with no outside account.</p>
   <div class="grid">
     <div class="card"><h3>One support address</h3><p>Customers write to support@yourdomain. You read and reply in the mail app you already have.</p></div>
     <div class="card"><h3>Only you can reply</h3><p>Your mailbox's own DKIM signature is the proof. Anyone else who writes to a reply address is refused.</p></div>
@@ -161,7 +161,7 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--sub);fon
 
 <section id="install">
   <h2>Install</h2>
-  <p>You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and a way to send: Cloudflare Email Sending, another SMTP relay, or direct delivery where port 25 is open.</p>
+  <p>You need a domain on Cloudflare with Email Routing on, a Linux server with systemd and Go, a web server in front (Caddy in the examples), and a way to send: Cloudflare Email Sending, another SMTP relay such as Amazon SES, or direct delivery where port 25 is open.</p>
 <pre><code>git clone https://github.com/AlveeeRahman/AliasZero.git &amp;&amp; cd AliasZero
 sudo ./deploy/install.sh --domain example.com \
   --alias "Example Support &lt;support@example.com&gt;" \

@@ -2,7 +2,9 @@
 
 These are the changes that matter to someone running AliasZero, newest first. Every release is built from `main`. The tagged ones are on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
-## Unreleased
+## 2.2.1
+
+Version 2.2.1 makes AliasZero work cleanly with Amazon SES as the SMTP relay. There are no new settings, and the database and the Email Worker stay as they are.
 
 - With Amazon SES as the SMTP relay, a reply that bounces later now reaches you. SES puts its own Message-ID on every mail, so the report matched no conversation and was dropped. Replies and start mail sent through an SES host now leave with a bounce address, SES mails the report there, and AliasZero passes it on to you with the report attached. Answers from a mail system that are no readable report, such as a plain text bounce, reach you the same way.
 - When Amazon SES pauses your account or your domain is no longer verified there, a customer's mail now waits and is tried again. Before, it bounced for good.
@@ -11,7 +13,8 @@ These are the changes that matter to someone running AliasZero, newest first. Ev
 - Port 2465, the second TLS port of Amazon SES, now works.
 - A bounce report that names an international domain in its ASCII form (`xn--`) is now matched to its conversation.
 - `aliaszero doctor` knows Amazon SES. It no longer warns that it can't find the DKIM key, and prints `note` lines that say what to check in the SES console.
-- The docs have [setup steps for Amazon SES](sending.md#amazon-ses).
+- The docs have [setup steps for Amazon SES](sending.md#amazon-ses), and they now present the [Subject start](concepts.md#subject-start) as the standard way to write first. Its format is the same as before.
+- The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.1. Nothing in the clients changes.
 
 ## 2.2.0
 
