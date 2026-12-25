@@ -101,13 +101,31 @@ func TestHeaderValueUnfoldsAndIgnoresTheBody(t *testing.T) {
 	}
 }
 
-// SMTP2GO gives TLS from the start on 8465 and 443 as well as 465.
+// SMTP2GO gives TLS from the start on 8465 and 443 as well as 465. With
+// TLSFromStart the client starts TLS at once on such a port, and without it
+// it waits for a plain greeting.
 func TestTLSFromStartAddsPorts(t *testing.T) {
+	short := func(r Relay) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		return r.Send(ctx, "reply+t@example.com", "c@mail.example", []byte(idMail))
+	}
+	// A plain SMTP server: with TLSFromStart the client's first bytes are
+	// a TLS handshake, which fails on the plain greeting.
+	port, _ := fakeServer(t, "250 ok")
+	plain := Relay{Host: "127.0.0.1", Port: port, HelloName: "relay.example", TLSFromStart: func(p string) bool { return p == port }}
+	if err := short(plain); !errors.As(err, new(TLSError)) {
+		t.Fatalf("TLS from the start on a plain server: want a TLSError, got %v", err)
+	}
+	// A server that starts TLS at once: without TLSFromStart the client
+	// waits for a plain greeting that never comes, and makes no handshake.
 	var got []byte
 	r := recordingTLS(t, "", &got)
 	r.Port = "8465"
-	if err := send(t, r, idMail); err == nil {
-		t.Fatal("8465 without TLSFromStart should try STARTTLS on a TLS server and fail")
+	err := short(r)
+	var ne net.Error
+	if err == nil || errors.As(err, new(TLSError)) || !errors.As(err, &ne) || !ne.Timeout() {
+		t.Fatalf("8465 without TLSFromStart: want a timeout waiting for the greeting, got %v", err)
 	}
 	r = recordingTLS(t, "", &got)
 	r.Port = "8465"

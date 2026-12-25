@@ -42,7 +42,7 @@ type Relay struct {
 	OnTLS func(TLSInfo)
 	// Prepared says raw is already final: CRLF line ends, 7-bit safe and
 	// perhaps DKIM-signed. It is then sent byte for byte, since any change
-	// would break the signature.
+	// would break the signature, after any Headers.
 	Prepared bool
 	// SkipVerify takes TLS without checking the server's certificate. Only
 	// internal/directsend sets it, and only when the operator chose
@@ -290,7 +290,10 @@ func (r Relay) SendTo(ctx context.Context, from string, rcpts []string, raw []by
 	if !utf8OK && (!ascii(from) || !ascii(wires[0])) {
 		return nil, noUTF8
 	}
-	data := raw
+	// A prepared message keeps its bytes, with any Headers in front of
+	// them: a header added above a DKIM signature leaves it valid, since
+	// the signature names the fields it covers (RFC 6376 section 5.4).
+	data := folded
 	if !r.Prepared {
 		eightBit, _ := c.Extension("8BITMIME")
 		data, _ = mimefix.Fix(folded, eightBit)
