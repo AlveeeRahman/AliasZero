@@ -3,10 +3,12 @@ package relay
 import (
 	"bytes"
 	"context"
+	"errors"
 	"mime"
 	"mime/quotedprintable"
 	"net/mail"
 	"net/textproto"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +22,19 @@ const eventLimitNote = "limit-note"
 // eventServiceNote counts the notes that tell an owner the sending service
 // refused the relay.
 const eventServiceNote = "service-note"
+
+// eventRefusedNote counts the notes that tell an owner a customer's mail was
+// refused on its way to them, in all and by sender.
+const eventRefusedNote = "refused-note"
+
+// refusedNoteDailyLimit caps those notes, so a stranger who keeps sending
+// what the service refuses can't fill an owner's inbox.
+const refusedNoteDailyLimit = 20
+
+// refusedNoteSenderLimit caps the ones about mail from one sender, counted by
+// the domain or network its hourly limits go by, so one sender can't use up
+// the day's notes.
+const refusedNoteSenderLimit = 5
 
 // noteLimit tells the owner of a support address, once a day for each kind
 // of send (forwards stop short of the shared cap, the owner's sends at it),
@@ -136,9 +151,9 @@ func (r *Relay) noteSendingService(ctx context.Context, rcpt string) {
 		r.log.Error("count sending service note", "err", redact.Err(err))
 		return
 	}
-	text := "The service that sends AliasZero's mail refused the relay itself, before " +
-		"any message was offered. This usually means its API key or password was " +
-		"revoked or changed, or the sending domain is no longer verified there.\n\n" +
+	text := "The service that sends AliasZero's mail refused the relay itself, not " +
+		"one message. This usually means its API key or password was revoked or " +
+		"changed, sending is paused there, or the sending domain is not verified.\n\n" +
 		"No mail is lost. The relay asks each sender's mail server to try again later, " +
 		"and the mail goes out once the sending settings work again. Check the relay's " +
 		"log for the service's answer.\n\nYou get this note at most once a day.\n"
@@ -147,6 +162,97 @@ func (r *Relay) noteSendingService(ctx context.Context, rcpt string) {
 		r.failed(ctx, FailedNote, owner, err)
 		r.log.Error("send sending service note", "err", redact.Err(err))
 	}
+}
+
+// noteRefusedForward tells the owner that a customer's mail was refused for
+// good on its way to them, for example because Amazon SES does not take the
+// file type of an attachment. The sending server gets the refusal too, but
+// that bounce can go astray, and then nobody would know of the mail. dedupe
+// is the mail's key and sender the key its hourly limits go by.
+func (r *Relay) noteRefusedForward(ctx context.Context, alias *mail.Address, owner string, from, customer *mail.Address, msg *Message, dedupe, sender string, cause error) {
+	if owner == "" {
+		return
+	}
+	since := r.now().Add(-24 * time.Hour)
+	all, err := r.store.CountEvents(ctx, eventRefusedNote, "", since)
+	if err != nil {
+		r.log.Error("count refused mail notes", "err", redact.Err(err))
+		return
+	}
+	same, err := r.store.CountEvents(ctx, eventRefusedNote, sender, since)
+	if err != nil {
+		r.log.Error("count refused mail notes", "err", redact.Err(err))
+		return
+	}
+	if all >= refusedNoteDailyLimit || same >= refusedNoteSenderLimit {
+		r.log.Warn("daily limit of refused mail notes reached", "all", all, "sender", same)
+		return
+	}
+	// The same mail can come again when its answer got lost.
+	if first, err := r.store.FirstTime(ctx, r.store.Index(eventRefusedNote, dedupe)); err != nil || !first {
+		if err != nil {
+			r.log.Error("record refused mail note", "err", redact.Err(err))
+		}
+		return
+	}
+	// Counted before it is sent, as in noteLimit.
+	if err := r.store.AddEvent(ctx, eventRefusedNote, sender); err != nil {
+		r.log.Error("count refused mail note", "err", redact.Err(err))
+		return
+	}
+	if err := r.send.Send(ctx, alias.Address, owner, r.refusedNote(alias, owner, from, customer, msg, released(ctx), cause)); err != nil {
+		// The refused forward is in the list of failed sends already.
+		r.log.Error("send refused mail note", "err", redact.Err(err))
+	}
+}
+
+func (r *Relay) refusedNote(alias *mail.Address, owner string, from, customer *mail.Address, msg *Message, held bool, cause error) []byte {
+	var b strings.Builder
+	b.WriteString("A mail ")
+	if dmarcFailed(msg) {
+		b.WriteString("that says it is ")
+	}
+	b.WriteString("from " + from.Address)
+	if !strings.EqualFold(from.Address, customer.Address) {
+		b.WriteString(" (replies go to " + customer.Address + ")")
+	}
+	b.WriteString(" to " + alias.Address + " did not reach you. ")
+	if r.cfg.BounceAddress {
+		b.WriteString("The mail server of your own mailbox refused to take it.\n\n")
+	} else {
+		b.WriteString("The service that sends AliasZero's mail refused to take it.\n\n")
+	}
+	b.WriteString("Subject: " + oneLine(decodedSubject(msg)) + "\n")
+	var te *textproto.Error
+	if errors.As(cause, &te) {
+		b.WriteString("The answer: " + strconv.Itoa(te.Code) + " " + oneLine(redact.Text(te.Msg)) + "\n")
+	}
+	if held {
+		// ForwardReleased holds it again.
+		b.WriteString("\nNothing was sent back to them. The mail is still held, and `aliaszero held` lists it. ")
+	} else {
+		b.WriteString("\nThe server that sent it was told that it was not delivered. ")
+	}
+	b.WriteString("If the answer is about a file, ask them to send it as a link or as another file type.\n")
+	return r.plainNote(alias, owner, "A mail to you was refused", b.String())
+}
+
+// oneLine is s as one short line without hidden characters, for text a
+// stranger wrote.
+func oneLine(s string) string {
+	s = strings.Join(strings.Fields(strings.Map(func(c rune) rune {
+		if c == '\n' || c == '\r' || c == '\t' {
+			return ' '
+		}
+		if c != ' ' && hiddenRune(c) {
+			return -1
+		}
+		return c
+	}, strings.ToValidUTF8(s, "?"))), " ")
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200]) + "..."
+	}
+	return s
 }
 
 // aliasForRcpt is the support address a message to rcpt belongs to: rcpt

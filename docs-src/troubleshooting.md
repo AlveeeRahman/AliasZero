@@ -72,6 +72,24 @@ Someone ran `aliaszero revoke` on this conversation. Open it again with `aliasze
 
 The reply address doesn't match a conversation the server knows. The conversation may have been quiet for longer than `ALIASZERO_KEEP_DAYS` and been deleted. Ask the customer to write to the support address again.
 
+## A reply sent through Amazon SES bounced later and you got no note
+
+Check these in the SES console, in the Region of your SMTP host:
+
+- **Email Feedback Forwarding** is on for your domain. Without it, SES may send no bounce report by mail.
+- Your own mailbox is not on the **Suppression list** under **Configuration**. SES accepts mail to an address on it but doesn't deliver it, forwards and notes included.
+- The domain itself is verified, and not only your support address.
+
+Then check that mail to `reply+` addresses reaches the Email Worker, as [the setup guide](setup.md) shows. The report comes back to an address that starts with `reply+b.`. [Amazon SES](sending.md#amazon-ses) has a test you can run.
+
+## Forwards stopped after you moved to Amazon SES
+
+Your own mailbox may be on the **Suppression list** under **Configuration** in the SES console. Remove it there. `sudo aliaszero failures` shows it when a bounce report named your mailbox. [Amazon SES](sending.md#amazon-ses) shows how SES can tell you directly the next time.
+
+## You got a note "A mail to you was refused"
+
+A customer wrote to you, and the service that sends AliasZero's mail refused to take the forward. With own server or exit server, your mailbox's own mail server refused it. The note has the answer, and says whether the sending server was told. `Illegal filename` from Amazon SES means it doesn't take the file type of an attachment. Ask the customer for a link or another file type.
+
 ## Your reply is late, or your mail app shows "421 4.3.0 Upstream error"
 
 Your reply is not lost. The relay asked your mail provider to try again later, so the provider is holding it and sends it again on its own. With the Email Worker, Cloudflare reports this to your provider as `421 4.3.0 Upstream error`. Don't send the reply a second time.
@@ -100,7 +118,7 @@ Your provider signed the mail without the Subject, so a Subject start can't be t
 
 ### Your mail from Outlook didn't go out
 
-That is expected. Mail from Outlook or Microsoft 365 to a start address is held until you confirm it. Look for a note from the support name with "confirmation" after it, and reply to it within 24 hours. If you set `ALIASZERO_OUTLOOK_START=refuse`, the mail bounces instead.
+That is expected. A Subject start or a mail to a start address from Outlook or Microsoft 365 is held until you confirm it. Look for a note from the support name with "confirmation" after it, and reply to it within 24 hours. If you set `ALIASZERO_OUTLOOK_START=refuse`, the mail bounces instead.
 
 ### "this mail was already used for another start address"
 
@@ -134,7 +152,7 @@ Their mail app sent no threading headers. The mail still reaches you.
 
 ### The Message-ID on the customer's copy is not the one AliasZero set
 
-Some receiving servers put in their own Message-ID. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
+Some receiving servers put in their own Message-ID, and so do some sending services, such as Amazon SES. Threading still works, because it rests on `In-Reply-To` and `References`, which carry the customer's own message ids.
 
 ### Mail lands in spam
 

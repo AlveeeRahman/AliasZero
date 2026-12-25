@@ -9,7 +9,7 @@ The addresses below are placeholders. `support@example.com` is the support addre
 | The mail you are answering | What you do | What the customer sees |
 | --- | --- | --- |
 | A customer wrote to `support@` | Press Reply. Change nothing. | Your answer from `support@` |
-| A customer wrote to your own mailbox | Write a new mail to their start address | Your answer from `support@` |
+| A customer wrote to your own mailbox | Write to `support@` with `their@address: Subject` | Your answer from `support@` |
 | You want to write first | Write to `support@` with `their@address: Subject`, or to their start address | A mail from `support@` |
 
 A start address is `reply+new.<part before @>=<domain>@<your domain>`, all lowercase. For `jane@customer.example` on `example.com` it is `reply+new.jane=customer.example@example.com`.

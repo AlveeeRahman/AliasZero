@@ -21,8 +21,8 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_DOMAIN` | The domain of the support addresses and of every reply address. | Stored in lower case. |
 | `ALIASZERO_ALIASES` | Every support address, each with the name customers see, separated by `;`. For example `Example Support <support@example.com>; Founder <founder@example.com>; Sales <sales@example.com>`. | At least one, and no upper limit. Each must be on `ALIASZERO_DOMAIN` or one of `ALIASZERO_MORE_DOMAINS`, and must not start with the reply prefix. |
 | `ALIASZERO_OWNERS` | The mailboxes you reply from, separated by `,`. | At least one. None may be on `ALIASZERO_DOMAIN` or `ALIASZERO_MORE_DOMAINS`, because that would loop. Never list a customer's address. |
-| `ALIASZERO_SMTP_HOST` | With the SMTP relay (the default), the relay's host name, such as `smtp.resend.com`. | Required for the relay. |
-| `ALIASZERO_SMTP_USERNAME`, `ALIASZERO_SMTP_PASSWORD` | The relay's user name and password. For Resend, `resend` and an API key with sending access. | |
+| `ALIASZERO_SMTP_HOST` | With the SMTP relay (the default), the relay's host name, such as `smtp.resend.com` or `email-smtp.us-east-1.amazonaws.com`. With an Amazon SES host, replies leave with a bounce address, so later bounces reach you ([Amazon SES](sending.md#amazon-ses)). | Required for the relay. |
+| `ALIASZERO_SMTP_USERNAME`, `ALIASZERO_SMTP_PASSWORD` | The relay's user name and password. For Resend, `resend` and an API key with sending access. For Amazon SES, the SMTP credentials of the same Region. | |
 | `ALIASZERO_DKIM_KEY` | With own server or exit server, the private key that signs outgoing mail. `aliaszero dkim-key FILE` makes it and prints the DNS record. | Required for `ALIASZERO_SEND=direct`. The installer makes `/etc/aliaszero/dkim.pem`. |
 
 ## Mail and storage

@@ -65,6 +65,12 @@ func TestSenderAuthChecksEachProvidersRecords(t *testing.T) {
 			"mailjet._domainkey.second.example": {key},
 			"second.example":                    {"v=spf1 include:spf.mailjet.com ?all"},
 		}, []string{"ok SPF at second.example includes spf.mailjet.com", "ok DKIM key for Mailjet"}, []string{"WARN"}},
+		{"amazon ses can't be looked up, says what to check", "email-smtp.us-east-2.amazonaws.com", map[string][]string{
+			"second.example": {"v=spf1 include:spf.mail.example ~all"},
+		}, []string{"note Amazon SES picks random names for the DKIM records of second.example", "note with Amazon SES, SPF for second.example", "note Amazon SES mails the bounce of a reply"}, []string{"WARN", "ok DKIM", "ok SPF"}},
+		{"amazon ses, two SPF records at the domain", "email-smtp-fips.us-gov-west-1.api.aws", map[string][]string{
+			"second.example": {"v=spf1 mx ~all", "v=spf1 include:spf.mail.example -all"},
+		}, []string{"WARN second.example has 2 SPF records", "note Amazon SES picks random names"}, nil},
 		{"unknown provider", "smtp.mail.example", map[string][]string{},
 			[]string{"WARN cannot tell where smtp.mail.example keeps the DKIM key for second.example"}, []string{"ok"}},
 	} {

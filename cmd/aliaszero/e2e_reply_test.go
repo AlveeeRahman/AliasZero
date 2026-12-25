@@ -53,6 +53,8 @@ type smtpSink struct {
 	tls  *tls.Config
 	mu   sync.Mutex
 	mail []sunk
+	// refuse, when set, is the answer to each message instead of 250.
+	refuse string
 }
 
 type sunk struct {
@@ -102,6 +104,14 @@ func newSMTPSink(t *testing.T) (*smtpSink, *x509.CertPool) {
 func (s *smtpSink) port() string {
 	_, p, _ := net.SplitHostPort(s.ln.Addr().String())
 	return p
+}
+
+// refuseWith has every message refused with answer from now on, or taken
+// again when answer is empty.
+func (s *smtpSink) refuseWith(answer string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refuse = answer
 }
 
 func (s *smtpSink) got() []sunk {
@@ -164,9 +174,13 @@ func (s *smtpSink) serve(c net.Conn) {
 			}
 			cur.data = b.Bytes()
 			s.mu.Lock()
-			s.mail = append(s.mail, cur)
+			answer := s.refuse
+			if answer == "" {
+				answer = "250 2.0.0 queued"
+				s.mail = append(s.mail, cur)
+			}
 			s.mu.Unlock()
-			say("250 2.0.0 queued")
+			say(answer)
 		case cmd == "RSET", cmd == "NOOP":
 			say("250 ok")
 		case cmd == "QUIT":
@@ -193,6 +207,7 @@ type e2e struct {
 	sink   *smtpSink
 	cfg    config.Config
 	key    *rsa.PrivateKey
+	tick   int64 // seconds added to the clock, so each try is signed anew
 }
 
 func startE2E(t *testing.T, extra map[string]string) *e2e {
@@ -253,6 +268,7 @@ func startE2E(t *testing.T, extra map[string]string) *e2e {
 		t.Fatal(err)
 	}
 	out := smtpRelay(cfg, log)
+	out.Host, out.Port = "127.0.0.1", sink.port() // also when ALIASZERO_SMTP_HOST names a real service
 	out.RootCAs = roots
 	wm, err := wireMail(cfg, st, enc, nil, out, log)
 	if err != nil {
@@ -268,7 +284,8 @@ func startE2E(t *testing.T, extra map[string]string) *e2e {
 // and body.
 func (e *e2e) post(t *testing.T, from, to string, raw []byte) (int, string) {
 	t.Helper()
-	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	e.tick++
+	ts := strconv.FormatInt(time.Now().Unix()+e.tick, 10)
 	req, _ := http.NewRequest("POST", e.srv.URL+"/inbound", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "message/rfc822")
 	req.Header.Set("X-AliasZero-Timestamp", ts)
@@ -312,6 +329,10 @@ func (e *e2e) sign(t *testing.T, raw string) []byte {
 
 var e2eReplyAddr = regexp.MustCompile(`reply\+([a-z2-7]{20})@example\.com`)
 
+// mailDate is a Date header d from now. The relay refuses an owner's reply
+// with a Date older than relay.MaxReplyAge, so a fixed one stops working.
+func mailDate(d time.Duration) string { return time.Now().Add(d).UTC().Format(time.RFC1123Z) }
+
 // customerMailN is customer mail as the Worker posts it, with the
 // Authentication-Results header Cloudflare Email Routing adds on top.
 func customerMailN(n int) []byte {
@@ -319,20 +340,20 @@ func customerMailN(n int) []byte {
 From: Jane Doe <jane%d@customer.example>
 To: support@example.com
 Subject: Question %d
-Date: Thu, 17 Dec 2026 07:00:00 +0000
+Date: %s
 Message-ID: <c%d@customer.example>
 MIME-Version: 1.0
 Content-Type: text/plain; charset=utf-8
 
 Hello, does it work on ESP32?
-`, n, n, n), "\n", "\r\n"))
+`, n, n, mailDate(-time.Hour), n), "\n", "\r\n"))
 }
 
 func ownerReplyN(token string, n int) string {
 	return strings.ReplaceAll(fmt.Sprintf(`From: Owner Name <owner@gmail.example>
 To: Jane Doe <reply+%s@example.com>
 Subject: Re: Question %d
-Date: Thu, 17 Dec 2026 08:00:00 +0000
+Date: %s
 Message-ID: <CAowner%d@mail.gmail.example>
 In-Reply-To: <c%d@customer.example>
 References: <c%d@customer.example>
@@ -340,7 +361,7 @@ MIME-Version: 1.0
 Content-Type: text/plain; charset=utf-8
 
 Yes, it runs on ESP32-S3.
-`, token, n, n, n, n), "\n", "\r\n")
+`, token, n, mailDate(0), n, n, n), "\n", "\r\n")
 }
 
 // converse runs one customer mail and the owner's answer and returns the
@@ -374,7 +395,11 @@ func (e *e2e) converse(t *testing.T, n int) string {
 	}
 	out := got[len(got)-1]
 	want := fmt.Sprintf("jane%d@customer.example", n)
-	if out.from != "support@example.com" || len(out.rcpt) != 1 || out.rcpt[0] != want {
+	from := out.from
+	if sesHost(e.cfg.SMTPHost) && strings.HasPrefix(from, "reply+b.") {
+		from = "support@example.com" // a bounce address, which SES never shows the customer
+	}
+	if from != "support@example.com" || len(out.rcpt) != 1 || out.rcpt[0] != want {
 		t.Fatalf("reply %d envelope %s -> %v, want support@example.com -> %s", n, out.from, out.rcpt, want)
 	}
 	rm, err := mail.ReadMessage(bytes.NewReader(out.data))

@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"slices"
@@ -684,10 +685,45 @@ func mtaSTSCheck(ctx context.Context, domain string, lookup dnsLookup, mx []stri
 // that picks a random record name, or one this list does not know, gets
 // only the generic SPF checks.
 type sendingProvider struct {
-	name string
-	dkim []string // DKIM names under the domain, any one is enough
-	spf  string   // where the provider's SPF record lives ("" = the domain itself)
-	inc  []string // the include: it must carry, any one is enough, none if the name is random
+	name  string
+	dkim  []string // DKIM names under the domain, any one is enough, none if they are random
+	spf   string   // where the provider's SPF record lives ("" = the domain itself)
+	inc   []string // the include: it must carry, any one is enough, none if the name is random
+	notes []string // what the user has to look at instead of a random DKIM name, %s is the domain
+}
+
+// sesHost reports whether host is an Amazon SES SMTP endpoint: the public
+// ones, email-smtp.REGION.amazonaws.com, their email-smtp-fips and api.aws
+// forms (docs.aws.amazon.com/general/latest/gr/ses.html), and a VPC endpoint,
+// which puts a label of its own in front. SES Mail Manager endpoints have
+// other names and are not counted.
+func sesHost(host string) bool {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if !strings.HasSuffix(h, ".amazonaws.com") && !strings.HasSuffix(h, ".api.aws") {
+		return false
+	}
+	labels := strings.Split(h, ".")
+	return slices.Contains(labels, "email-smtp") || slices.Contains(labels, "email-smtp-fips")
+}
+
+// sesAccountFault reports whether an Amazon SES refusal is about the account
+// or the sending domain: sending paused, an identity that is not verified,
+// which in the sandbox can be the recipient, a broken MAIL FROM domain or
+// configuration set, or an IAM policy that does not allow it. The texts are
+// from docs.aws.amazon.com/ses/latest/dg, troubleshoot-smtp.html and
+// troubleshoot-error-messages.html, and the two "sending" ones are what users
+// report. SES gives them as a 554 to the message, although no mail would get
+// through.
+func sesAccountFault(te *textproto.Error) bool {
+	msg := strings.TrimPrefix(strings.ToLower(te.Msg), "message rejected: ")
+	for _, s := range []string{"access denied", "email address is not verified", "account is paused",
+		"sending paused", "sending suspended", "mail from domain is not verified"} {
+		if strings.HasPrefix(msg, s) {
+			return true
+		}
+	}
+	// SES puts the name of the set in the middle.
+	return strings.HasPrefix(msg, "configuration set ") && strings.Contains(msg, "does not exist")
 }
 
 func providerFor(smtpHost string) (sendingProvider, bool) {
@@ -698,14 +734,23 @@ func providerFor(smtpHost string) (sendingProvider, bool) {
 		// MX and TXT "v=spf1 include:amazonses.com ~all" on send. Domains on
 		// Resend Forge point send at send.forge.rmta.net with a CNAME, which
 		// answers with "v=spf1 include:_spf.forge.rmta.net ~all".
-		return sendingProvider{"Resend", []string{"resend._domainkey"}, "send", []string{"include:_spf.forge.rmta.net", "include:amazonses.com"}}, true
+		return sendingProvider{name: "Resend", dkim: []string{"resend._domainkey"}, spf: "send", inc: []string{"include:_spf.forge.rmta.net", "include:amazonses.com"}}, true
 	case h == "sendgrid.net" || strings.HasSuffix(h, ".sendgrid.net"):
 		// SendGrid domain authentication: CNAME s1._domainkey (automated
 		// security) or TXT m1._domainkey. The SPF host em#### is random.
-		return sendingProvider{"SendGrid", []string{"s1._domainkey", "m1._domainkey"}, "", nil}, true
+		return sendingProvider{name: "SendGrid", dkim: []string{"s1._domainkey", "m1._domainkey"}}, true
 	case h == "mailjet.com" || strings.HasSuffix(h, ".mailjet.com"):
 		// dev.mailjet.com: TXT mailjet._domainkey, SPF include:spf.mailjet.com.
-		return sendingProvider{"Mailjet", []string{"mailjet._domainkey"}, "", []string{"include:spf.mailjet.com"}}, true
+		return sendingProvider{name: "Mailjet", dkim: []string{"mailjet._domainkey"}, inc: []string{"include:spf.mailjet.com"}}, true
+	case sesHost(h):
+		// Easy DKIM: three CNAMEs at TOKEN._domainkey with random tokens. SPF
+		// goes on a MAIL FROM subdomain the user names, and is optional.
+		return sendingProvider{name: "Amazon SES", notes: []string{
+			"Amazon SES picks random names for the DKIM records of %s, so this check can't look them up. Open the domain in the SES console, in the Region of your SMTP host, and check that it and its DKIM show as verified",
+			"with Amazon SES, SPF for %s goes on the custom MAIL FROM subdomain if you set one up. Without one, DMARC passes on DKIM alone",
+			"Amazon SES mails the bounce of a reply back to a reply address on %s, and AliasZero passes it on to you. Keep Email Feedback Forwarding on for the domain in the SES console",
+			"Amazon SES can keep a suppression list for your account. It accepts mail to an address on the list but doesn't deliver it. Check in the SES console that your own mailbox is not on the list, or no mail to %s reaches you. The page Sending mail in the docs shows how SES can tell you directly",
+		}}, true
 	}
 	return sendingProvider{}, false
 }
@@ -724,6 +769,12 @@ func senderAuthCheck(ctx context.Context, dom, smtpHost string, lookup dnsLookup
 
 	if !known {
 		say("WARN", "cannot tell where %s keeps the DKIM key for %s, check that your provider shows the domain as verified", smtpHost, dom)
+		return
+	}
+	if len(prov.dkim) == 0 {
+		for _, n := range prov.notes {
+			say("note", n, dom)
+		}
 		return
 	}
 	var tried []string

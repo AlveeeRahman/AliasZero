@@ -238,3 +238,51 @@ func TestASendingServiceRefusalAsksTheWorkerToTryLater(t *testing.T) {
 		t.Fatalf("status %d, Retry-After %q, want 503 with Retry-After", res.StatusCode, res.Header.Get("Retry-After"))
 	}
 }
+
+// A message the relay could not take for now may come again at once, signed
+// in the same second. It must reach the relay then, and only one that was
+// taken is a duplicate.
+func TestARequestThatFailedForNowCanComeAgain(t *testing.T) {
+	secret := newTestSecret()
+	good := func(ts, body string) string {
+		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
+	}
+	now := time.Unix(1_800_000_000, 0)
+	f := &fakeRelay{err: relay.ErrInFlight}
+	s := &Server{Secret: secret, Relay: f, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	for i, want := range []struct{ status, calls int }{{503, 1}, {200, 2}, {200, 2}} {
+		res := post(t, s, now, good, "From: a@b.example\r\n\r\nhi")
+		if res.StatusCode != want.status || f.calls != want.calls {
+			t.Fatalf("try %d: status %d after %d calls, want %d after %d", i+1, res.StatusCode, f.calls, want.status, want.calls)
+		}
+		f.err = nil
+	}
+}
+
+// askAgain sends the same request again while the first is being handled.
+type askAgain struct {
+	fakeRelay
+	again func() int
+	inner int
+}
+
+func (a *askAgain) Handle(ctx context.Context, from, to string, raw []byte) (relay.Result, error) {
+	a.inner = a.again()
+	return a.fakeRelay.Handle(ctx, from, to, raw)
+}
+
+// The first of two equal requests may still fail, so the second is asked to
+// come later and is not told the message was taken.
+func TestARequestIsNoDuplicateBeforeTheFirstHasItsAnswer(t *testing.T) {
+	secret := newTestSecret()
+	good := func(ts, body string) string {
+		return Sign(secret, ts, "jane@customer.example", "support@example.com", []byte(body))
+	}
+	now := time.Unix(1_800_000_000, 0)
+	f := &askAgain{fakeRelay: fakeRelay{err: relay.ErrInFlight}}
+	s := &Server{Secret: secret, Relay: f, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }}
+	f.again = func() int { return post(t, s, now, good, "From: a@b.example\r\n\r\nhi").StatusCode }
+	if res := post(t, s, now, good, "From: a@b.example\r\n\r\nhi"); res.StatusCode != 503 || f.inner != 503 || f.calls != 1 {
+		t.Fatalf("first %d, second %d, %d calls, want 503, 503 and 1", res.StatusCode, f.inner, f.calls)
+	}
+}

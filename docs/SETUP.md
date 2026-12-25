@@ -116,7 +116,7 @@ Then set up MTA-STS and TLS-RPT so other servers must use TLS to reach you. `ali
 
 ## Bounces and spam complaints
 
-A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers "try later" leaves the reply in the queue, tried again on the usual mail server timing. A bounce that arrives later, after the receiving server first took the mail, reaches you with own server or exit server. There each reply leaves with a bounce address for its conversation and recipient, and AliasZero passes the report on to you with the report attached. A report that comes to the support address instead and quotes your reply's Message-ID is passed on the same way. When reports to a recipient's own bounce address say the mail to that address failed for good at least a day apart, later replies to it are held back until `aliaszero unsuppress ADDRESS`. A single report, or one that came to the support address, only reaches you. With a sending service, the service sends from its own bounce address, so late bounces go to the service and are handled there. See `docs-src/sending.md`.
+A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers "try later" leaves the reply in the queue, tried again on the usual mail server timing. A bounce that arrives later, after the receiving server first took the mail, reaches you with own server or exit server. There each reply leaves with a bounce address for its conversation and recipient, and AliasZero passes the report on to you with the report attached. A report that comes to the support address instead and quotes your reply's Message-ID is passed on the same way. When reports to a recipient's own bounce address say the mail to that address failed for good at least a day apart, later replies to it are held back until `aliaszero unsuppress ADDRESS`. A single report, or one that came to the support address, only reaches you. With a sending service, the service sends from its own bounce address, so late bounces go to the service and are handled there. Amazon SES is different: it mails the report back, and AliasZero passes it on to you in the same way. See `docs-src/sending.md`.
 
 `sudo aliaszero suppressed` lists addresses AliasZero itself stopped, and `sudo aliaszero unsuppress ADDRESS` allows mail to one again. `sudo aliaszero queue` lists the mail waiting to go out.
 
@@ -159,7 +159,7 @@ sudo aliaszero release ID
 sudo aliaszero drop ID
 ```
 
-A released mail is forwarded within a minute, still marked `Unverified:`. Held mail is deleted after 30 days. You get at most 20 notes a day.
+A released mail is forwarded within a minute, still marked `Unverified:`. If it is refused for good on its way to you, it stays held, and the note you get says so. Held mail is deleted after 30 days. You get at most 20 notes a day.
 
 `reject` refuses the mail, so the sender gets a bounce. Only a plain DMARC `fail` is held or refused. A domain with no DMARC record, or a broken one, is labelled as before. `sudo aliaszero check` shows the setting.
 

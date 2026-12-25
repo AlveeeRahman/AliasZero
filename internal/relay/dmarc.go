@@ -141,9 +141,10 @@ func (r *Relay) heldNote(alias *mail.Address, owner, sender, id string) []byte {
 }
 
 // ForwardReleased forwards the held mail the owner released, through the
-// normal path without the DMARC policy. A mail that goes through, or is
-// refused for good, leaves the quarantine. A busy relay or an outage keeps
-// it for the next pass. It returns how many left the quarantine.
+// normal path without the DMARC policy. A mail that goes through leaves the
+// quarantine. One that is refused for good is held again, because its sender
+// was told nothing. A busy relay or an outage keeps it for the next pass. It
+// returns how many left the quarantine.
 func (r *Relay) ForwardReleased(ctx context.Context) (int, error) {
 	r.refresh(ctx)
 	ids, err := r.store.ReleasedQuarantine(ctx)
@@ -165,7 +166,11 @@ func (r *Relay) ForwardReleased(ctx context.Context) (int, error) {
 		case err == nil:
 			r.log.Info("released mail handled", "id", id, "result", string(res))
 		case errors.As(err, &rej):
-			r.log.Warn("released mail refused", "id", id, "reason", rej.Reason)
+			r.log.Warn("released mail refused, holding it again", "id", id, "reason", rej.Reason)
+			if err := r.store.HoldAgain(ctx, id); err != nil {
+				return done, err
+			}
+			continue
 		default:
 			r.log.Warn("released mail kept for the next try", "id", id, "err", redact.Err(err))
 			continue

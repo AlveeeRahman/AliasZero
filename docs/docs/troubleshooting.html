@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=fe14f6ec"></script>
+    <script src="_static/documentation_options.js?v=9adb26a8"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -652,6 +652,24 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 <p>The reply address doesn’t match a conversation the server knows. The conversation may have been quiet for longer than <code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code> and been deleted. Ask the customer to write to the support address again.</p>
 </section>
 </section>
+<section id="a-reply-sent-through-amazon-ses-bounced-later-and-you-got-no-note">
+<h2>A reply sent through Amazon SES bounced later and you got no note<a class="headerlink" href="#a-reply-sent-through-amazon-ses-bounced-later-and-you-got-no-note" title="Link to this heading">#</a></h2>
+<p>Check these in the SES console, in the Region of your SMTP host:</p>
+<ul class="simple">
+<li><p><strong>Email Feedback Forwarding</strong> is on for your domain. Without it, SES may send no bounce report by mail.</p></li>
+<li><p>Your own mailbox is not on the <strong>Suppression list</strong> under <strong>Configuration</strong>. SES accepts mail to an address on it but doesn’t deliver it, forwards and notes included.</p></li>
+<li><p>The domain itself is verified, and not only your support address.</p></li>
+</ul>
+<p>Then check that mail to <code class="docutils literal notranslate"><span class="pre">reply+</span></code> addresses reaches the Email Worker, as <a class="reference internal" href="setup.html"><span class="std std-doc">the setup guide</span></a> shows. The report comes back to an address that starts with <code class="docutils literal notranslate"><span class="pre">reply+b.</span></code>. <a class="reference internal" href="sending.html#amazon-ses"><span class="std std-ref">Amazon SES</span></a> has a test you can run.</p>
+</section>
+<section id="forwards-stopped-after-you-moved-to-amazon-ses">
+<h2>Forwards stopped after you moved to Amazon SES<a class="headerlink" href="#forwards-stopped-after-you-moved-to-amazon-ses" title="Link to this heading">#</a></h2>
+<p>Your own mailbox may be on the <strong>Suppression list</strong> under <strong>Configuration</strong> in the SES console. Remove it there. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">failures</span></code> shows it when a bounce report named your mailbox. <a class="reference internal" href="sending.html#amazon-ses"><span class="std std-ref">Amazon SES</span></a> shows how SES can tell you directly the next time.</p>
+</section>
+<section id="you-got-a-note-a-mail-to-you-was-refused">
+<h2>You got a note “A mail to you was refused”<a class="headerlink" href="#you-got-a-note-a-mail-to-you-was-refused" title="Link to this heading">#</a></h2>
+<p>A customer wrote to you, and the service that sends AliasZero’s mail refused to take the forward. With own server or exit server, your mailbox’s own mail server refused it. The note has the answer, and says whether the sending server was told. <code class="docutils literal notranslate"><span class="pre">Illegal</span> <span class="pre">filename</span></code> from Amazon SES means it doesn’t take the file type of an attachment. Ask the customer for a link or another file type.</p>
+</section>
 <section id="your-reply-is-late-or-your-mail-app-shows-421-4-3-0-upstream-error">
 <span id="your-reply-is-late-or-your-mail-app-shows-421-430-upstream-error"></span><h2>Your reply is late, or your mail app shows “421 4.3.0 Upstream error”<a class="headerlink" href="#your-reply-is-late-or-your-mail-app-shows-421-4-3-0-upstream-error" title="Link to this heading">#</a></h2>
 <p>Your reply is not lost. The relay asked your mail provider to try again later, so the provider is holding it and sends it again on its own. With the Email Worker, Cloudflare reports this to your provider as <code class="docutils literal notranslate"><span class="pre">421</span> <span class="pre">4.3.0</span> <span class="pre">Upstream</span> <span class="pre">error</span></code>. Don’t send the reply a second time.</p>
@@ -678,7 +696,7 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 </section>
 <section id="your-mail-from-outlook-didn-t-go-out">
 <span id="your-mail-from-outlook-didnt-go-out"></span><h3>Your mail from Outlook didn’t go out<a class="headerlink" href="#your-mail-from-outlook-didn-t-go-out" title="Link to this heading">#</a></h3>
-<p>That is expected. Mail from Outlook or Microsoft 365 to a start address is held until you confirm it. Look for a note from the support name with “confirmation” after it, and reply to it within 24 hours. If you set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OUTLOOK_START=refuse</span></code>, the mail bounces instead.</p>
+<p>That is expected. A Subject start or a mail to a start address from Outlook or Microsoft 365 is held until you confirm it. Look for a note from the support name with “confirmation” after it, and reply to it within 24 hours. If you set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OUTLOOK_START=refuse</span></code>, the mail bounces instead.</p>
 </section>
 <section id="this-mail-was-already-used-for-another-start-address">
 <h3>“this mail was already used for another start address”<a class="headerlink" href="#this-mail-was-already-used-for-another-start-address" title="Link to this heading">#</a></h3>
@@ -710,7 +728,7 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 </section>
 <section id="the-message-id-on-the-customer-s-copy-is-not-the-one-aliaszero-set">
 <span id="the-message-id-on-the-customers-copy-is-not-the-one-aliaszero-set"></span><h3>The Message-ID on the customer’s copy is not the one AliasZero set<a class="headerlink" href="#the-message-id-on-the-customer-s-copy-is-not-the-one-aliaszero-set" title="Link to this heading">#</a></h3>
-<p>Some receiving servers put in their own Message-ID. Threading still works, because it rests on <code class="docutils literal notranslate"><span class="pre">In-Reply-To</span></code> and <code class="docutils literal notranslate"><span class="pre">References</span></code>, which carry the customer’s own message ids.</p>
+<p>Some receiving servers put in their own Message-ID, and so do some sending services, such as Amazon SES. Threading still works, because it rests on <code class="docutils literal notranslate"><span class="pre">In-Reply-To</span></code> and <code class="docutils literal notranslate"><span class="pre">References</span></code>, which carry the customer’s own message ids.</p>
 </section>
 <section id="mail-lands-in-spam">
 <h3>Mail lands in spam<a class="headerlink" href="#mail-lands-in-spam" title="Link to this heading">#</a></h3>
@@ -815,6 +833,9 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#unknown-or-expired-conversation">“unknown or expired conversation”</a></li>
 </ul>
 </li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#a-reply-sent-through-amazon-ses-bounced-later-and-you-got-no-note">A reply sent through Amazon SES bounced later and you got no note</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#forwards-stopped-after-you-moved-to-amazon-ses">Forwards stopped after you moved to Amazon SES</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#you-got-a-note-a-mail-to-you-was-refused">You got a note “A mail to you was refused”</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#your-reply-is-late-or-your-mail-app-shows-421-4-3-0-upstream-error">Your reply is late, or your mail app shows “421 4.3.0 Upstream error”</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#problems-with-start-addresses">Problems with start addresses</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#this-start-address-does-not-name-a-valid-address">“this start address does not name a valid address”</a></li>

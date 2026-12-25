@@ -104,10 +104,18 @@ type Config struct {
 	// sender reply+b.<bounce token>@domain, so a delivery report that comes back
 	// is matched to its conversation and passed on to the owner. On when
 	// the relay delivers mail itself. A relay service puts its own
-	// envelope sender on mail, so its reports come by webhook instead.
+	// envelope sender on mail, so its reports come by webhook instead,
+	// unless it is one ServiceBounces is for.
 	BounceAddress bool
-	ReplyPrefix   string // local part prefix of reply addresses, for example "reply+"
-	RequireDKIM   bool   // check the owner's DKIM signature (keep on outside tests)
+	// ServiceBounces is BounceAddress for a relay service that gives mail a
+	// Message-ID of its own and mails each delivery report to the envelope
+	// sender it was handed, as Amazon SES does. The report then never quotes
+	// an id the relay knows, so the bounce address is what matches it. The
+	// service puts its own address in the Return-Path, so the customer never
+	// sees that address in mail that goes out through it. See sendReply for how it differs from BounceAddress.
+	ServiceBounces bool
+	ReplyPrefix    string // local part prefix of reply addresses, for example "reply+"
+	RequireDKIM    bool   // check the owner's DKIM signature (keep on outside tests)
 	// AllowUnsignedTo accepts an owner reply whose DKIM signature doesn't
 	// cover To, as Outlook.com and Microsoft 365 sign. Anyone holding a
 	// recent signed mail of the owner's can then send it to a reply or
@@ -387,6 +395,9 @@ func sendFailed(what string, err error, toOwner bool) error {
 			reason += " " + redact.Text(te.Msg)
 		} else if f := strings.Fields(te.Msg); len(f) > 0 && enhancedStatus(f[0]) {
 			reason += " " + f[0]
+		} else if strings.Contains(strings.ToLower(te.Msg), "illegal filename") {
+			// Amazon SES: "554 Transaction failed: Illegal filename 'x.exe'."
+			reason += ", because it does not take the file type of an attachment"
 		}
 		return Rejected{reason}
 	}
@@ -612,6 +623,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		if tok := r.reportThread(ctx, msg); tok != "" {
 			return r.ownerBounce(ctx, "", tok, "", msg, raw)
 		}
+		r.warnOwnMailbox(ctx, msg)
 	}
 	if e := strings.TrimSpace(envFrom); e == "" || e == "<>" {
 		r.log.Info("mail with an empty envelope sender dropped", "alias", alias.Address)
@@ -925,7 +937,11 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			r.log.Error("failed forward not released", "thread", redact.Token(token), "err", redact.Err(rerr))
 		}
 		r.failed(ctx, FailedForward, inbox, err)
-		return "", sendFailed("forward", err, false)
+		res := sendFailed("forward", err, false)
+		if errors.As(res, new(Rejected)) {
+			r.noteRefusedForward(ctx, alias, inbox, from, customer, msg, dedupe, domainKey, err)
+		}
+		return "", res
 	}
 	// A row left pending is found by nothing, so a retry sends again: a rare
 	// duplicate rather than lost mail.
@@ -1370,12 +1386,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	for _, a := range cc {
 		rcpts = append(rcpts, a.Address)
 	}
-	var refused map[string]error
-	if r.cfg.BounceAddress {
-		refused, err = r.sendTagged(ctx, token, alias.Address, rcpts, out.Build(reply))
-	} else {
-		refused, err = r.sendAll(ctx, alias.Address, rcpts, out.Build(reply))
-	}
+	refused, err := r.sendReply(ctx, token, alias.Address, rcpts, out.Build(reply))
 	if err != nil {
 		r.markMaybeSent(ctx, "reply", dedupe, err)
 		_ = r.store.Forget(ctx, reserve)

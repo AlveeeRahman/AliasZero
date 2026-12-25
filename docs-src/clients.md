@@ -21,7 +21,7 @@ There are three packages, and they behave the same way. They compute the same si
 | `@aliaszero/client` | JavaScript and TypeScript | Node 20.3 or newer, Bun, Deno or an edge runtime | `npm install @aliaszero/client` |
 | `aliaszero` | Python, with optional Django support | Python 3.10 or newer, standard library only | By path with `pip` |
 
-All three packages are version 2.2.0 and pass the same tests.
+All three packages are version 2.2.1 and pass the same tests.
 
 ## Go
 
@@ -29,7 +29,7 @@ All three packages are version 2.2.0 and pass the same tests.
 go get github.com/AlveeeRahman/AliasZero/clients/go@main
 ```
 
-Install it from `main`. A Go module tag from v2 on needs `/v2` at the end of the module path, which this client doesn't have, so 2.2.0 has no Go module tag. The tags `clients/go/v1.6.0` and `clients/go/v1.5.0` hold older versions.
+Install it from `main`. A Go module tag from v2 on needs `/v2` at the end of the module path, which this client doesn't have, so 2.2.1 has no Go module tag. The tags `clients/go/v1.6.0` and `clients/go/v1.5.0` hold older versions.
 
 A contact form in a few lines:
 

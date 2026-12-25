@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=fe14f6ec"></script>
+    <script src="_static/documentation_options.js?v=9adb26a8"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -620,11 +620,11 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <td><p>At least one. None may be on <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN</span></code> or <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MORE_DOMAINS</span></code>, because that would loop. Never list a customer’s address.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_HOST</span></code></p></td>
-<td><p>With the SMTP relay (the default), the relay’s host name, such as <code class="docutils literal notranslate"><span class="pre">smtp.resend.com</span></code>.</p></td>
+<td><p>With the SMTP relay (the default), the relay’s host name, such as <code class="docutils literal notranslate"><span class="pre">smtp.resend.com</span></code> or <code class="docutils literal notranslate"><span class="pre">email-smtp.us-east-1.amazonaws.com</span></code>. With an Amazon SES host, replies leave with a bounce address, so later bounces reach you (<a class="reference internal" href="sending.html#amazon-ses"><span class="std std-ref">Amazon SES</span></a>).</p></td>
 <td><p>Required for the relay.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_USERNAME</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PASSWORD</span></code></p></td>
-<td><p>The relay’s user name and password. For Resend, <code class="docutils literal notranslate"><span class="pre">resend</span></code> and an API key with sending access.</p></td>
+<td><p>The relay’s user name and password. For Resend, <code class="docutils literal notranslate"><span class="pre">resend</span></code> and an API key with sending access. For Amazon SES, the SMTP credentials of the same Region.</p></td>
 <td><p></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code></p></td>

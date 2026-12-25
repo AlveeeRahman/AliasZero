@@ -61,7 +61,7 @@ Since version 2 the database key is an encrypted system credential that only roo
 sudo aliaszero doctor
 ```
 
-The doctor prints one line per check. Each line starts with `ok`, `WARN` or `FAIL`. A `FAIL` line means the service should not run until you fix it, and the command exits with status 1. A `WARN` line never stops mail. The installer runs the doctor after every install and stops the service on any `FAIL`.
+The doctor prints one line per check. Each line starts with `ok`, `note`, `WARN` or `FAIL`. A `FAIL` line means the service should not run until you fix it, and the command exits with status 1. A `WARN` line never stops mail. A `note` line names something the doctor can't check for you, and is not a problem. The installer runs the doctor after every install and stops the service on any `FAIL`.
 
 It checks these, in order:
 
@@ -78,6 +78,7 @@ It checks these, in order:
 | DMARC | `p=reject`. | `WARN` with no record (add one with `p=none` first), or with a weaker policy. |
 | MTA-STS | A record exists at `_mta-sts`. | `WARN`: senders may fall back to plain SMTP. |
 | TLS-RPT | A record exists at `_smtp._tls`. | `WARN`: you won't hear about TLS failures. |
+| SMTP relay's DKIM and SPF | The records are there (Resend, SendGrid, Mailjet). | `WARN` with what is missing. `note` for Amazon SES, whose record names are random. |
 
 It ends with "No blocking problems. WARN lines do not stop mail." or "Fix the FAIL lines before starting the service. WARN lines do not stop mail."
 

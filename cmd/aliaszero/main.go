@@ -42,6 +42,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/textproto"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -665,6 +666,7 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
 		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup, BounceAddress: delivers(base),
+		ServiceBounces: serviceBounces(cfg, base),
 		// Direct delivery DKIM-signs and seals the edge's result into ARC.
 		SealResults: delivers(base),
 	}, st, sender, log)
@@ -682,6 +684,14 @@ func delivers(base relay.Sender) bool {
 	return ok
 }
 
+// serviceBounces reports whether base is an Amazon SES relay. SES replaces
+// the Message-ID and mails bounces to the envelope sender it was given
+// (docs.aws.amazon.com/ses/latest/dg: header-fields,
+// monitor-sending-activity-using-notifications-email).
+func serviceBounces(cfg config.Config, base relay.Sender) bool {
+	return !delivers(base) && sesHost(cfg.SMTPHost)
+}
+
 // mailWiring is what wireMail builds. out is the outgoing sender the relay
 // uses: Line around the sealed envelope around base, as far as each is on.
 type mailWiring struct {
@@ -693,8 +703,13 @@ type mailWiring struct {
 
 func smtpRelay(cfg config.Config, log *slog.Logger) smtpout.Relay {
 	var warned atomic.Bool
+	var accountFault func(*textproto.Error) bool
+	if sesHost(cfg.SMTPHost) {
+		accountFault = sesAccountFault
+	}
 	return smtpout.Relay{
-		Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
+		AccountFault: accountFault,
+		Host:         cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
 		HelloName: cfg.Domain, RequirePQ: cfg.SMTPRequirePQ,
 		OnTLS: func(i smtpout.TLSInfo) {
 			log.Debug("smtp relay tls", "tls", i.String(), "post_quantum", i.PostQuantum())

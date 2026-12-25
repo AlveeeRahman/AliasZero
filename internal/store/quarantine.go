@@ -122,6 +122,13 @@ func (s *Store) ReleaseQuarantine(ctx context.Context, id string) (bool, error) 
 	return n == 1, err
 }
 
+// HoldAgain takes back the release of a held mail that could not be
+// forwarded, so it stays on the list and is not tried again by itself.
+func (s *Store) HoldAgain(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE quarantine SET released = 0 WHERE id = ?`, id)
+	return err
+}
+
 // ReleasedQuarantine lists the ids of held mail the owner released.
 func (s *Store) ReleasedQuarantine(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id FROM quarantine WHERE released = 1 ORDER BY created_at, id LIMIT 100`)
