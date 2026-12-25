@@ -13,7 +13,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/textproto"
 	"os"
 	"path/filepath"
 	"slices"
@@ -726,10 +725,6 @@ type sendingProvider struct {
 // sesHost reports whether host is an Amazon SES SMTP endpoint. The rule
 // lives in internal/provider.
 func sesHost(host string) bool { return provider.SESHost(host) }
-
-// sesAccountFault reports whether an Amazon SES refusal is about the account
-// or the sending domain (internal/provider).
-func sesAccountFault(te *textproto.Error) bool { return provider.SESAccountFault(te) }
 
 // providerFor looks the SMTP host up in internal/provider's table.
 func providerFor(smtpHost string) (sendingProvider, bool) {
