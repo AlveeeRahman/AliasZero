@@ -8,11 +8,13 @@ import (
 	"mime/quotedprintable"
 	"net/mail"
 	"net/textproto"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
+	"golang.org/x/net/idna"
 )
 
 // Kinds of delivery event a mail provider reports after it accepted a
@@ -50,14 +52,24 @@ const bounceNoteDailyLimit = 20
 // the provider may send it again. A permanent bounce, a spam complaint or a
 // suppression from a customer's address stops every later reply and start
 // to that address, and the owner gets one short note about it. A bounce from
-// an owner's own mailbox is only logged.
-func (r *Relay) HandleDeliveryEvent(ctx context.Context, id string, ev DeliveryEvent) error {
+// an owner's own mailbox stops nothing: it is logged and listed in
+// aliaszero failures.
+//
+// An event whose handling fails is forgotten again, so the provider's retry
+// of it, after the error answer, is handled and not taken for a repeat.
+func (r *Relay) HandleDeliveryEvent(ctx context.Context, id string, ev DeliveryEvent) (failed error) {
 	if ev.Kind == "" {
 		return nil
 	}
 	r.refresh(ctx)
-	from, err := mail.ParseAddress(ev.From)
-	if err != nil || !r.ownDomain(from.Address) {
+	if strings.TrimSpace(ev.From) == "" && ev.MessageID != "" {
+		// Some services (SendGrid) send events without the From. The
+		// Message-ID, or AliasZero's own id that the service echoes back,
+		// names a message the relay sent, and so its conversation.
+		ev.From = r.eventFrom(ctx, ev.MessageID)
+	}
+	from, perr := mail.ParseAddress(ev.From)
+	if perr != nil || !r.ownDomain(from.Address) {
 		// A provider account can send other mail too. Its events are
 		// not the relay's business.
 		r.log.Info("delivery event for mail the relay didn't send ignored", "kind", ev.Kind)
@@ -65,13 +77,21 @@ func (r *Relay) HandleDeliveryEvent(ctx context.Context, id string, ev DeliveryE
 	}
 	if id != "" {
 		key := r.store.Index("webhook", id)
-		first, err := r.store.FirstTime(ctx, key)
-		if err != nil {
-			return err
+		first, ferr := r.store.FirstTime(ctx, key)
+		if ferr != nil {
+			return ferr
 		}
 		if !first {
 			return nil
 		}
+		defer func() {
+			if failed == nil {
+				return
+			}
+			if ferr := r.store.Forget(context.WithoutCancel(ctx), key); ferr != nil {
+				r.log.Error("forget a delivery event that failed", "err", redact.Err(ferr))
+			}
+		}()
 	}
 	r.sent(ctx, "delivery-"+ev.Kind)
 	if !ev.Permanent {
@@ -89,13 +109,19 @@ func (r *Relay) HandleDeliveryEvent(ctx context.Context, id string, ev DeliveryE
 			continue
 		}
 		addr := strings.ToLower(a.Address)
-		if private.has(addr) {
+		if private.hasASCII(addr) {
 			// The owner's own mailbox refused mail. Stopping mail to it
 			// would cut the owner off, so it is only logged.
 			r.log.Warn("an owner mailbox refused mail from the relay", "kind", ev.Kind, "detail", redact.Text(ev.Detail))
+			// Listed in aliaszero failures, as a delivery report on the
+			// owner's mailbox is: the service may now hold back every
+			// forward to it without a word.
+			if err := r.store.AddFailure(ctx, FailedForward, addr, ownMailboxEvent(ev.Kind)); err != nil {
+				r.log.Error("record event on own mailbox", "err", redact.Err(err))
+			}
 			continue
 		}
-		if _, err := r.store.Suppressed(ctx, addr); err == nil {
+		if _, err := r.suppressed(ctx, addr); err == nil {
 			continue
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return err
@@ -104,9 +130,91 @@ func (r *Relay) HandleDeliveryEvent(ctx context.Context, id string, ev DeliveryE
 			return err
 		}
 		r.log.Warn("customer address stopped", "kind", ev.Kind)
-		r.noteStopped(ctx, from, addr, reason)
+		r.note(ctx, from, addr, reason)
 	}
 	return nil
+}
+
+// ownMailboxEvent is the line aliaszero failures shows for a delivery event
+// on an owner's own mailbox.
+func ownMailboxEvent(kind string) string {
+	switch kind {
+	case EventComplained:
+		return "the sending service says a mail to your own mailbox was reported as spam by your own mailbox"
+	case EventSuppressed:
+		return "the sending service says it stopped sending to your own mailbox"
+	}
+	return "the sending service says a mail to your own mailbox was not delivered"
+}
+
+// suppressed is store.Suppressed for addr as given and, where they differ,
+// for its forms with the domain in ASCII (A-label) and in Unicode
+// (U-label). A provider can report a domain in either form, and a
+// conversation can hold the other one (RFC 5890 section 2.3.2.4 makes them
+// the same name). Only the lookup changes: rows are written as before.
+func (r *Relay) suppressed(ctx context.Context, addr string) (store.Suppression, error) {
+	addr = strings.ToLower(strings.TrimSpace(addr))
+	forms := []string{addr}
+	for _, f := range []string{asciiAddr(addr), unicodeAddr(addr)} {
+		if !slices.Contains(forms, f) {
+			forms = append(forms, f)
+		}
+	}
+	for _, f := range forms {
+		s, err := r.store.Suppressed(ctx, f)
+		if !errors.Is(err, store.ErrNotFound) {
+			return s, err
+		}
+	}
+	return store.Suppression{}, store.ErrNotFound
+}
+
+// unicodeAddr is addr in lower case with its domain in Unicode form, or as
+// it is when the domain does not convert.
+func unicodeAddr(addr string) string {
+	at := strings.LastIndexByte(addr, '@')
+	if at < 0 {
+		return addr
+	}
+	if u, err := idna.Lookup.ToUnicode(addr[at+1:]); err == nil {
+		return strings.ToLower(addr[:at+1] + u)
+	}
+	return addr
+}
+
+// eventFrom is the support address of the conversation a sent message
+// belongs to, found by its Message-ID, or "" when the relay never sent it.
+// Only ids AliasZero made itself (NewMessageID, on one of its own domains)
+// count: a forward's own id and the id a reply or start went out with. The
+// id a forward's customer chose, which the store also knows a forward by,
+// never matches, so a customer can't pick an id that names a conversation.
+func (r *Relay) eventFrom(ctx context.Context, messageID string) string {
+	id := firstID(messageID)
+	if id == "" || !r.madeID(id) {
+		return ""
+	}
+	token, err := r.store.RelayMadeThread(ctx, id)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			r.log.Error("look up the message of a delivery event", "err", redact.Err(err))
+		}
+		return ""
+	}
+	t, err := r.store.Thread(ctx, token)
+	if err != nil {
+		return ""
+	}
+	return t.Alias
+}
+
+// madeID reports whether id has the form NewMessageID gives it: 32 hex
+// digits, an @ and one of the relay's domains.
+func (r *Relay) madeID(id string) bool {
+	left, dom, ok := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(id, "<"), ">"), "@")
+	if !ok || len(left) != 32 || strings.Trim(left, "0123456789abcdef") != "" {
+		return false
+	}
+	return r.ourDomain(strings.ToLower(dom))
 }
 
 // ownDomain reports whether addr is on one of the relay's domains.
@@ -115,9 +223,48 @@ func (r *Relay) ownDomain(addr string) bool {
 	return ok && r.ourDomain(dom)
 }
 
+// note sends the owner the note about a stopped address: at once, or, with
+// Config.BackgroundNotes, after the event is recorded, so the provider's
+// request does not wait for a mail to go out. The address is stopped either
+// way, and a note that fails is listed in aliaszero failures.
+func (r *Relay) note(ctx context.Context, from *mail.Address, addr, reason string) {
+	if !r.cfg.BackgroundNotes {
+		r.noteStopped(ctx, from, addr, reason)
+		return
+	}
+	r.notes.Add(1)
+	go func() {
+		defer r.notes.Done()
+		nctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTime)
+		defer cancel()
+		r.noteStopped(nctx, from, addr, reason)
+	}()
+}
+
+// noteTime bounds a note sent in the background.
+const noteTime = 3 * time.Minute
+
+// WaitNotes waits until the notes sent in the background are out or ctx
+// ends. The service calls it before it closes the database.
+func (r *Relay) WaitNotes(ctx context.Context) {
+	done := make(chan struct{})
+	go func() {
+		r.notes.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
 // noteStopped tells the owner of the support address from that mail to addr
 // stopped. A failed note is only logged: the address is stopped either way.
+// Notes go one at a time, so the daily limit holds when several are sent
+// in the background at once.
 func (r *Relay) noteStopped(ctx context.Context, from *mail.Address, addr, reason string) {
+	r.noteMu.Lock()
+	defer r.noteMu.Unlock()
 	n, err := r.store.CountEvents(ctx, eventBounceNote, "", r.now().Add(-24*time.Hour))
 	if err != nil {
 		r.log.Error("count bounce notes", "err", redact.Err(err))
@@ -190,7 +337,7 @@ func (r *Relay) stoppedNote(alias *mail.Address, owner, addr, reason string) []b
 
 // refuseSuppressed refuses an owner's reply or start to a stopped address.
 func (r *Relay) refuseSuppressed(ctx context.Context, addr string) error {
-	s, err := r.store.Suppressed(ctx, addr)
+	s, err := r.suppressed(ctx, addr)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}

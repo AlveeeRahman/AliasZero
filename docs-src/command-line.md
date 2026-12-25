@@ -5,7 +5,7 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 | Command | What it does |
 | --- | --- |
 | `aliaszero init --domain D --alias A [--alias A2 ...] --owners O [--inbox A2=M ...]` | Prints a starting settings file with a fresh secret. |
-| `aliaszero doctor` | Checks settings, file permissions, the database key, the database and your DNS records. |
+| `aliaszero doctor [--json]` | Checks settings, file permissions, the database key, the database and your DNS records. `--json` prints the result for a script. |
 | `aliaszero check` | Shows what the settings will do. |
 | `aliaszero mta-sts [--mode testing\|enforce]` | Prints the MTA-STS and TLS reporting records and the policy file for your domain. |
 | `aliaszero dkim-key FILE` | Makes the DKIM key for direct delivery and prints its DNS record. |
@@ -78,11 +78,28 @@ It checks these, in order:
 | DMARC | `p=reject`. | `WARN` with no record (add one with `p=none` first), or with a weaker policy. |
 | MTA-STS | A record exists at `_mta-sts`. | `WARN`: senders may fall back to plain SMTP. |
 | TLS-RPT | A record exists at `_smtp._tls`. | `WARN`: you won't hear about TLS failures. |
-| SMTP relay's DKIM and SPF | The records are there (Resend, SendGrid, Mailjet). | `WARN` with what is missing. `note` for Amazon SES, whose record names are random. |
+| Delivery events | The line says whether `ALIASZERO_EVENTS_SERVICE` is on and for which service, never the password or the key. | `WARN` when events are on and `ALIASZERO_TRUSTED_PROXIES` is empty: behind Caddy or another proxy on the same host, set it to `127.0.0.1`. |
+| SMTP relay's DKIM and SPF | The records are there: DKIM for Resend, SendGrid, Mailtrap and Mailjet, SPF for Resend, Mailgun and Mailjet. | `WARN` with what is missing. `note` lines for Amazon SES, Postmark, Mailgun, Brevo, Zoho ZeptoMail and SMTP2GO, whose DKIM record names the service picks, saying what to check in its dashboard. `WARN` for an SMTP host AliasZero doesn't know. |
 
 It ends with "No blocking problems. WARN lines do not stop mail." or "Fix the FAIL lines before starting the service. WARN lines do not stop mail."
 
 On a new install, the DMARC, MTA-STS and TLS-RPT warnings are expected. Tighten them after the first week, as [step 7 of the setup guide](setup.md#7-tighten-dmarc-and-transport) shows.
+
+### doctor --json
+
+```bash
+sudo aliaszero doctor --json
+```
+
+For a script or an AI agent that sets AliasZero up. It runs the same checks and prints them as JSON Lines, one JSON object per line. Each check is a line with its level and its text:
+
+```text
+{"level":"ok","message":"settings load, 1 support address(es), 1 owner mailbox(es), 0 address(es) with an inbox of their own"}
+{"level":"warn","message":"no MTA-STS record at _mta-sts.example.com, senders may fall back to plain SMTP. Run: aliaszero mta-sts --domain example.com"}
+{"result":"pass"}
+```
+
+`level` is `ok`, `note`, `warn` or `fail`, always in lower case. `warn` and `fail` are the `WARN` and `FAIL` lines of the plain output. `--json=true` works too. The last line is `{"result":"pass"}`, or `{"result":"fail"}` when a check failed, in place of the closing sentence. The exit status is the same as without `--json`: 0 when no check failed, 1 when one did. Read `result` or the exit status to decide whether to go on, and show every `warn` and `note` line to the person who runs the server. [Set up on any host and sending service](setup-any-host.md) uses it at each step.
 
 ## check
 

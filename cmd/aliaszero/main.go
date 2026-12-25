@@ -2,7 +2,7 @@
 //
 //	aliaszero serve             run the HTTP inbound endpoint
 //	aliaszero check             load the config and print what it would do
-//	aliaszero doctor            check settings, key, database and DNS records
+//	aliaszero doctor [--json]   check settings, key, database and DNS records
 //	aliaszero init              print a starting settings file
 //	aliaszero threads           list conversations
 //	aliaszero revoke ID         close a conversation
@@ -42,7 +42,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/textproto"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -58,6 +57,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/outqueue"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/pipe"
+	"github.com/AlveeeRahman/AliasZero/internal/provider"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 	"github.com/AlveeeRahman/AliasZero/internal/safenet"
@@ -67,6 +67,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/spam"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 	"github.com/AlveeeRahman/AliasZero/internal/tlsrpt"
+	"github.com/AlveeeRahman/AliasZero/internal/webhook"
 	"golang.org/x/net/proxy"
 )
 
@@ -75,7 +76,8 @@ var version = "dev"
 const usage = `usage: aliaszero COMMAND
 
   init --domain D --alias A --owners O   print a starting settings file
-  doctor                                 check settings, key, database and DNS
+  doctor [--json]                        check settings, key, database and DNS,
+                                         --json prints JSON Lines
   line keygen FILE | pin FILE | status   Line keys and fallback counts
   pipe setup | rotate | check DOMAIN     internal encryption between AliasZero
                                          servers: make keys, print the records,
@@ -265,6 +267,9 @@ func main() {
 			} else {
 				fmt.Println("Spamhaus lists: off (ALIASZERO_SPAM_SPAMHAUS)")
 			}
+		}
+		if cfg.EventsService != "" {
+			fmt.Printf("provider delivery events: POST /events/%s with Basic auth (ALIASZERO_EVENTS_SERVICE)\n", cfg.EventsService)
 		}
 		if cfg.MetricsToken == "" {
 			fmt.Println("metrics: off (ALIASZERO_METRICS_TOKEN)")
@@ -547,10 +552,21 @@ func serve(log *slog.Logger) error {
 	pr.maintain(ctx, cfg, log)
 	lineErr := lr.start(ctx, cfg, inbound, pr.lineAccept(), log)
 
-	srv := server.NewHTTPServer(cfg.Listen, (&server.Server{
+	hs := &server.Server{
 		Secret: []byte(cfg.Secret), Relay: inbound, PipePolicies: pr.policies(cfg), Log: log, WKD: wkdFor(cfg, rk, rl),
 		MetricsToken: cfg.MetricsToken, Metrics: rl, TrustedProxies: cfg.TrustedProxies,
-	}).Routes(), log)
+	}
+	if cfg.EventsService != "" {
+		// Provider delivery events (bounces, complaints) at POST /events/{service}.
+		// Mailgun's one-time tokens go in the database's seen table, so a
+		// restart lets no captured request be replayed.
+		if hs.Webhook, err = webhook.New(cfg.EventsService, cfg.EventsPassword, cfg.EventsSigningKey, st); err != nil {
+			return fmt.Errorf("provider events (ALIASZERO_EVENTS_SERVICE): %w", err)
+		}
+		hs.Events = rl
+		log.Info("provider delivery events on", "path", "/events/"+cfg.EventsService)
+	}
+	srv := server.NewHTTPServer(cfg.Listen, hs.Routes(), log)
 	if rk != nil {
 		go func() {
 			t := time.NewTicker(time.Hour)
@@ -623,7 +639,11 @@ func serve(log *slog.Logger) error {
 	shut, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	stopMailhost(shut)
-	return srv.Shutdown(shut)
+	err = srv.Shutdown(shut)
+	// Notes about addresses that delivery events stopped may still be on
+	// their way. They need the database, which closes when serve returns.
+	rl.WaitNotes(shut)
+	return err
 }
 
 func relayInboxes(in []config.Inbox) []relay.Inbox {
@@ -667,6 +687,9 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
 		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup, BounceAddress: delivers(base),
 		ServiceBounces: serviceBounces(cfg, base),
+		// A delivery event's note to the owner goes out after the event is
+		// recorded, so the provider's webhook request is answered at once.
+		BackgroundNotes: true,
 		// Direct delivery DKIM-signs and seals the edge's result into ARC.
 		SealResults: delivers(base),
 	}, st, sender, log)
@@ -684,12 +707,14 @@ func delivers(base relay.Sender) bool {
 	return ok
 }
 
-// serviceBounces reports whether base is an Amazon SES relay. SES replaces
+// serviceBounces reports whether base is a relay service that mails reports
+// back, which internal/provider marks: Amazon SES. SES replaces
 // the Message-ID and mails bounces to the envelope sender it was given
 // (docs.aws.amazon.com/ses/latest/dg: header-fields,
 // monitor-sending-activity-using-notifications-email).
 func serviceBounces(cfg config.Config, base relay.Sender) bool {
-	return !delivers(base) && sesHost(cfg.SMTPHost)
+	prov, _ := provider.For(cfg.SMTPHost)
+	return !delivers(base) && prov.ServiceBounces
 }
 
 // mailWiring is what wireMail builds. out is the outgoing sender the relay
@@ -703,13 +728,21 @@ type mailWiring struct {
 
 func smtpRelay(cfg config.Config, log *slog.Logger) smtpout.Relay {
 	var warned atomic.Bool
-	var accountFault func(*textproto.Error) bool
-	if sesHost(cfg.SMTPHost) {
-		accountFault = sesAccountFault
+	// internal/provider knows what each relay service reads and answers.
+	// A host it doesn't know is sent to exactly as in 2.2.1.
+	// The tag header that carries AliasZero's own id is for the service's
+	// delivery events, so it goes on only when ALIASZERO_EVENTS_SERVICE
+	// names that service. Postmark's X-PM-KeepID stays on either way: it
+	// keeps the Message-ID AliasZero chose, which threading needs.
+	prov, _ := provider.For(cfg.SMTPHost)
+	prov = prov.WithEvents(cfg.EventsService)
+	var headers func(string) string
+	if prov.KeepID != "" || prov.Tag != nil {
+		headers = prov.Headers
 	}
 	return smtpout.Relay{
-		AccountFault: accountFault,
-		Host:         cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
+		AccountFault: prov.AccountFault, TLSFromStart: prov.ImplicitTLS, Headers: headers,
+		Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
 		HelloName: cfg.Domain, RequirePQ: cfg.SMTPRequirePQ,
 		OnTLS: func(i smtpout.TLSInfo) {
 			log.Debug("smtp relay tls", "tls", i.String(), "post_quantum", i.PostQuantum())

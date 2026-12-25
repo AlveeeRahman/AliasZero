@@ -2,7 +2,7 @@
 
 This file lists every feature asked for in version 2, where each one stands, and the proof for that status. The user guide ([V2-GUIDE.md](V2-GUIDE.md)) says how each feature works. This file says what proves it, and it wins where the two differ.
 
-Version 2 first shipped as 2.0 (tag `v2.0`). The current release is 2.2.1 (tag `v2.2.1`), and every row below is on `main`. The commits named in the last column are where each feature was built.
+Version 2 first shipped as 2.0 (tag `v2.0`). The current release is 2.2.2 (tag `v2.2.2`), and every row below is on `main`. The commits named in the last column are where each feature was built.
 
 ## Status words
 
@@ -161,11 +161,11 @@ The README opens with the tribute to Dr. Hee-Yong Kwon, in the approved words, f
 
 ### Bounces and spam complaints (gap 2)
 
-Reworked for own delivery in 2.0. The provider event path (`POST /events`, `ALIASZERO_EVENTS_SECRET`) is gone, since a mail that fails now goes back to the Worker (relay) or waits in the queue (direct).
+Reworked for own delivery in 2.0. The old provider event path (`POST /events` with `ALIASZERO_EVENTS_SECRET`) is gone, since a mail that fails now goes back to the Worker (relay) or waits in the queue (direct). `ALIASZERO_EVENTS_SECRET` stays retired and turns nothing on. 2.2.2 brings back an opt-in event path for sending services, `POST /events/{service}` with `ALIASZERO_EVENTS_SERVICE`, for Resend, Postmark, Mailgun and SendGrid (see Delivery events in `docs-src/http-api.md`).
 
 - A 5xx refusal from the receiving server comes back at send time. It is not retried, and the owner's mail app gets the reason back, without the address.
 - A temporary failure waits in the queue (see the sending section of `docs-src/sending.md`).
-- A bounce that arrives later, after the receiving server first took the mail, reaches you with own server or exit server. There each reply leaves with a bounce address for its conversation and recipient, and AliasZero passes the report on to you with the report attached. A report that comes to the support address instead and quotes your reply's Message-ID is passed on the same way. When reports to a recipient's own bounce address say the mail to that address failed for good at least a day apart, later replies to it are held back until `aliaszero unsuppress ADDRESS`. A single report, or one that came to the support address, only reaches you. With a sending service, the service sends from its own bounce address, so late bounces go to the service and are handled there. Amazon SES is different: it mails the report back, and AliasZero passes it on to you in the same way.
+- A bounce that arrives later, after the receiving server first took the mail, reaches you with own server or exit server. There each reply leaves with a bounce address for its conversation and recipient, and AliasZero passes the report on to you with the report attached. A report that comes to the support address instead and quotes your reply's Message-ID is passed on the same way. When reports to a recipient's own bounce address say the mail to that address failed for good at least a day apart, later replies to it are held back until `aliaszero unsuppress ADDRESS`. A single report, or one that came to the support address, only reaches you. With a sending service, the service sends from its own bounce address, so late bounces go to the service and are handled there, and reach AliasZero through the service's delivery events when they are on. Amazon SES is different: it mails the report back, and AliasZero passes it on to you in the same way.
 - `aliaszero suppressed` and `aliaszero unsuppress ADDRESS` still list and clear addresses AliasZero stopped.
 
 Tests: `internal/outqueue` (a 5xx is returned at once, a 4xx is queued), `internal/store/suppress_test.go`.

@@ -341,7 +341,7 @@ func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, ms
 			out.other = append(out.other, s.addr)
 			continue
 		}
-		if why, err := r.store.Suppressed(ctx, s.addr); err == nil {
+		if why, err := r.suppressed(ctx, s.addr); err == nil {
 			if why.Reason == store.SuppressBounced {
 				out.stopped = append(out.stopped, s.addr)
 			}

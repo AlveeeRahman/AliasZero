@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=9adb26a8"></script>
+    <script src="_static/documentation_options.js?v=378b5664"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -172,6 +172,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup-any-host.html">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="sending.html">
     Sending mail
   </a>
@@ -184,13 +191,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="configuration.html">
-    Settings
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -199,6 +199,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="command-line.html">
     Command line
@@ -381,6 +388,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup-any-host.html">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="sending.html">
     Sending mail
   </a>
@@ -515,6 +529,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup-any-host.html">Set up on any host and sending service</a></li>
 <li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
@@ -587,7 +602,7 @@
                   
   <section class="tex2jax_ignore mathjax_ignore" id="http-api">
 <h1>HTTP API<a class="headerlink" href="#http-api" title="Link to this heading">#</a></h1>
-<p>The server answers two requests. The Email Worker makes the first, and the clients make the same call from your backend. <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/api/openapi.yaml"><code class="docutils literal notranslate"><span class="pre">api/openapi.yaml</span></code></a> in the repository describes it in OpenAPI form.</p>
+<p>The server answers two requests, and a third when delivery events are on. The Email Worker makes the first, and the clients make the same call from your backend. <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/api/openapi.yaml"><code class="docutils literal notranslate"><span class="pre">api/openapi.yaml</span></code></a> in the repository describes it in OpenAPI form.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
 <tr class="row-odd"><th class="head"><p>Request</p></th>
@@ -601,13 +616,16 @@
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/inbound</span></code></p></td>
 <td><p>Takes one raw mail message, signed.</p></td>
 </tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/events/{service}</span></code></p></td>
+<td><p>Takes a sending service’s delivery events. Only there when <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SERVICE</span></code> is set, see <a class="reference internal" href="#delivery-events">Delivery events</a>.</p></td>
+</tr>
 </tbody>
 </table>
 </div>
 <p>The server listens on <code class="docutils literal notranslate"><span class="pre">127.0.0.1:8090</span></code> by default. Your web server maps the public path <code class="docutils literal notranslate"><span class="pre">/aliaszero/inbound</span></code> to <code class="docutils literal notranslate"><span class="pre">/inbound</span></code> and lets only Cloudflare reach it. A backend on the same host can post to <code class="docutils literal notranslate"><span class="pre">http://127.0.0.1:8090/inbound</span></code> directly.</p>
 <section id="the-request">
 <h2>The request<a class="headerlink" href="#the-request" title="Link to this heading">#</a></h2>
-<p>The body is the raw message (<code class="docutils literal notranslate"><span class="pre">Content-Type:</span> <span class="pre">message/rfc822</span></code>), at most 25 MiB, the same limit as Cloudflare Email Routing. Four headers go with it:</p>
+<p>The body is the raw message (<code class="docutils literal notranslate"><span class="pre">Content-Type:</span> <span class="pre">message/rfc822</span></code>), with the same size limit as Cloudflare Email Routing. Four headers go with it:</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
 <tr class="row-odd"><th class="head"><p>Header</p></th>
@@ -647,7 +665,7 @@
 <ul class="simple">
 <li><p>The timestamp is within 5 minutes of the server’s clock, either side.</p></li>
 <li><p>The signature matches. The comparison takes the same time no matter how many characters match.</p></li>
-<li><p>The same signature has not been seen before. A repeat gets <code class="docutils literal notranslate"><span class="pre">200</span> <span class="pre">{&quot;status&quot;:</span> <span class="pre">&quot;duplicate&quot;}</span></code> and nothing more is done. The server remembers each signature for at least 10 minutes, twice the clock window, and holds up to 20,000.</p></li>
+<li><p>The same signature has not been seen before. A repeat gets <code class="docutils literal notranslate"><span class="pre">200</span> <span class="pre">{&quot;status&quot;:</span> <span class="pre">&quot;duplicate&quot;}</span></code> and nothing more is done.</p></li>
 </ul>
 <p>Every client has <code class="docutils literal notranslate"><span class="pre">Sign</span></code> and <code class="docutils literal notranslate"><span class="pre">VerifySignature</span></code>, so you rarely write this yourself. The Go server, the Worker and all three clients check one shared test vector, <code class="docutils literal notranslate"><span class="pre">internal/server/testdata/signature.json</span></code>, so a client that signs differently fails its tests.</p>
 </section>
@@ -692,7 +710,7 @@
 </tr>
 <tr class="row-odd"><td><p>413</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">{&quot;reject&quot;:</span> <span class="pre">&quot;message</span> <span class="pre">too</span> <span class="pre">large&quot;}</span></code></p></td>
-<td><p>Over 25 MiB. Refused for good.</p></td>
+<td><p>Over the size limit. Refused for good.</p></td>
 </tr>
 <tr class="row-even"><td><p>422</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">{&quot;reject&quot;:</span> <span class="pre">&quot;&lt;reason&gt;&quot;}</span></code></p></td>
@@ -712,7 +730,7 @@
 </tr>
 <tr class="row-even"><td><p>503</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">{&quot;error&quot;:</span> <span class="pre">&quot;body</span> <span class="pre">not</span> <span class="pre">received</span> <span class="pre">in</span> <span class="pre">time&quot;}</span></code></p></td>
-<td><p>The body took longer than 30 seconds to arrive.</p></td>
+<td><p>The body took too long to arrive.</p></td>
 </tr>
 <tr class="row-odd"><td><p>503</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">{&quot;error&quot;:</span> <span class="pre">&quot;sending</span> <span class="pre">limit</span> <span class="pre">reached&quot;}</span></code></p></td>
@@ -736,6 +754,93 @@
 <li><p>the mail has no Message-ID, so it can’t be held for your confirmation</p></li>
 <li><p>the mail provider refused the message, followed by the status code. A customer’s bounce adds only the enhanced code, such as 5.1.1. Your own bounce adds the provider’s text with addresses masked</p></li>
 </ul>
+</section>
+<section id="delivery-events">
+<h2>Delivery events<a class="headerlink" href="#delivery-events" title="Link to this heading">#</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/events/{service}</span></code> takes the webhook of one sending service: Resend, Postmark, Mailgun or SendGrid. It exists only when <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SERVICE</span></code> names the service, and <code class="docutils literal notranslate"><span class="pre">{service}</span></code> must be that name. A permanent bounce, a spam complaint or a suppression from a customer’s address stops later replies and start mails to that address, and you get one short note about it. An event about your own mailbox stops nothing: it is logged and listed in <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">failures</span></code>. An event about a mail that went to several people in one transaction, as Resend reports a reply with people on Cc, stops no one, because it doesn’t say which address it is about. An event seen before is ignored, so a service may send it again. A delivered event never undoes a stop. Your web server maps a public path such as <code class="docutils literal notranslate"><span class="pre">/aliaszero/events/</span></code> to <code class="docutils literal notranslate"><span class="pre">/events/</span></code>. The sending service’s servers are not Cloudflare’s, so this path must not sit behind the Cloudflare-only address check of <code class="docutils literal notranslate"><span class="pre">/aliaszero/inbound</span></code>. <code class="docutils literal notranslate"><span class="pre">deploy/Caddyfile.snippet</span></code> has a commented-out block for it. Behind Caddy or another proxy on the same host, also set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_TRUSTED_PROXIES=127.0.0.1</span></code>, so the limit on failed checks counts each sender on its own and not every request as the proxy. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span></code> warns when events are on without it.</p>
+<section id="checks">
+<h3>Checks<a class="headerlink" href="#checks" title="Link to this heading">#</a></h3>
+<p>Every request must carry HTTP Basic auth with the user name <code class="docutils literal notranslate"><span class="pre">aliaszero</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_PASSWORD</span></code>. Put both in the webhook URL you give the service, for example <code class="docutils literal notranslate"><span class="pre">https://aliaszero:PASSWORD&#64;mail.example.com/aliaszero/events/sendgrid</span></code>. The comparison takes the same time no matter how many characters match. After that the body is read and the service’s own check runs. Resend and SendGrid sign the exact bytes received, and their signature is checked before any JSON is read. Mailgun puts its signature inside the JSON body, and it covers only a timestamp and a one-time token, not the event, so each token is honoured once.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Service</p></th>
+<th class="head"><p>Signature</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">resend</span></code></p></td>
+<td><p>Standard Webhooks: <code class="docutils literal notranslate"><span class="pre">svix-id</span></code>, <code class="docutils literal notranslate"><span class="pre">svix-timestamp</span></code> and <code class="docutils literal notranslate"><span class="pre">svix-signature</span></code>, HMAC-SHA256 with the <code class="docutils literal notranslate"><span class="pre">whsec_</span></code> secret over the id, timestamp and body.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">postmark</span></code></p></td>
+<td><p>None. Postmark does not sign webhooks, so the password is the only check.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">mailgun</span></code></p></td>
+<td><p>The <code class="docutils literal notranslate"><span class="pre">signature</span></code> object in the body: hex HMAC-SHA256 with the webhook signing key over the timestamp and token. A token is honoured once, also after a restart, since tokens are kept in the database.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sendgrid</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">X-Twilio-Email-Event-Webhook-Signature</span></code> and <code class="docutils literal notranslate"><span class="pre">X-Twilio-Email-Event-Webhook-Timestamp</span></code>: ECDSA P-256 over SHA-256 of the timestamp and body.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>For Resend and SendGrid the signed timestamp must also be within a few minutes of the server’s clock. For Mailgun the window is wider and covers Mailgun’s own retries, which is safe because a token is never honoured twice.</p>
+<p>Resend and Mailgun report the Message-ID of the mail an event is about. Postmark and SendGrid report it only when the mail carried it for them, and AliasZero adds it only when <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SERVICE</span></code> names that service. AliasZero reads it from Postmark’s metadata key <code class="docutils literal notranslate"><span class="pre">aliaszero-msgid</span></code>, which a mail sets with the header <code class="docutils literal notranslate"><span class="pre">X-PM-Metadata-aliaszero-msgid</span></code>, and from SendGrid’s unique argument <code class="docutils literal notranslate"><span class="pre">aliaszero_msgid</span></code>, which a mail sets in its <code class="docutils literal notranslate"><span class="pre">X-SMTPAPI</span></code> header. Both hold the Message-ID without angle brackets.</p>
+</section>
+<section id="id1">
+<span id="answers-1"></span><h3>Answers<a class="headerlink" href="#id1" title="Link to this heading">#</a></h3>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Status</p></th>
+<th class="head"><p>Body</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>200</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;status&quot;:</span> <span class="pre">&quot;ok&quot;}</span></code></p></td>
+<td><p>Taken. Also for an event type AliasZero does not act on, and for an event seen before, so the service does not send it again.</p></td>
+</tr>
+<tr class="row-odd"><td><p>400</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;error&quot;:</span> <span class="pre">&quot;bad</span> <span class="pre">event&quot;}</span></code></p></td>
+<td><p>The body is not the service’s event format. A SendGrid body with a good signature gets 200 instead, and the log says it was dropped, because SendGrid would send it again for a long time.</p></td>
+</tr>
+<tr class="row-even"><td><p>401</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;error&quot;:</span> <span class="pre">&quot;bad</span> <span class="pre">credentials&quot;}</span></code></p></td>
+<td><p>Basic auth is missing or wrong. The answer has a <code class="docutils literal notranslate"><span class="pre">WWW-Authenticate</span></code> header.</p></td>
+</tr>
+<tr class="row-odd"><td><p>401</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;error&quot;:</span> <span class="pre">&quot;bad</span> <span class="pre">signature&quot;}</span></code></p></td>
+<td><p>The signature is missing or doesn’t match. Check the signing key.</p></td>
+</tr>
+<tr class="row-even"><td><p>401</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;error&quot;:</span> <span class="pre">&quot;stale</span> <span class="pre">request&quot;}</span></code></p></td>
+<td><p>The signed timestamp is too far from the server’s clock. Check the clock.</p></td>
+</tr>
+<tr class="row-odd"><td><p>404</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;error&quot;:</span> <span class="pre">&quot;not</span> <span class="pre">found&quot;}</span></code></p></td>
+<td><p>The path names another service than the one set up.</p></td>
+</tr>
+<tr class="row-even"><td><p>406</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;error&quot;:</span> <span class="pre">&quot;bad</span> <span class="pre">event&quot;}</span></code> or <code class="docutils literal notranslate"><span class="pre">{&quot;error&quot;:</span> <span class="pre">&quot;signature</span> <span class="pre">used</span> <span class="pre">before&quot;}</span></code></p></td>
+<td><p>Mailgun only: refused for good. Mailgun stops retrying on 406.</p></td>
+</tr>
+<tr class="row-odd"><td><p>413</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;error&quot;:</span> <span class="pre">&quot;body</span> <span class="pre">too</span> <span class="pre">large&quot;}</span></code></p></td>
+<td><p>Larger than any service sends.</p></td>
+</tr>
+<tr class="row-even"><td><p>500</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;error&quot;:</span> <span class="pre">&quot;try</span> <span class="pre">again&quot;}</span></code></p></td>
+<td><p>An event could not be recorded, for example the database was busy. The service sends it again.</p></td>
+</tr>
+<tr class="row-odd"><td><p>503</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;error&quot;:</span> <span class="pre">&quot;busy&quot;}</span></code></p></td>
+<td><p>Too much unchecked data at once, or the same Mailgun request is being handled right now. Try again later.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>SendGrid posts many events in one request. Each is handled on its own, and one that is not a valid event is skipped so the rest still count. When one fails to be recorded the whole request gets 500, and the events already recorded are ignored when SendGrid sends it again.</p>
+</section>
 </section>
 </section>
 
@@ -790,6 +895,11 @@
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-signature">The signature</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#answers">Answers</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reasons-a-mail-is-refused">Reasons a mail is refused</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#delivery-events">Delivery events</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#checks">Checks</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">Answers</a></li>
+</ul>
+</li>
 </ul>
   </nav></div>
 

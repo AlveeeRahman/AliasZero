@@ -4,14 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"github.com/AlveeeRahman/AliasZero/internal/outqueue"
+	"github.com/AlveeeRahman/AliasZero/internal/provider"
 	"io"
 	"log/slog"
 	"net"
-	"net/textproto"
 	"os"
 	"path/filepath"
 	"slices"
@@ -424,17 +425,40 @@ func shortID(id string) string {
 // only warn, because they depend on outside servers and on setup steps that
 // may not be done yet.
 func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (failed bool) {
+	// --json prints one JSON object per line (JSON Lines), {"level": ...,
+	// "message": ...} with the level in lower case (ok, warn, fail or note),
+	// and a last {"result": "pass"} or "fail", for a script or an agent that
+	// sets AliasZero up. The exit status is the same either way.
+	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	envFlag := fs.String("env", DefaultEnvFile, "settings file, read as KEY=value lines")
+	jsonFlag := fs.Bool("json", false, "print the checks as JSON Lines")
+	parseErr := fs.Parse(args)
+	asJSON := parseErr == nil && *jsonFlag
+	enc := json.NewEncoder(out)
+	if asJSON {
+		defer func() {
+			result := "pass"
+			if failed {
+				result = "fail"
+			}
+			_ = enc.Encode(map[string]string{"result": result})
+		}()
+	}
 	say := func(level, msg string, a ...any) {
-		fmt.Fprintf(out, "%-4s %s\n", level, fmt.Sprintf(msg, a...))
+		if asJSON {
+			_ = enc.Encode(map[string]string{"level": strings.ToLower(strings.TrimSpace(level)), "message": fmt.Sprintf(msg, a...)})
+		} else {
+			fmt.Fprintf(out, "%-4s %s\n", level, fmt.Sprintf(msg, a...))
+		}
 		if level == "FAIL" {
 			failed = true
 		}
 	}
-	env, _, err := flags("doctor", args)
-	if err != nil {
-		say("FAIL", "%v", err)
+	if parseErr != nil {
+		say("FAIL", "%v", parseErr)
 		return
 	}
+	env := *envFlag
 	cfg, err := loadConfig(env)
 	if err != nil {
 		say("FAIL", "settings: %v", err)
@@ -563,14 +587,33 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		mode, why := pickSend(cfg, lookup)
 		say("ok", "ALIASZERO_SEND=auto would send by %s now: %s", mode, why)
 	}
+	eventsDoctor(cfg, say)
 	lineDoctor(cfg, say)
 	pipeDoctor(cfg, say, lookup)
+	if asJSON {
+		return failed
+	}
 	if failed {
 		fmt.Fprintln(out, "Fix the FAIL lines before starting the service. WARN lines do not stop mail.")
 	} else {
 		fmt.Fprintln(out, "No blocking problems. WARN lines do not stop mail.")
 	}
 	return failed
+}
+
+// eventsDoctor says whether delivery events are on, naming the service and
+// never the password or the key. Behind a proxy on the same host, such as
+// Caddy, every request comes from 127.0.0.1 unless the proxy is trusted, so
+// the limit on failed checks would count every sender as one.
+func eventsDoctor(cfg config.Config, say func(level, msg string, a ...any)) {
+	if cfg.EventsService == "" {
+		say("ok", "delivery events: off (ALIASZERO_EVENTS_SERVICE)")
+		return
+	}
+	say("ok", "delivery events: on for %s at POST /events/%s", cfg.EventsService, cfg.EventsService)
+	if len(cfg.TrustedProxies) == 0 {
+		say("WARN", "delivery events are on and ALIASZERO_TRUSTED_PROXIES is empty. Behind a proxy on this host, such as Caddy, set ALIASZERO_TRUSTED_PROXIES=127.0.0.1, or the limit on failed requests counts every sender as the proxy")
+	}
 }
 
 // keyReport says where the database key is, which keys it holds, and how
@@ -692,67 +735,17 @@ type sendingProvider struct {
 	notes []string // what the user has to look at instead of a random DKIM name, %s is the domain
 }
 
-// sesHost reports whether host is an Amazon SES SMTP endpoint: the public
-// ones, email-smtp.REGION.amazonaws.com, their email-smtp-fips and api.aws
-// forms (docs.aws.amazon.com/general/latest/gr/ses.html), and a VPC endpoint,
-// which puts a label of its own in front. SES Mail Manager endpoints have
-// other names and are not counted.
-func sesHost(host string) bool {
-	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
-	if !strings.HasSuffix(h, ".amazonaws.com") && !strings.HasSuffix(h, ".api.aws") {
-		return false
-	}
-	labels := strings.Split(h, ".")
-	return slices.Contains(labels, "email-smtp") || slices.Contains(labels, "email-smtp-fips")
-}
+// sesHost reports whether host is an Amazon SES SMTP endpoint. The rule
+// lives in internal/provider.
+func sesHost(host string) bool { return provider.SESHost(host) }
 
-// sesAccountFault reports whether an Amazon SES refusal is about the account
-// or the sending domain: sending paused, an identity that is not verified,
-// which in the sandbox can be the recipient, a broken MAIL FROM domain or
-// configuration set, or an IAM policy that does not allow it. The texts are
-// from docs.aws.amazon.com/ses/latest/dg, troubleshoot-smtp.html and
-// troubleshoot-error-messages.html, and the two "sending" ones are what users
-// report. SES gives them as a 554 to the message, although no mail would get
-// through.
-func sesAccountFault(te *textproto.Error) bool {
-	msg := strings.TrimPrefix(strings.ToLower(te.Msg), "message rejected: ")
-	for _, s := range []string{"access denied", "email address is not verified", "account is paused",
-		"sending paused", "sending suspended", "mail from domain is not verified"} {
-		if strings.HasPrefix(msg, s) {
-			return true
-		}
-	}
-	// SES puts the name of the set in the middle.
-	return strings.HasPrefix(msg, "configuration set ") && strings.Contains(msg, "does not exist")
-}
-
+// providerFor looks the SMTP host up in internal/provider's table.
 func providerFor(smtpHost string) (sendingProvider, bool) {
-	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(smtpHost), "."))
-	switch {
-	case h == "resend.com" || strings.HasSuffix(h, ".resend.com"):
-		// resend.com/docs/knowledge-base/cloudflare: TXT resend._domainkey,
-		// MX and TXT "v=spf1 include:amazonses.com ~all" on send. Domains on
-		// Resend Forge point send at send.forge.rmta.net with a CNAME, which
-		// answers with "v=spf1 include:_spf.forge.rmta.net ~all".
-		return sendingProvider{name: "Resend", dkim: []string{"resend._domainkey"}, spf: "send", inc: []string{"include:_spf.forge.rmta.net", "include:amazonses.com"}}, true
-	case h == "sendgrid.net" || strings.HasSuffix(h, ".sendgrid.net"):
-		// SendGrid domain authentication: CNAME s1._domainkey (automated
-		// security) or TXT m1._domainkey. The SPF host em#### is random.
-		return sendingProvider{name: "SendGrid", dkim: []string{"s1._domainkey", "m1._domainkey"}}, true
-	case h == "mailjet.com" || strings.HasSuffix(h, ".mailjet.com"):
-		// dev.mailjet.com: TXT mailjet._domainkey, SPF include:spf.mailjet.com.
-		return sendingProvider{name: "Mailjet", dkim: []string{"mailjet._domainkey"}, inc: []string{"include:spf.mailjet.com"}}, true
-	case sesHost(h):
-		// Easy DKIM: three CNAMEs at TOKEN._domainkey with random tokens. SPF
-		// goes on a MAIL FROM subdomain the user names, and is optional.
-		return sendingProvider{name: "Amazon SES", notes: []string{
-			"Amazon SES picks random names for the DKIM records of %s, so this check can't look them up. Open the domain in the SES console, in the Region of your SMTP host, and check that it and its DKIM show as verified",
-			"with Amazon SES, SPF for %s goes on the custom MAIL FROM subdomain if you set one up. Without one, DMARC passes on DKIM alone",
-			"Amazon SES mails the bounce of a reply back to a reply address on %s, and AliasZero passes it on to you. Keep Email Feedback Forwarding on for the domain in the SES console",
-			"Amazon SES can keep a suppression list for your account. It accepts mail to an address on the list but doesn't deliver it. Check in the SES console that your own mailbox is not on the list, or no mail to %s reaches you. The page Sending mail in the docs shows how SES can tell you directly",
-		}}, true
+	p, ok := provider.For(smtpHost)
+	if !ok {
+		return sendingProvider{}, false
 	}
-	return sendingProvider{}, false
+	return sendingProvider{name: p.Name, dkim: p.DKIM, spf: p.SPF, inc: p.Include, notes: p.Notes}, true
 }
 
 // senderAuthCheck checks that replies sent through the SMTP relay can pass

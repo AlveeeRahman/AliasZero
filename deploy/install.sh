@@ -44,7 +44,8 @@
 #   --send MODE           relay (default) or direct. To keep the relay as a
 #                         fallback, add ALIASZERO_DKIM_KEY to a relay install
 #   --smtp-host H         relay: default smtp.resend.com
-#   --smtp-port P         relay: 465 or 587, default 465
+#   --smtp-port P         relay: 465 or 587, default 465, or another port your
+#                         service names, such as 2525 where 465 and 587 are blocked
 #   --smtp-user U         relay: default resend
 #   --ehlo-name NAME      direct: the name given in EHLO, the reverse DNS name
 #                         of the IP mail leaves from (default: --domain)
@@ -143,7 +144,9 @@ else
   case "$SEND" in
     relay)
       [ -z "$SOCKS5" ] || die "--socks5 only applies to --send direct"
-      [[ "$SMTP_PORT" =~ ^(465|587)$ ]] || die "--smtp-port must be 465 or 587"
+      # Any port the service names: AliasZero always requires TLS, from the
+      # start on 465 and the ports internal/provider knows, STARTTLS on others.
+      [[ "$SMTP_PORT" =~ ^[1-9][0-9]{0,4}$ ]] && (( SMTP_PORT <= 65535 )) || die "--smtp-port must be a port number such as 465, 587 or 2525"
       PASS=${ALIASZERO_SMTP_PASSWORD:-}
       if [ -z "$PASS" ]; then
         [ -t 0 ] || die "set ALIASZERO_SMTP_PASSWORD, or run in a terminal to type it"

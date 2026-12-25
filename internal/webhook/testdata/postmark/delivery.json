@@ -1,0 +1,1 @@
+{"RecordType":"Delivery","ServerID":23,"MessageStream":"outbound","MessageID":"883953f4-6105-42a2-a16a-77a8eac79483","Recipient":"jane@customer.example","Tag":"welcome-email","DeliveredAt":"2026-11-05T16:33:54.9070259Z","Details":"Test delivery webhook details","Metadata":{"aliaszero-msgid":"az.4f2c9a@example.com"}}

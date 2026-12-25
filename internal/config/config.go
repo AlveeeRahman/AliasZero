@@ -17,6 +17,7 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/line"
 	"github.com/AlveeeRahman/AliasZero/internal/spam"
+	"github.com/AlveeeRahman/AliasZero/internal/webhook"
 )
 
 // Config is everything aliaszero needs.
@@ -72,6 +73,14 @@ type Config struct {
 	// MetricsToken turns on GET /metrics for requests that send it as a
 	// bearer token, from ALIASZERO_METRICS_TOKEN. Empty turns it off.
 	MetricsToken string
+	// EventsService, from ALIASZERO_EVENTS_SERVICE, turns on POST
+	// /events/{service} for one mail provider's delivery webhooks: resend,
+	// postmark, mailgun or sendgrid. Empty, the default, turns it off.
+	// EventsPassword, from ALIASZERO_EVENTS_PASSWORD, is the Basic auth
+	// password every webhook request must carry. EventsSigningKey, from
+	// ALIASZERO_EVENTS_SIGNING_KEY, is the provider's signing or
+	// verification key. See internal/webhook.
+	EventsService, EventsPassword, EventsSigningKey string
 	// TrustedProxies, from ALIASZERO_TRUSTED_PROXIES, are the proxies
 	// whose X-Forwarded-For header names the client for the limits per
 	// source on the HTTP side, such as 127.0.0.1 for Caddy on this host.
@@ -697,6 +706,7 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.MetricsToken != "" && (len(c.MetricsToken) < 32 || strings.ContainsAny(c.MetricsToken, " \t\r\n")) {
 		errs = append(errs, errors.New("ALIASZERO_METRICS_TOKEN must be at least 32 characters with no spaces, for example from openssl rand -hex 32"))
 	}
+	errs = c.loadEvents(get, errs)
 	c.TrustedProxies, errs = loadTrustedProxies(get("ALIASZERO_TRUSTED_PROXIES", ""), errs)
 	days, err := strconv.Atoi(get("ALIASZERO_KEEP_DAYS", "180"))
 	if err != nil || days < 1 {
@@ -704,6 +714,50 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	c.Keep = time.Duration(days) * 24 * time.Hour
 	return c, errors.Join(errs...)
+}
+
+// loadEvents reads the provider webhook settings. With none set the
+// endpoint stays off. ALIASZERO_EVENTS_SECRET from earlier 2.0 builds is not
+// one of them, so an old settings file never turns the endpoint on.
+func (c *Config) loadEvents(get func(k, def string) string, errs []error) []error {
+	c.EventsService = strings.ToLower(get("ALIASZERO_EVENTS_SERVICE", ""))
+	c.EventsPassword = get("ALIASZERO_EVENTS_PASSWORD", "")
+	c.EventsSigningKey = get("ALIASZERO_EVENTS_SIGNING_KEY", "")
+	key := c.EventsSigningKey
+	switch c.EventsService {
+	case "":
+		if c.EventsPassword != "" || key != "" {
+			errs = append(errs, errors.New("ALIASZERO_EVENTS_PASSWORD and ALIASZERO_EVENTS_SIGNING_KEY do nothing without ALIASZERO_EVENTS_SERVICE: set the service too, or remove them"))
+		}
+		return errs
+	case "resend", "postmark", "mailgun", "sendgrid":
+	default:
+		return append(errs, errors.New("ALIASZERO_EVENTS_SERVICE must be resend, postmark, mailgun or sendgrid, or empty to keep provider events off"))
+	}
+	if len(c.EventsPassword) < 32 || strings.ContainsAny(c.EventsPassword, " \t\r\n") {
+		errs = append(errs, errors.New("ALIASZERO_EVENTS_PASSWORD must be at least 32 characters with no spaces when ALIASZERO_EVENTS_SERVICE is set, for example from openssl rand -hex 32"))
+	}
+	// The webhook package reads the keys, so a key accepted here is one
+	// the server takes. The messages say where each key is found.
+	switch c.EventsService {
+	case "postmark":
+		if key != "" {
+			errs = append(errs, errors.New("ALIASZERO_EVENTS_SIGNING_KEY must be empty for postmark, which signs nothing: the password is its only check"))
+		}
+	case "resend":
+		if _, err := webhook.ParseSecret(key); err != nil {
+			errs = append(errs, errors.New("ALIASZERO_EVENTS_SIGNING_KEY must be the Resend webhook's signing secret, whsec_ followed by base64"))
+		}
+	case "mailgun":
+		if _, err := webhook.ParseMailgunKey(key); err != nil {
+			errs = append(errs, errors.New("ALIASZERO_EVENTS_SIGNING_KEY must be Mailgun's HTTP webhook signing key (not the API key), at least 16 characters with no spaces"))
+		}
+	case "sendgrid":
+		if _, err := webhook.ParseSendGridKey(key); err != nil {
+			errs = append(errs, errors.New("ALIASZERO_EVENTS_SIGNING_KEY must be the SendGrid Event Webhook verification key as the console shows it, a base64 ECDSA P-256 public key"))
+		}
+	}
+	return errs
 }
 
 // loadTrustedProxies reads ALIASZERO_TRUSTED_PROXIES, addresses or ranges

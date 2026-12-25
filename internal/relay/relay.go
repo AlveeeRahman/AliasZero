@@ -114,8 +114,13 @@ type Config struct {
 	// service puts its own address in the Return-Path, so the customer never
 	// sees that address in mail that goes out through it. See sendReply for how it differs from BounceAddress.
 	ServiceBounces bool
-	ReplyPrefix    string // local part prefix of reply addresses, for example "reply+"
-	RequireDKIM    bool   // check the owner's DKIM signature (keep on outside tests)
+	// BackgroundNotes sends the note about an address a delivery event
+	// stopped after HandleDeliveryEvent returns, so the provider's webhook
+	// request is answered without waiting for the mail. WaitNotes waits for
+	// them.
+	BackgroundNotes bool
+	ReplyPrefix     string // local part prefix of reply addresses, for example "reply+"
+	RequireDKIM     bool   // check the owner's DKIM signature (keep on outside tests)
 	// AllowUnsignedTo accepts an owner reply whose DKIM signature doesn't
 	// cover To, as Outlook.com and Microsoft 365 sign. Anyone holding a
 	// recent signed mail of the owner's can then send it to a reply or
@@ -238,6 +243,9 @@ type Relay struct {
 
 	dirMu sync.Mutex
 	dir   directory // domains and support addresses added in the database
+
+	notes  sync.WaitGroup // notes sent in the background (Config.BackgroundNotes)
+	noteMu sync.Mutex     // one note at a time, for the daily limit
 }
 
 // New makes a relay.

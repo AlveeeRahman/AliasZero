@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=9adb26a8"></script>
+    <script src="_static/documentation_options.js?v=378b5664"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -53,7 +53,7 @@
     <link rel="icon" href="_static/favicon.ico"/>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
-    <link rel="next" title="Sending mail" href="sending.html" />
+    <link rel="next" title="Set up on any host and sending service" href="setup-any-host.html" />
     <link rel="prev" title="How it works" href="concepts.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
@@ -170,6 +170,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup-any-host.html">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="sending.html">
     Sending mail
   </a>
@@ -182,13 +189,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="configuration.html">
-    Settings
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -197,6 +197,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="command-line.html">
     Command line
@@ -379,6 +386,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup-any-host.html">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="sending.html">
     Sending mail
   </a>
@@ -513,6 +527,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup-any-host.html">Set up on any host and sending service</a></li>
 <li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
@@ -603,7 +618,7 @@
 </section>
 <section id="plan-outgoing-mail">
 <span id="1-plan-outgoing-mail"></span><h2>1. Plan outgoing mail<a class="headerlink" href="#plan-outgoing-mail" title="Link to this heading">#</a></h2>
-<p>The installer’s default is an SMTP relay such as Resend. It asks for the SMTP password (for Resend, an API key with sending access), and after the install you add the DKIM and SPF records your provider shows. Nothing else is needed here.</p>
+<p>The installer’s default is an SMTP relay such as Resend. It asks for the SMTP password (for Resend, an API key with sending access), and after the install you add the DKIM and SPF records your provider shows. For another service, give <code class="docutils literal notranslate"><span class="pre">--smtp-host</span></code>, <code class="docutils literal notranslate"><span class="pre">--smtp-user</span></code> and <code class="docutils literal notranslate"><span class="pre">--smtp-port</span></code> with the values from its section in <a class="reference internal" href="sending.html#other-sending-services"><span class="std std-ref">Sending mail</span></a>. <code class="docutils literal notranslate"><span class="pre">--smtp-port</span></code> takes the port your service names, such as 2525 where the host blocks 465 and 587. <a class="reference internal" href="setup-any-host.html"><span class="std std-doc">Set up on any host and sending service</span></a> shows how to test which ports your host lets out. Nothing else is needed here.</p>
 <p>To send without an outside service, run the installer with <code class="docutils literal notranslate"><span class="pre">--send</span> <span class="pre">direct</span></code> and AliasZero delivers replies itself on port 25. Check now whether this host can, because most large clouds block it:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>timeout<span class="w"> </span><span class="m">10</span><span class="w"> </span>bash<span class="w"> </span>-c<span class="w"> </span><span class="s1">'exec 3&lt;&gt;/dev/tcp/gmail-smtp-in.l.google.com/25 &amp;&amp; head -c 3 &lt;&amp;3'</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">" port 25 is open"</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"port 25 is blocked"</span>
 </pre></div>
@@ -646,6 +661,18 @@ sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--forward-to</span> <span class="pre">ADDR</span></code></p></td>
 <td><p>Where customer mail goes. The first owner by default.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--send</span> <span class="pre">MODE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">relay</span></code> (the default) or <code class="docutils literal notranslate"><span class="pre">direct</span></code>, for own server or exit server.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-host</span> <span class="pre">H</span></code></p></td>
+<td><p>The SMTP relay’s host. <code class="docutils literal notranslate"><span class="pre">smtp.resend.com</span></code> by default.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-port</span> <span class="pre">P</span></code></p></td>
+<td><p>The SMTP relay’s port: 465 by default, or the port your service names, such as 587 or 2525.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--smtp-user</span> <span class="pre">U</span></code></p></td>
+<td><p>The SMTP relay’s user name. <code class="docutils literal notranslate"><span class="pre">resend</span></code> by default. Where the user name is itself a secret, as Postmark’s token is, leave this out and set it in <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> after the install.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--ehlo-name</span> <span class="pre">NAME</span></code></p></td>
 <td><p>The name given in EHLO, the reverse DNS name of the IP mail leaves from. The domain by default.</p></td>
@@ -855,7 +882,7 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </section>
 <section id="bounces-and-spam-complaints">
 <h2>Bounces and spam complaints<a class="headerlink" href="#bounces-and-spam-complaints" title="Link to this heading">#</a></h2>
-<p>A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers “try later” leaves the reply in the queue, tried again on the usual mail server timing. A bounce that arrives later, after the receiving server first took the mail, reaches you with own server or exit server. There each reply leaves with a bounce address for its conversation and recipient, and AliasZero passes the report on to you with the report attached. A report that comes to the support address instead and quotes your reply’s Message-ID is passed on the same way. When reports to a recipient’s own bounce address say the mail to that address failed for good at least a day apart, later replies to it are held back until <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">unsuppress</span> <span class="pre">ADDRESS</span></code>. A single report, or one that came to the support address, only reaches you. With a sending service, the service sends from its own bounce address, so late bounces go to the service and are handled there. Amazon SES is different: it mails the report back, and AliasZero passes it on to you in the same way. See <a class="reference internal" href="sending.html"><span class="std std-doc">Sending</span></a>.</p>
+<p>A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers “try later” leaves the reply in the queue, tried again on the usual mail server timing. A bounce that arrives later, after the receiving server first took the mail, reaches you with own server or exit server. There each reply leaves with a bounce address for its conversation and recipient, and AliasZero passes the report on to you with the report attached. A report that comes to the support address instead and quotes your reply’s Message-ID is passed on the same way. When reports to a recipient’s own bounce address say the mail to that address failed for good at least a day apart, later replies to it are held back until <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">unsuppress</span> <span class="pre">ADDRESS</span></code>. A single report, or one that came to the support address, only reaches you. With a sending service, a late bounce goes to the service first. Amazon SES mails the report back, and AliasZero passes it on to you in the same way. Postmark, Mailgun, SendGrid and Resend report it to a webhook, and AliasZero’s <a class="reference internal" href="sending.html#delivery-events"><span class="std std-ref">delivery events</span></a> endpoint, off by default, takes those reports and stops later replies to an address that bounced for good or complained. SendGrid’s Forward Bounce and SMTP2GO’s Bounce Notifications are optional settings that mail the report to an address you name. Name your support address, and AliasZero passes on a standard report that quotes your reply’s Message-ID. With other services, late bounces stay in the service’s own logs. See <a class="reference internal" href="sending.html#other-sending-services"><span class="std std-ref">Sending mail</span></a>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">suppressed</span></code> lists addresses AliasZero itself stopped, and <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">unsuppress</span> <span class="pre">ADDRESS</span></code> allows mail to one again. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">queue</span></code> lists the mail waiting to go out.</p>
 </section>
 <section id="optional-spam-scoring-with-rspamd">
@@ -1026,11 +1053,11 @@ sudo<span class="w"> </span>userdel<span class="w"> </span>aliaszero
       </div>
     </a>
     <a class="right-next"
-       href="sending.html"
+       href="setup-any-host.html"
        title="next page">
       <div class="prev-next-info">
         <p class="prev-next-subtitle">next</p>
-        <p class="prev-next-title">Sending mail</p>
+        <p class="prev-next-title">Set up on any host and sending service</p>
       </div>
       <i class="fa-solid fa-angle-right"></i>
     </a>
