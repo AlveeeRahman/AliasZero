@@ -114,9 +114,15 @@ type resendEvent struct {
 // Parse turns one Resend event body into a DeliveryEvent. Event types the
 // relay does not act on come back with Kind "" and no error.
 //
-// email.bounced is sent when the receiving server refused the mail for
-// good. Its bounce.type is Permanent or Temporary, and a Temporary one (or
-// Transient, the name SES uses underneath) is only counted.
+// email.bounced is sent when the receiving server refused the mail. Only a
+// bounce.type of Permanent stops the address. Any other type, Temporary or
+// Transient (the name SES uses underneath) or one Resend adds later, is
+// only counted.
+//
+// An event whose data.to holds more than one address stops no one. A reply
+// with people on Cc goes out as one transaction, and the event does not say
+// which recipient it is about, the same reason a delivery report to a
+// bounce address without a recipient tag acts on no one (internal/relay).
 func Parse(body []byte) (relay.DeliveryEvent, error) {
 	var e resendEvent
 	if err := json.Unmarshal(body, &e); err != nil {
@@ -126,12 +132,9 @@ func Parse(body []byte) (relay.DeliveryEvent, error) {
 	switch e.Type {
 	case "email.bounced":
 		ev.Kind = relay.EventBounced
-		ev.Permanent = true
 		if b := e.Data.Bounce; b != nil {
 			ev.Detail = detail(b.Type, b.SubType, b.Message)
-			if strings.EqualFold(b.Type, "Temporary") || strings.EqualFold(b.Type, "Transient") {
-				ev.Permanent = false
-			}
+			ev.Permanent = strings.EqualFold(strings.TrimSpace(b.Type), "Permanent")
 		}
 	case "email.complained":
 		ev.Kind = relay.EventComplained
@@ -151,6 +154,10 @@ func Parse(body []byte) (relay.DeliveryEvent, error) {
 		}
 	case "email.delivered":
 		ev.Kind = relay.EventDelivered
+	}
+	if ev.Permanent && len(ev.To) > 1 {
+		ev.Permanent = false
+		ev.Detail = detail("sent to more than one recipient in one transaction, so it can't say which one, and stops no one.", ev.Detail)
 	}
 	return ev, nil
 }

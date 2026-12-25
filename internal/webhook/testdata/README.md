@@ -10,6 +10,7 @@ From the per-event pages linked from https://resend.com/docs/dashboard/webhooks/
 | --- | --- |
 | `resend/bounced.json` | Bounced sample. |
 | `resend/bounced-temporary.json` | Made in the bounced shape with `bounce.type` `Temporary`, a value the bounced page lists. |
+| `resend/bounced-two-recipients.json` | The bounced sample with a second address in `to`, as a reply with Cc that went out in one transaction. |
 | `resend/complained.json` | Complained sample. |
 | `resend/suppressed.json` | Suppressed sample. |
 | `resend/delivery_delayed.json` | Delivery delayed sample. |
