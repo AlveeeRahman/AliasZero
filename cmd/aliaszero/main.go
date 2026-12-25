@@ -67,6 +67,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/spam"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 	"github.com/AlveeeRahman/AliasZero/internal/tlsrpt"
+	"github.com/AlveeeRahman/AliasZero/internal/webhook"
 	"golang.org/x/net/proxy"
 )
 
@@ -265,6 +266,9 @@ func main() {
 			} else {
 				fmt.Println("Spamhaus lists: off (ALIASZERO_SPAM_SPAMHAUS)")
 			}
+		}
+		if cfg.EventsService != "" {
+			fmt.Printf("provider delivery events: POST /events/%s with Basic auth (ALIASZERO_EVENTS_SERVICE)\n", cfg.EventsService)
 		}
 		if cfg.MetricsToken == "" {
 			fmt.Println("metrics: off (ALIASZERO_METRICS_TOKEN)")
@@ -547,10 +551,19 @@ func serve(log *slog.Logger) error {
 	pr.maintain(ctx, cfg, log)
 	lineErr := lr.start(ctx, cfg, inbound, pr.lineAccept(), log)
 
-	srv := server.NewHTTPServer(cfg.Listen, (&server.Server{
+	hs := &server.Server{
 		Secret: []byte(cfg.Secret), Relay: inbound, PipePolicies: pr.policies(cfg), Log: log, WKD: wkdFor(cfg, rk, rl),
 		MetricsToken: cfg.MetricsToken, Metrics: rl, TrustedProxies: cfg.TrustedProxies,
-	}).Routes(), log)
+	}
+	if cfg.EventsService != "" {
+		// Provider delivery events (bounces, complaints) at POST /events/{service}.
+		if hs.Webhook, err = webhook.New(cfg.EventsService, cfg.EventsPassword, cfg.EventsSigningKey); err != nil {
+			return fmt.Errorf("provider events (ALIASZERO_EVENTS_SERVICE): %w", err)
+		}
+		hs.Events = rl
+		log.Info("provider delivery events on", "path", "/events/"+cfg.EventsService)
+	}
+	srv := server.NewHTTPServer(cfg.Listen, hs.Routes(), log)
 	if rk != nil {
 		go func() {
 			t := time.NewTicker(time.Hour)

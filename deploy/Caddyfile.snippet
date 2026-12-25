@@ -27,3 +27,14 @@ handle /.well-known/openpgpkey/* {
 	reverse_proxy 127.0.0.1:8090
 }
 
+
+# Optional, only with ALIASZERO_EVENTS_SERVICE set: let your sending service
+# post its delivery events (bounces, spam complaints). Its servers are not
+# Cloudflare's, so this block has no Cloudflare check. AliasZero checks the
+# Basic auth password and the service's signature itself.
+# Give the service https://aliaszero:PASSWORD@YOUR_HOST/aliaszero/events/SERVICE
+#@aliaszero_events path /aliaszero/events/*
+#handle @aliaszero_events {
+#	uri strip_prefix /aliaszero
+#	reverse_proxy 127.0.0.1:8090
+#}

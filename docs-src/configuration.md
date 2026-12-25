@@ -62,8 +62,13 @@ The server checks every setting at start. If one is wrong, it prints every probl
 
 ## Delivery events
 
+These turn on `POST /events/{service}` for one sending service's webhook, so a bounce, a spam complaint or a suppression it reports after it took a message stops later replies to that customer address. With none of them set the endpoint does not exist. [HTTP API](http-api.md) says what the endpoint answers. `ALIASZERO_EVENTS_SECRET` from earlier 2.0 builds turns nothing on.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `ALIASZERO_EVENTS_SERVICE` | empty | `resend`, `postmark`, `mailgun` or `sendgrid`: the service whose webhook posts to `/events/<service>`. Empty turns the endpoint off. |
+| `ALIASZERO_EVENTS_PASSWORD` | empty | Needed when the service is set. Every webhook request must carry HTTP Basic auth with the user name `aliaszero` and this password, so put both in the webhook URL you give the service, as in `https://aliaszero:PASSWORD@mail.example.com/aliaszero/events/postmark`. At least 32 characters with no spaces, for example from `openssl rand -hex 32`. |
+| `ALIASZERO_EVENTS_SIGNING_KEY` | empty | The service's own key, which AliasZero checks each request's signature with. For `resend` the webhook's signing secret, starting with `whsec_`. For `mailgun` the HTTP webhook signing key from the API Security page, not the API key. For `sendgrid` the verification key the Event Webhook's signature settings show. Leave it empty for `postmark`, which signs nothing, so the password is its only check. |
 
 ## Spam scoring
 
