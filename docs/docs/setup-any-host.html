@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="./" data-theme="auto">
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<title>Set up on any host and sending service | AliasZero documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "auto";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "auto";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+<link href="_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/astryx.css?v=dc53137b" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
+<link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+
+    <script src="_static/documentation_options.js?v=378b5664"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'setup-any-host';</script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script defer="defer" src="_static/glow.js?v=36f4f1e7"></script>
+    <link rel="canonical" href="https://alveeerahman.github.io/AliasZero/docs/setup-any-host.html" />
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Sending mail" href="sending.html" />
+    <link rel="prev" title="Full setup" href="setup.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+  
+    
+    <script src="_static/searchtools.js"></script>
+    <script src="_static/language_data.js"></script>
+    <script src="searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="auto">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="_static/aliaszero-mark-light.svg" class="logo__image only-light" alt="AliasZero documentation, home"/>
+    <img src="_static/aliaszero-mark-dark.svg" class="logo__image only-dark pst-js-only" alt="AliasZero documentation, home"/>
+  
+  
+    <p class="title logo__title">AliasZero</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+            <li class="nav-item dropdown">
+                <button class="btn dropdown-toggle nav-item" type="button"
+                data-bs-toggle="dropdown" aria-expanded="false"
+                aria-controls="pst-nav-more-links">
+                    More
+                </button>
+                <ul id="pst-nav-more-links" class="dropdown-menu">
+                    
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="version-2.html">
+    Version 2: A, B and Line
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+                </ul>
+            </li>
+            
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="version-2.html">
+    Version 2: A, B and Line
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item"><nav class="bd-docs-nav bd-links" aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">AliasZero</p>
+  <div class="bd-toc-item navbar-nav">
+    <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Set up on any host and sending service</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
+<li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
+<li class="toctree-l1"><a class="reference internal" href="version-2.html">Version 2: A, B and Line</a></li>
+<li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
+</ul>
+
+  </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Set up on any host and sending service</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section class="tex2jax_ignore mathjax_ignore" id="set-up-on-any-host-and-sending-service">
+<h1>Set up on any host and sending service<a class="headerlink" href="#set-up-on-any-host-and-sending-service" title="Link to this heading">#</a></h1>
+<p>This page takes you from a new server to a tested reply, whatever host the server runs on and whichever sending service you use. Work through the steps in order. Each one gives the command, what a pass looks like, and what a failure looks like with its fix.</p>
+<p><a class="reference internal" href="get-started.html"><span class="std std-doc">Get started</span></a> and the <a class="reference internal" href="setup.html"><span class="std std-doc">full setup guide</span></a> cover the parts that don’t depend on the host: the installer, Caddy, the Email Worker and Email Routing. This page covers the choices that do. The examples use <code class="docutils literal notranslate"><span class="pre">support&#64;example.com</span></code> as the support address, <code class="docutils literal notranslate"><span class="pre">you&#64;mail.example</span></code> as your own mailbox, SendGrid as the sending service and <code class="docutils literal notranslate"><span class="pre">example.com</span></code> as the site that serves AliasZero. Put in your own.</p>
+<p>Keep every password and key in <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> and nowhere else. Don’t put one on a command line, because the shell keeps a history of what you typed.</p>
+<section id="check-which-ports-the-host-lets-out">
+<span id="1-check-which-ports-the-host-lets-out"></span><h2>1. Check which ports the host lets out<a class="headerlink" href="#check-which-ports-the-host-lets-out" title="Link to this heading">#</a></h2>
+<p>Many hosts block outgoing mail ports. Find out which ones yours lets out before you pick a way to send. Run this on the server AliasZero will run on. Put your service’s own SMTP host in <code class="docutils literal notranslate"><span class="pre">HOST</span></code>, and in <code class="docutils literal notranslate"><span class="pre">PORTS</span></code> the ports its page lists:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">HOST</span><span class="o">=</span>smtp.sendgrid.net
+<span class="nv">PORTS</span><span class="o">=</span><span class="s2">"465 587 2525"</span>
+<span class="k">for</span><span class="w"> </span>p<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="nv">$PORTS</span><span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span>timeout<span class="w"> </span><span class="m">5</span><span class="w"> </span>bash<span class="w"> </span>-c<span class="w"> </span><span class="s2">"exec 3&lt;&gt;/dev/tcp/</span><span class="nv">$HOST</span><span class="s2">/</span><span class="nv">$p</span><span class="s2">"</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"</span><span class="nv">$p</span><span class="s2"> open"</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"</span><span class="nv">$p</span><span class="s2"> blocked"</span>
+<span class="k">done</span>
+</pre></div>
+</div>
+<p>Each line connects to the port and sends nothing. The SMTP host and ports of every service AliasZero knows are in <a class="reference internal" href="sending.html#other-sending-services"><span class="std std-ref">Sending mail</span></a>.</p>
+<p>Then check port 25 to a receiving mail server, for sending mail yourself:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>timeout<span class="w"> </span><span class="m">10</span><span class="w"> </span>bash<span class="w"> </span>-c<span class="w"> </span><span class="s1">'exec 3&lt;&gt;/dev/tcp/gmail-smtp-in.l.google.com/25 &amp;&amp; head -c 3 &lt;&amp;3'</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">" port 25 is open"</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"port 25 is blocked"</span>
+</pre></div>
+</div>
+<p><strong>Pass.</strong> A port that answers prints <code class="docutils literal notranslate"><span class="pre">open</span></code>. For port 25 to Gmail you see <code class="docutils literal notranslate"><span class="pre">220</span> <span class="pre">port</span> <span class="pre">25</span> <span class="pre">is</span> <span class="pre">open</span></code>.</p>
+<p><strong>Failure.</strong> <code class="docutils literal notranslate"><span class="pre">blocked</span></code> means the connection didn’t get through within the time allowed. Test only against a host that listens on that port. A host that doesn’t listen on a port looks the same as a blocked port, so that test proves nothing. Postmark, for example, lists only ports 25, 2525 and 587, so test those and not 465. When a port your service lists is blocked, read your host’s page on outgoing mail. <a class="reference internal" href="sending.html#hosts-that-block-port-25"><span class="std std-ref">Hosts that block port 25</span></a> lists what the large hosts say and links to each page.</p>
+</section>
+<section id="pick-a-way-to-send">
+<span id="2-pick-a-way-to-send"></span><h2>2. Pick a way to send<a class="headerlink" href="#pick-a-way-to-send" title="Link to this heading">#</a></h2>
+<p>Go by what step 1 printed:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Result</p></th>
+<th class="head"><p>Way to send</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Port 25 to Gmail is open</p></td>
+<td><p><strong>Own server</strong>: AliasZero delivers mail itself. An SMTP relay works here too.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Port 25 is blocked, and 465, 587 or 2525 to your service is open</p></td>
+<td><p><strong>SMTP relay</strong> through that service, on the port that is open.</p></td>
+</tr>
+<tr class="row-even"><td><p>Every port is blocked</p></td>
+<td><p><strong>Exit server</strong>: own delivery through a small VPS on another host that allows port 25, over WireGuard. Or ask your host to lift the block.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a> compares the three, with who sees your mail in each. For own server or exit server, follow its steps 1 to 5 and then go on to step 4 here.</p>
+<p><strong>Pass.</strong> You have one row that fits.</p>
+<p><strong>Failure.</strong> No port is open and you can’t rent a second server. Ask your host’s support which ports they will open for you, then run step 1 again.</p>
+</section>
+<section id="pick-the-sending-service-and-set-it-up">
+<span id="3-pick-the-sending-service-and-set-it-up"></span><h2>3. Pick the sending service and set it up<a class="headerlink" href="#pick-the-sending-service-and-set-it-up" title="Link to this heading">#</a></h2>
+<p>Follow your service’s section in <a class="reference internal" href="sending.html#smtp-relay-the-default"><span class="std std-ref">Sending mail</span></a>. It names the DNS records to publish, the host, the port, the user name and what the password is: <a class="reference internal" href="sending.html#amazon-ses"><span class="std std-ref">Amazon SES</span></a>, <a class="reference internal" href="sending.html#postmark"><span class="std std-ref">Postmark</span></a>, <a class="reference internal" href="sending.html#mailgun"><span class="std std-ref">Mailgun</span></a>, <a class="reference internal" href="sending.html#sendgrid"><span class="std std-ref">SendGrid</span></a>, <a class="reference internal" href="sending.html#brevo"><span class="std std-ref">Brevo</span></a>, <a class="reference internal" href="sending.html#zoho-zeptomail"><span class="std std-ref">Zoho ZeptoMail</span></a>, <a class="reference internal" href="sending.html#mailtrap"><span class="std std-ref">Mailtrap</span></a>, <a class="reference internal" href="sending.html#smtp2go"><span class="std std-ref">SMTP2GO</span></a> and <a class="reference internal" href="sending.html#smtp-relay-the-default"><span class="std std-ref">Resend</span></a>.</p>
+<p>On a new install, give the installer the service’s host, port and user name. It asks for the password in the terminal without showing it:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<span class="w"> </span>example.com<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--alias<span class="w"> </span><span class="s2">"Example Support &lt;support@example.com&gt;"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--owners<span class="w"> </span><span class="s2">"you@mail.example"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--smtp-host<span class="w"> </span>smtp.sendgrid.net<span class="w"> </span>--smtp-port<span class="w"> </span><span class="m">2525</span><span class="w"> </span>--smtp-user<span class="w"> </span>apikey
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">--smtp-port</span></code> takes the port your service names, such as 2525. Give <code class="docutils literal notranslate"><span class="pre">--smtp-user</span></code> only when the user name is not a secret. With Postmark it is the Server API Token, so leave the option out and put both values in the settings file after the install, as below.</p>
+<p>On an install you already have, edit the settings as root and restart:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>nano<span class="w"> </span>/etc/aliaszero/env
+<span class="c1"># ALIASZERO_SMTP_HOST=smtp.sendgrid.net</span>
+<span class="c1"># ALIASZERO_SMTP_PORT=2525</span>
+<span class="c1"># ALIASZERO_SMTP_USERNAME=apikey</span>
+<span class="c1"># ALIASZERO_SMTP_PASSWORD=&lt;the API key&gt;</span>
+sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aliaszero
+</pre></div>
+</div>
+<p><strong>Pass.</strong> The installer prints <code class="docutils literal notranslate"><span class="pre">wrote</span> <span class="pre">/etc/aliaszero/env</span></code>, or the restart gives no error.</p>
+<p><strong>Failure.</strong> The installer stops with <code class="docutils literal notranslate"><span class="pre">--smtp-port</span> <span class="pre">must</span> <span class="pre">be</span> <span class="pre">a</span> <span class="pre">port</span> <span class="pre">number</span> <span class="pre">such</span> <span class="pre">as</span> <span class="pre">465,</span> <span class="pre">587</span> <span class="pre">or</span> <span class="pre">2525</span></code>: give the number alone. It stops with <code class="docutils literal notranslate"><span class="pre">set</span> <span class="pre">ALIASZERO_SMTP_PASSWORD,</span> <span class="pre">or</span> <span class="pre">run</span> <span class="pre">in</span> <span class="pre">a</span> <span class="pre">terminal</span> <span class="pre">to</span> <span class="pre">type</span> <span class="pre">it</span></code>: run it in a terminal, so it can ask you for the password. On a second run the installer keeps the settings file as it is, so change the relay settings in the file instead.</p>
+</section>
+<section id="run-the-doctor">
+<span id="4-run-the-doctor"></span><h2>4. Run the doctor<a class="headerlink" href="#run-the-doctor" title="Link to this heading">#</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+</pre></div>
+</div>
+<p>The doctor prints one line per check. A <code class="docutils literal notranslate"><span class="pre">FAIL</span></code> line means the service should not run until you fix it, and the command exits with status 1. A <code class="docutils literal notranslate"><span class="pre">WARN</span></code> line never stops mail but says what to fix. A <code class="docutils literal notranslate"><span class="pre">note</span></code> line names something the doctor can’t check for you, such as DKIM records whose names the service picks, and says where to look in the service’s dashboard. <a class="reference internal" href="command-line.html#doctor"><span class="std std-ref">Command line</span></a> lists every check.</p>
+<p>For a script, <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span> <span class="pre">--json</span></code> prints the same checks as JSON Lines, and the exit status is the same.</p>
+<p><strong>Pass.</strong> The last line is <code class="docutils literal notranslate"><span class="pre">No</span> <span class="pre">blocking</span> <span class="pre">problems.</span> <span class="pre">WARN</span> <span class="pre">lines</span> <span class="pre">do</span> <span class="pre">not</span> <span class="pre">stop</span> <span class="pre">mail.</span></code>, and a line that starts with <code class="docutils literal notranslate"><span class="pre">ok</span></code> or <code class="docutils literal notranslate"><span class="pre">WARN</span></code> names <code class="docutils literal notranslate"><span class="pre">SMTP</span> <span class="pre">relay</span> <span class="pre">smtp.sendgrid.net</span></code> and the TLS it agreed. <code class="docutils literal notranslate"><span class="pre">WARN</span></code> there only means the relay agreed on no post-quantum key exchange.</p>
+<p><strong>Failure.</strong> Fix each <code class="docutils literal notranslate"><span class="pre">FAIL</span></code> line, then run the doctor again. The lines you are most likely to see at this step, and their fixes:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">WARN</span> <span class="pre">could</span> <span class="pre">not</span> <span class="pre">check</span> <span class="pre">TLS</span> <span class="pre">to</span> <span class="pre">the</span> <span class="pre">SMTP</span> <span class="pre">relay</span> <span class="pre">...</span></code>: the doctor still passes, but the relay can’t be reached. The port is blocked or the host or port is wrong. Run step 1 again with the values from the settings file.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">DKIM</span> <span class="pre">key</span> <span class="pre">for</span> <span class="pre">...</span> <span class="pre">at</span> <span class="pre">...</span></code> or <code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">SPF</span> <span class="pre">record</span> <span class="pre">at</span> <span class="pre">...</span></code>: publish the record your service’s dashboard shows, then wait for DNS and run the doctor again.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">cannot</span> <span class="pre">tell</span> <span class="pre">where</span> <span class="pre">...</span> <span class="pre">keeps</span> <span class="pre">the</span> <span class="pre">DKIM</span> <span class="pre">key</span></code>: AliasZero doesn’t know this host. Mail still goes out over TLS. Check in the service’s dashboard that your domain shows as verified.</p></li>
+<li><p>DMARC, MTA-STS and TLS-RPT warnings are expected on a new install. Tighten them after the first week, as <a class="reference internal" href="setup.html#tighten-dmarc-and-transport"><span class="std std-ref">step 7 of the setup guide</span></a> says.</p></li>
+</ul>
+<p>The doctor checks TLS to the relay but doesn’t sign in, so a wrong password shows up only in step 6.</p>
+</section>
+<section id="delivery-events-optional">
+<span id="5-delivery-events-optional"></span><h2>5. Delivery events (optional)<a class="headerlink" href="#delivery-events-optional" title="Link to this heading">#</a></h2>
+<p>Postmark, Mailgun, SendGrid and Resend report a bounce that comes after they took a mail to a webhook, a web address they post each event to. AliasZero can take those events, so a customer’s address that bounced for good or complained gets no more replies, and you get a short note about it. It is off by default. Skip this step for Amazon SES, which mails bounces back, and for services AliasZero takes no events from.</p>
+<ol class="arabic">
+<li><p>Pick the service and find its signing key. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SERVICE</span></code> is <code class="docutils literal notranslate"><span class="pre">resend</span></code>, <code class="docutils literal notranslate"><span class="pre">postmark</span></code>, <code class="docutils literal notranslate"><span class="pre">mailgun</span></code> or <code class="docutils literal notranslate"><span class="pre">sendgrid</span></code>. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SIGNING_KEY</span></code> is the key the service signs its events with:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Service</p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SIGNING_KEY</span></code></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">resend</span></code></p></td>
+<td><p>The webhook’s signing secret, which starts with <code class="docutils literal notranslate"><span class="pre">whsec_</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">postmark</span></code></p></td>
+<td><p>Empty. Postmark signs nothing, so the password is the only check.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">mailgun</span></code></p></td>
+<td><p>The HTTP webhook signing key from Mailgun’s API security settings. Not the API key.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sendgrid</span></code></p></td>
+<td><p>The verification key the Event Webhook shows once you turn on signature verification.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Then make a password of at least 32 random characters and add the settings. Don’t restart the service until all of them are in, because the doctor fails while only some are set. The first command writes the password straight into the settings file without showing it:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>sh<span class="w"> </span>-c<span class="w"> </span><span class="s1">'printf "ALIASZERO_EVENTS_PASSWORD=%s\n" "$(openssl rand -hex 32)" &gt;&gt; /etc/aliaszero/env'</span>
+sudo<span class="w"> </span>nano<span class="w"> </span>/etc/aliaszero/env
+<span class="c1"># ALIASZERO_EVENTS_SERVICE=sendgrid</span>
+<span class="c1"># ALIASZERO_EVENTS_SIGNING_KEY=&lt;the verification key SendGrid shows&gt;</span>
+<span class="c1"># ALIASZERO_TRUSTED_PROXIES=127.0.0.1</span>
+sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+sudo<span class="w"> </span>aliaszero<span class="w"> </span>check<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span><span class="s1">'delivery events'</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_TRUSTED_PROXIES=127.0.0.1</span></code> is for Caddy on the same host, as in the next step: it lets the limit on failed requests see each sender’s address and not Caddy’s. The doctor warns when events are on without it. <code class="docutils literal notranslate"><span class="pre">check</span></code> should print <code class="docutils literal notranslate"><span class="pre">provider</span> <span class="pre">delivery</span> <span class="pre">events:</span> <span class="pre">POST</span> <span class="pre">/events/sendgrid</span> <span class="pre">with</span> <span class="pre">Basic</span> <span class="pre">auth</span></code>.</p>
+</li>
+<li><p>Add this block to your site in the Caddyfile, next to the <code class="docutils literal notranslate"><span class="pre">/aliaszero/inbound</span></code> block and above any catch-all <code class="docutils literal notranslate"><span class="pre">handle</span></code>. The sending service’s servers are not Cloudflare’s, so this block has no Cloudflare address check. AliasZero checks the password and the signature itself.</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>@aliaszero_events path /aliaszero/events/*
+handle @aliaszero_events {
+	uri strip_prefix /aliaszero
+	reverse_proxy 127.0.0.1:8090
+}
+</pre></div>
+</div>
+<p>Then reload Caddy and restart AliasZero:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>caddy<span class="w"> </span>validate<span class="w"> </span>--config<span class="w"> </span>/etc/caddy/Caddyfile<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>systemctl<span class="w"> </span>reload<span class="w"> </span>caddy
+sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aliaszero
+</pre></div>
+</div>
+</li>
+<li><p>In the service’s dashboard, add a webhook with this address, using the service’s name at the end:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>https://aliaszero:PASSWORD@example.com/aliaszero/events/sendgrid
+</pre></div>
+</div>
+<p>The user name is always <code class="docutils literal notranslate"><span class="pre">aliaszero</span></code>. Read the password on the server with <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">sed</span> <span class="pre">-n</span> <span class="pre">'s/^ALIASZERO_EVENTS_PASSWORD=//p'</span> <span class="pre">/etc/aliaszero/env</span></code> and paste it into the dashboard only. A password from <code class="docutils literal notranslate"><span class="pre">openssl</span> <span class="pre">rand</span> <span class="pre">-hex</span> <span class="pre">32</span></code> has only letters and digits, so it needs no escaping in the address. Have the webhook send the events your service’s section in <a class="reference internal" href="sending.html#other-sending-services"><span class="std std-ref">Sending mail</span></a> names: bounces, spam complaints and suppressions.</p>
+</li>
+</ol>
+<p><strong>Pass.</strong> This answers <code class="docutils literal notranslate"><span class="pre">401</span></code> with <code class="docutils literal notranslate"><span class="pre">bad</span> <span class="pre">credentials</span></code>, which shows the route reaches AliasZero:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>curl<span class="w"> </span>-s<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>https://example.com/aliaszero/events/sendgrid
+</pre></div>
+</div>
+<p>The service’s own test button, where it has one, should then get <code class="docutils literal notranslate"><span class="pre">200</span></code>.</p>
+<p><strong>Failure.</strong> The doctor prints a <code class="docutils literal notranslate"><span class="pre">FAIL</span> <span class="pre">settings:</span></code> line about <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_*</span></code>: it says which setting is wrong, such as a password shorter than 32 characters or a signing key in the wrong form, and the service won’t start until you fix it. <code class="docutils literal notranslate"><span class="pre">404</span> <span class="pre">page</span> <span class="pre">not</span> <span class="pre">found</span></code> means the endpoint is off: <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SERVICE</span></code> is empty, or the service wasn’t restarted after the change. A page from your site means the Caddy block is missing or sits below a catch-all. The service’s test gets <code class="docutils literal notranslate"><span class="pre">404</span></code> with <code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">found</span></code>: the address names another service than <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SERVICE</span></code>. The service’s test gets <code class="docutils literal notranslate"><span class="pre">401</span></code> with <code class="docutils literal notranslate"><span class="pre">bad</span> <span class="pre">signature</span></code>: the signing key is wrong. <code class="docutils literal notranslate"><span class="pre">401</span></code> with <code class="docutils literal notranslate"><span class="pre">stale</span> <span class="pre">request</span></code>: the server’s clock is off. <a class="reference internal" href="http-api.html#delivery-events"><span class="std std-ref">HTTP API</span></a> lists the answers.</p>
+</section>
+<section id="test-a-reply">
+<span id="6-test-a-reply"></span><h2>6. Test a reply<a class="headerlink" href="#test-a-reply" title="Link to this heading">#</a></h2>
+<p>Use a test mailbox you control that is not one of your owner mailboxes, here <code class="docutils literal notranslate"><span class="pre">test&#64;mail2.example</span></code>. Never send test mail to a real customer.</p>
+<ol class="arabic">
+<li><p>From your own mailbox, write a new mail to your support address, with the test address and a colon in front of the Subject:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>To:      support@example.com
+Subject: test@mail2.example: AliasZero test
+</pre></div>
+</div>
+<p>From Outlook, first answer the <a class="reference internal" href="concepts.html#outlook-and-start-addresses"><span class="std std-ref">confirmation note</span></a> AliasZero sends you, because the mail waits for it.</p>
+</li>
+<li><p>The test mailbox gets the mail from <code class="docutils literal notranslate"><span class="pre">support&#64;example.com</span></code> with the Subject <code class="docutils literal notranslate"><span class="pre">AliasZero</span> <span class="pre">test</span></code>. Reply to it from the test mailbox.</p></li>
+<li><p>The reply reaches your own mailbox through the support address. Press Reply and send.</p></li>
+<li><p>The test mailbox gets your answer from <code class="docutils literal notranslate"><span class="pre">support&#64;example.com</span></code>, in the same thread.</p></li>
+</ol>
+<p>Then read the log:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w"> </span>aliaszero<span class="w"> </span>-n<span class="w"> </span><span class="m">50</span><span class="w"> </span>--no-pager
+</pre></div>
+</div>
+<p><strong>Pass.</strong> The log shows <code class="docutils literal notranslate"><span class="pre">subject</span> <span class="pre">start</span></code> for step 1, <code class="docutils literal notranslate"><span class="pre">forwarded</span></code> for step 2 and <code class="docutils literal notranslate"><span class="pre">replied</span></code> for step 3. In the test mailbox, the original of your answer shows <code class="docutils literal notranslate"><span class="pre">dkim=pass</span></code> and <code class="docutils literal notranslate"><span class="pre">dmarc=pass</span></code> for your domain, and no header names your own address. Its Message-ID ends in <code class="docutils literal notranslate"><span class="pre">&#64;example.com</span></code>, so the service kept AliasZero’s id and the thread holds. Amazon SES always puts its own Message-ID on a mail, so there an id on SES’s domain is expected.</p>
+<p><strong>Failure.</strong></p>
+<ul class="simple">
+<li><p>The log shows <code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">sending</span> <span class="pre">service</span> <span class="pre">refused</span> <span class="pre">the</span> <span class="pre">relay</span></code>: the user name or password is wrong, or the service doesn’t let this account send yet. Copy them again from the service’s dashboard into <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> and restart. The mail waits and is sent again on its own.</p></li>
+<li><p>The test mailbox gets nothing and the log shows no <code class="docutils literal notranslate"><span class="pre">subject</span> <span class="pre">start</span></code>: the mail didn’t come from an owner mailbox, or the Subject has no address and colon in front. Check <code class="docutils literal notranslate"><span class="pre">ALIASZERO_OWNERS</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">dkim=fail</span></code> or <code class="docutils literal notranslate"><span class="pre">dmarc=fail</span></code> in the original: the service’s DKIM record is missing or not verified for your domain. Run step 4 again.</p></li>
+<li><p>The answer arrives outside the thread, or its Message-ID ends in the service’s own domain and the service is not Amazon SES: the service replaced the Message-ID. Please report it in a <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/issues">GitHub issue</a> with the service and port.</p></li>
+<li><p><a class="reference internal" href="troubleshooting.html"><span class="std std-doc">Troubleshooting</span></a> says what each bounce means.</p></li>
+</ul>
+<p>When the test passes, point your real <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> rule at the Worker, as in <a class="reference internal" href="setup.html#switch-the-support-addresses"><span class="std std-ref">step 6 of the setup guide</span></a>.</p>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="setup.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Full setup</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="sending.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Sending mail</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#check-which-ports-the-host-lets-out">1. Check which ports the host lets out</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#pick-a-way-to-send">2. Pick a way to send</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#pick-the-sending-service-and-set-it-up">3. Pick the sending service and set it up</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#run-the-doctor">4. Run the doctor</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#delivery-events-optional">5. Delivery events (optional)</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#test-a-reply">6. Test a reply</a></li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/AlveeeRahman/AliasZero/edit/main/docs-src/setup-any-host.md">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
+<script defer src="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026 Mr Pirate, MIT licence.
+      <br/>
+    
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+  </body>
+</html>

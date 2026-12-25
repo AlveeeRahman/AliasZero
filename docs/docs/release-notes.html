@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=9adb26a8"></script>
+    <script src="_static/documentation_options.js?v=378b5664"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -169,6 +169,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup-any-host.html">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="sending.html">
     Sending mail
   </a>
@@ -181,13 +188,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="configuration.html">
-    Settings
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -196,6 +196,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="command-line.html">
     Command line
@@ -378,6 +385,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup-any-host.html">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="sending.html">
     Sending mail
   </a>
@@ -512,6 +526,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup-any-host.html">Set up on any host and sending service</a></li>
 <li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
@@ -586,7 +601,24 @@
 <h1>Release notes<a class="headerlink" href="#release-notes" title="Link to this heading">#</a></h1>
 <p>These are the changes that matter to someone running AliasZero, newest first. Every release is built from <code class="docutils literal notranslate"><span class="pre">main</span></code>. The tagged ones are on the <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/releases">releases page</a>.</p>
 <section id="id1">
-<span id="221"></span><h2>2.2.1<a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
+<span id="222"></span><h2>2.2.2<a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
+<p>Version 2.2.2 makes AliasZero work with more sending services and adds an optional endpoint for their delivery events. A 2.2.1 settings file and database work unchanged, and the Email Worker stays as it is. Amazon SES, Resend and SMTP hosts AliasZero doesn’t know are sent to exactly as in 2.2.1.</p>
+<ul class="simple">
+<li><p>AliasZero now knows Postmark, Mailgun, SendGrid, Brevo, Zoho ZeptoMail, Mailtrap and SMTP2GO by their SMTP host, as well as Amazon SES, Resend and Mailjet. For each one it knows which ports start with TLS, which DNS records <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span></code> can check and, for most of them, which refusals are about your account. Each fact comes from the service’s own documentation.</p></li>
+<li><p>With Postmark, replies keep their Message-ID. Postmark replaces the Message-ID of every mail sent over SMTP unless the mail carries <code class="docutils literal notranslate"><span class="pre">X-PM-KeepID:</span> <span class="pre">true</span></code>, and AliasZero now adds that header, so replies stay in the customer’s thread.</p></li>
+<li><p>Mail through Postmark and SendGrid carries AliasZero’s own id in a field the service sends back in its delivery events: <code class="docutils literal notranslate"><span class="pre">X-PM-Metadata-aliaszero-msgid</span></code> for Postmark and the unique argument <code class="docutils literal notranslate"><span class="pre">aliaszero_msgid</span></code> in <code class="docutils literal notranslate"><span class="pre">X-SMTPAPI</span></code> for SendGrid. It holds the mail’s Message-ID and nothing about the customer, and it is added only when <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SERVICE</span></code> names that same service and the Message-ID is a plain one, so a 2.2.1 settings file sends no new header.</p></li>
+<li><p>New, optional and off by default: delivery events. With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SERVICE</span></code> set to <code class="docutils literal notranslate"><span class="pre">resend</span></code>, <code class="docutils literal notranslate"><span class="pre">postmark</span></code>, <code class="docutils literal notranslate"><span class="pre">mailgun</span></code> or <code class="docutils literal notranslate"><span class="pre">sendgrid</span></code>, AliasZero takes that service’s webhook at <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/events/SERVICE</span></code>. Every request needs HTTP Basic auth with a password of at least 32 characters, and for Resend, Mailgun and SendGrid the service’s own signature too. A permanent bounce, a spam complaint or a suppression for a customer’s address stops later replies and start mails to that address, and you get one short note about it. An event about your own mailbox stops nothing and is listed in <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">failures</span></code>, and an event about a mail that went to several people in one transaction stops no one. An event seen before is ignored, and one that could not be recorded is taken again when the service retries it. Behind a proxy on the same host, set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_TRUSTED_PROXIES</span></code> too, and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span></code> warns when it is missing. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SECRET</span></code> from earlier 2.0 builds still turns nothing on. See <a class="reference internal" href="http-api.html#delivery-events"><span class="std std-ref">Delivery events</span></a>.</p></li>
+<li><p>When SendGrid, Mailgun, Brevo, Zoho ZeptoMail, Mailtrap or SMTP2GO refuses a mail because of your account or your sending domain, for example a domain that is not verified there, the customer’s mail now waits and is tried again instead of bouncing. A 552 answer that a service’s own text calls a used-up allowance is no longer read as a mail that is too large. These rules follow the SMTP host alone, so they apply to a 2.2.1 settings file too, with no new setting.</p></li>
+<li><p>SMTP2GO’s ports 8465 and 443, where TLS starts with the connection, now work.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span> <span class="pre">--json</span></code> prints its checks as JSON Lines, one <code class="docutils literal notranslate"><span class="pre">{&quot;level&quot;,&quot;message&quot;}</span></code> object per check and a last <code class="docutils literal notranslate"><span class="pre">{&quot;result&quot;:&quot;pass&quot;}</span></code> or <code class="docutils literal notranslate"><span class="pre">{&quot;result&quot;:&quot;fail&quot;}</span></code>, for a script or an AI agent. The exit status is the same as without it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">install.sh</span> <span class="pre">--smtp-port</span></code> takes any port your service names, such as 2525, where before it took only 465 or 587.</p></li>
+<li><p>The docs have a new page, <a class="reference internal" href="setup-any-host.html"><span class="std std-doc">Set up on any host and sending service</span></a>, that tests which ports your host lets out and checks each step. <a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a> has a section for each service with its settings, DNS records and how late bounces reach you, more hosts in the table of hosts that block mail ports, and <code class="docutils literal notranslate"><span class="pre">AGENTS.md</span></code> has the same setup as steps for an AI agent.</p></li>
+<li><p>Amazon SES and Resend have carried real mail through AliasZero. The other services follow their own documentation and were tested against test servers. If you use one of them, please try 2.2.2 and tell us what worked in a GitHub issue.</p></li>
+<li><p>The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.2. Nothing in the clients changes.</p></li>
+</ul>
+</section>
+<section id="id2">
+<span id="221"></span><h2>2.2.1<a class="headerlink" href="#id2" title="Link to this heading">#</a></h2>
 <p>Version 2.2.1 makes AliasZero work cleanly with Amazon SES as the SMTP relay. There are no new settings, and the database and the Email Worker stay as they are.</p>
 <ul class="simple">
 <li><p>With Amazon SES as the SMTP relay, a reply that bounces later now reaches you. SES puts its own Message-ID on every mail, so the report matched no conversation and was dropped. Replies and start mail sent through an SES host now leave with a bounce address, SES mails the report there, and AliasZero passes it on to you with the report attached. Answers from a mail system that are no readable report, such as a plain text bounce, reach you the same way.</p></li>
@@ -604,8 +636,8 @@
 <li><p>The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.1. Nothing in the clients changes.</p></li>
 </ul>
 </section>
-<section id="id2">
-<span id="220"></span><h2>2.2.0<a class="headerlink" href="#id2" title="Link to this heading">#</a></h2>
+<section id="id3">
+<span id="220"></span><h2>2.2.0<a class="headerlink" href="#id3" title="Link to this heading">#</a></h2>
 <p>Version 2.2.0 adds optional mail hosting with a Stalwart backend and brings together the fixes for mail held by the daily sending limit.</p>
 <ul class="simple">
 <li><p>New, optional and off by default: mail hosting. With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_MAILHOST=stalwart</span></code>, AliasZero drives a <a class="reference external" href="https://stalw.art">Stalwart</a> server you run. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mailhost</span> <span class="pre">customer</span> <span class="pre">NAME</span></code> prints a private panel link for a customer. In the panel they add a domain, prove they own it with a TXT record, and make mailboxes once the domain’s MX, SPF, DKIM and DMARC records are right. A domain is added to Stalwart only after its owner is proven. The check wants one SPF record that ends in <code class="docutils literal notranslate"><span class="pre">-all</span></code> or <code class="docutils literal notranslate"><span class="pre">~all</span></code>, every DKIM key Stalwart made, and one DMARC record with <code class="docutils literal notranslate"><span class="pre">p=reject</span></code> or <code class="docutils literal notranslate"><span class="pre">p=quarantine</span></code>. MTA-STS, TLS reporting and the records mail apps use to find the server are listed as optional. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mailhost</span> <span class="pre">customers</span></code> and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">mailhost</span> <span class="pre">ping</span></code> list customers and test the link to Stalwart. The panel runs beside the relay, and a problem with it never stops the relay. Mail hosting is new and open for testers, including reading hosted mailboxes in Gmail or Outlook. If you try it, please tell us what worked and what didn’t in a GitHub issue. See <a class="reference internal" href="mail-hosting.html"><span class="std std-doc">Mail hosting with Stalwart</span></a>.</p></li>
@@ -662,16 +694,16 @@
 <li><p>The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.0. Nothing in the clients changes.</p></li>
 </ul>
 </section>
-<section id="id3">
-<span id="211"></span><h2>2.1.1<a class="headerlink" href="#id3" title="Link to this heading">#</a></h2>
+<section id="id4">
+<span id="211"></span><h2>2.1.1<a class="headerlink" href="#id4" title="Link to this heading">#</a></h2>
 <p>Version 2.1.1 fixes the contact form helpers. Nothing in the server changes.</p>
 <ul class="simple">
 <li><p>When AliasZero refused a contact form mail with 413 or 422, every contact helper passed the relay’s reason to the visitor, and some reasons name the mail server that refused the message. The visitor now gets one fixed sentence, and the reason goes to your log or result hook. The JavaScript <code class="docutils literal notranslate"><span class="pre">onResult</span></code> gets the error as a third argument.</p></li>
 <li><p>Tested live on 2.1.1: an EXTERNAL encrypted mail sent from Outlook to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> reached the owner, the owner’s reply from Proton Mail went out from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> through its <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address and reached an iCloud Mail inbox, and a Subject start from an owner’s Outlook mailbox for a second support address (<code class="docutils literal notranslate"><span class="pre">founder&#64;</span></code>) reached a Gmail inbox from that address.</p></li>
 </ul>
 </section>
-<section id="id4">
-<span id="210"></span><h2>2.1.0<a class="headerlink" href="#id4" title="Link to this heading">#</a></h2>
+<section id="id5">
+<span id="210"></span><h2>2.1.0<a class="headerlink" href="#id5" title="Link to this heading">#</a></h2>
 <p>Version 2.1.0 turns Line and internal encryption on by default between AliasZero servers, adds ML-DSA-65 signatures to internal encryption and the Line handshake, makes every backend in <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-BACKEND-COMPAT.md">the compatibility plan</a> send through one layer, turns the Spamhaus blocklists on, adds limits against scanners and floods, and puts the JavaScript client on npm as <code class="docutils literal notranslate"><span class="pre">&#64;aliaszero/client</span></code>. Mail to anyone who doesn’t run AliasZero goes out the normal way, as in 2.0. EXTERNAL encryption, where a customer encrypts mail themselves in Outlook or Proton Mail, still passes through unchanged.</p>
 <ul class="simple">
 <li><p>Line and internal encryption are on by default. With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE</span></code> both unset and an absolute <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DB_PATH</span></code>, as the installer and <code class="docutils literal notranslate"><span class="pre">deploy/env.example</span></code> set it, the server uses <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LINE=prefer</span></code> and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_PIPE=on</span></code> and makes its Line key at <code class="docutils literal notranslate"><span class="pre">line.key</span></code> next to the database on first start. If it can’t make the key or start the pipe, it turns both off with a warning and sends the normal way. Set either variable to keep the 2.0 behaviour.</p></li>
@@ -691,8 +723,8 @@
 <li><p>What 2.1.0 can’t do: DKIM signatures stay RSA or Ed25519, because mail standards have no post-quantum DKIM yet. Line’s client certificate stays Ed25519, and every message over Line still carries an ML-DSA-65 signature the receiver checks.</p></li>
 </ul>
 </section>
-<section id="id5">
-<span id="20"></span><h2>2.0<a class="headerlink" href="#id5" title="Link to this heading">#</a></h2>
+<section id="id6">
+<span id="20"></span><h2>2.0<a class="headerlink" href="#id6" title="Link to this heading">#</a></h2>
 <p>Version 2.0 adds Subject start, several support addresses with their own mailboxes, a choice of sending through an SMTP relay or delivering mail yourself, post-quantum TLS, a sealed database key with post-quantum backups, and two optional features that are off by default: internal encryption between AliasZero servers and AliasZero Line over QUIC. It is built with Go 1.27.5 and golang.org/x/net 0.64.0. The downloads carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> and its ML-DSA-87 signature <code class="docutils literal notranslate"><span class="pre">SHA256SUMS.sig</span></code>.</p>
 <ul class="simple">
 <li><p>Breaking: an encrypted reply the relay can’t open, such as S/MIME or PGP encrypted to the customer’s own key, is now refused and bounced back to you with the reason. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENCRYPTED_REPLIES=pass</span></code> sends it on unchanged, as 1.7 did. This applies with PGP on or off.</p></li>
@@ -780,8 +812,8 @@
 </ul>
 </section>
 </section>
-<section id="id6">
-<span id="17"></span><h2>1.7<a class="headerlink" href="#id6" title="Link to this heading">#</a></h2>
+<section id="id7">
+<span id="17"></span><h2>1.7<a class="headerlink" href="#id7" title="Link to this heading">#</a></h2>
 <p>Dated 2026-12-10 in the changelog. A copied Outlook mail can no longer start a conversation with someone you never wrote to.</p>
 <section id="outlook-start-mail-waits-for-you">
 <h3>Outlook start mail waits for you<a class="headerlink" href="#outlook-start-mail-waits-for-you" title="Link to this heading">#</a></h3>
@@ -818,8 +850,8 @@
 </ul>
 </section>
 </section>
-<section id="id7">
-<span id="16"></span><h2>1.6<a class="headerlink" href="#id7" title="Link to this heading">#</a></h2>
+<section id="id8">
+<span id="16"></span><h2>1.6<a class="headerlink" href="#id8" title="Link to this heading">#</a></h2>
 <p>Dated 2026-12-06. Tag <code class="docutils literal notranslate"><span class="pre">v1.6.0</span></code>.</p>
 <section id="your-mailbox-address-can-t-reach-a-customer-through-the-support-address">
 <span id="your-mailbox-address-cant-reach-a-customer-through-the-support-address"></span><h3>Your mailbox address can’t reach a customer through the support address<a class="headerlink" href="#your-mailbox-address-can-t-reach-a-customer-through-the-support-address" title="Link to this heading">#</a></h3>
@@ -892,8 +924,8 @@
 </ul>
 </section>
 </section>
-<section id="id8">
-<span id="15"></span><h2>1.5<a class="headerlink" href="#id8" title="Link to this heading">#</a></h2>
+<section id="id9">
+<span id="15"></span><h2>1.5<a class="headerlink" href="#id9" title="Link to this heading">#</a></h2>
 <p>Dated 2026-12-02. Tag <code class="docutils literal notranslate"><span class="pre">v1.5.0</span></code>.</p>
 <p>AliasZero is out of beta. The full loop was tested with real mail. A customer wrote to <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code>, and AliasZero forwarded it to the owner’s inbox with a <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address. The owner’s reply reached the customer from <code class="docutils literal notranslate"><span class="pre">support&#64;</span></code> in the same thread. On a test thread, the headers of the relayed reply showed DKIM, SPF and DMARC passing for the domain and no owner address.</p>
 <ul class="simple">
@@ -906,15 +938,15 @@
 <li><p>The 1.5 downloads carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> and signed build provenance.</p></li>
 </ul>
 </section>
-<section id="id9">
-<span id="101"></span><h2>1.0.1<a class="headerlink" href="#id9" title="Link to this heading">#</a></h2>
+<section id="id10">
+<span id="101"></span><h2>1.0.1<a class="headerlink" href="#id10" title="Link to this heading">#</a></h2>
 <p>Dated 2026-11-30. Tag <code class="docutils literal notranslate"><span class="pre">v1.0.1</span></code>.</p>
 <ul class="simple">
 <li><p>Release binaries print their version with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">version</span></code>. The 1.0 binaries printed <code class="docutils literal notranslate"><span class="pre">dev</span></code>.</p></li>
 </ul>
 </section>
-<section id="id10">
-<span id="10"></span><h2>1.0<a class="headerlink" href="#id10" title="Link to this heading">#</a></h2>
+<section id="id11">
+<span id="10"></span><h2>1.0<a class="headerlink" href="#id11" title="Link to this heading">#</a></h2>
 <p>Dated 2026-11-30. Tag <code class="docutils literal notranslate"><span class="pre">v1.0.0</span></code>. The first tagged release, in beta.</p>
 <ul class="simple">
 <li><p>A signed owner reply is bound to its own conversation and must be recently dated. Each reply is sent once.</p></li>
@@ -971,11 +1003,12 @@
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="pst-show_toc_level nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">2.2.1</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id2">2.2.0</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id3">2.1.1</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id4">2.1.0</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id5">2.0</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">2.2.2</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id2">2.2.1</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id3">2.2.0</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id4">2.1.1</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id5">2.1.0</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id6">2.0</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#sending">Sending</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#spam-scoring">Spam scoring</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pause-turn-off-or-block">Pause, turn off or block</a></li>
@@ -989,14 +1022,14 @@
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#as-many-support-addresses-as-you-need">As many support addresses as you need</a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id6">1.7</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id7">1.7</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#outlook-start-mail-waits-for-you">Outlook start mail waits for you</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-mail-goes-out-once">A mail goes out once</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#database-clients-and-builds">Database, clients and builds</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#tests-and-docs">Tests and docs</a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id7">1.6</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id8">1.6</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#your-mailbox-address-can-t-reach-a-customer-through-the-support-address">Your mailbox address can’t reach a customer through the support address</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#hidden-copies-of-your-address-and-name-are-rewritten">Hidden copies of your address and name are rewritten</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-captured-mail-can-t-be-sent-on-and-no-customer-mail-is-lost">A captured mail can’t be sent on, and no customer mail is lost</a></li>
@@ -1004,9 +1037,9 @@
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#builds-and-tests">Builds and tests</a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id8">1.5</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id9">1.0.1</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id10">1.0</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id9">1.5</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id10">1.0.1</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id11">1.0</a></li>
 </ul>
   </nav></div>
 

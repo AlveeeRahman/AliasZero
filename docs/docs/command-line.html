@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=9adb26a8"></script>
+    <script src="_static/documentation_options.js?v=378b5664"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -170,6 +170,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup-any-host.html">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="sending.html">
     Sending mail
   </a>
@@ -182,13 +189,6 @@
   </a>
 </li>
 
-
-<li class="nav-item ">
-  <a class="nav-link nav-internal" href="configuration.html">
-    Settings
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -197,6 +197,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
 <li class=" current active">
   <a class="nav-link dropdown-item nav-internal" href="#" aria-current="page">
     Command line
@@ -379,6 +386,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup-any-host.html">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="sending.html">
     Sending mail
   </a>
@@ -513,6 +527,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup-any-host.html">Set up on any host and sending service</a></li>
 <li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
@@ -596,8 +611,8 @@
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">init</span> <span class="pre">--domain</span> <span class="pre">D</span> <span class="pre">--alias</span> <span class="pre">A</span> <span class="pre">[--alias</span> <span class="pre">A2</span> <span class="pre">...]</span> <span class="pre">--owners</span> <span class="pre">O</span> <span class="pre">[--inbox</span> <span class="pre">A2=M</span> <span class="pre">...]</span></code></p></td>
 <td><p>Prints a starting settings file with a fresh secret.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span></code></p></td>
-<td><p>Checks settings, file permissions, the database key, the database and your DNS records.</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span> <span class="pre">[--json]</span></code></p></td>
+<td><p>Checks settings, file permissions, the database key, the database and your DNS records. <code class="docutils literal notranslate"><span class="pre">--json</span></code> prints the result for a script.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">check</span></code></p></td>
 <td><p>Shows what the settings will do.</p></td>
@@ -781,15 +796,32 @@
 <td><p>A record exists at <code class="docutils literal notranslate"><span class="pre">_smtp._tls</span></code>.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">WARN</span></code>: you won’t hear about TLS failures.</p></td>
 </tr>
-<tr class="row-odd"><td><p>SMTP relay’s DKIM and SPF</p></td>
-<td><p>The records are there (Resend, SendGrid, Mailjet).</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">WARN</span></code> with what is missing. <code class="docutils literal notranslate"><span class="pre">note</span></code> for Amazon SES, whose record names are random.</p></td>
+<tr class="row-odd"><td><p>Delivery events</p></td>
+<td><p>The line says whether <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SERVICE</span></code> is on and for which service, never the password or the key.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">WARN</span></code> when events are on and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_TRUSTED_PROXIES</span></code> is empty: behind Caddy or another proxy on the same host, set it to <code class="docutils literal notranslate"><span class="pre">127.0.0.1</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p>SMTP relay’s DKIM and SPF</p></td>
+<td><p>The records are there: DKIM for Resend, SendGrid, Mailtrap and Mailjet, SPF for Resend, Mailgun and Mailjet.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">WARN</span></code> with what is missing. <code class="docutils literal notranslate"><span class="pre">note</span></code> lines for Amazon SES, Postmark, Mailgun, Brevo, Zoho ZeptoMail and SMTP2GO, whose DKIM record names the service picks, saying what to check in its dashboard. <code class="docutils literal notranslate"><span class="pre">WARN</span></code> for an SMTP host AliasZero doesn’t know.</p></td>
 </tr>
 </tbody>
 </table>
 </div>
 <p>It ends with “No blocking problems. WARN lines do not stop mail.” or “Fix the FAIL lines before starting the service. WARN lines do not stop mail.”</p>
 <p>On a new install, the DMARC, MTA-STS and TLS-RPT warnings are expected. Tighten them after the first week, as <a class="reference internal" href="setup.html#tighten-dmarc-and-transport"><span class="std std-ref">step 7 of the setup guide</span></a> shows.</p>
+<section id="doctor-json">
+<span id="doctor---json"></span><h3>doctor –json<a class="headerlink" href="#doctor-json" title="Link to this heading">#</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor<span class="w"> </span>--json
+</pre></div>
+</div>
+<p>For a script or an AI agent that sets AliasZero up. It runs the same checks and prints them as JSON Lines, one JSON object per line. Each check is a line with its level and its text:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>{"level":"ok","message":"settings load, 1 support address(es), 1 owner mailbox(es), 0 address(es) with an inbox of their own"}
+{"level":"warn","message":"no MTA-STS record at _mta-sts.example.com, senders may fall back to plain SMTP. Run: aliaszero mta-sts --domain example.com"}
+{"result":"pass"}
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">level</span></code> is <code class="docutils literal notranslate"><span class="pre">ok</span></code>, <code class="docutils literal notranslate"><span class="pre">note</span></code>, <code class="docutils literal notranslate"><span class="pre">warn</span></code> or <code class="docutils literal notranslate"><span class="pre">fail</span></code>, always in lower case. <code class="docutils literal notranslate"><span class="pre">warn</span></code> and <code class="docutils literal notranslate"><span class="pre">fail</span></code> are the <code class="docutils literal notranslate"><span class="pre">WARN</span></code> and <code class="docutils literal notranslate"><span class="pre">FAIL</span></code> lines of the plain output. <code class="docutils literal notranslate"><span class="pre">--json=true</span></code> works too. The last line is <code class="docutils literal notranslate"><span class="pre">{&quot;result&quot;:&quot;pass&quot;}</span></code>, or <code class="docutils literal notranslate"><span class="pre">{&quot;result&quot;:&quot;fail&quot;}</span></code> when a check failed, in place of the closing sentence. The exit status is the same as without <code class="docutils literal notranslate"><span class="pre">--json</span></code>: 0 when no check failed, 1 when one did. Read <code class="docutils literal notranslate"><span class="pre">result</span></code> or the exit status to decide whether to go on, and show every <code class="docutils literal notranslate"><span class="pre">warn</span></code> and <code class="docutils literal notranslate"><span class="pre">note</span></code> line to the person who runs the server. <a class="reference internal" href="setup-any-host.html"><span class="std std-doc">Set up on any host and sending service</span></a> uses it at each step.</p>
+</section>
 </section>
 <section id="check">
 <h2>check<a class="headerlink" href="#check" title="Link to this heading">#</a></h2>
@@ -927,7 +959,10 @@ sudo<span class="w"> </span>aliaszero<span class="w"> </span>queue<span class="w
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="pst-show_toc_level nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#doctor">doctor</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#doctor">doctor</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#doctor-json">doctor –json</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#check">check</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#threads-revoke-and-reopen">threads, revoke and reopen</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#suppressed-and-unsuppress">suppressed and unsuppress</a></li>

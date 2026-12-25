@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=9adb26a8"></script>
+    <script src="_static/documentation_options.js?v=378b5664"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -170,6 +170,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup-any-host.html">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="sending.html">
     Sending mail
   </a>
@@ -182,13 +189,6 @@
   </a>
 </li>
 
-
-<li class="nav-item current active">
-  <a class="nav-link nav-internal" href="#" aria-current="page">
-    Settings
-  </a>
-</li>
-
             <li class="nav-item dropdown">
                 <button class="btn dropdown-toggle nav-item" type="button"
                 data-bs-toggle="dropdown" aria-expanded="false"
@@ -197,6 +197,13 @@
                 </button>
                 <ul id="pst-nav-more-links" class="dropdown-menu">
                     
+<li class=" current active">
+  <a class="nav-link dropdown-item nav-internal" href="#" aria-current="page">
+    Settings
+  </a>
+</li>
+
+
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="command-line.html">
     Command line
@@ -379,6 +386,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup-any-host.html">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="sending.html">
     Sending mail
   </a>
@@ -513,6 +527,7 @@
 <li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
 <li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
 <li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup-any-host.html">Set up on any host and sending service</a></li>
 <li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Settings</a></li>
@@ -624,7 +639,7 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <td><p>Required for the relay.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_USERNAME</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PASSWORD</span></code></p></td>
-<td><p>The relay’s user name and password. For Resend, <code class="docutils literal notranslate"><span class="pre">resend</span></code> and an API key with sending access. For Amazon SES, the SMTP credentials of the same Region.</p></td>
+<td><p>The relay’s user name and password. For Resend, <code class="docutils literal notranslate"><span class="pre">resend</span></code> and an API key with sending access. For Amazon SES, the SMTP credentials of the same Region. <a class="reference internal" href="sending.html#other-sending-services"><span class="std std-ref">Sending mail</span></a> gives them for the other services it has a section for.</p></td>
 <td><p></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_DKIM_KEY</span></code></p></td>
@@ -759,6 +774,7 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </section>
 <section id="delivery-events">
 <h2>Delivery events<a class="headerlink" href="#delivery-events" title="Link to this heading">#</a></h2>
+<p>These turn on <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/events/{service}</span></code> for one sending service’s webhook, so a bounce, a spam complaint or a suppression it reports after it took a message stops later replies to that customer address. With none of them set the endpoint does not exist. <a class="reference internal" href="http-api.html"><span class="std std-doc">HTTP API</span></a> says what the endpoint answers. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SECRET</span></code> from earlier 2.0 builds turns nothing on. Behind Caddy or another proxy on the same host, set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_TRUSTED_PROXIES</span></code> too, or the limit on failed requests counts every sender as the proxy.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
 <tr class="row-odd"><th class="head"><p>Setting</p></th>
@@ -766,6 +782,20 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <th class="head"><p>What it does</p></th>
 </tr>
 </thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SERVICE</span></code></p></td>
+<td><p>empty</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">resend</span></code>, <code class="docutils literal notranslate"><span class="pre">postmark</span></code>, <code class="docutils literal notranslate"><span class="pre">mailgun</span></code> or <code class="docutils literal notranslate"><span class="pre">sendgrid</span></code>: the service whose webhook posts to <code class="docutils literal notranslate"><span class="pre">/events/&lt;service&gt;</span></code>. Empty turns the endpoint off.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_PASSWORD</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>Needed when the service is set. Every webhook request must carry HTTP Basic auth with the user name <code class="docutils literal notranslate"><span class="pre">aliaszero</span></code> and this password, so put both in the webhook URL you give the service, as in <code class="docutils literal notranslate"><span class="pre">https://aliaszero:PASSWORD&#64;mail.example.com/aliaszero/events/postmark</span></code>. At least 32 characters with no spaces, for example from <code class="docutils literal notranslate"><span class="pre">openssl</span> <span class="pre">rand</span> <span class="pre">-hex</span> <span class="pre">32</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_EVENTS_SIGNING_KEY</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>The service’s own key, which AliasZero checks each request’s signature with. For <code class="docutils literal notranslate"><span class="pre">resend</span></code> the webhook’s signing secret, starting with <code class="docutils literal notranslate"><span class="pre">whsec_</span></code>. For <code class="docutils literal notranslate"><span class="pre">mailgun</span></code> the HTTP webhook signing key from the API Security page, not the API key. For <code class="docutils literal notranslate"><span class="pre">sendgrid</span></code> the verification key the Event Webhook’s signature settings show. Leave it empty for <code class="docutils literal notranslate"><span class="pre">postmark</span></code>, which signs nothing, so the password is its only check.</p></td>
+</tr>
+</tbody>
 </table>
 </div>
 </section>
@@ -863,7 +893,7 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PORT</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">587</span></code></p></td>
-<td><p>Relay only. <code class="docutils literal notranslate"><span class="pre">465</span></code> is TLS from the start, <code class="docutils literal notranslate"><span class="pre">587</span></code> is STARTTLS. The relay is never used without TLS.</p></td>
+<td><p>Relay only. Any port your service names. <code class="docutils literal notranslate"><span class="pre">465</span></code> and <code class="docutils literal notranslate"><span class="pre">2465</span></code>, and the other TLS ports of the services in <a class="reference internal" href="sending.html#other-sending-services"><span class="std std-ref">Sending mail</span></a>, are TLS from the start. Every other port, such as <code class="docutils literal notranslate"><span class="pre">587</span></code> or <code class="docutils literal notranslate"><span class="pre">2525</span></code>, is STARTTLS. The relay is never used without TLS.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SMTP_PQ</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">prefer</span></code></p></td>
