@@ -729,7 +729,12 @@ func smtpRelay(cfg config.Config, log *slog.Logger) smtpout.Relay {
 	var warned atomic.Bool
 	// internal/provider knows what each relay service reads and answers.
 	// A host it doesn't know is sent to exactly as in 2.2.1.
+	// The tag header that carries AliasZero's own id is for the service's
+	// delivery events, so it goes on only when ALIASZERO_EVENTS_SERVICE
+	// names that service. Postmark's X-PM-KeepID stays on either way: it
+	// keeps the Message-ID AliasZero chose, which threading needs.
 	prov, _ := provider.For(cfg.SMTPHost)
+	prov = prov.WithEvents(cfg.EventsService)
 	var headers func(string) string
 	if prov.KeepID != "" || prov.Tag != nil {
 		headers = prov.Headers

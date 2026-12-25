@@ -47,6 +47,10 @@ type Provider struct {
 	// a field the service echoes back in its delivery events. id is the
 	// message's Message-ID without angle brackets. "" adds nothing.
 	Tag func(id string) string
+	// Events is the ALIASZERO_EVENTS_SERVICE name of the service's delivery
+	// events. Tag is only for them, so it is used only when that setting
+	// names this service (WithEvents).
+	Events string
 	// AccountFault reports whether a 5xx answer to a recipient or to the
 	// message is about the account or the sending domain, not the message.
 	AccountFault func(*textproto.Error) bool
@@ -71,6 +75,16 @@ func For(smtpHost string) (Provider, bool) {
 // Amazon SES and Resend, always do, as in 2.2.1.
 func (p Provider) ImplicitTLS(port string) bool {
 	return port == "465" || port == "2465" || slices.Contains(p.TLSPorts, port)
+}
+
+// WithEvents is p with its Tag kept only when the delivery events service
+// in use (ALIASZERO_EVENTS_SERVICE, "" for none) is this service's, so a
+// settings file from before the events setting sends no new tag header.
+func (p Provider) WithEvents(service string) Provider {
+	if p.Events == "" || !strings.EqualFold(p.Events, service) {
+		p.Tag = nil
+	}
+	return p
 }
 
 // Headers returns the header lines, each ending in CRLF, to add before a
@@ -191,6 +205,7 @@ var table = []entry{
 		// building-an-x-smtpapi-header: unique_args come back in Event
 		// Webhook events, one X-SMTPAPI header per message, under 1,000
 		// characters. The value is not personal data.
+		Events: "sendgrid",
 		Tag: func(id string) string {
 			b, err := json.Marshal(map[string]map[string]string{"unique_args": {"aliaszero_msgid": id}})
 			if err != nil {
@@ -232,8 +247,15 @@ var table = []entry{
 		// postmarkapp.com/support/article/how-do-i-verify-a-domain: the DKIM
 		// TXT name is shown in the dashboard, and SPF aligns through a custom
 		// Return-Path CNAME (pm-bounces to pm.mtasv.net), so no include.
-		Name: "Postmark", KeepID: "X-PM-KeepID: true",
-		Tag: func(id string) string { return "X-PM-Metadata-aliaszero-msgid: " + id },
+		// postmarkapp.com/support/article/1125-custom-metadata-faq: a
+		// metadata value is at most 80 characters, so a longer id gets no tag.
+		Name: "Postmark", KeepID: "X-PM-KeepID: true", Events: "postmark",
+		Tag: func(id string) string {
+			if len(id) > 80 {
+				return ""
+			}
+			return "X-PM-Metadata-aliaszero-msgid: " + id
+		},
 		Notes: []string{
 			"Postmark shows the DKIM record for %s in its dashboard under Sender Signatures or Domains. Check there that DKIM and the Return-Path show as verified",
 			"Postmark accepts every SMTP message first and checks it afterwards, so a refused mail to %s shows up only in its activity log or its bounce webhook. The page Sending mail in the docs shows how to send those events to AliasZero",
