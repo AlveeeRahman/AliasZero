@@ -594,47 +594,46 @@ func TestARefusedMailNoteNamesTheSenderAndTheReplyAddress(t *testing.T) {
 }
 
 // A mail that was held and then released has no server left to hear of the
-// refusal, so it stays held until the owner's note is out.
-func TestAReleasedMailThatIsRefusedStaysUntilTheNoteIsOut(t *testing.T) {
+// refusal, so it is held again and the note says so.
+func TestAReleasedMailThatIsRefusedIsHeldAgain(t *testing.T) {
 	f := serviceFixture(t, false)
 	ctx := context.Background()
 	f.relay.cfg.DMARCPolicy = DMARCHold
 	if res, err := handleMail(t, f, dmarcFail+customerMail); err != nil || res != Held {
 		t.Fatalf("%v %v", res, err)
 	}
-	list, err := f.relay.store.ListQuarantine(ctx)
-	if err != nil || len(list) != 1 {
-		t.Fatalf("held %d %v", len(list), err)
+	held := func(released bool) string {
+		t.Helper()
+		list, err := f.relay.store.ListQuarantine(ctx)
+		if err != nil || len(list) != 1 || list[0].Released != released {
+			t.Fatalf("held %+v %v", list, err)
+		}
+		return list[0].ID
 	}
-	if ok, err := f.relay.store.ReleaseQuarantine(ctx, list[0].ID); !ok || err != nil {
+	id := held(false)
+	if ok, err := f.relay.store.ReleaseQuarantine(ctx, id); !ok || err != nil {
 		t.Fatal(err)
 	}
+	held(true)
 	before := len(f.sender.out)
-	busy := &refuseIf{text: "was refused", err: &textproto.Error{Code: 454, Msg: "Throttling failure"}, next: f.sender}
-	f.relay.send = &refuseIf2{refuseIf{text: "ESP32", err: illegalFile}, busy}
-	if n, err := f.relay.ForwardReleased(ctx); n != 0 || err != nil {
-		t.Fatalf("left the quarantine without a word: %d %v", n, err)
-	}
 	f.relay.send = &refuseIf{text: "ESP32", err: illegalFile, next: f.sender}
+	for range 2 {
+		if n, err := f.relay.ForwardReleased(ctx); n != 0 || err != nil {
+			t.Fatalf("%d %v", n, err)
+		}
+		held(false)
+	}
+	if len(f.sender.out) != before+1 || !strings.Contains(unwrapped(f.sender.out[before]), "The mail is still held") {
+		t.Fatalf("notes: %d", len(f.sender.out)-before)
+	}
+	// Once the service takes it, a new release forwards it.
+	f.relay.send = f.sender
+	if _, err := f.relay.store.ReleaseQuarantine(ctx, id); err != nil {
+		t.Fatal(err)
+	}
 	if n, err := f.relay.ForwardReleased(ctx); n != 1 || err != nil {
 		t.Fatalf("%d %v", n, err)
 	}
-	if len(f.sender.out) != before+1 || !strings.Contains(unwrapped(f.sender.out[before]), "Nothing was sent back to them.") {
-		t.Fatalf("notes: %d", len(f.sender.out)-before)
-	}
-}
-
-// refuseIf2 is refuseIf in front of another one.
-type refuseIf2 struct {
-	refuseIf
-	then *refuseIf
-}
-
-func (f *refuseIf2) Send(ctx context.Context, from, rcpt string, raw []byte) error {
-	if strings.Contains(string(raw), f.text) {
-		return f.err
-	}
-	return f.then.Send(ctx, from, rcpt, raw)
 }
 
 // A refusal that only holds a mail back makes no such note. With own delivery

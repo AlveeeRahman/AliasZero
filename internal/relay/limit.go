@@ -169,51 +169,41 @@ func (r *Relay) noteSendingService(ctx context.Context, rcpt string) {
 // file type of an attachment. The sending server gets the refusal too, but
 // that bounce can go astray, and then nobody would know of the mail. dedupe
 // is the mail's key and sender the key its hourly limits go by.
-//
-// The error is only for a released mail whose note can't go out for now.
-// Nobody else hears of such a mail, so it stays held until the note is out.
-func (r *Relay) noteRefusedForward(ctx context.Context, alias *mail.Address, owner string, from, customer *mail.Address, msg *Message, dedupe, sender string, cause error) error {
+func (r *Relay) noteRefusedForward(ctx context.Context, alias *mail.Address, owner string, from, customer *mail.Address, msg *Message, dedupe, sender string, cause error) {
 	if owner == "" {
-		return nil
+		return
 	}
-	held := released(ctx)
 	since := r.now().Add(-24 * time.Hour)
 	all, err := r.store.CountEvents(ctx, eventRefusedNote, "", since)
 	if err != nil {
 		r.log.Error("count refused mail notes", "err", redact.Err(err))
-		return nil
+		return
 	}
 	same, err := r.store.CountEvents(ctx, eventRefusedNote, sender, since)
 	if err != nil {
 		r.log.Error("count refused mail notes", "err", redact.Err(err))
-		return nil
+		return
 	}
-	if !held && (all >= refusedNoteDailyLimit || same >= refusedNoteSenderLimit) {
+	if all >= refusedNoteDailyLimit || same >= refusedNoteSenderLimit {
 		r.log.Warn("daily limit of refused mail notes reached", "all", all, "sender", same)
-		return nil
+		return
 	}
 	// The same mail can come again when its answer got lost.
-	noted := r.store.Index(eventRefusedNote, dedupe)
-	if first, err := r.store.FirstTime(ctx, noted); err != nil {
-		r.log.Error("record refused mail note", "err", redact.Err(err))
-		return nil
-	} else if !first {
-		return nil
+	if first, err := r.store.FirstTime(ctx, r.store.Index(eventRefusedNote, dedupe)); err != nil || !first {
+		if err != nil {
+			r.log.Error("record refused mail note", "err", redact.Err(err))
+		}
+		return
 	}
 	// Counted before it is sent, as in noteLimit.
 	if err := r.store.AddEvent(ctx, eventRefusedNote, sender); err != nil {
 		r.log.Error("count refused mail note", "err", redact.Err(err))
-		return nil
+		return
 	}
-	if err := r.send.Send(ctx, alias.Address, owner, r.refusedNote(alias, owner, from, customer, msg, held, cause)); err != nil {
+	if err := r.send.Send(ctx, alias.Address, owner, r.refusedNote(alias, owner, from, customer, msg, released(ctx), cause)); err != nil {
 		// The refused forward is in the list of failed sends already.
 		r.log.Error("send refused mail note", "err", redact.Err(err))
-		if err := sendFailed("send refused mail note", err, true); held && !errors.As(err, new(Rejected)) {
-			_ = r.store.Forget(context.WithoutCancel(ctx), noted)
-			return err
-		}
 	}
-	return nil
 }
 
 func (r *Relay) refusedNote(alias *mail.Address, owner string, from, customer *mail.Address, msg *Message, held bool, cause error) []byte {
@@ -238,8 +228,8 @@ func (r *Relay) refusedNote(alias *mail.Address, owner string, from, customer *m
 		b.WriteString("The answer: " + strconv.Itoa(te.Code) + " " + oneLine(redact.Text(te.Msg)) + "\n")
 	}
 	if held {
-		// It was held here first, so there is no server left to tell.
-		b.WriteString("\nNothing was sent back to them. ")
+		// ForwardReleased holds it again.
+		b.WriteString("\nNothing was sent back to them. The mail is still held, and `aliaszero held` lists it. ")
 	} else {
 		b.WriteString("\nThe server that sent it was told that it was not delivered. ")
 	}

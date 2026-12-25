@@ -9,6 +9,7 @@ Version 2.2.1 makes AliasZero work cleanly with Amazon SES as the SMTP relay. Th
 - With Amazon SES as the SMTP relay, a reply that bounces later now reaches you. SES puts its own Message-ID on every mail, so the report matched no conversation and was dropped. Replies and start mail sent through an SES host now leave with a bounce address, SES mails the report there, and AliasZero passes it on to you with the report attached. Answers from a mail system that are no readable report, such as a plain text bounce, reach you the same way.
 - When Amazon SES pauses your account or your domain is no longer verified there, a customer's mail now waits and is tried again. Before, it bounced for good.
 - When a customer's mail is refused for good on its way to you, you now get a note with the sender, the Subject and the answer. Amazon SES does this for file types such as `.exe` and `.js`. The server that sent the mail is told as before, and now also hears when SES refused it for an attachment.
+- A held mail that you release and that is then refused for good stays held instead of being deleted.
 - A bounce note that is refused because of what is attached now comes without the attachment instead of not at all.
 - `aliaszero failures` now lists a bounce report that names your own mailbox.
 - A note about a bounce now names the address you wrote to, also when that mail was sent on to another one. If the note can't go out for a moment, the report is taken again later instead of being lost.

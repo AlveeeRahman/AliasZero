@@ -894,7 +894,7 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <span class="n">sudo</span> <span class="n">aliaszero</span> <span class="n">drop</span> <span class="n">ID</span>
 </pre></div>
 </div>
-<p>A released mail is forwarded within a minute, still marked <code class="docutils literal notranslate"><span class="pre">Unverified:</span></code>. Held mail is deleted after 30 days. You get at most 20 notes a day.</p>
+<p>A released mail is forwarded within a minute, still marked <code class="docutils literal notranslate"><span class="pre">Unverified:</span></code>. If it is refused for good on its way to you, it stays held, and the note you get says so. Held mail is deleted after 30 days. You get at most 20 notes a day.</p>
 <p><code class="docutils literal notranslate"><span class="pre">reject</span></code> refuses the mail, so the sender gets a bounce. Only a plain DMARC <code class="docutils literal notranslate"><span class="pre">fail</span></code> is held or refused. A domain with no DMARC record, or a broken one, is labelled as before. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">check</span></code> shows the setting.</p>
 </section>
 <section id="optional-pause-or-turn-off-one-support-address-or-block-a-sender">

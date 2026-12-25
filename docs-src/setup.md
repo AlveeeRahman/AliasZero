@@ -287,7 +287,7 @@ sudo aliaszero release ID
 sudo aliaszero drop ID
 ```
 
-A released mail is forwarded within a minute, still marked `Unverified:`. Held mail is deleted after 30 days. You get at most 20 notes a day.
+A released mail is forwarded within a minute, still marked `Unverified:`. If it is refused for good on its way to you, it stays held, and the note you get says so. Held mail is deleted after 30 days. You get at most 20 notes a day.
 
 `reject` refuses the mail, so the sender gets a bounce. Only a plain DMARC `fail` is held or refused. A domain with no DMARC record, or a broken one, is labelled as before. `sudo aliaszero check` shows the setting.
 

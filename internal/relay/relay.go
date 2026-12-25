@@ -939,9 +939,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		r.failed(ctx, FailedForward, inbox, err)
 		res := sendFailed("forward", err, false)
 		if errors.As(res, new(Rejected)) {
-			if err := r.noteRefusedForward(ctx, alias, inbox, from, customer, msg, dedupe, domainKey, err); err != nil {
-				return "", err
-			}
+			r.noteRefusedForward(ctx, alias, inbox, from, customer, msg, dedupe, domainKey, err)
 		}
 		return "", res
 	}

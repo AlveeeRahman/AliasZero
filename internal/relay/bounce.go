@@ -175,19 +175,19 @@ func (r *Relay) warnOwnMailbox(ctx context.Context, msg *Message) {
 				status = s.Status
 			}
 			r.log.Warn("a delivery report says a mail to your own mailbox was not delivered. If the service that sends your mail keeps a suppression list, check that your mailbox is not on it", "status", status)
-			// Anyone can write such a report, so one a day is recorded for a
-			// failure for good and one for any other.
-			kind := "other"
+			// Anyone can write such a report, so one a day is recorded for each
+			// mailbox for a failure for good and one for any other.
+			to := s.Recipient
+			if !private.has(to) {
+				to = s.Original
+			}
+			kind := r.store.Index(eventOwnMailbox, strings.ToLower(to))
 			if strings.HasPrefix(status, "5") {
-				kind = "5"
+				kind += "5"
 			}
 			n, err := r.store.CountEvents(ctx, eventOwnMailbox, kind, r.now().Add(-24*time.Hour))
 			if err != nil || n > 0 {
 				return
-			}
-			to := s.Recipient
-			if !private.has(to) {
-				to = s.Original
 			}
 			if err := r.store.AddEvent(ctx, eventOwnMailbox, kind); err != nil {
 				r.log.Error("count report on own mailbox", "err", redact.Err(err))
