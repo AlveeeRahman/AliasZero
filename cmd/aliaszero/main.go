@@ -557,7 +557,9 @@ func serve(log *slog.Logger) error {
 	}
 	if cfg.EventsService != "" {
 		// Provider delivery events (bounces, complaints) at POST /events/{service}.
-		if hs.Webhook, err = webhook.New(cfg.EventsService, cfg.EventsPassword, cfg.EventsSigningKey); err != nil {
+		// Mailgun's one-time tokens go in the database's seen table, so a
+		// restart lets no captured request be replayed.
+		if hs.Webhook, err = webhook.New(cfg.EventsService, cfg.EventsPassword, cfg.EventsSigningKey, st); err != nil {
 			return fmt.Errorf("provider events (ALIASZERO_EVENTS_SERVICE): %w", err)
 		}
 		hs.Events = rl
@@ -636,7 +638,11 @@ func serve(log *slog.Logger) error {
 	shut, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	stopMailhost(shut)
-	return srv.Shutdown(shut)
+	err = srv.Shutdown(shut)
+	// Notes about addresses that delivery events stopped may still be on
+	// their way. They need the database, which closes when serve returns.
+	rl.WaitNotes(shut)
+	return err
 }
 
 func relayInboxes(in []config.Inbox) []relay.Inbox {
@@ -680,6 +686,9 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
 		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup, BounceAddress: delivers(base),
 		ServiceBounces: serviceBounces(cfg, base),
+		// A delivery event's note to the owner goes out after the event is
+		// recorded, so the provider's webhook request is answered at once.
+		BackgroundNotes: true,
 		// Direct delivery DKIM-signs and seals the edge's result into ARC.
 		SealResults: delivers(base),
 	}, st, sender, log)
