@@ -60,9 +60,9 @@ Stop rules, for every step:
    grep -E '"level":"(fail|warn|note)"' doctor.jsonl
    ```
 
-   The doctor prints JSON Lines: one `{"level","message"}` object per check, where level is `ok`, `note`, `warn` or `fail` in lower case, and a last line `{"result":"pass"}` or `{"result":"fail"}`. It exits with status 0 when no check failed and 1 when one did. Pass: `exit 0` and `{"result":"pass"}`. Fix every `fail` line and run it again. Tell the owner each `warn` and `note` line, because a `note` names something only the service's dashboard shows, such as DKIM records with names the service picks.
+   The doctor prints JSON Lines: one `{"level","message"}` object per check, where level is `ok`, `note`, `warn` or `fail` in lower case, and a last line `{"result":"pass"}` or `{"result":"fail"}`. It exits with status 0 when no check failed and 1 when one did. Pass: `exit 0`, `{"result":"pass"}`, and no line that contains `could not check TLS to the SMTP relay`. That line is a `warn`, so the doctor still passes, but it means the relay can't be reached: go back to step 1. Fix every `fail` line and run it again. Tell the owner each `warn` and `note` line, because a `note` names something only the service's dashboard shows, such as DKIM records with names the service picks.
 
-5. **Turn on delivery events (optional).** Only for `resend`, `postmark`, `mailgun` or `sendgrid`, and only when the owner asks for it. Make the password on the server, so it is never shown:
+5. **Turn on delivery events (optional).** Only for `resend`, `postmark`, `mailgun` or `sendgrid`, and only when the owner asks for it. Don't restart the service until the service name, the password and the signing key are all in the settings file, because the doctor fails while only some of them are set. Make the password on the server, so it is never shown:
 
    ```bash
    sudo sh -c 'printf "ALIASZERO_EVENTS_PASSWORD=%s\n" "$(openssl rand -hex 32)" >> /etc/aliaszero/env'

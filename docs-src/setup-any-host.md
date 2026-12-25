@@ -28,7 +28,7 @@ timeout 10 bash -c 'exec 3<>/dev/tcp/gmail-smtp-in.l.google.com/25 && head -c 3 
 
 **Pass.** A port that answers prints `open`. For port 25 to Gmail you see `220 port 25 is open`.
 
-**Failure.** `blocked` means the connection didn't get through within the time allowed. Test only against a host that listens on that port. A host that doesn't listen on a port looks the same as a blocked port, so that test proves nothing. Postmark, for example, doesn't listen on 465, so testing `smtp.postmarkapp.com` on 465 always says `blocked`, wherever you run it. When a port your service lists is blocked, read your host's page on outgoing mail. [Hosts that block port 25](sending.md#hosts-that-block-port-25) lists what the large hosts say and links to each page.
+**Failure.** `blocked` means the connection didn't get through within the time allowed. Test only against a host that listens on that port. A host that doesn't listen on a port looks the same as a blocked port, so that test proves nothing. Postmark, for example, lists only ports 25, 2525 and 587, so test those and not 465. When a port your service lists is blocked, read your host's page on outgoing mail. [Hosts that block port 25](sending.md#hosts-that-block-port-25) lists what the large hosts say and links to each page.
 
 ## 2. Pick a way to send
 
@@ -86,11 +86,11 @@ The doctor prints one line per check. A `FAIL` line means the service should not
 
 For a script, `sudo aliaszero doctor --json` prints the same checks as JSON Lines, and the exit status is the same.
 
-**Pass.** The last line is `No blocking problems. WARN lines do not stop mail.`, and a line that starts with `ok` names `SMTP relay smtp.sendgrid.net` and the TLS it agreed.
+**Pass.** The last line is `No blocking problems. WARN lines do not stop mail.`, and a line that starts with `ok` or `WARN` names `SMTP relay smtp.sendgrid.net` and the TLS it agreed. `WARN` there only means the relay agreed on no post-quantum key exchange.
 
 **Failure.** Fix each `FAIL` line, then run the doctor again. The lines you are most likely to see at this step, and their fixes:
 
-- `could not check TLS to the SMTP relay ...`: the port is blocked or the host or port is wrong. Run step 1 again with the values from the settings file.
+- `WARN could not check TLS to the SMTP relay ...`: the doctor still passes, but the relay can't be reached. The port is blocked or the host or port is wrong. Run step 1 again with the values from the settings file.
 - `no DKIM key for ... at ...` or `no SPF record at ...`: publish the record your service's dashboard shows, then wait for DNS and run the doctor again.
 - `cannot tell where ... keeps the DKIM key`: AliasZero doesn't know this host. Mail still goes out over TLS. Check in the service's dashboard that your domain shows as verified.
 - DMARC, MTA-STS and TLS-RPT warnings are expected on a new install. Tighten them after the first week, as [step 7 of the setup guide](setup.md#7-tighten-dmarc-and-transport) says.
@@ -110,7 +110,7 @@ Postmark, Mailgun, SendGrid and Resend report a bounce that comes after they too
    | `mailgun` | The HTTP webhook signing key from Mailgun's API security settings. Not the API key. |
    | `sendgrid` | The verification key the Event Webhook shows once you turn on signature verification. |
 
-   Then make a password of at least 32 random characters and add the settings. The first command writes the password straight into the settings file without showing it:
+   Then make a password of at least 32 random characters and add the settings. Don't restart the service until all of them are in, because the doctor fails while only some are set. The first command writes the password straight into the settings file without showing it:
 
    ```bash
    sudo sh -c 'printf "ALIASZERO_EVENTS_PASSWORD=%s\n" "$(openssl rand -hex 32)" >> /etc/aliaszero/env'
@@ -157,7 +157,7 @@ curl -s -X POST https://example.com/aliaszero/events/sendgrid
 
 The service's own test button, where it has one, should then get `200`.
 
-**Failure.** The doctor prints a `FAIL settings:` line about `ALIASZERO_EVENTS_*`: it says which setting is wrong, such as a password shorter than 32 characters or a signing key in the wrong form, and the service won't start until you fix it. `404 page not found` means the endpoint is off: `ALIASZERO_EVENTS_SERVICE` is empty, or the service wasn't restarted after the change. A page from your site means the Caddy block is missing or sits below a catch-all. The service's test gets `404` with `not found`: the address names another service than `ALIASZERO_EVENTS_SERVICE`. The service's test gets `401` with `bad signature`: the signing key is wrong. `401` with `stale request`: the server's clock is off. [HTTP API](http-api.md#delivery-events) lists every answer.
+**Failure.** The doctor prints a `FAIL settings:` line about `ALIASZERO_EVENTS_*`: it says which setting is wrong, such as a password shorter than 32 characters or a signing key in the wrong form, and the service won't start until you fix it. `404 page not found` means the endpoint is off: `ALIASZERO_EVENTS_SERVICE` is empty, or the service wasn't restarted after the change. A page from your site means the Caddy block is missing or sits below a catch-all. The service's test gets `404` with `not found`: the address names another service than `ALIASZERO_EVENTS_SERVICE`. The service's test gets `401` with `bad signature`: the signing key is wrong. `401` with `stale request`: the server's clock is off. [HTTP API](http-api.md#delivery-events) lists the answers.
 
 ## 6. Test a reply
 

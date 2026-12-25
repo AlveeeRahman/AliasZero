@@ -1,6 +1,6 @@
 # HTTP API
 
-The server answers two requests. The Email Worker makes the first, and the clients make the same call from your backend. [`api/openapi.yaml`](https://github.com/AlveeeRahman/AliasZero/blob/main/api/openapi.yaml) in the repository describes it in OpenAPI form.
+The server answers two requests, and a third when delivery events are on. The Email Worker makes the first, and the clients make the same call from your backend. [`api/openapi.yaml`](https://github.com/AlveeeRahman/AliasZero/blob/main/api/openapi.yaml) in the repository describes it in OpenAPI form.
 
 | Request | What it does |
 | --- | --- |
@@ -12,7 +12,7 @@ The server listens on `127.0.0.1:8090` by default. Your web server maps the publ
 
 ## The request
 
-The body is the raw message (`Content-Type: message/rfc822`), at most 25 MiB, the same limit as Cloudflare Email Routing. Four headers go with it:
+The body is the raw message (`Content-Type: message/rfc822`), with the same size limit as Cloudflare Email Routing. Four headers go with it:
 
 | Header | Value |
 | --- | --- |
@@ -40,7 +40,7 @@ The server acts on a post only when all three of these hold:
 
 - The timestamp is within 5 minutes of the server's clock, either side.
 - The signature matches. The comparison takes the same time no matter how many characters match.
-- The same signature has not been seen before. A repeat gets `200 {"status": "duplicate"}` and nothing more is done. The server remembers each signature for at least 10 minutes, twice the clock window, and holds up to 20,000.
+- The same signature has not been seen before. A repeat gets `200 {"status": "duplicate"}` and nothing more is done.
 
 Every client has `Sign` and `VerifySignature`, so you rarely write this yourself. The Go server, the Worker and all three clients check one shared test vector, `internal/server/testdata/signature.json`, so a client that signs differently fails its tests.
 
@@ -57,12 +57,12 @@ Every answer is a small JSON object.
 | 400 | `{"error": "missing headers"}` | The timestamp or recipient header is missing, or the timestamp isn't a whole number. |
 | 401 | `{"error": "stale request"}` | The timestamp is more than 5 minutes off. Check both clocks. |
 | 401 | `{"error": "bad signature"}` | The signature doesn't match. Check that both sides use the same secret. |
-| 413 | `{"reject": "message too large"}` | Over 25 MiB. Refused for good. |
+| 413 | `{"reject": "message too large"}` | Over the size limit. Refused for good. |
 | 422 | `{"reject": "<reason>"}` | Refused for good. The reason is the text the sender's bounce carries. |
 | 429 | `{"error": "too many messages from this sender"}` | One customer passed the hourly limit. Try again later. |
 | 502 | `{"error": "temporary failure"}` | Something failed on the way, such as the database. Try again later. |
 | 503 | `{"error": "busy"}` | Too much unchecked data at once, the replay set is full, or a first send of the same mail is still under way. |
-| 503 | `{"error": "body not received in time"}` | The body took longer than 30 seconds to arrive. |
+| 503 | `{"error": "body not received in time"}` | The body took too long to arrive. |
 | 503 | `{"error": "sending limit reached"}` | The daily send limit is reached. |
 
 The 429 and 503 answers carry a `Retry-After` header. Only 413 and 422 mean "don't send this again". Everything else is safe to retry, which is why the Worker turns them into a temporary error for the sender's server.

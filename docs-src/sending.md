@@ -22,7 +22,7 @@ ALIASZERO_SMTP_USERNAME=resend
 ALIASZERO_SMTP_PASSWORD=<the API key>
 ```
 
-Any SMTP service works the same way with its own host, port, user name and password. Use the port your service names, such as 465, 587 or 2525. The relay is only used over TLS: on port 465, and on the other TLS ports a service below names, TLS starts with the connection. Every other port must offer STARTTLS. `ALIASZERO_SMTP_PQ=require` refuses a relay that does not agree on a post-quantum key exchange. `sudo aliaszero doctor` connects to the relay and shows the key exchange it agreed. For the services in the sections below it also checks your domain's records: the DKIM record for Resend, SendGrid, Mailtrap and Mailjet, and the SPF record for Resend, Mailgun and Mailjet. Amazon SES, Postmark, Mailgun, Brevo, Zoho ZeptoMail and SMTP2GO pick DKIM record names that the doctor can't look up, so for them it prints `note` lines that say what to check in the service's dashboard. For a host it doesn't know, it prints a `WARN` line and sends to it as plain SMTP over TLS.
+Any SMTP service works the same way with its own host, port, user name and password. Use the port your service names, such as 465, 587 or 2525. The relay is only used over TLS: on ports 465 and 2465, and on the other TLS ports a service below names, TLS starts with the connection. Every other port must offer STARTTLS. `ALIASZERO_SMTP_PQ=require` refuses a relay that does not agree on a post-quantum key exchange. `sudo aliaszero doctor` connects to the relay and shows the key exchange it agreed. For the services AliasZero knows it also checks your domain's records: the DKIM record for Resend, SendGrid, Mailtrap and Mailjet, and the SPF record for Resend, Mailgun and Mailjet. Amazon SES, Postmark, Mailgun, Brevo, Zoho ZeptoMail and SMTP2GO pick DKIM record names that the doctor can't look up, so for them it prints `note` lines that say what to check in the service's dashboard. For a host it doesn't know, it prints a `WARN` line and sends to it as plain SMTP over TLS.
 
 ### Amazon SES
 
@@ -107,13 +107,13 @@ ALIASZERO_SMTP_USERNAME=<the Server API Token>
 ALIASZERO_SMTP_PASSWORD=<the Server API Token>
 ```
 
-Postmark takes ports 25, 2525 and 587, all with STARTTLS. It has no port where TLS starts with the connection, so don't use 465. Mail goes to the server's default transactional message stream.
+Postmark lists ports 25, 2525 and 587, all with STARTTLS. Use one of those, not 465. Mail goes to the server's default transactional message stream.
 
 **What AliasZero adds.** Postmark replaces the Message-ID of every mail sent over SMTP unless the mail carries `X-PM-KeepID: true`. AliasZero adds that header, so your replies keep their own Message-ID and stay in the customer's thread. With `ALIASZERO_EVENTS_SERVICE=postmark` it also adds `X-PM-Metadata-aliaszero-msgid` with the same Message-ID. Postmark keeps it as metadata and sends it back in its webhook events, which is how AliasZero finds the conversation an event is about.
 
 **Later bounces.** Postmark accepts every mail over SMTP first and checks it afterwards, so a refused mail shows up only in its activity log and its webhooks. Postmark doesn't mail bounces back. To have AliasZero act on them, turn on delivery events with `ALIASZERO_EVENTS_SERVICE=postmark` and add a webhook in Postmark for bounces, spam complaints and subscription changes. Postmark signs nothing, so the password in the webhook address is the only check.
 
-**Your own mailbox.** Postmark marks an address inactive after a hard bounce or a spam complaint and then takes mail to it without delivering it. If forwards stop, look for your own mailbox among Postmark's suppressions and reactivate it.
+**Your own mailbox.** Postmark can mark an address inactive after a hard bounce or a spam complaint. Because Postmark accepts SMTP mail first and checks it afterwards, mail to an inactive address is accepted and not delivered. If forwards stop, look for your own mailbox among Postmark's suppressions and reactivate it.
 
 ### Mailgun
 
@@ -127,7 +127,7 @@ ALIASZERO_SMTP_USERNAME=<the SMTP user Mailgun shows>
 ALIASZERO_SMTP_PASSWORD=<its password>
 ```
 
-For a domain in Mailgun's EU region, use `smtp.eu.mailgun.org`. Port 465 is TLS from the start. Ports 587 and 2525 take STARTTLS.
+For a domain in Mailgun's EU region, use the EU host Mailgun shows for that domain. Port 465 is TLS from the start. Ports 587 and 2525 take STARTTLS.
 
 **What AliasZero adds.** Nothing. Mailgun's events carry the mail's From and Message-ID, which is enough to find the conversation.
 
@@ -137,7 +137,7 @@ For a domain in Mailgun's EU region, use `smtp.eu.mailgun.org`. Port 465 is TLS 
 
 ### SendGrid
 
-1. In SendGrid, set up **Domain Authentication** for your domain and publish the records it shows. The doctor looks for the DKIM record at `s1._domainkey` or `m1._domainkey`.
+1. In SendGrid, set up **Domain Authentication** for your domain and publish the records it shows. The doctor looks for the DKIM record at `s1._domainkey` or `m1._domainkey`. If you picked a custom selector in SendGrid, the doctor can't find the record and warns. Check in SendGrid that the domain shows as verified.
 2. Make an API key with permission to send mail. The user name is the word `apikey` itself, and the password is the key.
 
 ```text
@@ -442,7 +442,7 @@ What their own pages say:
 | Microsoft Azure | Blocked on every subscription type except Enterprise Agreement and Microsoft Customer Agreement for enterprise. Enterprise Dev/Test is blocked by default. | Dev/Test can ask through Diagnose and Solve in the portal. For other types, read the page. [Microsoft's page](https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-network/troubleshoot-outbound-smtp-connectivity) |
 | Google Cloud | Blocked to addresses outside your network, with some projects as exceptions. | Read the page for the exceptions. [Google's page](https://docs.cloud.google.com/compute/docs/tutorials/sending-mail) |
 | AWS EC2 | Blocked by default for accounts not on an allow list. | Fill in AWS's request form, one per region. [AWS's page](https://repost.aws/knowledge-center/ec2-port-25-throttle) |
-| DigitalOcean | Ports 25, 465 and 587 blocked on all Droplets. | Read the page for the current rule. [DigitalOcean's page](https://docs.digitalocean.com/support/why-is-smtp-blocked/) |
+| DigitalOcean | Ports 25, 465 and 587 blocked on Droplets. | Read the page for the current rule. [DigitalOcean's page](https://docs.digitalocean.com/support/why-is-smtp-blocked/) |
 | Hetzner Cloud | Ports 25 and 465 blocked on all cloud servers. | After a month and the first paid invoice, send a limit request. [Hetzner's page](https://docs.hetzner.com/cloud/servers/faq/) |
 | Vultr | Blocked on new instances. | Support ticket, judged case by case. [Vultr's page](https://docs.vultr.com/support/products/compute/instances/why-is-smtp-blocked) |
 | DartNode | Disabled until requested, on all services, IPv4 and IPv6. | SMTP Request in the dashboard. [DartNode's page](https://help.dartnode.com/faq/can-i-send-smtp-traffic-using-my-vps) |
@@ -454,7 +454,7 @@ What their own pages say:
 | Render | Port 25 blocked on every service. Ports 465 and 587 blocked on free web services, open on paid plans. | Use an SMTP relay on 465 or 587 from a paid plan. [Render's page](https://render.com/docs/outbound-connections) |
 | Railway | SMTP only on the Pro plan and above. | Move to Pro and redeploy the service. [Railway's page](https://docs.railway.com/networking/outbound-networking) |
 
-DigitalOcean blocks ports 465 and 587 as well as 25, so the SMTP relay on its usual ports doesn't work from a Droplet either ([DigitalOcean's note](https://docs.digitalocean.com/notes/2025/smtp-port-blocks)). Port 2525 works for some accounts and not for others, so don't count on it. Send through an exit server on another host, as in step 5, or ask DigitalOcean support to lift the block. [Set up on any host and sending service](setup-any-host.md#1-check-which-ports-the-host-lets-out) shows how to test each port from your own server.
+DigitalOcean blocks ports 465 and 587 as well as 25, so the SMTP relay on its usual ports doesn't work from a Droplet either ([DigitalOcean's note](https://docs.digitalocean.com/notes/2025/smtp-port-blocks)). Port 2525 works for some accounts and not for others, so don't count on it. Send through an exit server on another host, as in step 5. [Set up on any host and sending service](setup-any-host.md#1-check-which-ports-the-host-lets-out) shows how to test each port from your own server.
 
 These were read in December 2026. Hosts change their rules, so check your own host's page.
 
