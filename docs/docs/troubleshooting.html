@@ -657,10 +657,18 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 <p>Check these in the SES console, in the Region of your SMTP host:</p>
 <ul class="simple">
 <li><p><strong>Email Feedback Forwarding</strong> is on for your domain. Without it, SES may send no bounce report by mail.</p></li>
-<li><p>Your own mailbox is not on the <strong>Suppression list</strong> under <strong>Configuration</strong>. SES drops mail to every address on it without an error, forwards and notes included.</p></li>
+<li><p>Your own mailbox is not on the <strong>Suppression list</strong> under <strong>Configuration</strong>. SES accepts mail to an address on it but doesn’t deliver it, forwards and notes included.</p></li>
 <li><p>The domain itself is verified, and not only your support address.</p></li>
 </ul>
 <p>Then check that mail to <code class="docutils literal notranslate"><span class="pre">reply+</span></code> addresses reaches the Email Worker, as <a class="reference internal" href="setup.html"><span class="std std-doc">the setup guide</span></a> shows. The report comes back to an address that starts with <code class="docutils literal notranslate"><span class="pre">reply+b.</span></code>. <a class="reference internal" href="sending.html#amazon-ses"><span class="std std-ref">Amazon SES</span></a> has a test you can run.</p>
+</section>
+<section id="forwards-stopped-after-you-moved-to-amazon-ses">
+<h2>Forwards stopped after you moved to Amazon SES<a class="headerlink" href="#forwards-stopped-after-you-moved-to-amazon-ses" title="Link to this heading">#</a></h2>
+<p>Your own mailbox may be on the <strong>Suppression list</strong> under <strong>Configuration</strong> in the SES console. Remove it there. <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">failures</span></code> shows it when a bounce report named your mailbox. <a class="reference internal" href="sending.html#amazon-ses"><span class="std std-ref">Amazon SES</span></a> shows how SES can tell you directly the next time.</p>
+</section>
+<section id="you-got-a-note-a-mail-to-you-was-refused">
+<h2>You got a note “A mail to you was refused”<a class="headerlink" href="#you-got-a-note-a-mail-to-you-was-refused" title="Link to this heading">#</a></h2>
+<p>A customer wrote to you and the service that sends AliasZero’s mail refused to forward it. The note has the service’s answer. A common one from Amazon SES is <code class="docutils literal notranslate"><span class="pre">Illegal</span> <span class="pre">filename</span></code>, which means it doesn’t take the file type of an attachment. The customer’s mail server was told as well. Ask the customer for a link or another file type.</p>
 </section>
 <section id="your-reply-is-late-or-your-mail-app-shows-421-4-3-0-upstream-error">
 <span id="your-reply-is-late-or-your-mail-app-shows-421-430-upstream-error"></span><h2>Your reply is late, or your mail app shows “421 4.3.0 Upstream error”<a class="headerlink" href="#your-reply-is-late-or-your-mail-app-shows-421-4-3-0-upstream-error" title="Link to this heading">#</a></h2>
@@ -826,6 +834,8 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#a-reply-sent-through-amazon-ses-bounced-later-and-you-got-no-note">A reply sent through Amazon SES bounced later and you got no note</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#forwards-stopped-after-you-moved-to-amazon-ses">Forwards stopped after you moved to Amazon SES</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#you-got-a-note-a-mail-to-you-was-refused">You got a note “A mail to you was refused”</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#your-reply-is-late-or-your-mail-app-shows-421-4-3-0-upstream-error">Your reply is late, or your mail app shows “421 4.3.0 Upstream error”</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#problems-with-start-addresses">Problems with start addresses</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#this-start-address-does-not-name-a-valid-address">“this start address does not name a valid address”</a></li>

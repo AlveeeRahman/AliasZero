@@ -395,6 +395,9 @@ func sendFailed(what string, err error, toOwner bool) error {
 			reason += " " + redact.Text(te.Msg)
 		} else if f := strings.Fields(te.Msg); len(f) > 0 && enhancedStatus(f[0]) {
 			reason += " " + f[0]
+		} else if strings.Contains(strings.ToLower(te.Msg), "illegal filename") {
+			// Amazon SES: "554 Transaction failed: Illegal filename 'x.exe'."
+			reason += ", because it does not take the file type of an attachment"
 		}
 		return Rejected{reason}
 	}
@@ -620,7 +623,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		if tok := r.reportThread(ctx, msg); tok != "" {
 			return r.ownerBounce(ctx, "", tok, "", msg, raw)
 		}
-		r.warnOwnMailbox(msg)
+		r.warnOwnMailbox(ctx, msg)
 	}
 	if e := strings.TrimSpace(envFrom); e == "" || e == "<>" {
 		r.log.Info("mail with an empty envelope sender dropped", "alias", alias.Address)
@@ -934,7 +937,11 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			r.log.Error("failed forward not released", "thread", redact.Token(token), "err", redact.Err(rerr))
 		}
 		r.failed(ctx, FailedForward, inbox, err)
-		return "", sendFailed("forward", err, false)
+		res := sendFailed("forward", err, false)
+		if errors.As(res, new(Rejected)) {
+			r.noteRefusedForward(ctx, alias, inbox, customer.Address, msg, err)
+		}
+		return "", res
 	}
 	// A row left pending is found by nothing, so a retry sends again: a rare
 	// duplicate rather than lost mail.

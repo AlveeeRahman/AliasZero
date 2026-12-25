@@ -77,10 +77,18 @@ The reply address doesn't match a conversation the server knows. The conversatio
 Check these in the SES console, in the Region of your SMTP host:
 
 - **Email Feedback Forwarding** is on for your domain. Without it, SES may send no bounce report by mail.
-- Your own mailbox is not on the **Suppression list** under **Configuration**. SES drops mail to every address on it without an error, forwards and notes included.
+- Your own mailbox is not on the **Suppression list** under **Configuration**. SES accepts mail to an address on it but doesn't deliver it, forwards and notes included.
 - The domain itself is verified, and not only your support address.
 
 Then check that mail to `reply+` addresses reaches the Email Worker, as [the setup guide](setup.md) shows. The report comes back to an address that starts with `reply+b.`. [Amazon SES](sending.md#amazon-ses) has a test you can run.
+
+## Forwards stopped after you moved to Amazon SES
+
+Your own mailbox may be on the **Suppression list** under **Configuration** in the SES console. Remove it there. `sudo aliaszero failures` shows it when a bounce report named your mailbox. [Amazon SES](sending.md#amazon-ses) shows how SES can tell you directly the next time.
+
+## You got a note "A mail to you was refused"
+
+A customer wrote to you and the service that sends AliasZero's mail refused to forward it. The note has the service's answer. A common one from Amazon SES is `Illegal filename`, which means it doesn't take the file type of an attachment. The customer's mail server was told as well. Ask the customer for a link or another file type.
 
 ## Your reply is late, or your mail app shows "421 4.3.0 Upstream error"
 

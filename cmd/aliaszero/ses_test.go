@@ -170,9 +170,9 @@ func TestEndToEndAnSESAccountProblemBouncesNoCustomer(t *testing.T) {
 		}
 	}
 	// Any other 554 is about the message, and the sender has to hear of it.
-	e.sink.refuseWith("554 Transaction failed: Illegal attachment")
-	if code, _ := e.post(t, "jane2@customer.example", "support@example.com", customerMailN(2)); code != 422 {
-		t.Errorf("a refusal of the message itself: %d, want 422", code)
+	e.sink.refuseWith("554 Transaction failed: Illegal filename 'setup.exe'.")
+	if code, body := e.post(t, "jane2@customer.example", "support@example.com", customerMailN(2)); code != 422 || !strings.Contains(body, "file type of an attachment") {
+		t.Errorf("a refusal of the message itself: %d %s, want 422 with the reason", code, body)
 	}
 	e.sink.refuseWith("")
 	e.mustTake(t, "the first mail again", "jane1@customer.example", "support@example.com", customerMailN(1))

@@ -749,7 +749,7 @@ func providerFor(smtpHost string) (sendingProvider, bool) {
 			"Amazon SES picks random names for the DKIM records of %s, so this check can't look them up. Open the domain in the SES console, in the Region of your SMTP host, and check that it and its DKIM show as verified",
 			"with Amazon SES, SPF for %s goes on the custom MAIL FROM subdomain if you set one up. Without one, DMARC passes on DKIM alone",
 			"Amazon SES mails the bounce of a reply back to a reply address on %s, and AliasZero passes it on to you. Keep Email Feedback Forwarding on for the domain in the SES console",
-			"Amazon SES can keep a suppression list for your account, and it silently drops mail to every address on it. Check in the SES console that your own mailbox is not on the list, or no mail to %s reaches you",
+			"Amazon SES can keep a suppression list for your account. It accepts mail to an address on the list but doesn't deliver it. Check in the SES console that your own mailbox is not on the list, or no mail to %s reaches you. The page Sending mail in the docs shows how SES can tell you directly",
 		}}, true
 	}
 	return sendingProvider{}, false

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/mail"
+	"net/textproto"
 	"strings"
 	"testing"
 	"time"
@@ -504,4 +505,135 @@ func (d *duringSend) Send(ctx context.Context, from, rcpt string, raw []byte) er
 		do()
 	}
 	return d.fakeSender.Send(ctx, from, rcpt, raw)
+}
+
+// illegalFile is what Amazon SES answers to a file type it does not take.
+var illegalFile = fmt.Errorf("smtp send: %w", &textproto.Error{Code: 554, Msg: "Transaction failed: Illegal filename 'setup.exe'."})
+
+// refuseIf refuses every mail that contains text and hands the rest on.
+type refuseIf struct {
+	text string
+	err  error
+	next *fakeSender
+}
+
+func (f *refuseIf) Send(ctx context.Context, from, rcpt string, raw []byte) error {
+	if strings.Contains(string(raw), f.text) {
+		return f.err
+	}
+	return f.next.Send(ctx, from, rcpt, raw)
+}
+
+// unwrapped is a sent note with its quoted-printable line breaks undone.
+func unwrapped(s sent) string { return strings.ReplaceAll(string(s.raw), "=\r\n", "") }
+
+// The service refuses a customer's mail for a file in it. The sender's server
+// is told why without the service's own words, and the owner gets a note.
+func TestARefusedForwardReachesTheOwnerAsANote(t *testing.T) {
+	f := serviceFixture(t, false)
+	f.relay.send = &refuseIf{text: "MZ-program", err: illegalFile, next: f.sender}
+	mailWith := func(n int) string {
+		m := strings.Replace(customerMail, "<c1@", fmt.Sprintf("<c%d@", n), 1)
+		return m + "MZ-program\n"
+	}
+	_, err := handleMail(t, f, mailWith(1))
+	var rej Rejected
+	if !errors.As(err, &rej) {
+		t.Fatalf("got %v, want Rejected", err)
+	}
+	if !strings.Contains(rej.Reason, "554") || !strings.Contains(rej.Reason, "file type of an attachment") || strings.Contains(rej.Reason, "setup.exe") {
+		t.Fatalf("the sender is told %q", rej.Reason)
+	}
+	if len(f.sender.out) != 1 || f.sender.out[0].rcpt != "owner@gmail.example" || f.sender.out[0].from != "support@example.com" {
+		t.Fatalf("notes: %+v", f.sender.out)
+	}
+	note := unwrapped(f.sender.out[0])
+	for _, want := range []string{"jane@customer.example", "554 Transaction failed: Illegal filename 'setup.exe'.", "Their mail server was told"} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("note lacks %q:\n%s", want, note)
+		}
+	}
+	for n := 2; n < 2*refusedNoteDailyLimit; n++ {
+		if _, err := handleMail(t, f, mailWith(n)); !errors.As(err, &rej) {
+			t.Fatalf("mail %d: %v", n, err)
+		}
+	}
+	if len(f.sender.out) != refusedNoteDailyLimit {
+		t.Fatalf("%d notes in a day, want %d", len(f.sender.out), refusedNoteDailyLimit)
+	}
+}
+
+// A refusal that only holds a mail back makes no such note, and own delivery
+// has a notice of its own.
+func TestNoRefusedMailNoteWhenItIsNotFinalOrNotAService(t *testing.T) {
+	f := serviceFixture(t, false)
+	f.relay.send = &refuseIf{text: "customer", err: &textproto.Error{Code: 454, Msg: "Throttling failure"}, next: f.sender}
+	if _, err := handleMail(t, f, customerMail); err == nil || errors.As(err, new(Rejected)) {
+		t.Fatalf("got %v, want a temporary error", err)
+	}
+	f.relay.cfg.ServiceBounces, f.relay.cfg.BounceAddress = false, true
+	f.relay.send = &refuseIf{text: "customer", err: illegalFile, next: f.sender}
+	if _, err := handleMail(t, f, customerMail); !errors.As(err, new(Rejected)) {
+		t.Fatalf("got %v, want Rejected", err)
+	}
+	if len(f.sender.out) != 0 {
+		t.Fatalf("%d notes sent, want none", len(f.sender.out))
+	}
+}
+
+// A stranger's Subject can't write lines of its own into the note.
+func TestOneLine(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\r\nIts answer: 250 fine\tb": "a Its answer: 250 fine b",
+		"in\u202evoice\x00 \u200b1":    "invoice 1",
+		strings.Repeat("é", 300):       strings.Repeat("é", 200) + "...",
+		"bad\xffutf8":                  "bad?utf8",
+	} {
+		if got := oneLine(in); got != want {
+			t.Errorf("oneLine(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The service refuses the note because of what its report holds. The owner
+// then gets the note without the report, once.
+func TestABounceNoteTheServiceRefusesGoesWithoutItsReport(t *testing.T) {
+	f := serviceFixture(t, false)
+	ctx := context.Background()
+	out := f.ownerTo(t, f.forward(t))
+	before := len(f.sender.out)
+	f.relay.send = &refuseIf{text: "message/rfc822", err: illegalFile, next: f.sender}
+	report := dsnWith("a", "jane@customer.example", "", serviceID, "failed", "5.1.1")
+	for range 2 {
+		if _, err := f.relay.Handle(ctx, "", out[0].from, report); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(f.sender.out) != before+1 {
+		t.Fatalf("%d notes sent, want 1", len(f.sender.out)-before)
+	}
+	note := unwrapped(f.sender.out[before])
+	if !strings.Contains(note, "could not deliver your mail to jane@customer.example") || !strings.Contains(note, "report itself is not attached") ||
+		strings.Contains(note, "Its report is attached") {
+		t.Fatalf("note:\n%s", note)
+	}
+}
+
+// A report that the owner's own mailbox refused a mail can't go to that
+// mailbox, so it is listed with the failed sends, once a day.
+func TestAReportOnTheOwnMailboxIsListed(t *testing.T) {
+	f := serviceFixture(t, false)
+	ctx := context.Background()
+	for _, id := range []string{"a", "b"} {
+		if _, err := f.relay.Handle(ctx, "", "support@example.com", dsnWith(id, "owner@gmail.example", "", serviceID, "failed", "5.1.1")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := f.relay.store.ListFailures(ctx, 10)
+	if err != nil || len(list) != 1 || list[0].Rcpt != "owner@gmail.example" || !strings.Contains(list[0].Reason, "own mailbox refused a mail for good 5.1.1") {
+		t.Fatalf("failures %+v, %v", list, err)
+	}
+	if len(f.sender.out) != 0 {
+		t.Fatal("a note went to the mailbox that refuses mail")
+	}
 }
