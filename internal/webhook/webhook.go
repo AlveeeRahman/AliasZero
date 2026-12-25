@@ -13,6 +13,8 @@ package webhook
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
@@ -90,9 +92,14 @@ func (b Batch) Done(settled bool) {
 
 // Receiver checks and reads one service's webhook requests.
 type Receiver struct {
-	service  string
-	userHash [32]byte
-	passHash [32]byte
+	service string
+	// macKey is a random key made at start. User name and password are
+	// compared as HMACs under it, so the comparison takes the same time
+	// whatever their length. Nothing derived from the password is stored
+	// or leaves the process.
+	macKey  [32]byte
+	userMAC []byte
+	passMAC []byte
 
 	resendKey   Secret
 	mailgunKey  []byte
@@ -113,11 +120,11 @@ func New(service, password, signingKey string, tokens Tokens) (*Receiver, error)
 	if len(password) < MinPassword || strings.ContainsAny(password, " \t\r\n") {
 		return nil, fmt.Errorf("webhook password must be at least %d characters with no spaces", MinPassword)
 	}
-	r := &Receiver{
-		service:  service,
-		userHash: sha256.Sum256([]byte(User)),
-		passHash: sha256.Sum256([]byte(password)),
+	r := &Receiver{service: service}
+	if _, err := rand.Read(r.macKey[:]); err != nil {
+		return nil, err
 	}
+	r.userMAC, r.passMAC = r.mac(User), r.mac(password)
 	signingKey = strings.TrimSpace(signingKey)
 	var err error
 	switch service {
@@ -154,13 +161,19 @@ func (r *Receiver) now() time.Time {
 	return time.Now()
 }
 
+func (r *Receiver) mac(s string) []byte {
+	m := hmac.New(sha256.New, r.macKey[:])
+	m.Write([]byte(s))
+	return m.Sum(nil)
+}
+
 // Authorized reports whether req carries Basic auth with User and the
-// password. Both are hashed first, so the comparison takes the same time
-// whatever their length and however many bytes match.
+// password. Both sides are compared as HMACs under a key made at start, so
+// the comparison takes the same time whatever their length and however many
+// bytes match.
 func (r *Receiver) Authorized(req *http.Request) bool {
 	u, p, ok := req.BasicAuth()
-	uh, ph := sha256.Sum256([]byte(u)), sha256.Sum256([]byte(p))
-	match := subtle.ConstantTimeCompare(uh[:], r.userHash[:]) & subtle.ConstantTimeCompare(ph[:], r.passHash[:])
+	match := subtle.ConstantTimeCompare(r.mac(u), r.userMAC) & subtle.ConstantTimeCompare(r.mac(p), r.passMAC)
 	return ok && match == 1
 }
 
