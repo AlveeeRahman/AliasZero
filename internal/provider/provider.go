@@ -258,7 +258,7 @@ var table = []entry{
 		},
 		Notes: []string{
 			"Postmark shows the DKIM record for %s in its dashboard under Sender Signatures or Domains. Check there that DKIM and the Return-Path show as verified",
-			"Postmark accepts every SMTP message first and checks it afterwards, so a refused mail to %s shows up only in its activity log or its bounce webhook. The page Sending mail in the docs shows how to send those events to AliasZero",
+			"Postmark accepts every SMTP message first and checks it afterwards, so a refused mail to %s shows up only in its activity log or its bounce webhook. The section Delivery events of the page Sending mail in the docs shows how to send those events to AliasZero",
 		},
 	}},
 	{suffix("mailgun.org"), Provider{

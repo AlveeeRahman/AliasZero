@@ -117,11 +117,12 @@ Postmark, Mailgun, SendGrid and Resend report a bounce that comes after they too
    sudo nano /etc/aliaszero/env
    # ALIASZERO_EVENTS_SERVICE=sendgrid
    # ALIASZERO_EVENTS_SIGNING_KEY=<the verification key SendGrid shows>
+   # ALIASZERO_TRUSTED_PROXIES=127.0.0.1
    sudo aliaszero doctor
    sudo aliaszero check | grep 'delivery events'
    ```
 
-   `check` should print `provider delivery events: POST /events/sendgrid with Basic auth`.
+   `ALIASZERO_TRUSTED_PROXIES=127.0.0.1` is for Caddy on the same host, as in the next step: it lets the limit on failed requests see each sender's address and not Caddy's. The doctor warns when events are on without it. `check` should print `provider delivery events: POST /events/sendgrid with Basic auth`.
 
 2. Add this block to your site in the Caddyfile, next to the `/aliaszero/inbound` block and above any catch-all `handle`. The sending service's servers are not Cloudflare's, so this block has no Cloudflare address check. AliasZero checks the password and the signature itself.
 

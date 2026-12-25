@@ -62,7 +62,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 
 ## Delivery events
 
-These turn on `POST /events/{service}` for one sending service's webhook, so a bounce, a spam complaint or a suppression it reports after it took a message stops later replies to that customer address. With none of them set the endpoint does not exist. [HTTP API](http-api.md) says what the endpoint answers. `ALIASZERO_EVENTS_SECRET` from earlier 2.0 builds turns nothing on.
+These turn on `POST /events/{service}` for one sending service's webhook, so a bounce, a spam complaint or a suppression it reports after it took a message stops later replies to that customer address. With none of them set the endpoint does not exist. [HTTP API](http-api.md) says what the endpoint answers. `ALIASZERO_EVENTS_SECRET` from earlier 2.0 builds turns nothing on. Behind Caddy or another proxy on the same host, set `ALIASZERO_TRUSTED_PROXIES` too, or the limit on failed requests counts every sender as the proxy.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

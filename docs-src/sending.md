@@ -109,7 +109,7 @@ ALIASZERO_SMTP_PASSWORD=<the Server API Token>
 
 Postmark takes ports 25, 2525 and 587, all with STARTTLS. It has no port where TLS starts with the connection, so don't use 465. Mail goes to the server's default transactional message stream.
 
-**What AliasZero adds.** Postmark replaces the Message-ID of every mail sent over SMTP unless the mail carries `X-PM-KeepID: true`. AliasZero adds that header, so your replies keep their own Message-ID and stay in the customer's thread. It also adds `X-PM-Metadata-aliaszero-msgid` with the same Message-ID. Postmark keeps it as metadata and sends it back in its webhook events, which is how AliasZero finds the conversation an event is about.
+**What AliasZero adds.** Postmark replaces the Message-ID of every mail sent over SMTP unless the mail carries `X-PM-KeepID: true`. AliasZero adds that header, so your replies keep their own Message-ID and stay in the customer's thread. With `ALIASZERO_EVENTS_SERVICE=postmark` it also adds `X-PM-Metadata-aliaszero-msgid` with the same Message-ID. Postmark keeps it as metadata and sends it back in its webhook events, which is how AliasZero finds the conversation an event is about.
 
 **Later bounces.** Postmark accepts every mail over SMTP first and checks it afterwards, so a refused mail shows up only in its activity log and its webhooks. Postmark doesn't mail bounces back. To have AliasZero act on them, turn on delivery events with `ALIASZERO_EVENTS_SERVICE=postmark` and add a webhook in Postmark for bounces, spam complaints and subscription changes. Postmark signs nothing, so the password in the webhook address is the only check.
 
@@ -149,7 +149,7 @@ ALIASZERO_SMTP_PASSWORD=<the API key>
 
 Port 465 is TLS from the start. Ports 25, 587 and 2525 take STARTTLS.
 
-**What AliasZero adds.** An `X-SMTPAPI` header with a unique argument, `aliaszero_msgid`, that holds the mail's Message-ID. SendGrid's events name no From and its own message id is not the Message-ID, so AliasZero finds the conversation an event is about by this argument. The header carries nothing about the customer.
+**What AliasZero adds.** With `ALIASZERO_EVENTS_SERVICE=sendgrid`, an `X-SMTPAPI` header with a unique argument, `aliaszero_msgid`, that holds the mail's Message-ID. Without delivery events it adds nothing. SendGrid's events name no From and its own message id is not the Message-ID, so AliasZero finds the conversation an event is about by this argument. The header carries nothing about the customer.
 
 **Later bounces.** Two ways, and you can use both:
 

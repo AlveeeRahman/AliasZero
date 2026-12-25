@@ -27,14 +27,19 @@ handle /.well-known/openpgpkey/* {
 	reverse_proxy 127.0.0.1:8090
 }
 
-
 # Optional, only with ALIASZERO_EVENTS_SERVICE set: let your sending service
 # post its delivery events (bounces, spam complaints). Its servers are not
 # Cloudflare's, so this block has no Cloudflare check. AliasZero checks the
 # Basic auth password and the service's signature itself.
+# Set ALIASZERO_TRUSTED_PROXIES=127.0.0.1 in /etc/aliaszero/env too, so the
+# limit on failed requests sees each sender's address and not Caddy's.
 # Give the service https://aliaszero:PASSWORD@YOUR_HOST/aliaszero/events/SERVICE
 #@aliaszero_events path /aliaszero/events/*
 #handle @aliaszero_events {
+#	# Postmark only, if you like: refuse other senders. Fill in the
+#	# addresses from https://postmarkapp.com/support/article/800-ips-for-firewalls
+#	# and keep them current, then use abort @not_postmark first in the block.
+#	#@not_postmark not remote_ip POSTMARK_WEBHOOK_IPS
 #	uri strip_prefix /aliaszero
 #	reverse_proxy 127.0.0.1:8090
 #}
