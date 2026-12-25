@@ -6,6 +6,7 @@ The server answers two requests. The Email Worker makes the first, and the clien
 | --- | --- |
 | `GET /healthz` | Answers `ok`. Use it to check the service is up. |
 | `POST /inbound` | Takes one raw mail message, signed. |
+| `POST /events/{service}` | Takes a sending service's delivery events. Only there when `ALIASZERO_EVENTS_SERVICE` is set, see [Delivery events](#delivery-events). |
 
 The server listens on `127.0.0.1:8090` by default. Your web server maps the public path `/aliaszero/inbound` to `/inbound` and lets only Cloudflare reach it. A backend on the same host can post to `http://127.0.0.1:8090/inbound` directly.
 
@@ -78,3 +79,39 @@ A 422 carries one plain sentence. These are the ones you are most likely to meet
 - too many start mails were held for confirmation today, try again tomorrow
 - the mail has no Message-ID, so it can't be held for your confirmation
 - the mail provider refused the message, followed by the status code. A customer's bounce adds only the enhanced code, such as 5.1.1. Your own bounce adds the provider's text with addresses masked
+
+## Delivery events
+
+`POST /events/{service}` takes the webhook of one sending service: Resend, Postmark, Mailgun or SendGrid. It exists only when `ALIASZERO_EVENTS_SERVICE` names the service, and `{service}` must be that name. A permanent bounce, a spam complaint or a suppression from a customer's address stops later replies and start mails to that address, and you get one short note about it. A bounce from your own mailbox is only logged. An event seen before is ignored, so a service may send it again. A delivered event never undoes a stop. Your web server maps a public path such as `/aliaszero/events/` to `/events/`. The sending service's servers are not Cloudflare's, so this path must not sit behind the Cloudflare-only address check of `/aliaszero/inbound`. `deploy/Caddyfile.snippet` has a commented-out block for it.
+
+### Checks
+
+Every request must carry HTTP Basic auth with the user name `aliaszero` and `ALIASZERO_EVENTS_PASSWORD`. Put both in the webhook URL you give the service, for example `https://aliaszero:PASSWORD@mail.example.com/aliaszero/events/sendgrid`. The comparison takes the same time no matter how many characters match. After that the body is read and the service's own signature is checked on the exact bytes received, before any JSON is read.
+
+| Service | Signature |
+| --- | --- |
+| `resend` | Standard Webhooks: `svix-id`, `svix-timestamp` and `svix-signature`, HMAC-SHA256 with the `whsec_` secret over the id, timestamp and body. |
+| `postmark` | None. Postmark does not sign webhooks, so the password is the only check. |
+| `mailgun` | The `signature` object in the body: hex HMAC-SHA256 with the webhook signing key over the timestamp and token. A token is honoured once. |
+| `sendgrid` | `X-Twilio-Email-Event-Webhook-Signature` and `X-Twilio-Email-Event-Webhook-Timestamp`: ECDSA P-256 over SHA-256 of the timestamp and body. |
+
+For the three services that sign, the signed timestamp must also be within a few minutes of the server's clock.
+
+Resend and Mailgun report the Message-ID of the mail an event is about. Postmark and SendGrid report it only when the mail carried it for them. AliasZero reads it from Postmark's metadata key `aliaszero-msgid`, which a mail sets with the header `X-PM-Metadata-aliaszero-msgid`, and from SendGrid's unique argument `aliaszero_msgid`, which a mail sets in its `X-SMTPAPI` header. Both hold the Message-ID without angle brackets.
+
+### Answers
+
+| Status | Body | Meaning |
+| --- | --- | --- |
+| 200 | `{"status": "ok"}` | Taken. Also for an event type AliasZero does not act on, and for an event seen before, so the service does not send it again. |
+| 400 | `{"error": "bad event"}` | The body is not the service's event format. |
+| 401 | `{"error": "bad credentials"}` | Basic auth is missing or wrong. The answer has a `WWW-Authenticate` header. |
+| 401 | `{"error": "bad signature"}` | The signature is missing or doesn't match. Check the signing key. |
+| 401 | `{"error": "stale request"}` | The signed timestamp is too far from the server's clock. Check the clock. |
+| 404 | `{"error": "not found"}` | The path names another service than the one set up. |
+| 406 | `{"error": "bad event"}` or `{"error": "signature used before"}` | Mailgun only: refused for good. Mailgun stops retrying on 406. |
+| 413 | `{"error": "body too large"}` | Larger than any service sends. |
+| 500 | `{"error": "try again"}` | An event could not be recorded, for example the database was busy. The service sends it again. |
+| 503 | `{"error": "busy"}` | Too much unchecked data at once. Try again later. |
+
+SendGrid posts many events in one request. Each is handled on its own, and one that is not a valid event is skipped so the rest still count. When one fails to be recorded the whole request gets 500, and the events already recorded are ignored when SendGrid sends it again.

@@ -26,6 +26,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/ratelimit"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
+	"github.com/AlveeeRahman/AliasZero/internal/webhook"
 )
 
 // MaxMessage is the largest message accepted, the same 25 MiB limit as
@@ -85,6 +86,11 @@ type Server struct {
 	// aliaszero.<domain>. A file is read again on each request so a key
 	// rotation needs no restart (docs/V2-OWNER-PIPE.md).
 	PipePolicies map[string]string
+	// Webhook and Events, when both are set, serve POST /events/{service}:
+	// one mail provider's delivery events (bounces, spam complaints,
+	// suppressions), checked by Webhook and handed to Events (events.go).
+	Webhook *webhook.Receiver
+	Events  EventHandler
 	// MetricsToken and Metrics, when both are set, serve GET /metrics to a
 	// request with "Authorization: Bearer MetricsToken".
 	MetricsToken string
@@ -134,13 +140,18 @@ func (s *Server) give(n int64) {
 // at a time hold far more of the budget than it sent. It returns the bytes
 // taken, which the caller gives back when the request ends.
 func (s *Server) readBody(w http.ResponseWriter, r *http.Request) ([]byte, int64, error) {
+	return s.readLimited(w, r, MaxMessage)
+}
+
+// readLimited is readBody with a smaller limit than MaxMessage.
+func (s *Server) readLimited(w http.ResponseWriter, r *http.Request, limit int) ([]byte, int64, error) {
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(BodyReadTime))
-	body := http.MaxBytesReader(w, r.Body, MaxMessage)
+	body := http.MaxBytesReader(w, r.Body, int64(limit))
 	var buf []byte
 	var taken int64
 	for {
 		if cap(buf)-len(buf) < chunk {
-			size := min(2*cap(buf)+chunk, MaxMessage+chunk)
+			size := min(2*cap(buf)+chunk, limit+chunk)
 			grow := int64(size - cap(buf))
 			if !s.take(grow) {
 				return nil, taken, errBusy
@@ -228,6 +239,9 @@ func (s *Server) Routes() http.Handler {
 	}
 	if s.MetricsToken != "" && s.Metrics != nil {
 		mux.HandleFunc("GET /metrics", s.metrics)
+	}
+	if s.Webhook != nil && s.Events != nil {
+		mux.HandleFunc("POST /events/{service}", s.events)
 	}
 	return mux
 }
