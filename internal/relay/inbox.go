@@ -33,6 +33,19 @@ func (g group) has(addr string) bool {
 	return false
 }
 
+// hasASCII is has with both domains compared in their ASCII (A-label)
+// form, for an address a mail provider reports, which may write the domain
+// in either form.
+func (g group) hasASCII(addr string) bool {
+	addr = asciiAddr(addr)
+	for _, o := range g.owners {
+		if addr == asciiAddr(o) {
+			return true
+		}
+	}
+	return false
+}
+
 // groupFor is the group of one support address.
 func (r *Relay) groupFor(alias string) group {
 	alias = strings.ToLower(alias)

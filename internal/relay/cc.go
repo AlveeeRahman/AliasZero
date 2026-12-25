@@ -158,7 +158,7 @@ func (r *Relay) replyCc(ctx context.Context, token string) ([]*mail.Address, err
 	}
 	var out []*mail.Address
 	for _, a := range list {
-		if _, err := r.store.Suppressed(ctx, a); err == nil {
+		if _, err := r.suppressed(ctx, a); err == nil {
 			continue
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return nil, err

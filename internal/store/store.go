@@ -966,6 +966,26 @@ func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	return res.RowsAffected()
 }
 
+// RelayMadeThread finds the conversation of a mail the relay sent by an id
+// the relay made for it: a forward's own id (the key of a forward row) or
+// the id a reply or start went out with (the outward id of an owner row).
+// The customer's own id, which a forward row also holds as its outward id,
+// and the id an owner's own mail had never match.
+func (s *Store) RelayMadeThread(ctx context.Context, id string) (string, error) {
+	k := s.msgKey(id)
+	var sealedTok, tid string
+	err := s.db.QueryRowContext(ctx, `SELECT t.token, t.id FROM messages m JOIN threads t ON t.id = m.thread_id
+		WHERE m.state = 'sent' AND ((m.owner_sent = 0 AND m.message_key = ?) OR (m.owner_sent = 1 AND m.outward_key = ?)) LIMIT 1`, k, k).
+		Scan(&sealedTok, &tid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return s.seal.Open(sealedTok, "thread:"+tid+":token")
+}
+
 // OwnerSentThread finds the conversation of a mail the relay sent for an
 // owner (a reply or a start) by the id the customer saw. Only rows recorded
 // with AddOwnerSent match, never a forward to the owner.
