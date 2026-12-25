@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       AliasZero Contact
  * Description:       A contact form that sends through AliasZero, so you answer visitors from your support address and they never see your own mailbox. Can also send Contact Form 7, WPForms and Gravity Forms forms.
- * Version:           2.2.1
+ * Version:           2.2.2
  * Requires at least: 6.2
  * Requires PHP:      8.1
  * License:           MIT

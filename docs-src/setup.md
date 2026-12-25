@@ -23,7 +23,7 @@ The server can run on any host. What matters is that your DNS and your mail edge
 
 ## 1. Plan outgoing mail
 
-The installer's default is an SMTP relay such as Resend. It asks for the SMTP password (for Resend, an API key with sending access), and after the install you add the DKIM and SPF records your provider shows. Nothing else is needed here.
+The installer's default is an SMTP relay such as Resend. It asks for the SMTP password (for Resend, an API key with sending access), and after the install you add the DKIM and SPF records your provider shows. For another service, give `--smtp-host`, `--smtp-user` and `--smtp-port` with the values from its section in [Sending mail](sending.md#other-sending-services). `--smtp-port` takes the port your service names, such as 2525 where the host blocks 465 and 587. [Set up on any host and sending service](setup-any-host.md) shows how to test which ports your host lets out. Nothing else is needed here.
 
 To send without an outside service, run the installer with `--send direct` and AliasZero delivers replies itself on port 25. Check now whether this host can, because most large clouds block it:
 
@@ -58,6 +58,10 @@ The installer makes the DKIM key that signs outgoing mail, at `/etc/aliaszero/dk
 | `--owners "a, b"` | The mailboxes you reply from. Needed on the first run. |
 | `--inbox "a@D=m"` | Gives one support address a mailbox of its own (`a@D=m1,m2` for several). Give it once per address. Addresses without one use `--owners`. |
 | `--forward-to ADDR` | Where customer mail goes. The first owner by default. |
+| `--send MODE` | `relay` (the default) or `direct`, for own server or exit server. |
+| `--smtp-host H` | The SMTP relay's host. `smtp.resend.com` by default. |
+| `--smtp-port P` | The SMTP relay's port: 465 by default, or the port your service names, such as 587 or 2525. |
+| `--smtp-user U` | The SMTP relay's user name. `resend` by default. Where the user name is itself a secret, as Postmark's token is, leave this out and set it in `/etc/aliaszero/env` after the install. |
 | `--ehlo-name NAME` | The name given in EHLO, the reverse DNS name of the IP mail leaves from. The domain by default. |
 | `--socks5 HOST:PORT` | Send port 25 through a SOCKS5 proxy on an exit server. Not needed with a WireGuard tunnel. |
 | `--pgp-key FILE` | Your PGP public key. Forwards are encrypted to it. |
@@ -244,7 +248,7 @@ The installer can set this up on the first run: give `--alias` once per address 
 
 ## Bounces and spam complaints
 
-A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers "try later" leaves the reply in the queue, tried again on the usual mail server timing. A bounce that arrives later, after the receiving server first took the mail, reaches you with own server or exit server. There each reply leaves with a bounce address for its conversation and recipient, and AliasZero passes the report on to you with the report attached. A report that comes to the support address instead and quotes your reply's Message-ID is passed on the same way. When reports to a recipient's own bounce address say the mail to that address failed for good at least a day apart, later replies to it are held back until `aliaszero unsuppress ADDRESS`. A single report, or one that came to the support address, only reaches you. With a sending service, the service sends from its own bounce address, so late bounces go to the service and are handled there. Amazon SES is different: it mails the report back, and AliasZero passes it on to you in the same way. See [Sending](sending.md).
+A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers "try later" leaves the reply in the queue, tried again on the usual mail server timing. A bounce that arrives later, after the receiving server first took the mail, reaches you with own server or exit server. There each reply leaves with a bounce address for its conversation and recipient, and AliasZero passes the report on to you with the report attached. A report that comes to the support address instead and quotes your reply's Message-ID is passed on the same way. When reports to a recipient's own bounce address say the mail to that address failed for good at least a day apart, later replies to it are held back until `aliaszero unsuppress ADDRESS`. A single report, or one that came to the support address, only reaches you. With a sending service, a late bounce goes to the service first. Amazon SES mails the report back, and AliasZero passes it on to you in the same way. Postmark, Mailgun, SendGrid and Resend report it to a webhook, and AliasZero's [delivery events](sending.md#delivery-events) endpoint, off by default, takes those reports and stops later replies to an address that bounced for good or complained. SendGrid's Forward Bounce and SMTP2GO's Bounce Notifications are optional settings that mail the report to an address you name. Name your support address, and AliasZero passes on a standard report that quotes your reply's Message-ID. With other services, late bounces stay in the service's own logs. See [Sending mail](sending.md#other-sending-services).
 
 `sudo aliaszero suppressed` lists addresses AliasZero itself stopped, and `sudo aliaszero unsuppress ADDRESS` allows mail to one again. `sudo aliaszero queue` lists the mail waiting to go out.
 

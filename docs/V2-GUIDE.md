@@ -1,6 +1,6 @@
 # AliasZero version 2: how it works and how to use it
 
-This guide is for the person who runs AliasZero for their own domain. It covers what version 2 adds, how mail moves through it, what is encrypted at each step, and what you do day to day. Version 2 first shipped as 2.0 (tag `v2.0`). The current release is 2.2.1 (tag `v2.2.1`).
+This guide is for the person who runs AliasZero for their own domain. It covers what version 2 adds, how mail moves through it, what is encrypted at each step, and what you do day to day. Version 2 first shipped as 2.0 (tag `v2.0`). The current release is 2.2.2 (tag `v2.2.2`).
 
 How far each feature has been tested is kept in one place, the feature register ([V2-FEATURES.md](V2-FEATURES.md)). This guide says how a feature works. The register says what proves it.
 

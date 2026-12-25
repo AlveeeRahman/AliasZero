@@ -2,6 +2,22 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
+## 2.2.2 (2026-12-25)
+
+Version 2.2.2 makes AliasZero work with more sending services and adds an optional endpoint for their delivery events. A 2.2.1 settings file and database work unchanged, and the Email Worker stays as it is. Amazon SES, Resend and SMTP hosts AliasZero doesn't know are sent to exactly as in 2.2.1.
+
+- AliasZero now knows Postmark, Mailgun, SendGrid, Brevo, Zoho ZeptoMail, Mailtrap and SMTP2GO by their SMTP host, as well as Amazon SES, Resend and Mailjet. For each one it knows which ports start with TLS, which DNS records `aliaszero doctor` can check and which refusals are about your account. Each fact comes from the service's own documentation.
+- With Postmark, replies keep their Message-ID. Postmark replaces the Message-ID of every mail sent over SMTP unless the mail carries `X-PM-KeepID: true`, and AliasZero now adds that header, so replies stay in the customer's thread.
+- Mail through Postmark and SendGrid carries AliasZero's own id in a field the service sends back in its delivery events: `X-PM-Metadata-aliaszero-msgid` for Postmark and the unique argument `aliaszero_msgid` in `X-SMTPAPI` for SendGrid. It holds the mail's Message-ID and nothing about the customer, and it is added only when the Message-ID is a plain one.
+- New, optional and off by default: delivery events. With `ALIASZERO_EVENTS_SERVICE` set to `resend`, `postmark`, `mailgun` or `sendgrid`, AliasZero takes that service's webhook at `POST /events/SERVICE`. Every request needs HTTP Basic auth with a password of at least 32 characters, and for Resend, Mailgun and SendGrid the service's own signature on the exact body too. A permanent bounce, a spam complaint or a suppression for a customer's address stops later replies and start mails to that address, and you get one short note about it. An event about your own mailbox stops nothing and is listed in `aliaszero failures`. An event seen before is ignored. `ALIASZERO_EVENTS_SECRET` from earlier 2.0 builds still turns nothing on. See [Delivery events](docs-src/http-api.md#delivery-events).
+- When SendGrid, Mailgun, Brevo, Zoho ZeptoMail, Mailtrap or SMTP2GO refuses a mail because of your account or your sending domain, for example a domain that is not verified there, the customer's mail now waits and is tried again instead of bouncing. A 552 answer that a service's own text calls a used-up allowance is no longer read as a mail that is too large.
+- SMTP2GO's ports 8465 and 443, where TLS starts with the connection, now work.
+- `aliaszero doctor --json` prints its checks as JSON Lines, one `{"level","message"}` object per check and a last `{"result":"pass"}` or `{"result":"fail"}`, for a script or an AI agent. The exit status is the same as without it.
+- `install.sh --smtp-port` takes any port your service names, such as 2525, where before it took only 465 or 587.
+- The docs have a new page, [Set up on any host and sending service](docs-src/setup-any-host.md), that tests which ports your host lets out and checks each step. [Sending mail](docs-src/sending.md) has a section for each service with its settings, DNS records and how late bounces reach you, more hosts in the table of hosts that block mail ports, and `AGENTS.md` has the same setup as steps for an AI agent.
+- Amazon SES and Resend have carried real mail through AliasZero. The other services follow their own documentation and were tested against test servers. If you use one of them, please try 2.2.2 and tell us what worked in a GitHub issue.
+- The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.2. Nothing in the clients changes.
+
 ## 2.2.1 (2026-12-25)
 
 Version 2.2.1 makes AliasZero work cleanly with Amazon SES as the SMTP relay. There are no new settings, and the database and the Email Worker stay as they are.
