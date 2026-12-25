@@ -548,14 +548,27 @@ func TestARefusedForwardReachesTheOwnerAsANote(t *testing.T) {
 		t.Fatalf("notes: %+v", f.sender.out)
 	}
 	note := unwrapped(f.sender.out[0])
-	for _, want := range []string{"jane@customer.example", "554 Transaction failed: Illegal filename 'setup.exe'.", "Their mail server was told"} {
+	for _, want := range []string{"jane@customer.example", "554 Transaction failed: Illegal filename 'setup.exe'.", "The server that sent it was told"} {
 		if !strings.Contains(note, want) {
 			t.Fatalf("note lacks %q:\n%s", want, note)
 		}
 	}
-	for n := 2; n < 2*refusedNoteDailyLimit; n++ {
+	if _, err := handleMail(t, f, mailWith(1)); !errors.As(err, &rej) || len(f.sender.out) != 1 {
+		t.Fatalf("the same mail again: %v, %d notes", err, len(f.sender.out))
+	}
+	for n := 2; n < 3*refusedNoteSenderLimit; n++ {
 		if _, err := handleMail(t, f, mailWith(n)); !errors.As(err, &rej) {
 			t.Fatalf("mail %d: %v", n, err)
+		}
+	}
+	if len(f.sender.out) != refusedNoteSenderLimit {
+		t.Fatalf("%d notes about one sender in a day, want %d", len(f.sender.out), refusedNoteSenderLimit)
+	}
+	for n := range 3 * refusedNoteDailyLimit {
+		d := fmt.Sprintf("shop%d.example", n)
+		m := strings.ReplaceAll(mailWith(n), "customer.example", d)
+		if _, err := f.relay.Handle(context.Background(), "jane@"+d, "support@example.com", []byte(crlf(dmarcPassFor(d)+m))); !errors.As(err, &rej) {
+			t.Fatalf("mail from %s: %v", d, err)
 		}
 	}
 	if len(f.sender.out) != refusedNoteDailyLimit {
@@ -563,21 +576,85 @@ func TestARefusedForwardReachesTheOwnerAsANote(t *testing.T) {
 	}
 }
 
-// A refusal that only holds a mail back makes no such note, and own delivery
-// has a notice of its own.
-func TestNoRefusedMailNoteWhenItIsNotFinalOrNotAService(t *testing.T) {
+// dmarcPassFor is the edge's result for a mail that proved the domain d.
+func dmarcPassFor(d string) string {
+	return "Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=" + d + "\n"
+}
+
+// Answers go to Reply-To, but the note says who the mail is from.
+func TestARefusedMailNoteNamesTheSenderAndTheReplyAddress(t *testing.T) {
 	f := serviceFixture(t, false)
-	f.relay.send = &refuseIf{text: "customer", err: &textproto.Error{Code: 454, Msg: "Throttling failure"}, next: f.sender}
+	f.relay.send = &refuseIf{text: "ESP32", err: illegalFile, next: f.sender}
+	if _, err := handleMail(t, f, dmarcFail+strings.Replace(customerMail, "To: ", "Reply-To: boss@bank.example\nTo: ", 1)); !errors.As(err, new(Rejected)) {
+		t.Fatal(err)
+	}
+	if note := unwrapped(f.sender.out[0]); !strings.Contains(note, "A mail that says it is from jane@customer.example (replies go to boss@bank.example) to support@example.com did not reach you.") {
+		t.Fatal(note)
+	}
+}
+
+// A mail that was held and then released has no server left to hear of the
+// refusal, so it stays held until the owner's note is out.
+func TestAReleasedMailThatIsRefusedStaysUntilTheNoteIsOut(t *testing.T) {
+	f := serviceFixture(t, false)
+	ctx := context.Background()
+	f.relay.cfg.DMARCPolicy = DMARCHold
+	if res, err := handleMail(t, f, dmarcFail+customerMail); err != nil || res != Held {
+		t.Fatalf("%v %v", res, err)
+	}
+	list, err := f.relay.store.ListQuarantine(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("held %d %v", len(list), err)
+	}
+	if ok, err := f.relay.store.ReleaseQuarantine(ctx, list[0].ID); !ok || err != nil {
+		t.Fatal(err)
+	}
+	before := len(f.sender.out)
+	busy := &refuseIf{text: "was refused", err: &textproto.Error{Code: 454, Msg: "Throttling failure"}, next: f.sender}
+	f.relay.send = &refuseIf2{refuseIf{text: "ESP32", err: illegalFile}, busy}
+	if n, err := f.relay.ForwardReleased(ctx); n != 0 || err != nil {
+		t.Fatalf("left the quarantine without a word: %d %v", n, err)
+	}
+	f.relay.send = &refuseIf{text: "ESP32", err: illegalFile, next: f.sender}
+	if n, err := f.relay.ForwardReleased(ctx); n != 1 || err != nil {
+		t.Fatalf("%d %v", n, err)
+	}
+	if len(f.sender.out) != before+1 || !strings.Contains(unwrapped(f.sender.out[before]), "Nothing was sent back to them.") {
+		t.Fatalf("notes: %d", len(f.sender.out)-before)
+	}
+}
+
+// refuseIf2 is refuseIf in front of another one.
+type refuseIf2 struct {
+	refuseIf
+	then *refuseIf
+}
+
+func (f *refuseIf2) Send(ctx context.Context, from, rcpt string, raw []byte) error {
+	if strings.Contains(string(raw), f.text) {
+		return f.err
+	}
+	return f.then.Send(ctx, from, rcpt, raw)
+}
+
+// A refusal that only holds a mail back makes no such note. With own delivery
+// it is the owner's own mail server that refuses, and the note says so.
+func TestTheRefusedMailNoteInOtherCases(t *testing.T) {
+	f := serviceFixture(t, false)
+	f.relay.send = &refuseIf{text: "ESP32", err: &textproto.Error{Code: 454, Msg: "Throttling failure"}, next: f.sender}
 	if _, err := handleMail(t, f, customerMail); err == nil || errors.As(err, new(Rejected)) {
 		t.Fatalf("got %v, want a temporary error", err)
 	}
+	if len(f.sender.out) != 0 {
+		t.Fatalf("%d notes sent, want none", len(f.sender.out))
+	}
 	f.relay.cfg.ServiceBounces, f.relay.cfg.BounceAddress = false, true
-	f.relay.send = &refuseIf{text: "customer", err: illegalFile, next: f.sender}
+	f.relay.send = &refuseIf{text: "ESP32", err: illegalFile, next: f.sender}
 	if _, err := handleMail(t, f, customerMail); !errors.As(err, new(Rejected)) {
 		t.Fatalf("got %v, want Rejected", err)
 	}
-	if len(f.sender.out) != 0 {
-		t.Fatalf("%d notes sent, want none", len(f.sender.out))
+	if len(f.sender.out) != 1 || !strings.Contains(unwrapped(f.sender.out[0]), "The mail server of your own mailbox refused to take it.") {
+		t.Fatalf("notes: %+v", f.sender.out)
 	}
 }
 
@@ -630,7 +707,7 @@ func TestAReportOnTheOwnMailboxIsListed(t *testing.T) {
 		}
 	}
 	list, err := f.relay.store.ListFailures(ctx, 10)
-	if err != nil || len(list) != 1 || list[0].Rcpt != "owner@gmail.example" || !strings.Contains(list[0].Reason, "own mailbox refused a mail for good 5.1.1") {
+	if err != nil || len(list) != 1 || list[0].Rcpt != "owner@gmail.example" || !strings.Contains(list[0].Reason, "a mail to your own mailbox was not delivered 5.1.1") {
 		t.Fatalf("failures %+v, %v", list, err)
 	}
 	if len(f.sender.out) != 0 {

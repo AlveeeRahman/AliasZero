@@ -27,7 +27,7 @@ Any SMTP service works the same way with its own host, port, user name and passw
 ### Amazon SES
 
 1. **Verify your domain.** In the SES console, pick a Region and create an identity of type Domain with Easy DKIM. Add the three CNAME records it shows at your DNS provider. In Cloudflare, set them to DNS only. Verify the whole domain and not a single address, because each forward leaves from a `reply+` address on it. Do the same for every domain in `ALIASZERO_MORE_DOMAINS`.
-2. **Ask for production access.** A new SES account is in a sandbox and sends only to addresses you verified. That includes your own mailbox, so verify it in SES too if you want to try AliasZero in the sandbox. Mail to anyone else waits, and goes back to its sender if the approval takes too long. Get Amazon's approval before you point your support address at SES.
+2. **Ask for production access.** A new SES account is in a sandbox and sends only to addresses and domains you verified and to Amazon's own test addresses. That includes your own mailbox, so verify it in SES too if you want to try AliasZero in the sandbox. Mail to anyone else waits, and goes back to its sender if the approval takes too long. Get Amazon's approval before you point your support address at SES.
 3. **Make SMTP credentials.** Choose **SMTP settings**, then **Create SMTP credentials**, in the same Region. This makes an IAM user for sending. Its user name and password work in that Region only, and they are not your AWS access keys. The steps here are for a host that starts with `email-smtp`, not for a Mail Manager endpoint.
 
 ```text
@@ -64,13 +64,13 @@ From Outlook, answer the confirmation note first here too. A note named "Your ma
 **Let SES write to you directly.** AliasZero's own notes go through SES as well, so a notice about your own mailbox needs another way. Amazon SNS can mail it to you. Set this up once, in the same Region:
 
 1. In the Amazon SNS console, create a topic of type **Standard**. Add a subscription with the protocol **Email** and a mailbox you read. Use a real mailbox and not a support address, best one other than the mailbox AliasZero forwards to. Then open the confirmation link that Amazon mails there.
-2. In the SES console, under **Configuration sets**, create a set. On its **Event destinations** tab add a destination for **Hard bounces**, **Complaints** and **Rejects**, with Amazon SNS as its type and your topic.
+2. In the SES console, under **Configuration sets**, create a set. On its **Event destinations** tab add a destination for **Hard bounces**, **Complaints** and **Rejects**, with Amazon SNS as its type and your topic, and make sure **Event publishing** is enabled for it.
 3. Let SES publish to the topic with the access policy that [Amazon's guide](https://docs.aws.amazon.com/ses/latest/dg/event-publishing-add-event-destination-sns.html) shows.
-4. Open your domain under **Identities**. On its **Configuration set** tab, make this set the default. SES then uses it for every mail AliasZero sends from that domain. Do the same for each of your other domains, and don't delete the set while a domain uses it, because SES then refuses to send.
+4. Open your domain under **Identities**. On its **Configuration set** tab, make this set the default. SES then uses it for the mail AliasZero sends from that domain. Do the same for each of your other domains, and for a single address if you verified one on its own. Don't delete the set while a domain uses it, because SES then refuses to send.
 
 A reject means SES took a mail, found a virus in it and did not deliver it. Only this notice tells you about that. With **Email Feedback Forwarding** on as well, a customer's bounce reaches you twice, as AliasZero's note and as Amazon's notice.
 
-**Attachments SES doesn't take.** SES refuses mail with [some file types](https://docs.aws.amazon.com/ses/latest/dg/attachments.html), such as `.exe`, `.js` and `.bat`. When a customer sends you one, their mail server gets the refusal with the reason, and you get a note that names the sender, the Subject and what SES said. Ask them for a link or another file type. When your own reply has such a file, your mail app gets the reason back.
+**Attachments SES doesn't take.** SES refuses mail with [some file types](https://docs.aws.amazon.com/ses/latest/dg/attachments.html), such as `.exe`, `.js` and `.bat`. When a customer sends you one, the server that sent it gets the refusal with the reason, and you get a note that names the sender, the Subject and what SES said. Ask them for a link or another file type. When your own reply has such a file, your mail app gets the reason back.
 
 **When SES refuses your account.** If Amazon pauses your sending, your domain is no longer verified or the SMTP password stops working, AliasZero does not bounce the customer's mail. The sender's server is asked to try again later, and the log says why. Amazon advises to keep bounces below 2% and complaints below 0.1%, and it can review or pause an account that stays well above that ([its page on this](https://docs.aws.amazon.com/ses/latest/dg/reputationdashboardmessages.html)).
 

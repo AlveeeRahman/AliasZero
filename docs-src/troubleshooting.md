@@ -88,7 +88,7 @@ Your own mailbox may be on the **Suppression list** under **Configuration** in t
 
 ## You got a note "A mail to you was refused"
 
-A customer wrote to you and the service that sends AliasZero's mail refused to forward it. The note has the service's answer. A common one from Amazon SES is `Illegal filename`, which means it doesn't take the file type of an attachment. The customer's mail server was told as well. Ask the customer for a link or another file type.
+A customer wrote to you, and the service that sends AliasZero's mail refused to take the forward. With own server or exit server, your mailbox's own mail server refused it. The note has the answer, and says whether the sending server was told. `Illegal filename` from Amazon SES means it doesn't take the file type of an attachment. Ask the customer for a link or another file type.
 
 ## Your reply is late, or your mail app shows "421 4.3.0 Upstream error"
 

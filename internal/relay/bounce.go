@@ -42,8 +42,8 @@ const eventOwnerBounce = "owner-bounce"
 // those can't keep a bounce from the owner.
 const eventOwnerNews = "owner-news"
 
-// eventOwnMailbox counts the recorded reports that an owner's own mailbox
-// refused a mail.
+// eventOwnMailbox counts the recorded reports that a mail to an owner's own
+// mailbox was not delivered.
 const eventOwnMailbox = "own-mailbox-report"
 
 // ownerBounceDailyLimit caps the reports passed on in 24 hours, so a burst
@@ -163,8 +163,8 @@ func fromMailSystem(envFrom string, msg *Message) bool {
 	return reportSender(envFrom) || err == nil && reportSender(from.Address)
 }
 
-// warnOwnMailbox logs a delivery report that says an owner's own mailbox
-// refused mail for good. The report is dropped, since a note would go to that
+// warnOwnMailbox logs a delivery report that says mail to an owner's own
+// mailbox was not delivered. The report is dropped, since a note would go to that
 // same mailbox, so the log and aliaszero failures are where it shows.
 func (r *Relay) warnOwnMailbox(ctx context.Context, msg *Message) {
 	private := group{owners: r.privateAddresses()}
@@ -174,9 +174,14 @@ func (r *Relay) warnOwnMailbox(ctx context.Context, msg *Message) {
 			if enhancedStatus(s.Status) {
 				status = s.Status
 			}
-			r.log.Warn("a delivery report says your own mailbox refused a mail. If the service that sends your mail keeps a suppression list, check that your mailbox is not on it", "status", status)
-			// Anyone can write such a report, so one a day is recorded.
-			n, err := r.store.CountEvents(ctx, eventOwnMailbox, "", r.now().Add(-24*time.Hour))
+			r.log.Warn("a delivery report says a mail to your own mailbox was not delivered. If the service that sends your mail keeps a suppression list, check that your mailbox is not on it", "status", status)
+			// Anyone can write such a report, so one a day is recorded for a
+			// failure for good and one for any other.
+			kind := "other"
+			if strings.HasPrefix(status, "5") {
+				kind = "5"
+			}
+			n, err := r.store.CountEvents(ctx, eventOwnMailbox, kind, r.now().Add(-24*time.Hour))
 			if err != nil || n > 0 {
 				return
 			}
@@ -184,8 +189,10 @@ func (r *Relay) warnOwnMailbox(ctx context.Context, msg *Message) {
 			if !private.has(to) {
 				to = s.Original
 			}
-			r.sent(ctx, eventOwnMailbox)
-			if err := r.store.AddFailure(ctx, FailedForward, to, strings.TrimSpace("a delivery report says your own mailbox refused a mail for good "+status)); err != nil {
+			if err := r.store.AddEvent(ctx, eventOwnMailbox, kind); err != nil {
+				r.log.Error("count report on own mailbox", "err", redact.Err(err))
+			}
+			if err := r.store.AddFailure(ctx, FailedForward, to, strings.TrimSpace("a delivery report says a mail to your own mailbox was not delivered "+status)); err != nil {
 				r.log.Error("record report on own mailbox", "err", redact.Err(err))
 			}
 			return
@@ -538,25 +545,26 @@ func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token strin
 	send := func(note []byte) error {
 		err := r.send.Send(ctx, r.noteFrom(alias.Address), owner, note)
 		if err != nil {
-			r.failed(ctx, FailedNote, owner, err)
 			r.markMaybeSent(context.WithoutCancel(ctx), "note", out.key, err)
-			err = sendFailed("pass on delivery report", err, true)
 		}
 		return err
 	}
 	err = send(r.reportNote(alias, owner, subject, lead+text.String(), raw))
-	if errors.As(err, new(Rejected)) {
-		// The service can refuse what is attached, for example a file type
-		// in it. The words alone still tell the owner.
+	if errors.As(sendFailed("", err, true), new(Rejected)) {
+		// What is attached can be refused, for example a file type in it.
+		// The words alone still tell the owner.
+		r.log.Warn("delivery report refused, passing on the note alone", "err", redact.Err(err))
 		bare := strings.NewReplacer("sent this about", "sent a message about", " It is attached.", "", " Its report is attached.", "").Replace(lead)
-		text.WriteString("\nThe report itself is not attached, because the service that sends your mail refused it.\n")
+		text.WriteString("\nThe report itself is not attached, because the mail was refused with it.\n")
 		err = send(r.plainNote(alias, owner, subject, bare+text.String()))
 	}
-	if errors.As(err, new(Rejected)) {
+	if err != nil {
+		r.failed(ctx, FailedNote, owner, err)
+		if err := sendFailed("pass on delivery report", err, true); !errors.As(err, new(Rejected)) {
+			return err
+		}
 		r.log.Error("pass on delivery report", "err", redact.Err(err))
 		return nil
-	} else if err != nil {
-		return err
 	}
 	r.sent(ctx, event)
 	return nil

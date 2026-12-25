@@ -23,13 +23,18 @@ const eventLimitNote = "limit-note"
 // refused the relay.
 const eventServiceNote = "service-note"
 
-// eventRefusedNote counts the notes that tell an owner the sending service
-// refused a customer's mail.
+// eventRefusedNote counts the notes that tell an owner a customer's mail was
+// refused on its way to them, in all and by sender.
 const eventRefusedNote = "refused-note"
 
 // refusedNoteDailyLimit caps those notes, so a stranger who keeps sending
 // what the service refuses can't fill an owner's inbox.
 const refusedNoteDailyLimit = 20
+
+// refusedNoteSenderLimit caps the ones about mail from one sender, counted by
+// the domain or network its hourly limits go by, so one sender can't use up
+// the day's notes.
+const refusedNoteSenderLimit = 5
 
 // noteLimit tells the owner of a support address, once a day for each kind
 // of send (forwards stop short of the shared cap, the owner's sends at it),
@@ -159,52 +164,87 @@ func (r *Relay) noteSendingService(ctx context.Context, rcpt string) {
 	}
 }
 
-// noteRefusedForward tells the owner that the sending service refused to
-// forward a customer's mail for good, for example because Amazon SES does not
-// take the file type of an attachment. The sender's server gets the refusal
-// too, but that bounce can go astray, and then nobody would know of the mail.
-// Own delivery keeps a refused forward in its queue and has a notice of its
-// own.
-func (r *Relay) noteRefusedForward(ctx context.Context, alias *mail.Address, owner, customer string, msg *Message, cause error) {
-	if r.cfg.BounceAddress || owner == "" {
-		return
+// noteRefusedForward tells the owner that a customer's mail was refused for
+// good on its way to them, for example because Amazon SES does not take the
+// file type of an attachment. The sending server gets the refusal too, but
+// that bounce can go astray, and then nobody would know of the mail. dedupe
+// is the mail's key and sender the key its hourly limits go by.
+//
+// The error is only for a released mail whose note can't go out for now.
+// Nobody else hears of such a mail, so it stays held until the note is out.
+func (r *Relay) noteRefusedForward(ctx context.Context, alias *mail.Address, owner string, from, customer *mail.Address, msg *Message, dedupe, sender string, cause error) error {
+	if owner == "" {
+		return nil
 	}
-	n, err := r.store.CountEvents(ctx, eventRefusedNote, "", r.now().Add(-24*time.Hour))
+	held := released(ctx)
+	since := r.now().Add(-24 * time.Hour)
+	all, err := r.store.CountEvents(ctx, eventRefusedNote, "", since)
 	if err != nil {
 		r.log.Error("count refused mail notes", "err", redact.Err(err))
-		return
+		return nil
 	}
-	if n >= refusedNoteDailyLimit {
-		r.log.Warn("daily limit of refused mail notes reached", "limit", refusedNoteDailyLimit)
-		return
+	same, err := r.store.CountEvents(ctx, eventRefusedNote, sender, since)
+	if err != nil {
+		r.log.Error("count refused mail notes", "err", redact.Err(err))
+		return nil
+	}
+	if !held && (all >= refusedNoteDailyLimit || same >= refusedNoteSenderLimit) {
+		r.log.Warn("daily limit of refused mail notes reached", "all", all, "sender", same)
+		return nil
+	}
+	// The same mail can come again when its answer got lost.
+	noted := r.store.Index(eventRefusedNote, dedupe)
+	if first, err := r.store.FirstTime(ctx, noted); err != nil {
+		r.log.Error("record refused mail note", "err", redact.Err(err))
+		return nil
+	} else if !first {
+		return nil
 	}
 	// Counted before it is sent, as in noteLimit.
-	if err := r.store.AddEvent(ctx, eventRefusedNote, ""); err != nil {
+	if err := r.store.AddEvent(ctx, eventRefusedNote, sender); err != nil {
 		r.log.Error("count refused mail note", "err", redact.Err(err))
-		return
+		return nil
 	}
-	who := "A mail from " + customer
-	if dmarcFailed(msg) {
-		who = "A mail that says it is from " + customer
-	}
-	answer := ""
-	var te *textproto.Error
-	if errors.As(cause, &te) {
-		answer = "Its answer: " + strconv.Itoa(te.Code) + " " + oneLine(redact.Text(te.Msg)) + "\n"
-	}
-	told := "Their mail server was told that the mail was not delivered. "
-	if released(ctx) {
-		// It was held here first, so there is no server left to tell.
-		told = "Nothing was sent back to them. "
-	}
-	text := who + " to " + alias.Address + " did not reach you. The service that sends " +
-		"AliasZero's mail refused to take it.\n\nSubject: " + oneLine(decodedSubject(msg)) + "\n" + answer +
-		"\n" + told + "If the answer is about a file, ask them to send it as a link or " +
-		"as another file type.\n"
-	if err := r.send.Send(ctx, alias.Address, owner, r.plainNote(alias, owner, "A mail to you was refused", text)); err != nil {
+	if err := r.send.Send(ctx, alias.Address, owner, r.refusedNote(alias, owner, from, customer, msg, held, cause)); err != nil {
 		// The refused forward is in the list of failed sends already.
 		r.log.Error("send refused mail note", "err", redact.Err(err))
+		if err := sendFailed("send refused mail note", err, true); held && !errors.As(err, new(Rejected)) {
+			_ = r.store.Forget(context.WithoutCancel(ctx), noted)
+			return err
+		}
 	}
+	return nil
+}
+
+func (r *Relay) refusedNote(alias *mail.Address, owner string, from, customer *mail.Address, msg *Message, held bool, cause error) []byte {
+	var b strings.Builder
+	b.WriteString("A mail ")
+	if dmarcFailed(msg) {
+		b.WriteString("that says it is ")
+	}
+	b.WriteString("from " + from.Address)
+	if !strings.EqualFold(from.Address, customer.Address) {
+		b.WriteString(" (replies go to " + customer.Address + ")")
+	}
+	b.WriteString(" to " + alias.Address + " did not reach you. ")
+	if r.cfg.BounceAddress {
+		b.WriteString("The mail server of your own mailbox refused to take it.\n\n")
+	} else {
+		b.WriteString("The service that sends AliasZero's mail refused to take it.\n\n")
+	}
+	b.WriteString("Subject: " + oneLine(decodedSubject(msg)) + "\n")
+	var te *textproto.Error
+	if errors.As(cause, &te) {
+		b.WriteString("The answer: " + strconv.Itoa(te.Code) + " " + oneLine(redact.Text(te.Msg)) + "\n")
+	}
+	if held {
+		// It was held here first, so there is no server left to tell.
+		b.WriteString("\nNothing was sent back to them. ")
+	} else {
+		b.WriteString("\nThe server that sent it was told that it was not delivered. ")
+	}
+	b.WriteString("If the answer is about a file, ask them to send it as a link or as another file type.\n")
+	return r.plainNote(alias, owner, "A mail to you was refused", b.String())
 }
 
 // oneLine is s as one short line without hidden characters, for text a
