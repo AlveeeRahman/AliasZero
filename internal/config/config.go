@@ -3,10 +3,6 @@
 package config
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/x509"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -21,6 +17,7 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/line"
 	"github.com/AlveeeRahman/AliasZero/internal/spam"
+	"github.com/AlveeeRahman/AliasZero/internal/webhook"
 )
 
 // Config is everything aliaszero needs.
@@ -740,44 +737,27 @@ func (c *Config) loadEvents(get func(k, def string) string, errs []error) []erro
 	if len(c.EventsPassword) < 32 || strings.ContainsAny(c.EventsPassword, " \t\r\n") {
 		errs = append(errs, errors.New("ALIASZERO_EVENTS_PASSWORD must be at least 32 characters with no spaces when ALIASZERO_EVENTS_SERVICE is set, for example from openssl rand -hex 32"))
 	}
+	// The webhook package reads the keys, so a key accepted here is one
+	// the server takes. The messages say where each key is found.
 	switch c.EventsService {
 	case "postmark":
 		if key != "" {
 			errs = append(errs, errors.New("ALIASZERO_EVENTS_SIGNING_KEY must be empty for postmark, which signs nothing: the password is its only check"))
 		}
 	case "resend":
-		b64, ok := strings.CutPrefix(key, "whsec_")
-		if k, err := base64.StdEncoding.DecodeString(b64); !ok || err != nil || len(k) < 16 {
+		if _, err := webhook.ParseSecret(key); err != nil {
 			errs = append(errs, errors.New("ALIASZERO_EVENTS_SIGNING_KEY must be the Resend webhook's signing secret, whsec_ followed by base64"))
 		}
 	case "mailgun":
-		if len(key) < 16 || strings.ContainsAny(key, " \t\r\n") {
+		if _, err := webhook.ParseMailgunKey(key); err != nil {
 			errs = append(errs, errors.New("ALIASZERO_EVENTS_SIGNING_KEY must be Mailgun's HTTP webhook signing key (not the API key), at least 16 characters with no spaces"))
 		}
 	case "sendgrid":
-		if !sendgridKey(key) {
+		if _, err := webhook.ParseSendGridKey(key); err != nil {
 			errs = append(errs, errors.New("ALIASZERO_EVENTS_SIGNING_KEY must be the SendGrid Event Webhook verification key as the console shows it, a base64 ECDSA P-256 public key"))
 		}
 	}
 	return errs
-}
-
-// sendgridKey reports whether v is a base64 DER ECDSA P-256 public key. PEM
-// BEGIN and END lines are allowed. internal/webhook reads it the same way.
-func sendgridKey(v string) bool {
-	var b64 strings.Builder
-	for _, l := range strings.Split(v, "\n") {
-		if l = strings.TrimSpace(l); !strings.HasPrefix(l, "-----") {
-			b64.WriteString(l)
-		}
-	}
-	der, err := base64.StdEncoding.DecodeString(b64.String())
-	if err != nil {
-		return false
-	}
-	pub, err := x509.ParsePKIXPublicKey(der)
-	k, ok := pub.(*ecdsa.PublicKey)
-	return err == nil && ok && k.Curve == elliptic.P256()
 }
 
 // loadTrustedProxies reads ALIASZERO_TRUSTED_PROXIES, addresses or ranges
