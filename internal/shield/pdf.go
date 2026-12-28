@@ -74,12 +74,12 @@ func pdf(raw []byte) ([]byte, int) {
 			continue
 		}
 		if s.start > at {
-			found = disarm(b[at:s.start]) || found
+			found = disarmIn(b[at:s.start], b) || found
 		}
 		at = max(at, s.end)
 	}
 	if at < len(b) {
-		found = disarm(b[at:]) || found
+		found = disarmIn(b[at:], b) || found
 	}
 
 	for _, s := range sc.streams {
@@ -249,12 +249,13 @@ func inflate(z []byte, budget *int) (p []byte, err error, over bool) {
 
 // dryRun reports whether b holds an active name, without changing it.
 func dryRun(b []byte) bool {
+	a := actor{whole: b}
 	for i := 0; i < len(b); i++ {
 		if b[i] != '/' {
 			continue
 		}
 		n, end := name(b, i)
-		if pdfActs[n] {
+		if a.active(b, i, end, n) {
 			return true
 		}
 		i = end - 1
@@ -780,13 +781,18 @@ func name(b []byte, i int) (string, int) {
 }
 
 // disarm renames active names in b in place.
-func disarm(b []byte) (changed bool) {
+func disarm(b []byte) bool { return disarmIn(b, b) }
+
+// disarmIn renames active names in b, a piece of whole, in place. Objects
+// an open action points to are looked up in whole.
+func disarmIn(b, whole []byte) (changed bool) {
+	a := actor{whole: whole}
 	for i := 0; i < len(b); i++ {
 		if b[i] != '/' {
 			continue
 		}
 		n, end := name(b, i)
-		if pdfActs[n] {
+		if a.active(b, i, end, n) {
 			changed = true
 			for k := i + 1; k < end; k++ {
 				b[k] = 'z'
@@ -795,6 +801,139 @@ func disarm(b []byte) (changed bool) {
 		i = end - 1
 	}
 	return changed
+}
+
+// actor decides which names make a PDF act. Besides the names in pdfActs,
+// that is an open action that does more than choose the page and view the
+// file opens at, a thread action, which can open another file, and a file
+// named by a web address (ISO 32000-1, 12.6.4.6 and 7.11.5). A link a person
+// clicks stays.
+type actor struct {
+	whole    []byte
+	prev     string // the name before the one being judged
+	prevEnd  int
+	resolved int // objects looked up, for all open actions together
+}
+
+func (a *actor) active(b []byte, i, end int, n string) bool {
+	prev := ""
+	if a.prevEnd <= i && onlySpace(b, a.prevEnd, i) {
+		prev = a.prev
+	}
+	a.prev, a.prevEnd = n, end
+	switch {
+	case pdfActs[n]:
+		return true
+	case n == "OpenAction":
+		return !a.viewOnly(b, end)
+	case n == "Thread":
+		return prev == "S"
+	case n == "URL":
+		return prev == "FS"
+	}
+	return false
+}
+
+// viewOnly reports whether the open action at b[i:] is a destination, or a
+// GoTo action with no action after it (ISO 32000-1, 12.3.2 and 12.6.4.2).
+// One that can't be told is switched off: the file then opens at its first
+// page.
+func (a *actor) viewOnly(b []byte, i int) bool {
+	k, s, e := lexPDF(b, i)
+	switch k {
+	case tArrOpen:
+		return true
+	case tDictOpen:
+		return goTo(b, s)
+	case tWord:
+		k2, s2, e2 := lexPDF(b, e)
+		k3, s3, e3 := lexPDF(b, e2)
+		if k2 != tWord || k3 != tWord || string(b[s3:e3]) != "R" || !isInt(string(b[s:e])) || !isInt(string(b[s2:e2])) {
+			return false
+		}
+		if a.resolved++; a.resolved > 16 {
+			return false
+		}
+		re, err := regexp.Compile(`(?:^|[^0-9])` + regexp.QuoteMeta(string(b[s:e])) + `[\x00\t\n\f\r ]+` + regexp.QuoteMeta(string(b[s2:e2])) + `[\x00\t\n\f\r ]+obj`)
+		if err != nil {
+			return false
+		}
+		// Every definition of the object, since readers differ in which
+		// one they take.
+		found := re.FindAllIndex(a.whole, 64)
+		for _, m := range found {
+			switch k, s, _ := lexPDF(a.whole, m[1]); k {
+			case tArrOpen:
+			case tDictOpen:
+				if !goTo(a.whole, s) {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+		return len(found) > 0 && len(found) < 64
+	}
+	return false
+}
+
+// goTo reports whether the dictionary at b[i] is a GoTo action without a
+// Next entry.
+func goTo(b []byte, i int) bool {
+	depth, key, number := 0, "", false
+	isGoTo, next := false, false
+	for n := 0; n < 4096; n++ {
+		k, s, e := lexPDF(b, i)
+		if k == tEOF {
+			return false
+		}
+		i = e
+		switch k {
+		case tDictOpen, tArrOpen:
+			if depth++; depth == 2 && key == "" {
+				return false // a value without a key
+			}
+			continue
+		case tDictClose, tArrClose:
+			if depth--; depth == 0 {
+				return isGoTo && !next
+			}
+			if depth == 1 {
+				key, number = "", false
+			}
+			continue
+		}
+		if depth != 1 {
+			continue
+		}
+		w := ""
+		if k == tWord {
+			w = string(b[s:e])
+		}
+		switch {
+		case k == tName && (key == "" || number):
+			key, number = "", false
+			key, _ = name(b, s)
+			if key == "Next" {
+				next = true
+			}
+		case key == "":
+			return false
+		case k == tName:
+			v, _ := name(b, s)
+			if key == "S" {
+				isGoTo = v == "GoTo"
+			}
+			key = ""
+		case w == "R":
+			key, number = "", false
+		case k == tWord:
+			number = true
+		default:
+			key = ""
+		}
+	}
+	return false
 }
 
 // disarmStream writes p, which z unpacks to, again with its actions switched
