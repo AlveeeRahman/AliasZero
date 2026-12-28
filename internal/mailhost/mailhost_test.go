@@ -111,6 +111,7 @@ func TestCheckZoneNeedsEveryRequiredRecord(t *testing.T) {
 	}
 	// SPF: an added sending service is fine, a missing -all or a second SPF
 	// record is not.
+	dns.txt["mail.example.net"] = []string{"v=spf1 ip4:198.51.100.0/24 -all"} // the added service's own record
 	spf := func(v ...string) bool {
 		dns.txt["example.test"] = v
 		return Ready(CheckZone(ctx, dns, "example.test", zone))

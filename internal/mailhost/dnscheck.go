@@ -166,7 +166,10 @@ func checkTXT(ctx context.Context, r Resolver, rec Record, label string, match f
 // every address pass: +all, a bare all or ?all, or an ip4 or ip6 range with
 // prefix 0. Mechanisms after the first all are never tested (section 5.1),
 // so a record with any is refused too: what the customer meant by them never
-// takes effect.
+// takes effect. Then the record is walked through its includes and redirect
+// (checkSPFReach): it is refused when receivers would treat it as broken,
+// when it passes servers the panel can't check (exists:, macros), or when
+// its pass terms together cover too large a share of the address space.
 func checkSPF(ctx context.Context, r Resolver, rec Record) Check {
 	c := Check{Label: "Lets the mail server send for the domain (SPF)", Name: rec.Name, Type: "TXT", Want: rec.Value, Required: true}
 	txts, err := r.LookupTXT(ctx, rec.Name)
@@ -222,7 +225,20 @@ func checkSPF(ctx context.Context, r Resolver, rec Record) Check {
 			return c
 		}
 	}
-	c.OK = seenAll
+	if !seenAll {
+		return c
+	}
+	// The terms above are read as written. Receivers also follow include:
+	// and redirect=, so the record is walked the way they evaluate it.
+	problem, inconclusive := checkSPFReach(ctx, r, rec.Name, spf[0])
+	switch {
+	case inconclusive:
+		c.Found = []string{lookupFailed}
+	case problem != "":
+		c.Warn = problem
+	default:
+		c.OK = true
+	}
 	return c
 }
 
@@ -270,7 +286,8 @@ func spfEveryAddress(mech string) bool {
 // only reports, so mail forged with the customer's domain is still
 // delivered. t=y (test mode, section 4.7) also warns, because receivers then
 // apply the policy one step lower. RFC 9989 dropped pct=, but receivers that
-// still follow RFC 7489 read it, so pct= below 100 warns too.
+// still follow RFC 7489 read it, so pct= below 100 warns too. An sp= or np=
+// weaker than p= warns as well: receivers apply it to subdomains.
 func checkDMARC(ctx context.Context, r Resolver, rec Record) Check {
 	c := Check{Label: "Tells receivers what to do with mail that fails (DMARC)", Name: rec.Name, Type: "TXT", Want: rec.Value, Required: true}
 	txts, err := r.LookupTXT(ctx, rec.Name)
@@ -321,6 +338,27 @@ func checkDMARC(ctx context.Context, r Resolver, rec Record) Check {
 		}
 		c.Warn = "The record has no valid p= policy (reject, quarantine or none), so receivers ignore it. Add p=quarantine or p=reject."
 		return c
+	}
+	// sp= sets the policy for subdomains and np= for subdomains that don't
+	// exist (RFC 9989 sections 4.7 and 4.8), and receivers, Stalwart among
+	// them, apply it in place of p=. So a weaker one lets mail forged From
+	// a subdomain, or from any made-up one, through, and gets the same
+	// kind of note as p=none.
+	strength := map[string]int{"none": 0, "quarantine": 1, "reject": 2}
+	for _, sub := range []struct{ tag, what string }{
+		{"sp", "its subdomains, such as anything.your-domain"},
+		{"np", "subdomains that don't exist, which anyone can make up"},
+	} {
+		if v, ok := tags[sub.tag]; ok {
+			if n, valid := strength[v]; valid && n < strength[tags["p"]] {
+				effect := "still reaches inboxes"
+				if v == "quarantine" {
+					effect = "goes to spam instead of being refused"
+				}
+				c.Warn = "The record's " + sub.tag + "=" + v + " is weaker than its p=" + tags["p"] + ", so mail forged From " + sub.what + ", " + effect + ". Remove " + sub.tag + "=, or set it to " + tags["p"] + "."
+				return c
+			}
+		}
 	}
 	if tags["t"] == "y" {
 		c.Warn = "The t=y tag turns on test mode: receivers apply the policy one step lower, so reject acts as quarantine and quarantine as none. Remove it, or set t=n, so the policy is applied as written."
