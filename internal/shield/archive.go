@@ -19,6 +19,7 @@ func (c *cleaner) members(ms []member, depth int) (clean []member, all bool, too
 	before := len(c.rep.Notes)
 	for _, m := range ms {
 		if c.parts++; c.parts > maxParts || depth >= maxDepth {
+			c.rep.Notes = c.rep.Notes[:before] // the whole archive is taken out
 			return nil, false, true, nil
 		}
 		f, err := c.rebuild(path.Base(m.name), "application/octet-stream", "", m.data, depth+1)
@@ -37,13 +38,15 @@ func (c *cleaner) members(ms []member, depth int) (clean []member, all bool, too
 }
 
 // tar rebuilds a tar archive member by member, under the limits of a zip.
-// Links and device files are not files a person needs from a mail, and a
-// link is how an archive writes outside the folder it is unpacked to.
+// A symbolic link is how an archive writes outside the folder it is unpacked
+// to, so links and device files are left out with a note. A hard link to a
+// file earlier in the archive becomes a copy of that file.
 func (c *cleaner) tar(name, shown string, raw []byte, depth int, withhold func(string) (*file, error)) (*file, error) {
 	tr := tar.NewReader(bytes.NewReader(raw))
 	seen := map[string]bool{}
+	data := map[string][]byte{}
 	var ms []member
-	total := 0
+	total, links := 0, false
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -55,30 +58,44 @@ func (c *cleaner) tar(name, shown string, raw []byte, depth int, withhold func(s
 		if len(seen) >= maxMembers {
 			return withhold("the archive holds too many files to check")
 		}
-		switch h.Typeflag {
-		case tar.TypeDir:
+		if h.Typeflag == tar.TypeDir {
 			continue
-		case tar.TypeReg:
-		default:
-			return withhold("the archive holds links or device files, which can reach outside the folder it is unpacked to")
 		}
 		raw := strings.ReplaceAll(h.Name, "\\", "/")
 		n := strings.TrimPrefix(path.Clean("/"+raw), "/")
 		if n == "" || seen[strings.ToLower(n)] || strings.HasPrefix(raw, "/") || strings.Contains("/"+raw+"/", "/../") {
 			return withhold("the archive was built so that different programs see different files in it")
 		}
+		var d []byte
+		switch h.Typeflag {
+		case tar.TypeReg:
+			if h.Size > maxMember {
+				return withhold("the archive unpacks to far more than its size, which can jam a computer")
+			}
+			if d, err = io.ReadAll(io.LimitReader(tr, maxMember+1)); err != nil {
+				return withhold("the archive could not be unpacked safely")
+			}
+		case tar.TypeLink:
+			target, ok := data[strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(h.Linkname, "\\", "/")), "/")]
+			if !ok {
+				links = true
+				continue
+			}
+			d = target
+		default:
+			links = true
+			continue
+		}
 		seen[strings.ToLower(n)] = true
-		if h.Size > maxMember {
+		if total += len(d); total > maxMember*3/2 || c.grow(len(d)) != nil {
 			return withhold("the archive unpacks to far more than its size, which can jam a computer")
 		}
-		data, err := io.ReadAll(io.LimitReader(tr, maxMember+1))
-		if err != nil {
-			return withhold("the archive could not be unpacked safely")
-		}
-		if total += len(data); total > maxMember*3/2 || c.grow(len(data)) != nil {
-			return withhold("the archive unpacks to far more than its size, which can jam a computer")
-		}
-		ms = append(ms, member{n, data})
+		data[n] = d
+		ms = append(ms, member{n, d})
+	}
+	if links {
+		c.rep.Active++
+		c.rep.note(Cleaned, shown, "links and device files in the archive were left out, because they can reach outside the folder it is unpacked to")
 	}
 	clean, all, tooMany, err := c.members(ms, depth)
 	switch {
@@ -145,8 +162,15 @@ func (c *cleaner) compressed(name, shown, what string, raw []byte, depth int, wi
 		return nil, err
 	}
 	if f == nil {
+		// The note about the file inside says why, under the archive's name.
+		why := "every file in the archive runs as a program or could not be checked"
+		for _, n := range c.rep.Notes[before:] {
+			if n.Action == Withheld && n.Name == or(inner, "attachment") {
+				why = n.Why
+			}
+		}
 		c.rep.Notes = c.rep.Notes[:before]
-		return withhold("every file in the archive runs as a program or could not be checked")
+		return withhold(why)
 	}
 	var b bytes.Buffer
 	w, _ := gzip.NewWriterLevel(&b, gzip.BestCompression)

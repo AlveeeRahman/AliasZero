@@ -144,11 +144,18 @@ func TestR1TarArchives(t *testing.T) {
 			t.Errorf("%s: %+v", name, r.Notes)
 		}
 	}
-	// A link can point anywhere on the computer that unpacks it.
-	for _, in := range [][]byte{tarOf(t, false, "a.txt", "->/etc/passwd"), tarOf(t, true, "../../x.txt", "x"), tarOf(t, false, "/etc/cron.d/x", "x")} {
+	// A name that climbs out of the folder is read differently by different
+	// programs.
+	for _, in := range [][]byte{tarOf(t, false, "../../x.txt", "x"), tarOf(t, false, "/etc/cron.d/x", "x")} {
 		if _, _, r := one(t, "x.tar", "application/x-tar", in); len(r.Withheld()) != 1 || r.Withheld()[0] != "x.tar" {
 			t.Errorf("%+v", r.Notes)
 		}
+	}
+	// A link can point anywhere on the computer that unpacks it, so it is
+	// left out and the files stay.
+	_, got, r := one(t, "x.tar", "application/x-tar", tarOf(t, false, "etc", "->/etc", "readme.txt", "hi"))
+	if m := tarFiles(t, got, false); len(m) != 1 || m["readme.txt"] != "hi" || len(r.Notes) != 1 || r.Notes[0].Action != Cleaned {
+		t.Errorf("%v %+v", m, r.Notes)
 	}
 	// A gzip file of one document.
 	var b bytes.Buffer
@@ -177,7 +184,7 @@ func TestR1OrdinaryTarStillPasses(t *testing.T) {
 		t.Errorf("%v", m)
 	}
 	// An ordinary PDF still passes unchanged, also inside a zip.
-	good := jsPDF("", "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>")
+	good := jsPDF("", "[3 0 R/Fit]")
 	if _, got, r := one(t, "a.pdf", "application/pdf", good); !bytes.Equal(got, good) || len(r.Notes) != 0 {
 		t.Errorf("%+v", r.Notes)
 	}
