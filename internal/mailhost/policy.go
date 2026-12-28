@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -57,16 +58,52 @@ const fromCheckName = "aliaszero-from-check"
 // on the envelope sender's domain, the domain Stalwart signs for. Within a
 // domain any address may be used, so the relay's reply+ addresses and its
 // support@ and founder@ replies work through a mailbox on the same domain.
-const fromCheckScript = `require ["variables", "envelope", "reject", "relational", "comparator-i;ascii-numeric"];
+// A Sender line, which mail apps show as "on behalf of", must hold one
+// address on that domain too. Both lines are also tested whole, display
+// name and comments included, with displayNamePattern, because mail apps
+// show the display name, and a name such as "support@other.example" next
+// to the mailbox's own address reads as the other address.
+var fromCheckScript = `require ["variables", "envelope", "reject", "relational", "comparator-i;ascii-numeric", "regex"];
 set "domain" "";
 if envelope :domain :matches "from" "*" { set "domain" "${1}"; }
+set :quoteregex "qd" "${domain}";
 if anyof (string :is "${domain}" "",
           address :count "ne" :comparator "i;ascii-numeric" "from" "1",
-          not address :domain :comparator "i;ascii-casemap" :is "from" "${domain}") {
+          not address :domain :comparator "i;ascii-casemap" :is "from" "${domain}",
+          address :count "gt" :comparator "i;ascii-numeric" "sender" "1",
+          allof (exists "sender", not address :domain :comparator "i;ascii-casemap" :is "sender" "${domain}"),
+          not header :regex "from" "` + sieveQuote(displayNamePattern) + `",
+          allof (exists "sender", not header :regex "sender" "` + sieveQuote(displayNamePattern) + `")) {
     reject "550 5.7.1 The From address must be on the domain of the address you signed in with.";
     stop;
 }
 `
+
+// displayNamePattern matches a From or Sender value (as the Sieve header
+// test sees it: unfolded, encoded words decoded) in which every at sign
+// that is followed by a domain name is followed by the signed-in domain,
+// ${qd}, which the script sets to that domain quoted for a regular
+// expression. An at sign followed by a word with no dot ("Bob@Home") or by
+// a space is plain text and allowed. The fullwidth and small at signs, and
+// the full stops UTS 46 maps to a dot, count as an at sign and a dot,
+// because mail apps show them as one. Letters and digits are matched in
+// every script (\pL, \pN), so a look-alike letter from another alphabet
+// is part of a different domain, not the end of the own one. The syntax is
+// the common part of Rust's regex crate, which Stalwart uses, and Go's
+// regexp, which the tests use.
+const displayNamePattern = `^(?i)(?:` + dnNotAt + `|` + dnAt + `${qd}` + dnEnd + `|` + dnAt + dnEnd + `|` + dnAt + `[\pL\pN_-]+` + dnEnd + `)*$`
+
+const (
+	dnAt    = `[@\x{FF20}\x{FE6B}]`
+	dnNotAt = `[^@\x{FF20}\x{FE6B}]`
+	dnEnd   = `(?:[^\pL\pN_.\x{3002}\x{FF0E}\x{FF61}@\x{FF20}\x{FE6B}-]|$)`
+)
+
+// sieveQuote writes s as the inside of a Sieve quoted string (RFC 5228
+// section 2.4.2): a backslash or a double quote gets a backslash before it.
+func sieveQuote(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s)
+}
 
 // sameJSON reports whether two JSON texts hold the same value.
 func sameJSON(a, b []byte) bool {
@@ -126,7 +163,10 @@ func (s *Stalwart) reload(ctx context.Context) error {
 //   - such mail under p=quarantine is filed in Junk (the spam filter's
 //     DMARC_POLICY_QUARANTINE tag scores as spam),
 //   - signed-in mail must be From an address on the envelope sender's
-//     domain (a system Sieve script at the DATA stage).
+//     domain (a system Sieve script at the DATA stage),
+//   - a mailbox's own filter script can't write header lines, so it can't
+//     make the mail Stalwart sends for it look as if it came from another
+//     customer (SieveUserInterpreter disableCapabilities).
 //
 // A setting the operator has changed by hand is left alone and reported as
 // not in place, with the setting to change. Stalwart is told to reload once
@@ -134,7 +174,7 @@ func (s *Stalwart) reload(ctx context.Context) error {
 func (s *Stalwart) EnsureMailChecks(ctx context.Context) ([]Setting, error) {
 	changed := false
 	var out []Setting
-	for _, f := range []func(context.Context) (Setting, bool, error){s.ensureDMARC, s.ensureQuarantine, s.ensureFromCheck} {
+	for _, f := range []func(context.Context) (Setting, bool, error){s.ensureDMARC, s.ensureQuarantine, s.ensureFromCheck, s.ensureSieveLimits} {
 		st, c, err := f(ctx)
 		if err != nil {
 			return nil, err
@@ -283,6 +323,50 @@ func (s *Stalwart) ensureFromCheck(ctx context.Context) (Setting, bool, error) {
 	return st, changed, nil
 }
 
+const sieveLimitName = "Stops a mailbox's filter rules from rewriting the From line of mail they send"
+
+// headerExtensions are the Sieve extensions that let a script write header
+// lines: editheader (RFC 5293), and enclose and replace (RFC 5703), whose
+// :headers and :from arguments set the From of the message they make.
+// Stalwart 1.4 allows all three in user scripts, and the mail a script
+// redirects is queued by Stalwart itself, so it never passes the From check
+// on signed-in mail and is delivered to local mailboxes with no DMARC check.
+// Turned off, a script that needs one no longer runs (Stalwart then files
+// the mail in the Inbox), and a new one is refused when it is saved.
+var headerExtensions = []string{"editheader", "enclose", "replace"}
+
+// ensureSieveLimits adds headerExtensions to the extensions user scripts
+// may not use, and keeps any the operator turned off.
+func (s *Stalwart) ensureSieveLimits(ctx context.Context) (Setting, bool, error) {
+	st := Setting{Name: sieveLimitName}
+	var ui struct {
+		Disable map[string]bool `json:"disableCapabilities"`
+	}
+	if err := s.singleton(ctx, "x:SieveUserInterpreter", &ui); err != nil {
+		return st, false, err
+	}
+	off := map[string]bool{}
+	for k, v := range ui.Disable {
+		if v {
+			off[k] = true
+		}
+	}
+	changed := false
+	for _, e := range headerExtensions {
+		if !off[e] {
+			off[e], changed = true, true
+		}
+	}
+	st.OK = true
+	if !changed {
+		return st, false, nil
+	}
+	if err := s.update(ctx, "x:SieveUserInterpreter", "singleton", map[string]any{"disableCapabilities": off}); err != nil {
+		return st, false, err
+	}
+	return st, true, nil
+}
+
 // throttleSpec is one throttle AliasZero owns, found by its description.
 type throttleSpec struct {
 	object string // x:MtaInboundThrottle or x:MtaOutboundThrottle
@@ -290,6 +374,9 @@ type throttleSpec struct {
 	key    []string
 	match  string
 	count  int
+	// oldName is the description an earlier version gave the same
+	// throttle. One found under it is updated in place.
+	oldName string
 }
 
 // The automatic-mail throttles cover what a mailbox's own Sieve script
@@ -306,22 +393,29 @@ const (
 	// count for the whole server.
 	autoReplyMatch = "source == 'autogenerated' && is_empty(sender)"
 	// autoReplyFactor sets the shared count at this many times one
-	// mailbox's hourly limit. A vacation reply goes to each sender at most
-	// once a day, so real use stays far below it, while a flood of replies
-	// to addresses an outsider chose waits in the queue.
+	// mailbox's hourly limit. A vacation reply normally goes to each sender
+	// at most once a day, so real use stays far below it, while a flood of
+	// replies to addresses an outsider chose waits in the queue.
 	autoReplyFactor = 5
+	// The same replies also count for each receiving domain, at one
+	// mailbox's hourly limit, so a flood aimed at one domain gets only that
+	// share of the server's count. Stalwart has no key for the mailbox whose
+	// script sent a reply with an empty return path, so it can't count them
+	// per mailbox.
+	autoReplyDomainName = "AliasZero: automatic replies with no return address each receiving domain may get per hour"
 )
 
 func sendLimits(perHour int) []throttleSpec {
 	return []throttleSpec{
-		{"x:MtaInboundThrottle", sendLimitName, []string{"authenticatedAs"}, sendLimitMatch, perHour},
-		{"x:MtaOutboundThrottle", autoLimitName, []string{"sender"}, autoLimitMatch, perHour},
-		{"x:MtaOutboundThrottle", autoReplyName, nil, autoReplyMatch, perHour * autoReplyFactor},
+		{object: "x:MtaInboundThrottle", name: sendLimitName, key: []string{"authenticatedAs"}, match: sendLimitMatch, count: perHour, oldName: sendLimitOldName},
+		{object: "x:MtaOutboundThrottle", name: autoLimitName, key: []string{"sender"}, match: autoLimitMatch, count: perHour},
+		{object: "x:MtaOutboundThrottle", name: autoReplyName, match: autoReplyMatch, count: perHour * autoReplyFactor},
+		{object: "x:MtaOutboundThrottle", name: autoReplyDomainName, key: []string{"rcptDomain"}, match: autoReplyMatch, count: perHour},
 	}
 }
 
 func (t throttle) matches(w throttleSpec) bool {
-	if !t.Enable || len(t.Key) != len(w.key) || len(t.Match.Match) != 0 || t.Match.Else != w.match ||
+	if !t.Enable || t.Description != w.name || len(t.Key) != len(w.key) || len(t.Match.Match) != 0 || t.Match.Else != w.match ||
 		t.Rate.Count != w.count || t.Rate.Period != time.Hour.Milliseconds() {
 		return false
 	}
@@ -353,14 +447,20 @@ func (s *Stalwart) ensureThrottle(ctx context.Context, w throttleSpec) (bool, er
 		"match":       map[string]any{"match": map[string]any{}, "else": w.match},
 		"rate":        map[string]any{"count": w.count, "period": time.Hour.Milliseconds()},
 	}
-	for _, t := range r.List {
-		if t.Description != w.name {
-			continue
+	var found *throttle
+	for i, t := range r.List {
+		if t.Description == w.name || (w.oldName != "" && t.Description == w.oldName && found == nil) {
+			found = &r.List[i]
 		}
-		if t.matches(w) {
+		if t.Description == w.name {
+			break
+		}
+	}
+	if found != nil {
+		if found.matches(w) {
 			return false, nil
 		}
-		return true, s.update(ctx, w.object, t.ID, want)
+		return true, s.update(ctx, w.object, found.ID, want)
 	}
 	if _, err := s.create(ctx, w.object, want); err != nil {
 		return false, err

@@ -23,6 +23,8 @@ func stalwartDefaults() *fakeJMAP {
 		"x:SpamSettings": {"singleton": {"enable": true, "scoreSpam": 5.0, "scoreReject": 0.0}},
 		"x:MtaStageData": {"singleton": {"script": raw(dataScriptDefault), "maxMessages": raw(`{"match":{},"else":"10"}`)}},
 		"x:SpamTag":      {"other": {"@type": "Score", "tag": "OTHER_TAG", "score": 1.0}},
+		"x:SieveUserInterpreter": {"singleton": {"disableCapabilities": map[string]any{}, "maxRedirects": 1.0,
+			"protectedHeaders": map[string]any{"Original-Subject": true, "Original-From": true, "Received": true, "Auto-Submitted": true}}},
 	}}
 }
 
@@ -40,7 +42,7 @@ func TestMailChecksTurnOnDMARCJunkAndTheFromCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 {
+	if len(got) != 4 {
 		t.Fatalf("settings: %+v", got)
 	}
 	for _, st := range got {
@@ -120,6 +122,11 @@ func TestMailChecksLeaveHandMadeSettingsAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, st := range got {
+		// The Sieve setting only adds to the operator's list, so it is
+		// never left alone.
+		if st.Name == sieveLimitName {
+			continue
+		}
 		if st.OK || st.Note == "" {
 			t.Fatalf("hand-made setting reported as in place: %+v", st)
 		}
@@ -165,7 +172,7 @@ func TestSendLimitAlsoCountsMailAMailboxsFiltersSend(t *testing.T) {
 	if err := s.EnsureSendLimit(ctx, 20); err != nil {
 		t.Fatal(err)
 	}
-	if f.count("x:MtaOutboundThrottle/set") != 2 || f.count("x:Action/set") != 1 {
+	if f.count("x:MtaOutboundThrottle/set") != 3 || f.count("x:Action/set") != 1 {
 		t.Fatalf("a second run wrote again: %v", f.calls)
 	}
 }

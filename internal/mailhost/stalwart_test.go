@@ -135,7 +135,8 @@ func (f *fakeJMAP) named(object, name string) (string, map[string]any) {
 // TestSendLimitUsesStalwartsOwnThrottle checks the throttle AliasZero asks
 // Stalwart for: keyed on the signed-in account, so each mailbox has its own
 // count (crates/smtp/src/core/throttle.rs, THROTTLE_AUTH_AS), counting
-// signed-in sessions only, over one hour, and reloaded so it takes effect.
+// recipients of signed-in sessions only, over one hour, and reloaded so it
+// takes effect.
 // Running it again changes nothing, and a new number updates the same one.
 func TestSendLimitUsesStalwartsOwnThrottle(t *testing.T) {
 	other := map[string]any{"enable": true, "description": "Sender IP throttle", "key": map[string]any{"remoteIp": true},
@@ -156,7 +157,7 @@ func TestSendLimitUsesStalwartsOwnThrottle(t *testing.T) {
 		t.Fatal("wrote over another throttle")
 	}
 	b, _ := json.Marshal(mine)
-	want := `{"description":"AliasZero: messages each mailbox may send per hour","enable":true,"key":{"authenticatedAs":true},"match":{"else":"!is_empty(authenticated_as)","match":{}},"rate":{"count":20,"period":3600000}}`
+	want := `{"description":"AliasZero: recipients each mailbox may send to per hour","enable":true,"key":{"authenticatedAs":true},"match":{"else":"!is_empty(authenticated_as) \u0026\u0026 !is_empty(rcpt)","match":{}},"rate":{"count":20,"period":3600000}}`
 	if string(b) != want {
 		t.Fatalf("throttle\n got %s\nwant %s", b, want)
 	}

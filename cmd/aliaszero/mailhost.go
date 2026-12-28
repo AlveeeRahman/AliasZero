@@ -116,7 +116,7 @@ func mailhostSummary(getenv func(string) string, relayDB string) string {
 	case !mc.Enabled:
 		return "mail hosting: off (ALIASZERO_MAILHOST)"
 	}
-	return fmt.Sprintf("mail hosting: on with Stalwart at %s, customer panel on %s (public address %s), limits for each new customer: domains %d, mailboxes %d, MB per mailbox %d, messages each mailbox may send an hour %d",
+	return fmt.Sprintf("mail hosting: on with Stalwart at %s, customer panel on %s (public address %s), limits for each new customer: domains %d, mailboxes %d, MB per mailbox %d, recipients each mailbox may send to an hour %d",
 		mc.StalwartURL, mc.Listen, mc.PublicURL, mc.MaxDomains, mc.MaxMailboxes, mc.QuotaMB, mc.SendsPerHour)
 }
 
@@ -160,7 +160,7 @@ func mailhostCmd(args []string, out io.Writer) error {
 		if err := b.EnsureSendLimit(ctx, mc.SendsPerHour); err != nil {
 			return fmt.Errorf("sending limit not set: %w", err)
 		}
-		fmt.Fprintf(out, "in place: each mailbox may send %d messages an hour, and mail its filter rules send is counted too\n", mc.SendsPerHour)
+		fmt.Fprintf(out, "in place: each mailbox may send to %d recipients an hour, and mail its filter rules send is counted too\n", mc.SendsPerHour)
 		settings, err := b.EnsureMailChecks(ctx)
 		if err != nil {
 			return fmt.Errorf("checks against forged mail not set: %w", err)
