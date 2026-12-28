@@ -80,6 +80,11 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		return h, body, nil, nil
 	}
 	opt := shield.Options{KeepRemoteImages: r.cfg.ShieldKeepImages}
+	// A mail link in the customer's mail would make the owner's mail app
+	// write from the owner's own address, so it goes to the start address.
+	if local, _, ok := strings.Cut(alias.Address, "@"); ok && r.cfg.ReplyPrefix != "" {
+		opt.Start = &shield.Start{Prefix: r.cfg.ReplyPrefix, Domain: r.domainOf(alias.Address), As: local, Ours: r.domains()}
+	}
 	// The scan room works from the kept original, so a mail that arrived
 	// encrypted to the relay and was opened here never goes there.
 	opt.Room = mode == ShieldOn && r.cfg.ScanRoom != "" && len(body) > 0 && len(msg.Body) > 0 && &body[0] == &msg.Body[0]

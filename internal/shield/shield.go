@@ -54,6 +54,18 @@ type Options struct {
 	Room bool
 	// Banner is a note written above the text of the mail.
 	Banner string
+	// Start, when set, turns the mail links in the mail into the start
+	// address of the address they write to, so an answer leaves from the
+	// support address and never from the owner's own.
+	Start *Start
+}
+
+// Start says how to write a start address: Prefix, "new.", the local part,
+// "=", the domain, "=" and As when it is set, "@" and Domain (AGENTS.md,
+// "Build a start address"). A mail link to one of the Ours domains stays.
+type Start struct {
+	Prefix, Domain, As string
+	Ours               []string
 }
 
 // What happened to a part.

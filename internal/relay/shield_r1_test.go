@@ -49,3 +49,28 @@ func TestShieldCleansTheSubject(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// r1-owner 3: a mail link in customer mail goes to the customer's start
+// address on the support domain, which the relay reads back.
+func TestShieldMailLinksGoToTheStartAddress(t *testing.T) {
+	f := newFixture(t)
+	f.relay.cfg.Shield, f.relay.cfg.Clean = ShieldOn, inProcess
+	f.take(t, withFile("m1", `<p><a href="mailto:eve+html@evil.example?subject=order&cc=boss@evil.example">email me directly</a></p>`, "notes.txt", "one"))
+	got := strings.ReplaceAll(strings.ReplaceAll(f.last(), "=\r\n", ""), "=3D", "=")
+	i := strings.Index(got, "mailto:")
+	if i < 0 || strings.Contains(got, "mailto:eve") || strings.Contains(got, "boss@") {
+		t.Fatal(got)
+	}
+	addr := got[i+7 : i+7+strings.IndexAny(got[i+7:], "?\"")]
+	local, dom, _ := strings.Cut(addr, "@")
+	spec, ok := strings.CutPrefix(local, f.relay.cfg.ReplyPrefix+StartMarker)
+	if !ok || dom != "example.com" {
+		t.Fatal(addr)
+	}
+	if c, as, ok := parseStart(spec, f.relay.aliasLocals(dom)); !ok || c != "eve+html@evil.example" || as != "support" {
+		t.Fatalf("%s: %q %q %v", addr, c, as, ok)
+	}
+	if want := StartAddressAs(f.relay.cfg.ReplyPrefix, "example.com", "eve+html@evil.example", "support"); addr != want {
+		t.Fatalf("%s, want %s", addr, want)
+	}
+}

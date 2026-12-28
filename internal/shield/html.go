@@ -1,6 +1,7 @@
 package shield
 
 import (
+	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
@@ -255,7 +256,9 @@ func (p *page) link(v string) (string, string) {
 			p.c.rep.Links = append(p.c.rep.Links, host)
 		}
 		return u.String(), host
-	case "mailto", "tel":
+	case "mailto":
+		return p.mailto(u), ""
+	case "tel":
 		return u.String(), ""
 	case "":
 		return "", "" // a link inside the page, which has no names to go to
@@ -263,6 +266,87 @@ func (p *page) link(v string) (string, string) {
 	p.c.rep.Active++
 	p.c.rep.note(Cleaned, p.name, "it had a link that starts a program instead of opening a web page")
 	return "", ""
+}
+
+// mailto writes a mail link again (RFC 6068). With Options.Start it goes to
+// the start address of the one address it writes to, with its subject and
+// body. A link to more than one address, or to something that is not an
+// address, can't be one start address, so it loses its target.
+func (p *page) mailto(u *url.URL) string {
+	st := p.c.opt.Start
+	if st == nil {
+		return u.String()
+	}
+	gone := func() string {
+		p.c.rep.Active++
+		p.c.rep.note(Cleaned, p.name, "a mail link that would have written from your own address lost its target")
+		return ""
+	}
+	to, err := url.PathUnescape(u.Opaque)
+	if err != nil {
+		return gone()
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return gone()
+	}
+	var rcpts []string
+	for _, v := range append(strings.Split(to, ","), q["to"]...) {
+		if v = strings.TrimSpace(v); v != "" {
+			rcpts = append(rcpts, v)
+		}
+	}
+	// Cc and Bcc are left out: an answer through the support address goes
+	// to the one customer (AGENTS.md, "Sending mail for the owner").
+	if len(rcpts) != 1 {
+		return gone()
+	}
+	addr := rcpts[0]
+	if !st.ours(addr) {
+		if addr = st.address(addr); addr == "" {
+			return gone()
+		}
+	}
+	out := "mailto:" + addr
+	var keep []string
+	for _, k := range []string{"subject", "body"} {
+		if v := q.Get(k); v != "" {
+			keep = append(keep, k+"="+strings.ReplaceAll(url.QueryEscape(v), "+", "%20"))
+		}
+	}
+	if len(keep) > 0 {
+		out += "?" + strings.Join(keep, "&")
+	}
+	return out
+}
+
+// ours reports an address on one of the support domains.
+func (s *Start) ours(addr string) bool {
+	_, dom, ok := strings.Cut(strings.ToLower(addr), "@")
+	for _, o := range s.Ours {
+		if ok && strings.EqualFold(dom, o) {
+			return true
+		}
+	}
+	return false
+}
+
+// address is the start address for addr, or "" when addr is not one plain
+// address, as the relay reads a start address back.
+func (s *Start) address(addr string) string {
+	a, err := mail.ParseAddress(addr)
+	if err != nil || !strings.EqualFold(a.Address, addr) {
+		return ""
+	}
+	local, dom, ok := strings.Cut(strings.ToLower(a.Address), "@")
+	if !ok || local == "" || !strings.Contains(dom, ".") || strings.ContainsAny(local, " \"") || strings.ContainsAny(dom, "=[]") {
+		return ""
+	}
+	out := strings.ToLower(s.Prefix) + "new." + local + "=" + dom
+	if s.As != "" {
+		out += "=" + strings.ToLower(s.As)
+	}
+	return out + "@" + strings.ToLower(s.Domain)
 }
 
 func (p *page) img(n *html.Node, st style) {
