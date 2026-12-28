@@ -77,29 +77,36 @@ func (s *Server) initLimits() {
 // comes from 127.0.0.1, so the proxy must be listed in TrustedProxies for
 // limits per client to apply. X-Forwarded-For is read only from a trusted
 // proxy, from the right, and the first address that is not a trusted proxy
-// is the client, so a client cannot pick its own key.
+// is the client, so a client cannot pick its own key. That client is
+// limited even when it is a loopback address. An entry that is not an
+// address (with a port, as some proxies write it, is fine) ends the search
+// before any client is found: everything to its left may be the client's
+// own words, so the request is limited under the proxy's own key rather
+// than not at all.
 func (s *Server) source(r *http.Request) (string, bool) {
 	a, ok := remoteAddr(r.RemoteAddr)
 	if !ok {
 		return "", false
 	}
 	if s.trusted(a) {
+		proxy := a
 		var list []string
 		for _, v := range r.Header.Values("X-Forwarded-For") {
 			list = append(list, strings.Split(v, ",")...)
 		}
 		for i := len(list) - 1; i >= 0; i-- {
-			p, err := netip.ParseAddr(strings.TrimSpace(list[i]))
-			if err != nil {
-				break
+			p, ok := remoteAddr(strings.TrimSpace(list[i]))
+			if !ok || p.Zone() != "" {
+				return ratelimit.Key(proxy), true
 			}
-			a = p.Unmap()
-			if !s.trusted(a) {
-				break
+			if !s.trusted(p) {
+				return ratelimit.Key(p), true
 			}
 		}
+		// The proxy named no client but itself and other trusted proxies.
+		return "", false
 	}
-	if a.IsLoopback() || s.trusted(a) {
+	if a.IsLoopback() {
 		return "", false
 	}
 	return ratelimit.Key(a), true
