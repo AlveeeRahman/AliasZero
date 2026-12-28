@@ -301,7 +301,7 @@ func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, er
 		return c.signed(h, params, body, depth)
 	case strings.HasPrefix(mt, "multipart/"):
 		return c.multipart(mt, params, body, depth)
-	case mt == "application/pkcs7-mime" || mt == "application/x-pkcs7-mime":
+	case (mt == "application/pkcs7-mime" || mt == "application/x-pkcs7-mime") && cms(h, body):
 		c.sealed = true
 		return same(h, body), nil
 	}
@@ -523,8 +523,9 @@ func (r *Report) merge(o *Report) {
 }
 
 // encrypted reports whether a multipart/encrypted part is what RFC 1847 and
-// RFC 3156 describe: a control part and one opaque part. Anything else only
-// borrows the name.
+// RFC 3156 section 4 describe: a control part that says "Version: 1", and a
+// part that holds nothing but one ASCII armoured message (RFC 4880 section
+// 6.2). Anything else only borrows the name, and is cleaned like any mail.
 func encrypted(params map[string]string, body []byte) bool {
 	if !strings.EqualFold(params["protocol"], "application/pgp-encrypted") || params["boundary"] == "" {
 		return false
@@ -543,17 +544,72 @@ func encrypted(params map[string]string, body []byte) bool {
 		if err != nil || mt != want[i] {
 			return false
 		}
-		data, err := io.ReadAll(io.LimitReader(p, 4096))
-		if err != nil {
+		data, err := io.ReadAll(io.LimitReader(p, maxTotal+1))
+		if err != nil || len(data) > maxTotal {
 			return false
 		}
-		if i == 1 && !bytes.Contains(data, []byte("-----BEGIN PGP MESSAGE-----")) {
+		if data, err = decode(p.Header.Get("Content-Transfer-Encoding"), data); err != nil {
 			return false
 		}
-		if i == 0 && (len(data) > 400 || bytes.IndexByte(data, '<') >= 0) {
+		if i == 0 && strings.TrimSpace(strings.ReplaceAll(string(data), "\r", "")) != "Version: 1" {
+			return false
+		}
+		if i == 1 && !armoured(data) {
 			return false
 		}
 	}
+}
+
+// armoured reports whether b is one ASCII armoured OpenPGP message and
+// nothing else (RFC 4880 section 6.2): the header line, armour headers,
+// Radix-64 lines with their checksum, and the tail line, with only blank
+// lines around them. Nothing in it can be shown as a page or a file.
+func armoured(b []byte) bool {
+	lines := strings.Split(strings.ReplaceAll(string(b), "\r", ""), "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	if len(lines) == 0 || strings.TrimRight(lines[0], " \t") != "-----BEGIN PGP MESSAGE-----" {
+		return false
+	}
+	data, end := false, false
+	for _, l := range lines[1:] {
+		l = strings.TrimRight(l, " \t")
+		switch {
+		case l == "":
+		case end:
+			return false // something after the tail line
+		case l == "-----END PGP MESSAGE-----":
+			end = true
+		case radix64(l):
+			data = true
+		case !data && strings.Contains(l, ": ") && ascii([]byte(l)) && !strings.ContainsAny(l, "<>&"):
+			// an armour header such as "Version: ..." or "Comment: ..."
+		default:
+			return false
+		}
+	}
+	return data
+}
+
+func radix64(l string) bool {
+	for _, c := range l {
+		if !('A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '+' || c == '/' || c == '=') {
+			return false
+		}
+	}
+	return true
+}
+
+// cms reports whether an S/MIME part holds a CMS structure (RFC 5652
+// section 3): a DER or BER sequence that starts with the object identifier
+// of a PKCS #7 content type. Anything else is not encrypted mail.
+func cms(h textproto.MIMEHeader, body []byte) bool {
+	b, err := decode(h.Get("Content-Transfer-Encoding"), body[:min(len(body), 64)])
+	if err != nil || len(b) < 2 || b[0] != 0x30 {
+		return false
+	}
+	return bytes.Contains(b[:min(len(b), 16)], []byte("\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x07"))
 }
 
 // mail rebuilds an attached mail: the fields a reader needs, and its content
