@@ -566,8 +566,10 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		}
 		if p, err := txtStarting(ctx, lookup, "_dmarc."+dom, "v=DMARC1"); err != nil || p == "" {
 			say("WARN", "no DMARC record at _dmarc.%s, add one with p=none first, see docs/SETUP.md", dom)
-		} else if !strings.Contains(strings.ReplaceAll(p, " ", ""), "p=reject") {
-			say("WARN", "DMARC for %s is not p=reject yet. Once reports pass, tighten it so nobody else can send as your domain", dom)
+		} else if q := strings.ReplaceAll(p, " ", ""); strings.Contains(q, "p=quarantine") && !strings.Contains(q, "p=reject") {
+			say("WARN", "DMARC for %s is p=quarantine: mail that pretends to be you goes to spam. The last step, p=reject, makes servers refuse it. Save your DMARC reports to a folder and run: aliaszero dmarc FOLDER. It says when that step is safe", dom)
+		} else if !strings.Contains(q, "p=reject") {
+			say("WARN", "DMARC for %s is not p=reject yet, so mail that pretends to be you still arrives. Save your DMARC reports to a folder and run: aliaszero dmarc FOLDER. It says when a stricter rule is safe", dom)
 		} else {
 			say("ok", "DMARC for %s is p=reject", dom)
 		}

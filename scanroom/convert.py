@@ -3,6 +3,9 @@ its pages as raw pixels on stdout. It knows no file name and no sender.
 
 Output: pages (2 bytes), then for each page its width and height (2 bytes
 each) and width * height * 3 bytes of red, green and blue.
+
+It ends with 3 when the document can't be opened, and with 4 when a document
+reader crashed or hung on it, which ordinary documents do not cause.
 """
 import os
 import struct
@@ -69,4 +72,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (subprocess.TimeoutExpired, MemoryError):
+        sys.exit(4)
+    except subprocess.CalledProcessError as e:
+        sys.exit(4 if e.returncode < 0 else 3)
+    except Exception:
+        sys.exit(3)

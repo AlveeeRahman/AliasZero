@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
+	"net"
 	"net/mail"
 	"net/textproto"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/AlveeeRahman/AliasZero/internal/novelty"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
@@ -39,6 +41,7 @@ const (
 	eventShieldFailed  = "shield-failed"
 	eventShieldAlarm   = "shield-alarm"
 	eventShieldDown    = "shield-down"
+	eventRoomAlarm     = "scanroom-alarm"
 	eventUnusual       = "mail-unusual"
 
 	reasonShield = "shield"
@@ -65,7 +68,7 @@ func original(ctx context.Context) bool {
 
 // shape is a mail as the novelty check sees it: counts, never words.
 type shape struct {
-	domain string
+	sender string // blind key
 	row    novelty.Row
 }
 
@@ -112,7 +115,7 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		r.sent(ctx, eventShieldFailed)
 		rep.Notes = append(rep.Notes, shield.Note{Action: shield.Withheld, Name: "message", Why: why})
 	}
-	sh, odd := r.unusual(ctx, from, customer, msg, raw, rep)
+	sh, odd := r.unusual(ctx, from, customer, msg, rep)
 	if odd != "" {
 		r.sent(ctx, eventUnusual)
 		out.Extra = append(out.Extra, [2]string{unusualHeader, odd})
@@ -196,7 +199,7 @@ func shieldBanner(rep *shield.Report, id, odd string) string {
 		}
 	}
 	if odd != "" {
-		l = append(l, "This mail is unlike the mail you usually get here ("+odd+"). Take a second look before you click.")
+		l = append(l, "Take a second look at this mail before you click. It is unlike ordinary mail: "+odd+".")
 	}
 	if len(l) == 0 {
 		return ""
@@ -207,29 +210,60 @@ func shieldBanner(rep *shield.Report, id, odd string) string {
 	return "[AliasZero] " + strings.Join(l, "\n") + "\n"
 }
 
-// Columns of a shape and what each one means in words.
-var shapeNames = []string{"its size", "how many links it has", "how many sites it links to", "its links go to other sites than the sender's", "its attachments", "hidden text",
-	"invisible characters", "trackers", "active content", "links that name another site", "the sender's domain did not vouch for it", "answers go to another address",
-	"it comes from a domain that never wrote before", "its wording about money or passwords"}
+// Columns of a shape and what each one means in words. In every column more
+// is worse, so a mail is never odd for being plainer than the others. How
+// many links a mail has and whether it holds code are left out on purpose:
+// ordinary newsletters have more of both than attacks do.
+var shapeNames = []string{"links that name one site and open another", "hidden text", "invisible characters",
+	"the sender's domain did not vouch for it", "answers go to another domain", "it presses about money or passwords",
+	"the sender's domain looks made up", "links to a bare number or a very long chain of names", "the sender uses the name of a company its address does not belong to"}
 
-var pressing = []string{"password", "invoice", "payment", "urgent", "verify", "account", "suspend", "bank", "wire", "gift card", "expire", "immediately", "crypto", "wallet"}
+var pressing = []string{"password", "invoice", "payment", "urgent", "verify", "suspend", "bank", "wire", "gift card", "expire", "immediately", "crypto", "wallet"}
 
-// unusual scores a mail against the last ones and returns why it stands out,
-// or "" for ordinary mail.
-func (r *Relay) unusual(ctx context.Context, from, customer *mail.Address, msg *Message, raw []byte, rep *shield.Report) (*shape, string) {
-	_, domain, _ := strings.Cut(strings.ToLower(from.Address), "@")
-	key := r.store.CustomerKey(domain)
-	past, known, err := r.store.Shapes(ctx, key, novelty.Window)
-	if err != nil {
-		r.log.Error("read mail shapes", "err", redact.Err(err))
-		return nil, ""
-	}
-	sites, away := map[string]bool{}, 0
-	for _, l := range rep.Links {
-		if !sites[l] && !strings.HasSuffix("."+l, "."+domain) {
-			away++
+// borrowed are names that fake mail likes to wear. The list only has to hold
+// the usual ones: it is one sign of several.
+var borrowed = strings.Fields(`paypal amazon microsoft office365 outlook apple icloud netflix google facebook instagram whatsapp telegram
+	linkedin dhl fedex usps coinbase binance metamask ledger trezor docusign dropbox adobe norton mcafee ebay spotify americanexpress
+	wellsfargo chase citibank hsbc santander mastercard visa irs hmrc godaddy cpanel webmail stripe shopify`)
+
+// wears reports whether a display name holds a company's name that the
+// sender's domain does not.
+func wears(name, domain string) bool {
+	words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	all := strings.Join(words, "")
+	for _, b := range borrowed {
+		if !strings.Contains(domain, b) && (slices.Contains(words, b) || len(b) > 5 && strings.Contains(all, b)) {
+			return true
 		}
-		sites[l] = true
+	}
+	return false
+}
+
+// madeUp counts what a domain registered by a script has and a name a person
+// chose rarely has: great length, many digits, many parts.
+func madeUp(domain string) int {
+	n, digits := 0, 0
+	for _, r := range domain {
+		if r >= '0' && r <= '9' {
+			digits++
+		}
+	}
+	for _, b := range []bool{len(domain) >= 30, digits >= 3, strings.Count(domain, ".") >= 4} {
+		if b {
+			n++
+		}
+	}
+	return n
+}
+
+// shapeRow turns a mail into numbers, in the order of shapeNames.
+func shapeRow(from, customer *mail.Address, msg *Message, rep *shield.Report) novelty.Row {
+	domain := strings.ToLower(domainOf(from.Address))
+	strange := map[string]bool{}
+	for _, l := range rep.Links {
+		if net.ParseIP(l) != nil || strings.Count(l, ".") >= 4 || strings.Contains("."+l, ".xn--") {
+			strange[l] = true
+		}
 	}
 	low := strings.ToLower(string(msg.Body[:min(len(msg.Body), 200_000)]) + msg.Header.Get("Subject"))
 	words := 0
@@ -244,27 +278,46 @@ func (r *Relay) unusual(ctx context.Context, from, customer *mail.Address, msg *
 		}
 		return 0
 	}
-	lg := func(n int) float64 { return math.Log1p(float64(n)) }
-	row := novelty.Row{lg(len(raw)), lg(len(rep.Links)), lg(len(sites)), lg(away), lg(rep.Files), lg(rep.Hidden), lg(rep.Invisible), lg(rep.Remote), lg(rep.Active),
-		lg(rep.Mislinked), yes(!dmarcPassed(msg)), yes(!strings.EqualFold(from.Address, customer.Address)), yes(!known), lg(words)}
-	sh := &shape{domain: key, row: row}
-	rows := make([]novelty.Row, len(past))
+	return novelty.Row{float64(rep.Mislinked), float64(rep.Hidden), float64(rep.Invisible),
+		yes(!dmarcPassed(msg)), yes(!strings.EqualFold(domainOf(customer.Address), domain)), float64(words),
+		float64(madeUp(domain)), float64(len(strange)), yes(wears(from.Name, domain))}
+}
+
+// shapeSender is who a mail counts for: a company by its domain, and a person
+// at a mailbox provider by their address.
+func shapeSender(addr string) string {
+	switch d := domainOf(addr); d {
+	case "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com", "icloud.com", "me.com", "aol.com",
+		"proton.me", "protonmail.com", "gmx.de", "gmx.net", "web.de", "mail.ru", "yandex.ru", "qq.com", "163.com":
+		return addr
+	default:
+		return d
+	}
+}
+
+// unusual scores a mail against ordinary mail and returns why it stands out,
+// or "".
+func (r *Relay) unusual(ctx context.Context, from, customer *mail.Address, msg *Message, rep *shield.Report) (*shape, string) {
+	past, err := r.store.Shapes(ctx, novelty.Window)
+	if err != nil {
+		r.log.Error("read mail shapes", "err", redact.Err(err))
+		return nil, ""
+	}
+	sh := &shape{sender: r.store.CustomerKey(shapeSender(from.Address)), row: shapeRow(from, customer, msg, rep)}
+	seen := make([]novelty.Mail, len(past))
 	for i, p := range past {
-		rows[i] = p
+		seen[i] = novelty.Mail{Sender: p.Sender, Row: p.Row}
 	}
-	p, col, ok := novelty.Score(rows, row)
-	if !ok {
-		return sh, ""
-	}
+	p, cols := novelty.Score(seen, sh.row)
 	level := r.store.AlarmLevel(ctx, novelty.Alpha)
-	odd := p <= level && col >= 0 && col < len(shapeNames)
+	odd := novelty.Odd(p, level, cols)
 	if err := r.store.SetAlarmLevel(ctx, novelty.Next(level, odd)); err != nil {
 		r.log.Error("store the alarm level", "err", redact.Err(err))
 	}
 	if !odd {
 		return sh, ""
 	}
-	return sh, shapeNames[col]
+	return sh, shapeNames[cols[0]] + ", and " + shapeNames[cols[1]]
 }
 
 // learn remembers a forwarded mail's shape.
@@ -272,7 +325,7 @@ func (r *Relay) learn(ctx context.Context, sh *shape) {
 	if sh == nil {
 		return
 	}
-	if err := r.store.AddShape(ctx, sh.domain, sh.row, novelty.Window, novelty.PerSender, r.now().Add(-365*24*time.Hour)); err != nil {
+	if err := r.store.AddShape(ctx, sh.sender, sh.row, novelty.Window, novelty.PerSender, r.now().Add(-365*24*time.Hour)); err != nil {
 		r.log.Error("remember mail shape", "err", redact.Err(err))
 	}
 }

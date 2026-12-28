@@ -53,11 +53,11 @@ func (r *Relay) VisitScanRoom(ctx context.Context) (int, error) {
 		if err != nil {
 			return done, err
 		}
-		copies, lost, err := r.copies(ctx, room, h.Raw)
+		copies, lost, jammed, err := r.copies(ctx, room, h.Raw)
 		if err != nil && j.Tries+1 < roomTries {
 			return done, err // the room is gone, the next pass opens it again
 		}
-		if err := r.sendCopies(ctx, h, copies, lost); err != nil {
+		if err := r.sendCopies(ctx, h, copies, lost, jammed); err != nil {
 			return done, err
 		}
 		if err := r.store.RoomJobDone(ctx, j.ID); err != nil {
@@ -76,36 +76,40 @@ type safeCopy struct {
 	pdf  []byte
 }
 
-func (r *Relay) copies(ctx context.Context, room *scanroom.Room, raw []byte) (ok []safeCopy, lost []string, err error) {
+func (r *Relay) copies(ctx context.Context, room *scanroom.Room, raw []byte) (ok []safeCopy, lost, jammed []string, err error) {
 	msg, err := Parse(raw)
 	if err != nil {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	_, _, rep, err := r.cfg.Clean(ctx, content(msg.Header), msg.Body, shield.Options{Room: true})
 	if err != nil {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	for i, d := range rep.Room {
 		p, err := room.PDF(d.Kind, d.Data)
 		switch {
 		case errors.Is(err, scanroom.ErrFailed):
 			lost = append(lost, d.Name)
+		case errors.Is(err, scanroom.ErrJammed):
+			r.log.Error("ALARM: a document crashed or jammed its reader in the scan room", "kind", d.Kind)
+			r.sent(ctx, eventRoomAlarm)
+			jammed = append(jammed, d.Name)
 		case err != nil:
 			for _, d := range rep.Room[i:] {
 				lost = append(lost, d.Name)
 			}
-			return ok, lost, err
+			return ok, lost, jammed, err
 		default:
 			ok = append(ok, safeCopy{d.Name, p})
 		}
 	}
-	return ok, lost, nil
+	return ok, lost, jammed, nil
 }
 
-func (r *Relay) sendCopies(ctx context.Context, h store.Held, ok []safeCopy, lost []string) error {
+func (r *Relay) sendCopies(ctx context.Context, h store.Held, ok []safeCopy, lost, jammed []string) error {
 	alias := r.aliasByAddress(h.Alias)
 	owner := r.groupFor(alias.Address).forwardTo
-	if owner == "" || len(ok)+len(lost) == 0 {
+	if owner == "" || len(ok)+len(lost)+len(jammed) == 0 {
 		return nil
 	}
 	var b strings.Builder
@@ -115,6 +119,11 @@ func (r *Relay) sendCopies(ctx context.Context, h store.Held, ok []safeCopy, los
 	}
 	for _, n := range lost {
 		b.WriteString("No safe copy could be made of " + n + ".\r\n")
+	}
+	subject := "Safe copy of an attachment"
+	for _, n := range jammed {
+		subject = "Warning about an attachment"
+		b.WriteString("WARNING: " + n + " crashed or jammed the program that opened it in the scan room. Ordinary documents do not do that, so don't open the original.\r\n")
 	}
 	b.WriteString("The original is kept for 30 days. To get it, run: aliaszero release " + h.ID + "\r\n")
 
@@ -132,7 +141,7 @@ func (r *Relay) sendCopies(ctx context.Context, h store.Held, ok []safeCopy, los
 	head.Set("Content-Type", `multipart/mixed; boundary="`+bound+`"`)
 	out := Outgoing{
 		From: &mail.Address{Name: aliasName(alias), Address: alias.Address}, To: &mail.Address{Address: owner},
-		Subject: "Safe copy of an attachment", Date: r.now(), MessageID: NewMessageID(r.domainOf(alias.Address)),
+		Subject: subject, Date: r.now(), MessageID: NewMessageID(r.domainOf(alias.Address)),
 		Extra: [][2]string{{"Auto-Submitted", "auto-generated"}},
 	}
 	// The forward names the customer's id last in References, so the mail app

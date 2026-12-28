@@ -51,6 +51,25 @@ func TestSafeCopyFollows(t *testing.T) {
 	}
 }
 
+func TestADocumentThatJamsTheRoomRingsTheAlarm(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("needs python3")
+	}
+	dir, _ := filepath.Abs("../../scanroom")
+	t.Setenv("SCANROOM_TEST_CMD", py+" -Ic __import__('os').abort()")
+	f := newFixture(t)
+	f.relay.cfg.Clean = inProcess
+	f.relay.cfg.Shield, f.relay.cfg.ScanRoom = ShieldOn, py+" -I "+dir+"/serve.py"
+	f.take(t, withFile("s1", "<p>See attached</p>", "contract.rtf", odd))
+	if done, err := f.relay.VisitScanRoom(context.Background()); done != 1 || err != nil {
+		t.Fatal(done, err)
+	}
+	if got := f.last(); !strings.Contains(got, "Subject: Warning about an attachment") {
+		t.Fatal(got)
+	}
+}
+
 // A room that never answers costs three tries, then the owner is told.
 func TestDeadScanRoom(t *testing.T) {
 	f := newFixture(t)

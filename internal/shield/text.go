@@ -19,6 +19,17 @@ func (c *cleaner) text(s string) string {
 	return t
 }
 
+var siteRe = regexp.MustCompile(`(?i)\bhttps?://([a-z0-9][a-z0-9.-]*[a-z0-9])`)
+
+// sites notes where the links in a plain text go.
+func (c *cleaner) sites(s string) {
+	for _, m := range siteRe.FindAllStringSubmatch(s, 100) {
+		if len(c.rep.Links) < 500 {
+			c.rep.Links = append(c.rep.Links, strings.ToLower(m[1]))
+		}
+	}
+}
+
 // visible returns s without invisible characters, how many it took out, and
 // the text that tag characters spelled. A joiner stays between letters that
 // need it, such as Persian or an emoji sequence, and the tags of a flag such

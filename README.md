@@ -505,6 +505,8 @@ Remove the Caddy block and delete the Worker in the Cloudflare dashboard.
                                          test a domain
   mta-sts [--mode testing|enforce]       print the MTA-STS and TLS reporting
                                          records and policy for your domain
+  dmarc FILE-OR-FOLDER ...               explain the DMARC reports in these files
+                                         and say when a stricter rule is safe
   dkim-key FILE                          make the DKIM key for direct delivery
                                          and print its DNS record
   check                                  show what the settings will do

@@ -4,7 +4,8 @@ document gets a container of its own that is thrown away afterwards: no
 network, no secrets, nothing it can write to but its own memory.
 
 Request:  kind length (1 byte), kind, size (4 bytes), the document.
-Answer:   1 byte, 0 for done and 1 for failed, then the pages from convert.py.
+Answer:   1 byte: 0 for done, then the pages from convert.py, 1 when the
+document can't be opened, 2 when it crashed or jammed the room.
 """
 import os
 import struct
@@ -57,13 +58,18 @@ def main():
             sys.exit(1)
         doc = exactly(inp, size)
         try:
-            b = subprocess.run(CMD + [kind], input=doc, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=200, check=True).stdout
-        except (subprocess.SubprocessError, OSError):
-            b = b""
-        if len(b) <= MOST_OUT and whole(b):
+            r = subprocess.run(CMD + [kind], input=doc, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=200)
+            b, code = r.stdout, r.returncode
+        except subprocess.TimeoutExpired:
+            b, code = b"", 4
+        except OSError:
+            b, code = b"", 125
+        if code == 0 and len(b) <= MOST_OUT and whole(b):
             out.write(b"\0" + b)
-        else:
+        elif code in (3, 125, 126, 127):  # can't be opened, or Docker itself has a problem
             out.write(b"\1")
+        else:  # killed, hung, or an answer that is not pages
+            out.write(b"\2")
         out.flush()
 
 

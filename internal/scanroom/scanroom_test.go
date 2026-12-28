@@ -26,7 +26,10 @@ func TestPDF(t *testing.T) {
 	if _, err := pdf(bytes.NewReader([]byte{1})); !errors.Is(err, ErrFailed) {
 		t.Fatal(err)
 	}
-	for _, bad := range [][]byte{nil, {2}, {0, 0, 0}, {0, 0, 61}, {0, 0, 1, 0, 0, 0, 5}, {0, 0, 1, 255, 255, 0, 1}, answer([2]int{5, 5})[:20]} {
+	if _, err := pdf(bytes.NewReader([]byte{2})); !errors.Is(err, ErrJammed) {
+		t.Fatal(err)
+	}
+	for _, bad := range [][]byte{nil, {3}, {0, 0, 0}, {0, 0, 61}, {0, 0, 1, 0, 0, 0, 5}, {0, 0, 1, 255, 255, 0, 1}, answer([2]int{5, 5})[:20]} {
 		if _, err := pdf(bytes.NewReader(bad)); err == nil || errors.Is(err, ErrFailed) {
 			t.Errorf("%v accepted: %v", bad, err)
 		}
@@ -60,6 +63,35 @@ func TestDocuments(t *testing.T) {
 	}
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// serve.py tells a document it can't open from one that attacks the reader.
+func TestAlarm(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("needs python3")
+	}
+	const read = "__import__('sys').stdin.buffer.read();"
+	for script, want := range map[string]error{
+		read + "__import__('os')._exit(3)":                                   ErrFailed,
+		read + "__import__('os')._exit(125)":                                 ErrFailed,
+		read + "__import__('os')._exit(4)":                                   ErrJammed,
+		read + "__import__('os').abort()":                                    ErrJammed,
+		read + "print('not_pages')":                                          ErrJammed,
+		read + "__import__('sys').stdout.buffer.write(bytes([0,1,0,9,0,9]))": ErrJammed,
+	} {
+		t.Setenv("SCANROOM_TEST_CMD", py+" -Ic "+script)
+		r, err := Open(context.Background(), py+" -I ../../scanroom/serve.py")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 2; i++ { // the session goes on after either
+			if _, err := r.PDF("pdf", []byte("x")); !errors.Is(err, want) {
+				t.Errorf("%s: %v, want %v", script, err, want)
+			}
+		}
+		_ = r.Close()
 	}
 }
 

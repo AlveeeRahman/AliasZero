@@ -205,7 +205,9 @@ From now on, reply to customer mail that came "via" your support name. Older mai
 
 ## 7. Tighten DMARC and transport
 
-After a week of passing DMARC reports, move the DMARC record to `p=quarantine`, then to `p=reject`. Your personal replies no longer use the domain, so nothing real fails, and nobody else can send mail that passes as your domain.
+DMARC is a rule in your DNS that tells other mail servers what to do with mail that pretends to come from your domain. `p=none` delivers it as usual, `p=quarantine` puts it in spam and `p=reject` refuses it. The big mail providers send you a report each day about who sent mail in your name, to the `rua=` address in the record.
+
+Save the report files to a folder and run `aliaszero dmarc FOLDER`. It lists who sent mail in your name without proof and says when the next step is safe. It asks for 14 days of reports first. Go from `p=none` to `p=quarantine`, wait, and then go to `p=reject`. Your personal replies no longer use the domain, so nothing real fails, and nobody else can send mail that passes as your domain.
 
 Then set up MTA-STS and TLS-RPT, so other servers must use TLS to reach you. [Encryption](encryption.md#level-1-make-senders-use-tls-to-reach-you) has the steps.
 

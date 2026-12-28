@@ -8,6 +8,7 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 | `aliaszero doctor [--json]` | Checks settings, file permissions, the database key, the database and your DNS records. `--json` prints the result for a script. |
 | `aliaszero check` | Shows what the settings will do. |
 | `aliaszero mta-sts [--mode testing\|enforce]` | Prints the MTA-STS and TLS reporting records and the policy file for your domain. |
+| `aliaszero dmarc FILE-OR-FOLDER ...` | Reads the DMARC reports in these files, says in plain words who sent mail in your name, and when a stricter rule is safe. |
 | `aliaszero dkim-key FILE` | Makes the DKIM key for direct delivery and prints its DNS record. |
 | `aliaszero threads` | Lists conversations, with customer addresses masked. |
 | `aliaszero revoke ID` | Closes a conversation, so its reply address stops working. |

@@ -6,30 +6,32 @@ import (
 	"time"
 )
 
-// Shapes returns the last mails as rows of numbers, oldest first, and
-// whether one of them came from the domain with this key. A row holds counts
-// such as how many links a mail had. It names nobody.
-func (s *Store) Shapes(ctx context.Context, domainKey string, limit int) ([][]float64, bool, error) {
+// Shape is one remembered mail: counts such as how many links it had, and a
+// blind key that is the same for all mail of one sender. It names nobody.
+type Shape struct {
+	Sender string
+	Row    []float64
+}
+
+// Shapes returns the last mails, oldest first.
+func (s *Store) Shapes(ctx context.Context, limit int) ([]Shape, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT domain_key, shape FROM (SELECT id, domain_key, shape FROM mail_shapes ORDER BY id DESC LIMIT ?) ORDER BY id`, limit)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	defer rows.Close()
-	var out [][]float64
-	known := false
+	var out []Shape
 	for rows.Next() {
 		var k, v string
 		if err := rows.Scan(&k, &v); err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		var f []float64
-		if json.Unmarshal([]byte(v), &f) != nil {
-			continue
+		if json.Unmarshal([]byte(v), &f) == nil {
+			out = append(out, Shape{k, f})
 		}
-		known = known || k == domainKey
-		out = append(out, f)
 	}
-	return out, known, rows.Err()
+	return out, rows.Err()
 }
 
 // AddShape remembers one mail. It keeps at most window rows, at most

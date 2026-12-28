@@ -85,6 +85,8 @@ const usage = `usage: aliaszero COMMAND
                                          test a domain
   mta-sts [--mode testing|enforce]       print the MTA-STS and TLS reporting
                                          records and policy for your domain
+  dmarc FILE-OR-FOLDER ...               explain the DMARC reports in these files
+                                         and say when a stricter rule is safe
   dkim-key FILE                          make the DKIM key for direct delivery
                                          and print its DNS record
   check                                  show what the settings will do
@@ -174,6 +176,11 @@ func main() {
 		if err := mtaSTS(os.Args[2:], os.Stdout, netLookup{net.DefaultResolver}, time.Now()); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
+		}
+	case "dmarc":
+		if err := dmarcCmd(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
 		}
 	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress", "held", "release", "drop", "failures", "queue",
 		"addresses", "domains", "pause", "disable", "enable", "block", "unblock", "blocks":
@@ -270,6 +277,15 @@ func main() {
 			}
 		}
 		fmt.Printf("mail shield: %s (ALIASZERO_SHIELD)\n", map[string]string{"off": "off", "watch": "watching, it changes nothing", "on": "on, you get clean copies and originals are kept for 30 days"}[cfg.Shield])
+		if cfg.Shield != "off" {
+			if b, err := shieldBox(); err != nil {
+				fmt.Println("WARNING: the mail shield can't find its own program:", err)
+			} else if err := b.Test(context.Background()); err != nil {
+				fmt.Println("WARNING: the mail shield does not work on this server, mail would pass unchecked:", err)
+			} else {
+				fmt.Println("mail shield test: a mail was cleaned in its locked process")
+			}
+		}
 		if cfg.EventsService != "" {
 			fmt.Printf("provider delivery events: POST /events/%s with Basic auth (ALIASZERO_EVENTS_SERVICE)\n", cfg.EventsService)
 		}

@@ -1,37 +1,78 @@
-// Package novelty tells how unusual a mail is for this address.
+// Package novelty tells how suspicious a mail is next to ordinary mail, from
+// the first mail on.
 //
 // Nobody has to label anything and there is no list of known attacks. Each
-// mail becomes a short row of numbers. The distance to its nearest neighbours
-// among the last mails says how strange it is, and a conformal p-value says
-// how often a mail like the usual ones would look at least that strange
-// (Bates et al., "Testing for Outliers with Conformal p-values", Annals of
-// Statistics 51(1), 2023). Labelling below Alpha therefore labels at most
-// about that share of ordinary mail, whatever ordinary looks like here. That
-// holds as long as the mail does not change its nature overnight.
+// mail becomes a short row of counts in which more is always worse, such as
+// how many links name one site and open another. How rare each count is
+// among ordinary mail adds up to one score (Li et al., "ECOD", IEEE TKDE,
+// arXiv:2201.00382, here with the bad side only). A conformal p-value then
+// says how often ordinary mail scores at least that high (Bates et al.,
+// Annals of Statistics 51(1), 2023), so labelling below Alpha labels about
+// that share of ordinary mail.
+//
+// A new address has no mail to compare with, so everyday.csv ships what
+// ordinary public mail looks like. It counts as 200 mails at first. Every
+// mail that arrives here takes the place of one of them, so after 200 mails
+// only this address's own mail counts.
 //
 // It learns as mail comes in, because the window moves along. A stranger
-// can't teach it that attacks are normal by sending many: one sender's domain
-// fills only a small part of the window (Kloft and Laskov, arXiv:1003.0078,
-// show that a cap like this bounds what poisoning can achieve).
+// can't teach it that attacks are normal by sending many: all the mail of one
+// sender together counts as one mail (Kloft and Laskov, arXiv:1003.0078, show
+// that a cap on what one source adds bounds what poisoning can achieve).
 package novelty
 
 import (
+	_ "embed"
 	"math"
 	"sort"
+	"strconv"
+	"strings"
 )
 
 const (
 	// Window is how many mails are remembered.
 	Window = 500
-	// Warm is how many it needs before it says anything.
+	// Warm is how many mails everyday.csv stands for at the start.
 	Warm = 200
 	// Alpha is the share of ordinary mail that may be labelled by mistake.
 	Alpha = 0.01
-	// PerSender is how many of the remembered mails one domain may fill.
+	// PerSender is how many of the remembered mails one sender may fill.
 	PerSender = Window / 20
-	near      = 5
-	standout  = 3.0 // spreads away from the middle
+	// A mail is only labelled when at least signs of its columns are among
+	// the rarest share of ordinary mail. One odd thing alone is common.
+	signs = 2
+	rare  = 0.25
 )
+
+// Row is one mail as counts, always in the same order.
+type Row []float64
+
+// Mail is a remembered mail. Sender is any key that is the same for all mail
+// of one sender.
+type Mail struct {
+	Sender string
+	Row    Row
+}
+
+//go:embed everyday.csv
+var everydayCSV string
+
+// everyday holds counts taken from public ordinary mail. See everyday.md.
+var everyday = func() []Row {
+	var out []Row
+	for _, l := range strings.Split(strings.TrimSpace(everydayCSV), "\n") {
+		var r Row
+		for _, f := range strings.Split(l, ",") {
+			v, err := strconv.ParseFloat(f, 64)
+			if err != nil {
+				panic("everyday.csv: " + err.Error())
+			}
+			r = append(r, v)
+		}
+		out = append(out, r)
+	}
+	return out
+}()
 
 // Next moves the level after every scored mail (Gibbs and Candes, "Adaptive
 // Conformal Inference Under Distribution Shift", arXiv:2106.00170). A label
@@ -48,112 +89,80 @@ func Next(level float64, labelled bool) float64 {
 	return math.Max(Alpha/2, math.Min(2*Alpha, level))
 }
 
-// Row is one mail as numbers, always in the same order.
-type Row []float64
-
-// Score returns the p-value of x among past, and the column that makes it
-// stand out the most, or -1 when none stands out clearly. ok is false while
-// there is too little to go by.
-func Score(past []Row, x Row) (p float64, column int, ok bool) {
-	var rows []Row
-	for _, r := range past {
-		if len(r) == len(x) {
-			rows = append(rows, r)
-		}
-	}
-	if len(rows) < Warm || len(x) == 0 {
-		return 1, -1, false
-	}
-	// Full conformal: the new mail is put in the bag, every mail is scored
-	// against the others the same way, and x is ranked among them.
-	bag := append(append(make([]Row, 0, len(rows)+1), rows...), x)
-	z := scale(bag)
-	last := len(z) - 1
-	mine := lonely(z, last)
-	atLeast := 0
-	for i := range z {
-		if i == last || lonely(z, i) >= mine {
-			atLeast++
-		}
-	}
-	// Where many mails are alike to the digit, a small difference is already
-	// the loneliest one. So a column must also stand out clearly.
-	best := standout
-	column = -1
-	for j, v := range z[last] {
-		if a := math.Abs(v); a > best {
-			best, column = a, j
-		}
-	}
-	return float64(atLeast) / float64(len(z)), column, true
+type example struct {
+	row    Row
+	weight float64
 }
 
-// scale centres every column on its median and divides by its spread, so no
-// column wins by its unit and a few odd mails do not move the scale.
-func scale(rows []Row) []Row {
-	d := len(rows[0])
-	out := make([]Row, len(rows))
-	for i := range out {
-		out[i] = make(Row, d)
+// Score returns the p-value of x next to the mails seen here and, while
+// those are few, everyday mail. columns are the counts that are rare in
+// ordinary mail, the rarest first.
+func Score(seen []Mail, x Row) (p float64, columns []int) {
+	bag, own, from := []example{{x, 1}}, 0.0, map[string]float64{}
+	for _, m := range seen {
+		if len(m.Row) == len(x) {
+			from[m.Sender]++
+		}
 	}
-	col := make([]float64, len(rows))
-	for j := 0; j < d; j++ {
-		mean, sq := 0.0, 0.0
-		for i, r := range rows {
-			v := r[j]
-			if math.IsNaN(v) || math.IsInf(v, 0) {
-				v = 0
+	for _, m := range seen {
+		if len(m.Row) == len(x) {
+			w := 1 / from[m.Sender]
+			bag, own = append(bag, example{m.Row, w}), own+w
+		}
+	}
+	if gap := Warm - own; gap > 0 {
+		var fit []Row
+		for _, r := range everyday {
+			if len(r) == len(x) {
+				fit = append(fit, r)
 			}
-			col[i] = v
-			mean += v
 		}
-		mean /= float64(len(rows))
-		for _, v := range col {
-			sq += (v - mean) * (v - mean)
-		}
-		s := append([]float64(nil), col...)
-		sort.Float64s(s)
-		mid := s[len(s)/2]
-		spread := (s[len(s)*9/10] - s[len(s)/10]) / 2.56
-		if spread == 0 { // nearly always the same value, as a yes or no is
-			spread = math.Sqrt(sq / float64(len(rows)))
-		}
-		if spread == 0 {
-			continue
-		}
-		for i, v := range col {
-			out[i][j] = math.Max(-8, math.Min(8, (v-mid)/spread))
+		for _, r := range fit {
+			bag = append(bag, example{r, gap / float64(len(fit))})
 		}
 	}
-	return out
-}
-
-// lonely is the mean distance from row i to its nearest neighbours.
-func lonely(z []Row, i int) float64 {
-	var best [near]float64
-	for k := range best {
-		best[k] = math.Inf(1)
+	total := 0.0
+	for _, e := range bag {
+		total += e.weight
 	}
-	for j := range z {
-		if j == i {
-			continue
+	// tail is the share of mails with at least this count. A count of zero
+	// is never a sign.
+	tail := func(j int, v float64) float64 {
+		if !(v > 0) {
+			return 1
 		}
 		s := 0.0
-		for c, v := range z[i] {
-			e := v - z[j][c]
-			s += e * e
-		}
-		for k := range best {
-			if s < best[k] {
-				copy(best[k+1:], best[k:near-1])
-				best[k] = s
-				break
+		for _, e := range bag {
+			if e.row[j] >= v {
+				s += e.weight
 			}
 		}
+		return s / total
 	}
-	t := 0.0
-	for _, v := range best {
-		t += math.Sqrt(v)
+	score := func(r Row) float64 {
+		s := 0.0
+		for j, v := range r {
+			s -= math.Log(tail(j, v))
+		}
+		return s
 	}
-	return t / near
+	mine, atLeast := score(x), 0.0
+	for _, e := range bag {
+		if score(e.row) >= mine-1e-9 {
+			atLeast += e.weight
+		}
+	}
+	tails := make([]float64, len(x))
+	for j, v := range x {
+		if tails[j] = tail(j, v); tails[j] <= rare {
+			columns = append(columns, j)
+		}
+	}
+	sort.SliceStable(columns, func(a, b int) bool { return tails[columns[a]] < tails[columns[b]] })
+	return atLeast / total, columns
+}
+
+// Odd says whether a mail with this p-value and these columns is labelled.
+func Odd(p, level float64, columns []int) bool {
+	return p <= level && len(columns) >= signs
 }

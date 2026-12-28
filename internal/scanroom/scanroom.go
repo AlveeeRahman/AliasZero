@@ -35,6 +35,10 @@ const (
 // ErrFailed means the room could not open this document.
 var ErrFailed = errors.New("the document could not be opened")
 
+// ErrJammed means the document made its reader crash or hang, or made the
+// room answer nonsense. Ordinary documents do not do that.
+var ErrJammed = errors.New("the document crashed or jammed its reader")
+
 // Room is one session with the scan machine.
 type Room struct {
 	in     io.WriteCloser
@@ -88,7 +92,7 @@ func (r *Room) Close() error {
 }
 
 // PDF returns a new PDF with pictures of the document's pages. After
-// ErrFailed the next document can still be sent. After any other error the
+// ErrFailed or ErrJammed the next document can still be sent. After any other error the
 // session is over.
 func (r *Room) PDF(kind string, doc []byte) ([]byte, error) {
 	if len(kind) == 0 || len(kind) > 16 || len(doc) == 0 || len(doc) > maxSize {
@@ -109,6 +113,9 @@ func pdf(in io.Reader) ([]byte, error) {
 	}
 	if b[0] == 1 {
 		return nil, ErrFailed
+	}
+	if b[0] == 2 {
+		return nil, ErrJammed
 	}
 	if b[0] != 0 {
 		return nil, errors.New("scan room: an answer that makes no sense")

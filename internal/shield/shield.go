@@ -252,6 +252,7 @@ func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, er
 			return htmlPart(p), nil
 		}
 		s = c.text(s)
+		c.sites(s)
 		if b := c.banner("text"); b != "" {
 			s = b + "\n" + s
 		}

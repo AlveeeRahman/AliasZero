@@ -3,7 +3,6 @@ package relay
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/textproto"
 	"strings"
 	"testing"
@@ -192,45 +191,53 @@ func TestTheNoteDoesNotNeedASecondRun(t *testing.T) {
 	}
 }
 
+// The check speaks from the first mail on, and one odd thing alone is not
+// enough for it.
 func TestUnusualMail(t *testing.T) {
+	bad := strings.Replace(string(withFile("s2", strings.Repeat(`<a href="https://a.example">b.example</a><p style="display:none">x</p>`, 30), "a.txt", "x")),
+		"@example.net", "@account-check-8841-secure-login.example", 1)
 	f := newFixture(t)
-	f.relay.cfg.Clean = inProcess
-	f.relay.cfg.Shield, f.relay.cfg.RatePerHour, f.relay.cfg.DomainRatePerHour, f.relay.cfg.DailySendLimit = ShieldOn, 0, 0, 0
-	ctx := context.Background()
-	key := f.relay.store.CustomerKey("example.net")
-	// What everyday mail looks like here: sizes around the customer's mail.
-	f.take(t, []byte(crlf(strings.Replace(customerMail, "<c1@", "<c0@", 1))))
-	first, _, err := f.relay.store.Shapes(ctx, key, 1)
-	if err != nil || len(first) != 1 {
-		t.Fatal(first, err)
+	f.relay.cfg.Clean, f.relay.cfg.Shield = inProcess, ShieldOn
+	f.take(t, []byte(bad))
+	if got := f.last(); !strings.Contains(got, unusualHeader) || !strings.Contains(got, "unlike ordinary mail") {
+		t.Fatal(got)
 	}
-	size := first[0][0]
-	for i := 0; i < novelty.Warm+20; i++ {
-		k := f.relay.store.CustomerKey(fmt.Sprintf("d%d.example", i%40))
-		if err := f.relay.store.AddShape(ctx, k, []float64{size + float64(i%9)/9 - .4, 0, 0, 0, 0, 0, 0, 0, 0, 0, first[0][10], float64(i % 2), float64(i % 3 / 2), first[0][13]}, novelty.Window, novelty.PerSender, f.relay.now().AddDate(-1, 0, 0)); err != nil {
-			t.Fatal(err)
-		}
-	}
+	f = newFixture(t)
+	f.relay.cfg.Clean, f.relay.cfg.Shield = inProcess, ShieldOn
 	f.take(t, []byte(crlf(customerMail)))
-	if strings.Contains(f.last(), unusualHeader) {
+	f.take(t, withFile("s3", `<p style="display:none">Preview of this mail</p><p>Hello</p>`, "a.txt", "x"))
+	if strings.Contains(string(f.sender.out[0].raw)+f.last(), unusualHeader) {
 		t.Fatal("ordinary mail was called unusual")
 	}
-	f.take(t, withFile("s2", strings.Repeat(`<a href="https://a.example">b.example</a><p style="display:none">x</p>`, 30), "a.txt", "x"))
-	if !strings.Contains(f.last(), unusualHeader) || !strings.Contains(f.last(), "unlike the mail") {
-		t.Fatal(f.last())
-	}
 	// One domain can't fill the memory.
+	ctx, key := context.Background(), f.relay.store.CustomerKey("example.net")
 	for i := 0; i < 60; i++ {
-		_ = f.relay.store.AddShape(ctx, key, make([]float64, 14), novelty.Window, novelty.PerSender, f.relay.now().AddDate(-1, 0, 0))
+		_ = f.relay.store.AddShape(ctx, key, []float64{9}, novelty.Window, novelty.PerSender, f.relay.now().AddDate(-1, 0, 0))
 	}
-	past, known, err := f.relay.store.Shapes(ctx, key, novelty.Window)
-	zero := 0
-	for _, r := range past {
-		if r[0] == 0 {
-			zero++
+	past, err := f.relay.store.Shapes(ctx, novelty.Window)
+	n := 0
+	for _, m := range past {
+		if m.Sender == key {
+			n++
 		}
 	}
-	if err != nil || !known || zero != novelty.PerSender {
-		t.Fatal(err, known, zero)
+	if err != nil || n != novelty.PerSender {
+		t.Fatal(err, n)
+	}
+}
+
+func TestShapeOfAMail(t *testing.T) {
+	for name, want := range map[string]bool{"PayPal Service": true, "Pay Pal": true, "Amelia Chase": true, "Applebee": false, "Dana": false, "Microsoft 365": true} {
+		if wears(name, "mail.example") != want {
+			t.Errorf("%s: %v", name, !want)
+		}
+	}
+	if wears("PayPal", "paypal.com") || wears("Stripe", "mail.stripe.com") {
+		t.Error("a company may use its own name")
+	}
+	for d, want := range map[string]int{"example.com": 0, "3m.com": 0, "a1b2c3.example": 1, "account-verification-service-7731.example": 2} {
+		if got := madeUp(d); got != want {
+			t.Errorf("%s: %d", d, got)
+		}
 	}
 }
