@@ -1608,16 +1608,23 @@ func (r *Relay) checkOwnerMail(ctx context.Context, msg *Message, raw []byte, rc
 		return ownerCheck{}, Rejected{"no valid From address"}
 	}
 	// A stranger and a failed signature get the same answer, so the answer
-	// does not tell whether a guessed address is the owner's.
+	// does not tell whether a guessed address is the owner's. The signature
+	// is checked before the From is compared with the owners, whoever the
+	// From is, so the time taken and the key lookups the signer's name
+	// server sees don't tell it either.
+	var v *dkim.Verification
+	var verr error
+	if r.cfg.RequireDKIM {
+		_, fromDomain, _ := strings.Cut(from.Address, "@")
+		v, verr = verifyOwner(raw, fromDomain, r.cfg.LookupTXT)
+	}
 	if !(group{owners: owners}).has(from.Address) {
 		r.log.Warn("reply from a stranger refused", "thread", logID)
 		return ownerCheck{}, Rejected{notOwner}
 	}
 	if r.cfg.RequireDKIM {
-		_, fromDomain, _ := strings.Cut(from.Address, "@")
-		v, err := verifyOwner(raw, fromDomain, r.cfg.LookupTXT)
-		if err != nil {
-			r.log.Warn("reply failed sender check", "thread", logID, "err", redact.Err(err))
+		if verr != nil {
+			r.log.Warn("reply failed sender check", "thread", logID, "err", redact.Err(verr))
 			return ownerCheck{}, Rejected{notOwner}
 		}
 		// The Date window is what stops an old signed mail from being sent
@@ -1637,6 +1644,7 @@ func (r *Relay) checkOwnerMail(ctx context.Context, msg *Message, raw []byte, rc
 		// so their replies are let through by the Outlook exception below,
 		// which checks that Microsoft really made the signature.
 		subjectSigned = signs(v.HeaderKeys, "subject")
+		var err error
 		if toSigned, err = r.checkSignedRecipient(msg, raw, rcpt, v, logID); err != nil {
 			var rej Rejected
 			if errors.As(err, &rej) {
