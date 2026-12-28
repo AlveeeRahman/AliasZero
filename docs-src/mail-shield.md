@@ -45,11 +45,9 @@ If the shield can't run on your server at all, mail still arrives as it came, wi
 
 ## Mail that looks suspicious
 
-The shield also counts a few signs that attacks have more often than ordinary mail: links that name one site and open another, hidden text, invisible characters, a sender domain that did not vouch for the mail or looks made up, answers that go to another domain, words about money and passwords, and a company name on an address that is not the company's. When a mail has at least two of them and scores among the rarest 1% of ordinary mail, it gets a note at the top that names them. This check never holds or removes a mail.
+The shield also counts a few signs that attacks have more often than ordinary mail: links that name one site and open another, hidden text, invisible characters, a sender domain that did not vouch for the mail or looks made up, answers that go to another domain, words about money and passwords, and a company name on an address that is not the company's. When a mail has at least two of them and scores among the rarest of ordinary mail, it gets a note at the top that names them. This check never holds or removes a mail.
 
-It works from the first mail on, because AliasZero brings counts from 200 public ordinary mails. Each mail you get takes the place of one of them, so it learns what is ordinary for you. It remembers counts, never words or addresses. It learns only from mail whose sender's domain vouched for it, that needed no cleaning and got no label, and only a few mails a day. All mail of one sender together counts as one mail. That makes it hard to teach it that attacks are normal, though not impossible, and the label is only a hint: the cleaning does not depend on it.
-
-How well it does was measured on public mail. Out of 7,000 real phishing mails, it labelled about 45% when they were the first mail an address ever got, and 25% to 59% later on. By mistake it labelled between 0.3% and 2.5% of ordinary mail during the first 20 mails, and under 1% after that. Your numbers will differ, because the ordinary mail in the test was older than the phishing. The cleaning above does not depend on this label and is done to every mail.
+It works from the first mail on, because AliasZero brings counts from a set of public ordinary mails. Each mail you get takes the place of one of them, so it learns what is ordinary for you. It remembers counts, never words or addresses. It learns only from mail whose sender's domain vouched for it, that needed no cleaning and got no label, and only a few mails a day. All mail of one sender together counts as one mail. That makes it hard to teach it that attacks are normal, though not impossible, and the label is only a hint: the cleaning does not depend on it.
 
 ## The scan room
 
@@ -74,4 +72,3 @@ On the AliasZero server, set `ALIASZERO_SCANROOM_CMD` to the full path of a prog
 - It can't judge what a mail asks you to do. A polite mail with a false invoice is still a polite mail.
 - PDF files keep their fonts and pictures, so an attack on a PDF reader's font code could pass.
 - It can't look inside encrypted mail or files with a password.
-- Removing built-in files from Word and Excel documents was tested with LibreOffice, not with Microsoft Office.
