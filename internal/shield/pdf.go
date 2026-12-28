@@ -893,7 +893,6 @@ func mailURI(b []byte, i int) bool {
 	return false
 }
 
-
 // viewOnly reports whether the open action at b[i:] is a destination, or a
 // GoTo action with no action after it (ISO 32000-1, 12.3.2 and 12.6.4.2).
 // One that can't be told is switched off: the file then opens at its first
