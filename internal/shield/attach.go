@@ -7,6 +7,7 @@ import (
 	"io"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -28,7 +29,9 @@ func init() {
 		csh desktop der diagcab dll dmg elf exe fxp gadget grp hlp hpj hta htc img inf ins iso isp its jar jnlp js jse ksh lib library-ms lnk mad maf mag mam maq
 		mar mas mat mau mav maw mcf mda mdb mde mdt mdw mdz mht mhtml msc msh msh1 msh2 msi msix msixbundle msp mst msu ocx one onepkg ops osd pcd pif pkg pl plg prf prg
 		printerexport ps1 ps1xml ps2 psc1 psc2 psd1 psdm1 psm1 pssc pst py pyc pyo pyw pyz pyzw rdp reg rtf-exe run scf scpt scr sct settingcontent-ms search-ms shb shs
-		slk sh so sys terminal theme themepack tmp udl url vb vbe vbp vbs vhd vhdx vsmacros vsw vxd webloc website wsb wsc wsf wsh xbap xll xnk xps`) {
+		slk sh so sys terminal theme themepack tmp udl url vb vbe vbp vbs vhd vhdx vsmacros vsw vxd webloc website wsb wsc wsf wsh xbap xll xnk xps
+		iqy dqy rqy oqy searchconnector-ms osdx wcx vcxproj vcproj csproj vbproj fsproj proj props targets sln vsto xla wiz xpi
+		mobileconfig fileloc inetloc ftploc afploc workflow action scptd applescript tool mpkg appimage deb rpm flatpakref`) {
 		runs[e] = true
 	}
 	delete(runs, "cer") // certificates and plain Python are ordinary here
@@ -214,6 +217,17 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 			return keep(".txt", "text/plain", raw)
 		}
 		return keep(".bin", "application/octet-stream", raw)
+	case isText && (ext == "csv" || ext == "tsv" || csvType(mt)):
+		data, n := defuseCSV(raw, ext == "tsv" || mt == "text/tab-separated-values")
+		if n > 0 {
+			c.rep.Active += n
+			c.rep.note(Cleaned, shown, "cells that a table program would run as formulas were turned into plain text")
+		}
+		f, err := keep("", "text/csv", data)
+		if ext == "tsv" || mt == "text/tab-separated-values" {
+			f.mime = "text/tab-separated-values"
+		}
+		return f, err
 	case isText && strings.HasPrefix(head, "#!"):
 		return keep(".txt", "text/plain", []byte(text))
 	case isText && strings.HasPrefix(mt, "text/") && utf8.ValidString(text):
@@ -255,6 +269,98 @@ func trueEnding(what string, data []byte) (string, string) {
 		}
 	}
 	return ".bin", "application/octet-stream"
+}
+
+func csvType(mt string) bool {
+	return mt == "text/csv" || mt == "application/csv" || mt == "text/comma-separated-values" || mt == "text/tab-separated-values"
+}
+
+// defuseCSV puts ' in front of every cell that a table program would run
+// as a formula: one that starts with =, +, -, @, a tab or a carriage return
+// (OWASP, CSV Injection). A number with a sign stays as it is. Quoting and
+// every other byte stay as they were, so the table looks the same. The
+// separator may be a comma or a semicolon, as table programs set it by
+// country, or a tab.
+func defuseCSV(b []byte, tabs bool) ([]byte, int) {
+	sep := func(c byte) bool { return c == ',' || c == ';' }
+	if tabs {
+		sep = func(c byte) bool { return c == '\t' }
+	}
+	// formula reports a cell at b[i] that would run as one.
+	formula := func(i int) bool {
+		switch b[i] {
+		case '=', '@':
+			return true
+		case '\t':
+			return !tabs
+		case '\r':
+			return i+1 < len(b) && b[i+1] != '\n'
+		case '+', '-':
+			j := i + 1
+			for j < len(b) && !sep(b[j]) && b[j] != '\r' && b[j] != '\n' && b[j] != '"' {
+				j++
+			}
+			return !number(string(b[i:j]))
+		}
+		return false
+	}
+	var out bytes.Buffer
+	n, start, quoted := 0, true, false
+	i := 0
+	if bytes.HasPrefix(b, []byte("\xef\xbb\xbf")) {
+		out.WriteString("\xef\xbb\xbf")
+		i = 3
+	}
+	for ; i < len(b); i++ {
+		c := b[i]
+		if quoted {
+			out.WriteByte(c)
+			if c == '"' {
+				if i+1 < len(b) && b[i+1] == '"' {
+					out.WriteByte('"')
+					i++
+					continue
+				}
+				quoted = false
+			}
+			continue
+		}
+		if start {
+			start = false
+			if c == '"' {
+				out.WriteByte(c)
+				quoted = true
+				if i+1 < len(b) && formula(i+1) {
+					out.WriteByte('\'')
+					n++
+				}
+				continue
+			}
+			if formula(i) {
+				out.WriteByte('\'')
+				n++
+			}
+		}
+		out.WriteByte(c)
+		if sep(c) || c == '\n' || c == '\r' {
+			start = true
+		}
+	}
+	if n == 0 {
+		return b, 0
+	}
+	return out.Bytes(), n
+}
+
+// number reports a plain number with a sign, such as -12.50, +3, -1,234.00
+// or -1.5e3, which a table program reads as a number, not a formula.
+func number(s string) bool {
+	t := strings.NewReplacer(",", "", "%", "").Replace(s)
+	if !strings.ContainsAny(t, "0123456789") || strings.ContainsFunc(t, func(r rune) bool { return !strings.ContainsRune("0123456789.eE+-", r) }) {
+		return false
+	}
+	_, err := strconv.ParseFloat(t, 64)
+	return err == nil
 }
 
 // maxDocs is how many documents of one mail go to the scan room.
