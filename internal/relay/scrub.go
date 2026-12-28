@@ -730,6 +730,9 @@ func (s *scrubber) multipart(body []byte, boundary string, depth int) ([]byte, e
 	// opens the raw mail sees them. One that names the owner is dropped.
 	pre, epi := boundaries(body, boundary)
 	changed := s.has(pre) || s.has(epi)
+	if changed {
+		s.found = true
+	}
 	for {
 		p, err := r.NextRawPart()
 		if err == io.EOF {
