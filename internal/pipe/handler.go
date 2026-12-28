@@ -1,18 +1,17 @@
 package pipe
 
 import (
-	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/mail"
-	"net/textproto"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/line"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 )
 
@@ -91,7 +90,14 @@ func (o *Opener) Handle(ctx context.Context, from, rcpt string, raw []byte) (rel
 		return "", rejectSealed
 	}
 	now := o.now()
-	if o.seen.has(inner.Seen, now) {
+	seen := inner.Seen
+	if inner.Signed() {
+		// Signed mail is known by what was signed, so a copy sealed again
+		// with a new envelope (by someone holding the plaintext or a copied
+		// sealing key) is caught as well.
+		seen = sha256.Sum256(signedMessage(inner.From, inner.Rcpt, inner.Sent, inner.Raw))
+	}
+	if o.seen.has(seen, now) {
 		// The same envelope again, as a retry after a lost answer or a copy
 		// someone recorded. It was handed on the first time, so it is
 		// dropped with a success answer, as the relay drops a duplicate
@@ -108,7 +114,7 @@ func (o *Opener) Handle(ctx context.Context, from, rcpt string, raw []byte) (rel
 	if err == nil {
 		// Marked only once the message was taken, so a retry after a
 		// temporary failure still goes through.
-		o.seen.add(inner.Seen, inner.Sent.Add(MaxAge+time.Hour), now)
+		o.seen.add(seen, inner.Sent.Add(MaxAge+time.Hour), now)
 	}
 	return res, err
 }
@@ -212,6 +218,11 @@ func (o *Opener) open(ctx context.Context, rcpt string, raw []byte) (*Inner, che
 		var lerr error
 		t, lerr = o.Resolver.Lookup(ctx, sd)
 		switch {
+		case lerr == nil && t.LineKey == nil && t.PolicyMissing:
+			// The domain signals a policy that can't be read now. Its keys
+			// are unknown, not absent, so this is not judged as unsigned
+			// mail from a domain without keys.
+			return nil, checked{}, &tempError{fmt.Errorf("the policy of %s can't be fetched", sd)}
 		case lerr == nil:
 			known = t.LineKey != nil
 		case errors.Is(lerr, ErrNotPublished):
@@ -244,59 +255,20 @@ func (o *Opener) open(ctx context.Context, rcpt string, raw []byte) (*Inner, che
 	// when no other header claims its authserv-id (RFC 8601 sections 5 and
 	// 7.1), and it must say DMARC pass for this very domain. It is copied
 	// on top of the message inside, where the relay reads it.
-	ar, ok := edgeDMARCPass(raw, o.edge(), sd)
+	if peer, ok := line.PeerOf(ctx); ok && (sd == peer || strings.HasSuffix(sd, "."+peer)) {
+		// Handed over on Line by the peer of this very domain, on a
+		// connection checked against its pinned or published key, with
+		// a From in its domain (the Line server checks that). The peer
+		// publishes no policy key to check a signature with, so the
+		// connection is the proof.
+		h := fmt.Appendf(nil, "Authentication-Results: %s; none (AliasZero sealed mail over Line from peer %s)\r\n", o.Domain, peer)
+		return inner, checked{header: h}, nil
+	}
+	ar, ok := relay.EdgeDMARCPass(raw, o.edge(), sd)
 	if !ok {
 		return nil, checked{}, errors.New("sealed message with no key to check and no DMARC pass from the receiving edge")
 	}
 	return inner, checked{header: []byte("Authentication-Results: " + ar + "\r\n")}, nil
-}
-
-// edgeDMARCPass returns the topmost Authentication-Results value, unfolded,
-// when the edge named by authserv wrote it, no lower header claims the same
-// authserv-id, and it gives dmarc=pass with header.from equal to domain.
-func edgeDMARCPass(raw []byte, authserv, domain string) (string, bool) {
-	m, err := mail.ReadMessage(bytes.NewReader(raw))
-	if err != nil {
-		return "", false
-	}
-	vals := textproto.MIMEHeader(m.Header).Values("Authentication-Results")
-	if len(vals) == 0 || authServID(vals[0]) != authserv {
-		return "", false
-	}
-	for _, v := range vals[1:] {
-		if authServID(v) == authserv {
-			return "", false
-		}
-	}
-	top := strings.Join(strings.Fields(vals[0]), " ")
-	parts := strings.Split(strings.ToLower(top), ";")
-	for _, p := range parts[1:] {
-		v, found := strings.CutPrefix(strings.TrimSpace(p), "dmarc=")
-		if !found {
-			continue
-		}
-		f := strings.Fields(v)
-		if len(f) == 0 || f[0] != "pass" {
-			return "", false
-		}
-		for _, w := range f[1:] {
-			if hf, ok := strings.CutPrefix(w, "header.from="); ok && strings.Trim(hf, `"`) == strings.ToLower(domain) {
-				return top, true
-			}
-		}
-		return "", false
-	}
-	return "", false
-}
-
-// authServID is the authserv-id that opens an Authentication-Results
-// value, in lower case.
-func authServID(v string) string {
-	head, _, _ := strings.Cut(strings.ToLower(v), ";")
-	if f := strings.Fields(head); len(f) > 0 {
-		return f[0]
-	}
-	return ""
 }
 
 // Stats counts what the pipe did, for aliaszero doctor and /metrics. A nil

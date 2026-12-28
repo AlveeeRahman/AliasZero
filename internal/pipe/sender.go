@@ -47,11 +47,11 @@ func (s *Sealer) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	}
 	t, err := s.Resolver.Lookup(ctx, d)
 	switch {
-	case errors.Is(err, ErrTrustConflict):
+	case errors.Is(err, ErrTrustConflict), errors.Is(err, ErrDANEUnavailable):
 		// The domain's two checked sources disagree on its key, so the
 		// message is neither sealed to a key that may be someone else's
 		// nor sent plain. It waits and is tried again.
-		s.log().Warn("pipe: DANE and policy disagree, not sending", "domain", d)
+		s.log().Warn("pipe: the domain's keys can't be settled now, not sending", "domain", d, "err", err)
 		s.Stats.add(statRefused)
 		return fmt.Errorf("%w: %v", ErrSealFailed, err)
 	case errors.Is(err, ErrNotPublished):

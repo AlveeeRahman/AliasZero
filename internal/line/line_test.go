@@ -748,3 +748,13 @@ func TestPeerFromHeaderMustBeItsOwn(t *testing.T) {
 		t.Fatalf("From in the peer's domain: %v", err)
 	}
 }
+
+func TestHeaderFromDomainIsASCII(t *testing.T) {
+	d, ok := headerFromDomain([]byte("From: =?utf-8?q?B=C3=BCcher?= <info@bücher.example>\r\n\r\nx"))
+	if !ok || d != "xn--bcher-kva.example" || !alignedDomain(d, asciiDomain("bücher.example")) {
+		t.Fatalf("got %q %v", d, ok)
+	}
+	if _, ok := headerFromDomain([]byte("From: Team: a@x.example, b@y.example;\r\n\r\nx")); ok {
+		t.Fatal("a group of two addresses gave one domain")
+	}
+}

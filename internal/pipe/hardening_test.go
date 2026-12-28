@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/hpke"
+	"encoding/binary"
 	"errors"
 	"net"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/line"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 	"golang.org/x/net/dns/dnsmessage"
 )
@@ -309,4 +313,162 @@ func TestSealKeyLife(t *testing.T) {
 	if KeepAfterExpiry <= MaxAge {
 		t.Fatalf("KeepAfterExpiry %v does not cover MaxAge %v", KeepAfterExpiry, MaxAge)
 	}
+}
+
+// A hand-pinned Line peer that publishes no policy: the checked Line
+// connection is the proof, so its sealed mail is not refused for lacking
+// a Cloudflare result.
+func TestSealedMailFromAPinnedLinePeer(t *testing.T) {
+	now := t0
+	bSeal := sealKey(t, t0)
+	w := &world{txt: map[string][]string{}, policy: map[string][]byte{}, srv: map[string][]*net.SRV{}}
+	publish(w, "b.example", NewPolicy("b.example", lineKey(t), []*SealPublic{bSeal.Public}, 24*time.Hour))
+	out := &capture{}
+	s := &Sealer{Next: out, Resolver: w.resolver(&now), Signer: lineKey(t), Now: func() time.Time { return now }}
+	if err := s.Send(context.Background(), "sam@a.example", "you@b.example", []byte(innerMsg)); err != nil {
+		t.Fatal(err)
+	}
+	keys := Keys{Dir: t.TempDir()}
+	keys.Add(bSeal)
+	r := w.resolver(&now)
+	r.Pinned = map[string]string{"a.example": "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}
+	o := &Opener{Next: &capture{}, Keys: keys, Resolver: r, Domain: "b.example", Now: func() time.Time { return now }}
+	raw := append([]byte("Authentication-Results: b.example; none (AliasZero Line, pinned key of peer a.example)\r\n"), out.raw...)
+	if _, err := o.Handle(line.WithPeer(context.Background(), "a.example"), "sam@a.example", "you@b.example", raw); err != nil {
+		t.Fatalf("pinned peer over Line: %v", err)
+	}
+	// The same bytes not over Line (no peer in the context) need the edge.
+	if _, err := o.Handle(context.Background(), "sam@a.example", "you@b.example", raw); err == nil {
+		t.Fatal("accepted without Line and without the edge's DMARC pass")
+	}
+	// Over Line from another peer: no.
+	s.Send(context.Background(), "sam@a.example", "you@b.example", []byte(innerMsg))
+	if _, err := o.Handle(line.WithPeer(context.Background(), "evil.example"), "x", "you@b.example", out.raw); err == nil {
+		t.Fatal("accepted from another Line peer")
+	}
+}
+
+// A domain that signals a policy which can't be fetched is not treated as
+// a domain without keys: its unsigned sealed mail waits.
+func TestBlockedPolicyFetchDoesNotDropTheSigningRule(t *testing.T) {
+	now := t0
+	s, out, o, _ := openerPair(t, &now)
+	s.Signer = nil
+	s.Send(context.Background(), "sam@a.example", "you@b.example", []byte(innerMsg))
+	raw := append([]byte("Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=a.example\r\n"), out.raw...)
+	r := o.Resolver.(*Resolver)
+	r.Fetch = func(context.Context, string) ([]byte, error) { return nil, errors.New("connection reset") }
+	_, err := o.Handle(context.Background(), "x", "you@b.example", raw)
+	var rj relay.Rejected
+	if err == nil || errors.As(err, &rj) {
+		t.Fatalf("policy fetch blocked: want a temporary error, got %v", err)
+	}
+}
+
+// RFC 7672 sections 2.1.1 and 2.2: a bad answer from a signed zone delays
+// delivery instead of turning DANE off.
+func TestDANEErrorHoldsMailToAPolicyDomain(t *testing.T) {
+	now := t0
+	w := &world{txt: map[string][]string{}, policy: map[string][]byte{}, srv: map[string][]*net.SRV{}}
+	publish(w, "b.example", NewPolicy("b.example", lineKey(t), []*SealPublic{sealKey(t, t0).Public}, 24*time.Hour))
+	r := w.resolver(&now)
+	r.DANE = &DNSSEC{Server: fakeDNS(t, true, dnsmessage.RCodeServerFailure)}
+	out := &capture{}
+	s := &Sealer{Next: out, Resolver: r, Signer: lineKey(t), Now: func() time.Time { return now }}
+	if sealed, err := sendOnce(t, s, out); sealed || out.raw != nil || !errors.Is(err, ErrSealFailed) {
+		t.Fatalf("SERVFAIL for a policy domain: sealed %v, %v", sealed, err)
+	}
+	// A domain without a policy is not held by a DNS failure.
+	out.raw = nil
+	if err := s.Send(context.Background(), "sam@a.example", "x@c.example", []byte(innerMsg)); err != nil || out.raw == nil {
+		t.Fatalf("SERVFAIL for a domain without a policy: %v", err)
+	}
+}
+
+// After a conflict the policy stays cached, so a later DNS failure does
+// not leave the domain without one.
+func TestConflictKeepsThePolicyCached(t *testing.T) {
+	now := t0
+	attacker := lineKey(t)
+	w := &world{txt: map[string][]string{}, policy: map[string][]byte{}, srv: map[string][]*net.SRV{}}
+	publish(w, "b.example", NewPolicy("b.example", lineKey(t), []*SealPublic{sealKey(t, t0).Public}, 24*time.Hour))
+	r := w.resolver(&now)
+	r.DANE = &DNSSEC{Server: splitDNS(t, true, true, "line.b.example.", tlsaData(t, PinOfKey(attacker.Public().(ed25519.PublicKey))))}
+	if _, err := r.Lookup(context.Background(), "b.example"); !errors.Is(err, ErrTrustConflict) {
+		t.Fatal(err)
+	}
+	// DANE settles, then DNS fails for the TXT record.
+	r.DANE = nil
+	r.LookupTXT = func(_ context.Context, n string) ([]string, error) {
+		return nil, &net.DNSError{Err: "i/o timeout", Name: n, IsTimeout: true}
+	}
+	now = t0.Add(15 * time.Minute)
+	if tr, err := r.Lookup(context.Background(), "b.example"); err != nil || tr.Seal == nil {
+		t.Fatalf("after a conflict and a DNS failure: %+v %v", tr, err)
+	}
+}
+
+// A signed message sealed again under a new envelope is still a copy.
+func TestResealedSignedCopyIsDropped(t *testing.T) {
+	now := t0
+	s, out, o, _ := openerPair(t, &now)
+	s.Send(context.Background(), "sam@a.example", "you@b.example", []byte(innerMsg))
+	if res, err := o.Handle(context.Background(), "x", "you@b.example", out.raw); err != nil || res == relay.Dropped {
+		t.Fatalf("first: %v %v", res, err)
+	}
+	keys, _ := o.Keys.Load()
+	in, err := Open(keys, "you@b.example", out.raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Someone holding the plaintext puts the signed message in a new
+	// envelope with the same inner header.
+	again := resealInner(t, keys[0].Public, in)
+	if res, err := o.Handle(context.Background(), "x", "you@b.example", again); err != nil || res != relay.Dropped {
+		t.Fatalf("resealed copy: %v %v", res, err)
+	}
+}
+
+func TestPaddingPastTheCapRounds(t *testing.T) {
+	for _, n := range []int{17_000_000, 17_000_001, 17_000_002} {
+		var b bytes.Buffer
+		writePad(&b, n)
+		if total := n + b.Len(); total%maxPad != 0 && total != maxSealedPlain {
+			t.Fatalf("n=%d padded to %d, not a whole number of %d", n, total, maxPad)
+		}
+	}
+	var b bytes.Buffer
+	writePad(&b, maxSealedPlain+10)
+	if b.Len() != len("pad: \n") {
+		t.Fatalf("a mail already at the limit got %d bytes of padding", b.Len()-len("pad: \n"))
+	}
+}
+
+// resealInner seals in's signed inner header and message again, under a
+// fresh HPKE envelope.
+func resealInner(t *testing.T, to *SealPublic, in *Inner) []byte {
+	t.Helper()
+	var pt bytes.Buffer
+	pt.WriteString("from: " + in.From + "\nrcpt: " + in.Rcpt + "\nsent: " + strconv.FormatInt(in.Sent.Unix(), 10) + "\n")
+	pt.WriteString("sig: " + b64(in.sig) + "\npqsig: " + b64(in.pqsig) + "\n\n")
+	pt.Write(in.Raw)
+	enc, sender, err := hpke.NewSender(to.pub, kdf(), aead(), info(domainOf(in.Rcpt)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var h bytes.Buffer
+	h.Write(envMagic)
+	h.Write(keyID(to.KEM, to.Raw))
+	binary.Write(&h, binary.BigEndian, to.KEM)
+	binary.Write(&h, binary.BigEndian, uint16(len(enc)))
+	h.Write(enc)
+	ct, err := sender.Seal(h.Bytes(), pt.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := outerMessage(headerFrom(in.Raw, in.From), in.Rcpt, append(h.Bytes(), ct...), t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }

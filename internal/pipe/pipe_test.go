@@ -364,7 +364,10 @@ func TestResolver(t *testing.T) {
 	}
 	now = t0.Add(4 * time.Hour)
 	r.Forget("a.example")
-	if _, err := r.Lookup(ctx, "a.example"); !errors.Is(err, ErrNotPublished) {
+	// The TXT record is still there but no policy can be had: the keys
+	// are unknown, which the Sealer treats as before (plain) and the Opener
+	// as a reason to wait.
+	if _, err := r.Lookup(ctx, "a.example"); !errors.Is(err, ErrPolicyUnavailable) {
 		t.Fatalf("stale policy still used: %v", err)
 	}
 	w.fetchErr = nil

@@ -46,6 +46,10 @@ type Trust struct {
 	// Note is a warning for the logs and aliaszero pipe check, such as a
 	// policy whose Line key disagrees with the DANE record.
 	Note string
+	// PolicyMissing says the domain signals a policy (its TXT record), but
+	// none could be fetched and none is cached. Its keys are then unknown,
+	// not absent.
+	PolicyMissing bool
 }
 
 // ErrNotPublished means the domain publishes no owner-pipe record and no
@@ -58,6 +62,18 @@ var ErrNotPublished = errors.New("pipe: domain publishes no _aliaszero TXT recor
 // held and tried again rather than sent plain or sealed to a key that may
 // be someone else's.
 var ErrTrustConflict = errors.New("pipe: the domain's DANE record and its policy name different Line keys")
+
+// ErrDANEUnavailable means the domain publishes a policy and a DNSSEC
+// signed zone, but the validating resolver gave an error (a bogus or
+// missing answer) for its Line SRV or TLSA record. RFC 7672 sections 2.1.1
+// and 2.2 delay delivery then, rather than going on without DANE, so the
+// mail waits and the lookup is tried again.
+var ErrDANEUnavailable = errors.New("pipe: the domain's DANE records could not be checked")
+
+// ErrPolicyUnavailable means the domain signals a policy that could not be
+// fetched, with none cached and no pin. Mail to it goes as before (RFC 8461
+// section 3.3), but sealed mail from it can't be checked and waits.
+var ErrPolicyUnavailable = errors.New("pipe: the domain signals a policy that could not be fetched")
 
 // Resolver finds and caches the Trust for a domain. The zero value works
 // with the system resolver, no DANE and the default HTTPS client.
@@ -269,7 +285,15 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 	e.policy = pol
 
 	// DANE, if a Line listener is published and the zone is signed.
-	danePins, note := r.danePins(ctx, domain)
+	danePins, note, daneErr := r.danePins(ctx, domain)
+	if daneErr != nil && pol != nil {
+		// The domain runs the pipe and its signed zone gave a bad answer.
+		// Going on with the policy alone would skip the check of the two
+		// against each other, so the mail waits a few minutes.
+		r.log().Warn("pipe: DANE lookup failed for a domain with a policy, mail to it waits", "domain", domain, "err", daneErr)
+		e.err, e.until = ErrDANEUnavailable, now.Add(5*time.Minute)
+		return e, nil
+	}
 
 	t := Trust{Domain: domain, Note: note}
 	switch {
@@ -286,8 +310,9 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 			// delivery when DANE can't be met).
 			r.log().Warn("pipe: DANE and the policy name different Line keys, mail to the domain waits",
 				"domain", domain, "dane_pin", danePins[0], "policy_pin", pol.LinePin())
-			e.err, e.policy, e.signalID, e.stale = ErrTrustConflict, nil, "", time.Time{}
-			e.until = now.Add(10 * time.Minute)
+			// The policy stays cached, so a DNS failure after this does not
+			// leave a domain we know about without one.
+			e.err, e.until = ErrTrustConflict, now.Add(10*time.Minute)
 			return e, nil
 		}
 	case pol != nil:
@@ -301,6 +326,12 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 		} else {
 			t.Note = joinNote(t.Note, fmt.Sprintf("the policy's line-key (%s) is not the %s pin, its sealing keys are not used", pol.LinePin(), t.Source))
 		}
+	}
+	t.PolicyMissing = pol == nil && e.signalID != ""
+	if t.Pin == "" && t.PolicyMissing {
+		// RFC 8461 section 3.3: try again no sooner than five minutes.
+		e.err, e.until = ErrPolicyUnavailable, now.Add(5*time.Minute)
+		return e, nil
 	}
 	if t.Pin == "" {
 		e.err = ErrNotPublished
@@ -385,9 +416,9 @@ func (r *Resolver) fetchPolicy(ctx context.Context, domain string) (*Policy, err
 // Anything short of a validated answer gives no pins and a note, never an
 // error: DANE is an extra source of trust, and a zone without DNSSEC is
 // normal.
-func (r *Resolver) danePins(ctx context.Context, domain string) ([]string, string) {
+func (r *Resolver) danePins(ctx context.Context, domain string) ([]string, string, error) {
 	if r.DANE == nil {
-		return nil, ""
+		return nil, "", nil
 	}
 	// The SRV record comes from the same validating resolver and must be
 	// secure too (RFC 7672 sections 2.2.1 and 2.2.2): through an insecure
@@ -396,11 +427,11 @@ func (r *Resolver) danePins(ctx context.Context, domain string) ([]string, strin
 	recs, err := r.DANE.SRV(ctx, domain)
 	switch {
 	case errors.Is(err, ErrInsecure):
-		return nil, ""
+		return nil, "", nil
 	case err != nil:
-		return nil, "DANE SRV lookup failed: " + err.Error()
+		return nil, "DANE SRV lookup failed: " + err.Error(), err
 	case len(recs) == 0:
-		return nil, ""
+		return nil, "", nil
 	}
 	var pins []string
 	for _, s := range recs {
@@ -410,9 +441,9 @@ func (r *Resolver) danePins(ctx context.Context, domain string) ([]string, strin
 		p, err := r.DANE.Pins(ctx, TLSAName(s.Target, int(s.Port)))
 		switch {
 		case errors.Is(err, ErrInsecure):
-			return nil, ""
+			return nil, "", nil
 		case err != nil:
-			return nil, "DANE lookup failed: " + err.Error()
+			return nil, "DANE lookup failed: " + err.Error(), err
 		}
 		for _, x := range p {
 			if !slices.Contains(pins, x) {
@@ -420,7 +451,7 @@ func (r *Resolver) danePins(ctx context.Context, domain string) ([]string, strin
 			}
 		}
 	}
-	return pins, ""
+	return pins, "", nil
 }
 
 // policyURL is the address of a domain's policy file. Tests point it at a

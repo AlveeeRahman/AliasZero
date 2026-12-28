@@ -13,11 +13,13 @@ import (
 	"net/mail"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/quic-go/quic-go"
+	"golang.org/x/net/idna"
 
 	"github.com/AlveeeRahman/AliasZero/internal/ratelimit"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
@@ -438,7 +440,7 @@ func (s *Server) serveStream(ctx context.Context, w who, c *conn, str *quic.Stre
 	// owner's own mail and are not checked here.
 	if peerDomain != "" {
 		hd, ok := headerFromDomain(raw)
-		aligned := ok && slices.ContainsFunc(append(slices.Clone(w.domains), peerDomain), func(d string) bool { return alignedDomain(hd, d) })
+		aligned := ok && slices.ContainsFunc(append(slices.Clone(w.domains), peerDomain), func(d string) bool { return alignedDomain(hd, asciiDomain(d)) })
 		if ok && !aligned && published {
 			aligned = s.Discover(ctx, hd, w.pin)
 		}
@@ -461,6 +463,9 @@ func (s *Server) serveStream(ctx context.Context, w who, c *conn, str *quic.Stre
 	// so a send that is under way finishes and is recorded.
 	hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RelayTime)
 	defer cancel()
+	if peerDomain != "" {
+		hctx = WithPeer(hctx, peerDomain)
+	}
 	var res relay.Result
 	if err = relay.CheckHeader(raw); err == nil {
 		res, err = s.Handler.Handle(hctx, from, rcpt, raw)
@@ -490,8 +495,33 @@ func headerFromDomain(raw []byte) (string, bool) {
 	if err != nil || len(list) != 1 {
 		return "", false
 	}
-	d := domainOf(list[0].Address)
+	d := asciiDomain(domainOf(list[0].Address))
 	return d, d != ""
+}
+
+// asciiDomain is d in its ASCII (A-label) form, so a From with a UTF-8
+// domain matches a peer domain written in punycode. A name that does not
+// convert is kept as it is.
+func asciiDomain(d string) string {
+	if a, err := idna.Lookup.ToASCII(d); err == nil {
+		return strings.ToLower(a)
+	}
+	return d
+}
+
+type peerKey struct{}
+
+// WithPeer marks ctx as carrying mail that the Line peer of domain handed
+// over on a connection checked against that peer's pinned or published key.
+func WithPeer(ctx context.Context, domain string) context.Context {
+	return context.WithValue(ctx, peerKey{}, domain)
+}
+
+// PeerOf returns the Line peer domain WithPeer put in ctx. Only the Line
+// server sets it, so it can't come from the mail itself.
+func PeerOf(ctx context.Context) (string, bool) {
+	d, ok := ctx.Value(peerKey{}).(string)
+	return d, ok && d != ""
 }
 
 // keyNotPublished is the answer to a message from a key found through

@@ -161,6 +161,11 @@ func Seal(to *SealPublic, from, rcpt string, raw []byte, signer ed25519.PrivateK
 // the small ones, and those are padded in full.
 const maxPad = 256 << 10
 
+// maxSealedPlain is the largest padded plaintext whose sealed message,
+// base64 in 76 character lines plus its headers, stays under the 25 MiB
+// message limit of the SMTP and Line paths.
+const maxSealedPlain = (25<<20)/4*3*76/78 - 64<<10
+
 // writePad adds an inner header line "pad: 000..." so the whole plaintext
 // is the Padmé length for its size (Nikitin et al., "Reducing Metadata
 // Leakage from Encrypted Files and Communication with PURBs", PoPETs 2019).
@@ -170,7 +175,15 @@ const maxPad = 256 << 10
 func writePad(b *bytes.Buffer, n int) {
 	const line = len("pad: \n")
 	target := padme(n + line)
-	extra := min(target-n-line, maxPad)
+	if target-n-line > maxPad {
+		// Past the cap, round to a whole number of maxPad, so the exact
+		// size still doesn't show.
+		target = (n + line + maxPad - 1) / maxPad * maxPad
+	}
+	// Never so much that a mail which fits the 25 MiB limit once sealed
+	// (base64 makes it a third larger) no longer does.
+	target = max(min(target, maxSealedPlain), n+line)
+	extra := target - n - line
 	b.WriteString("pad: ")
 	b.WriteString(strings.Repeat("0", extra))
 	b.WriteString("\n")
