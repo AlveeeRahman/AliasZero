@@ -63,6 +63,11 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		return true
 	}
 	keep := func(ext, mt string, data []byte) (*file, error) {
+		// A file passed on as it came never keeps a name or type that opens
+		// it in a program made for another kind of file.
+		if claim := claims[ending(safeName(name, "attachment", ""))]; ext == "" && (claim != "" && claim != what || claim == "" && typeClaims(mt) != "" && typeClaims(mt) != what) {
+			ext, mt = trueEnding(what, data)
+		}
 		if ext == "" && renders[ending(safeName(name, "attachment", ""))] {
 			// Never an unchanged file under a name that opens as a page.
 			ext, mt = ".bin", "application/octet-stream"
@@ -84,6 +89,11 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 	if runs[ext] || macroEnding[ext] && what != "zip" && what != "ole" {
 		return withhold("a ." + ext + " file runs as a program when it is opened")
 	}
+	// A PDF reader opens a file whose %PDF- mark is anywhere in its first
+	// kilobyte, whatever comes before it. Such a file is two kinds at once.
+	if pdfMark(raw) && what != "pdf" && what != "zip" && what != "exe" && what != "png" && what != "jpeg" && what != "gif" {
+		return withhold("it is built to open both as a PDF and as another kind of file")
+	}
 
 	switch what {
 	case "exe":
@@ -92,6 +102,9 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		data, err := picture(what, raw)
 		if err != nil {
 			return withhold("the picture is broken, or was built to break the app that shows it")
+		}
+		if data == nil && pdfMark(raw) {
+			return withhold("it is built to open both as a PDF and as another kind of file")
 		}
 		if data == nil && room("image") {
 			return nil, nil
@@ -120,6 +133,13 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		return c.zip(name, shown, raw, depth, withhold)
 	case "ole":
 		return c.ole(name, shown, ext, raw, withhold, keep, room)
+	case "gzip", "bzip2":
+		return c.compressed(name, shown, what, raw, depth, withhold, func() (*file, error) {
+			c.rep.note(Unchecked, shown, "this kind of archive can't be opened here, so check what is in it before you open a file from it")
+			return keep("", "application/octet-stream", raw)
+		})
+	case "tar":
+		return c.tar(name, shown, raw, depth, withhold)
 	case "archive":
 		c.rep.note(Unchecked, shown, "this kind of archive can't be opened here, so check what is in it before you open a file from it")
 		return keep("", "application/octet-stream", raw)
@@ -214,6 +234,27 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		c.rep.note(Unchecked, shown, "this kind of file can't be checked here")
 	}
 	return keep("", mt, raw)
+}
+
+// trueEnding is the ending and type a file passed on unread gets when its
+// name or type promised another kind of file.
+func trueEnding(what string, data []byte) (string, string) {
+	switch what {
+	case "archive":
+		return archiveEnding(data), "application/octet-stream"
+	case "ole":
+		if k := oleKind(data); k != "" {
+			return "." + k, "application/octet-stream"
+		}
+		if oleName(data, "__properties_version1.0") {
+			return ".msg", "application/vnd.ms-outlook"
+		}
+	case "":
+		if looksText(data) {
+			return ".txt", "text/plain"
+		}
+	}
+	return ".bin", "application/octet-stream"
 }
 
 // maxDocs is how many documents of one mail go to the scan room.
@@ -311,7 +352,7 @@ var magics = []struct{ m, what string }{
 	{"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "ole"}, {"{\\rt", "rtf"},
 	{"MZ", "exe"}, {"\x7fELF", "exe"}, {"\xfe\xed\xfa\xce", "exe"}, {"\xfe\xed\xfa\xcf", "exe"}, {"\xce\xfa\xed\xfe", "exe"}, {"\xcf\xfa\xed\xfe", "exe"},
 	{"\xca\xfe\xba\xbe", "exe"}, {"L\x00\x00\x00\x01\x14\x02\x00", "exe"}, {"dex\n", "exe"}, {"\x00asm", "exe"}, {"ITSF", "exe"},
-	{"Rar!\x1a\x07", "archive"}, {"7z\xbc\xaf\x27\x1c", "archive"}, {"\x1f\x8b", "archive"}, {"BZh", "archive"}, {"\xfd7zXZ\x00", "archive"},
+	{"Rar!\x1a\x07", "archive"}, {"7z\xbc\xaf\x27\x1c", "archive"}, {"\x1f\x8b\x08", "gzip"}, {"\xfd7zXZ\x00", "archive"},
 	{"\x28\xb5\x2f\xfd", "archive"}, {"\x60\xea", "archive"}, {"MSCF", "disk"}, {"vhdxfile", "disk"}, {"conectix", "disk"}, {"KDMV", "disk"},
 }
 
@@ -326,6 +367,10 @@ func sniff(b []byte) string {
 			return m.what
 		}
 	}
+	// "BZh", the block size and the mark of a block or of the end.
+	if len(b) >= 10 && string(b[:3]) == "BZh" && b[3] >= '1' && b[3] <= '9' && (string(b[4:10]) == "1AY&SY" || string(b[4:10]) == "\x17rE8P\x90") {
+		return "bzip2"
+	}
 	// Readers accept a PDF whose mark starts anywhere in the first kilobyte.
 	if bytes.Contains(b[:min(len(b), 1024)], []byte("%PDF-")) {
 		return "pdf"
@@ -334,7 +379,7 @@ func sniff(b []byte) string {
 		return "disk"
 	}
 	if len(b) > 262 && string(b[257:262]) == "ustar" {
-		return "archive"
+		return "tar"
 	}
 	// A zip with something in front of it still opens as a zip.
 	if !looksText(b) && bytes.Contains(b[max(0, len(b)-66000):], []byte("PK\x05\x06")) {

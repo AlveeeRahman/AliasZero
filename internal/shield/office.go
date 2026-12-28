@@ -88,22 +88,13 @@ func (c *cleaner) zip(name, shown string, raw []byte, depth int, withhold func(s
 	if seen["androidmanifest.xml"] || seen["meta-inf/manifest.mf"] {
 		return withhold("it is an app or a Java program")
 	}
-	var clean []member
-	before := len(c.rep.Notes)
-	for _, m := range ms {
-		if c.parts++; c.parts > maxParts || depth >= maxDepth {
-			return withhold("the archive holds too many files to check")
-		}
-		f, err := c.rebuild(path.Base(m.name), "application/octet-stream", "", m.data, depth+1)
-		if err != nil {
-			return nil, err
-		}
-		if f != nil {
-			clean = append(clean, member{path.Join(path.Dir(m.name), or(f.name, "file")), f.data})
-		}
-	}
-	if len(clean) == 0 && len(ms) > 0 {
-		c.rep.Notes = c.rep.Notes[:before]
+	clean, all, tooMany, err := c.members(ms, depth)
+	switch {
+	case err != nil:
+		return nil, err
+	case tooMany:
+		return withhold("the archive holds too many files to check")
+	case !all:
 		return withhold("every file in the archive runs as a program or could not be checked")
 	}
 	b, err := pack(clean)
