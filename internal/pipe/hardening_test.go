@@ -7,8 +7,12 @@ import (
 	"crypto/hpke"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -551,5 +555,89 @@ func TestConflictFetchesThePolicyAgain(t *testing.T) {
 	now = t0.Add(11 * time.Minute)
 	if tr, err := r.Lookup(context.Background(), "b.example"); err != nil || tr.Seal == nil || tr.Source != SourceDANE {
 		t.Fatalf("after the domain finished its change: %+v %v", tr, err)
+	}
+}
+
+// A policy fetched before a restart still counts after it, so blocking DNS
+// when the service starts again does not switch sealing off.
+func TestKeptPolicySurvivesRestart(t *testing.T) {
+	now := t0
+	dir := t.TempDir()
+	w := &world{txt: map[string][]string{}, policy: map[string][]byte{}, srv: map[string][]*net.SRV{}}
+	publish(w, "b.example", NewPolicy("b.example", lineKey(t), []*SealPublic{sealKey(t, t0).Public}, 24*time.Hour))
+	r := w.resolver(&now)
+	r.Keep = dir
+	// A lookup for incoming mail reads what is kept but adds nothing.
+	if _, err := r.Lookup(context.Background(), "b.example"); err != nil {
+		t.Fatal(err)
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
+		t.Fatalf("a lookup for incoming mail kept %d files", len(ents))
+	}
+	r.Forget("b.example")
+	out := &capture{}
+	s := &Sealer{Next: out, Resolver: r, Signer: lineKey(t), Now: func() time.Time { return now }, Stats: &Stats{}}
+	if sealed, err := sendOnce(t, s, out); !sealed || err != nil {
+		t.Fatalf("first send: sealed %v, %v", sealed, err)
+	}
+	fetches := w.fetches
+	timeout := func(_ context.Context, n string) ([]string, error) {
+		return nil, &net.DNSError{Err: "i/o timeout", Name: n, IsTimeout: true}
+	}
+	// The restart: a new resolver with an empty memory and DNS down.
+	restart := func() *Sealer {
+		r2 := w.resolver(&now)
+		r2.Keep = dir
+		r2.LookupTXT = timeout
+		return &Sealer{Next: out, Resolver: r2, Signer: lineKey(t), Now: func() time.Time { return now }, Stats: &Stats{}}
+	}
+	now = t0.Add(2 * time.Hour)
+	if sealed, err := sendOnce(t, restart(), out); !sealed || err != nil {
+		t.Fatalf("after a restart with DNS down: sealed %v, %v", sealed, err)
+	}
+	if w.fetches != fetches {
+		t.Fatalf("policy fetched %d times, want %d", w.fetches, fetches)
+	}
+	// The same TXT id after a restart needs no new fetch.
+	r3 := w.resolver(&now)
+	r3.Keep = dir
+	if _, err := r3.Lookup(context.Background(), "b.example"); err != nil || w.fetches != fetches {
+		t.Fatalf("same TXT id after a restart: %v, %d fetches", err, w.fetches)
+	}
+	// Past max_age the kept policy is not used.
+	now = t0.Add(25 * time.Hour)
+	if sealed, err := sendOnce(t, restart(), out); sealed || err != nil {
+		t.Fatalf("kept policy past max_age: sealed %v, %v", sealed, err)
+	}
+	// A clock that is far behind at boot does not throw kept files away.
+	p := filepath.Join(dir, "b.example.txt")
+	if _, ok := restart().Resolver.(*Resolver).loadKept("b.example", t0.Add(-48*time.Hour)); ok {
+		t.Fatal("a kept policy from the future was used")
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Fatalf("kept file removed: %v", err)
+	}
+	// A file that was changed on disk is not used: it must parse and be
+	// signed. (Anyone who can write this folder can also read the sealing
+	// keys beside it, so the folder itself is the boundary.)
+	now = t0.Add(26 * time.Hour)
+	if _, err := r3.Lookup(WithKeep(context.Background()), "b.example"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(p)
+	os.WriteFile(p, bytes.Replace(b, []byte("seal-key:"), []byte("seal-key: x"), 1), 0o600)
+	if _, ok := restart().Resolver.(*Resolver).loadKept("b.example", now); ok {
+		t.Fatal("a changed kept policy was loaded")
+	}
+	// A file for another domain under this name is not used.
+	other := NewPolicy("c.example", lineKey(t), []*SealPublic{sealKey(t, t0).Public}, 24*time.Hour).Marshal()
+	os.WriteFile(p, append(fmt.Appendf(nil, "fetched: %d\nid: x\n", now.Unix()), other...), 0o600)
+	if _, ok := restart().Resolver.(*Resolver).loadKept("b.example", now); ok {
+		t.Fatal("a kept policy for another domain was loaded")
+	}
+	// A very long name is kept under its hash.
+	long := strings.Repeat("a", 60) + "." + strings.Repeat("b", 60) + "." + strings.Repeat("c", 60) + "." + strings.Repeat("d", 60) + ".example"
+	if path := r3.keptPath(long); len(filepath.Base(path)) > 100 {
+		t.Fatalf("long name kept as %s", filepath.Base(path))
 	}
 }
