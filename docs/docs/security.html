@@ -696,7 +696,7 @@
 <p>In <code class="docutils literal notranslate"><span class="pre">internal/seal</span></code>, <code class="docutils literal notranslate"><span class="pre">internal/store</span></code> and <code class="docutils literal notranslate"><span class="pre">internal/redact</span></code>:</p>
 <ul class="simple">
 <li><p>Customer addresses, names and reply tokens are sealed in SQLite with AES-256-GCM, using keys made with HKDF, and found again by a blind index.</p></li>
-<li><p>No message bodies or subjects are stored. The one exception is a start mail held for your confirmation. It stays sealed. It is deleted when it is sent, or at the next daily clean-up after its 24 hour hold ends.</p></li>
+<li><p>Message bodies and subjects are stored only for mail that is held or waiting, and always sealed: a start mail held for your confirmation (until it is sent, or the next daily clean-up after its 24 hour hold ends), a customer’s mail held for your decision and an original the <a class="reference internal" href="mail-shield.html"><span class="std std-doc">mail shield</span></a> kept (30 days), and mail in the queue when AliasZero delivers it itself (until it is delivered or given up).</p></li>
 <li><p>Logs mask addresses and tokens.</p></li>
 </ul>
 </section>

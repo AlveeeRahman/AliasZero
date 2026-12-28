@@ -66,7 +66,7 @@ In `internal/server`, `workers/inbound` and `internal/smtpout`:
 In `internal/seal`, `internal/store` and `internal/redact`:
 
 - Customer addresses, names and reply tokens are sealed in SQLite with AES-256-GCM, using keys made with HKDF, and found again by a blind index.
-- No message bodies or subjects are stored. The one exception is a start mail held for your confirmation. It stays sealed. It is deleted when it is sent, or at the next daily clean-up after its 24 hour hold ends.
+- Message bodies and subjects are stored only for mail that is held or waiting, and always sealed: a start mail held for your confirmation (until it is sent, or the next daily clean-up after its 24 hour hold ends), a customer's mail held for your decision and an original the [mail shield](mail-shield.md) kept (30 days), and mail in the queue when AliasZero delivers it itself (until it is delivered or given up).
 - Logs mask addresses and tokens.
 
 ### Contact forms are safe by default

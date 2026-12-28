@@ -8,7 +8,7 @@ Provider facts on this page were read on the providers' own help pages on 2026-1
 
 - **Every hop uses TLS.** The Email Worker only posts to an `https://` address. The server only sends through SMTP with STARTTLS and TLS 1.2 or later, and checks the certificate.
 - **The database is sealed.** Customer addresses, names and reply tokens are stored with AES-256-GCM. Since version 2 the key is kept away from the database, in an encrypted system credential, so a copy of the database folder can't be opened. Backups are sealed to an offline recovery key with ML-KEM-1024 + P-384 and signed with ML-DSA-87. Without the key the stored conversations cannot be read, and replies to old threads stop working. [RECOVERY.md](RECOVERY.md) has the details.
-- **Mail bodies are not stored**, except an Outlook start mail held for the owner's confirmation, which is sealed and deleted once sent or after its 24 hour hold. Only the ids needed to thread replies are kept, and they expire after `ALIASZERO_KEEP_DAYS`.
+- **Mail bodies are not stored**, except mail that is held or waiting, which is sealed: an Outlook start mail held for the owner's confirmation (deleted once sent or after its 24 hour hold), a customer's mail held for a decision or an original the mail shield kept (30 days), and mail in the queue when AliasZero delivers it itself. Only the ids needed to thread replies are kept, and they expire after `ALIASZERO_KEEP_DAYS`.
 
 ## Level 1: make senders use TLS to reach you (MTA-STS and TLS-RPT)
 

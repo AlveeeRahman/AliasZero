@@ -160,7 +160,7 @@ Nothing from us. Cloudflare Email Routing and Email Workers have free plans, and
 <details>
 <summary><b>"Where does my customers' data go?"</b></summary>
 
-Into one SQLite file on your own server, with addresses and names sealed. No message bodies or subjects are stored, and conversations are deleted after 180 days without activity.
+Into one SQLite file on your own server, with addresses and names sealed. Message bodies and subjects are not stored, except mail that is held or waiting, which is sealed. Conversations are deleted after 180 days without activity.
 
 </details>
 
@@ -576,7 +576,7 @@ One SQLite file, `/var/lib/aliaszero/aliaszero.db`, and its key. 1.x keeps the k
 - **Limits and replay checks**: blind indexes only, never an address.
 - **Customer PGP keys**, when WKD is on.
 
-No message bodies or subjects are stored, except a start mail held for your confirmation: it is kept sealed until it is sent or its 24 hour hold ends, and deleted then (at the next daily clean-up for an expired hold). Quiet conversations are deleted once a day after `ALIASZERO_KEEP_DAYS`. Without the database key the database can't be read. Set a recovery key, so the service keeps a sealed copy of the key and signed, sealed backups. [docs/RECOVERY.md](docs/RECOVERY.md) has the steps.
+Message bodies and subjects are stored only for mail that is held or waiting, and always sealed: a start mail held for your confirmation (until it is sent, or the next daily clean-up after its 24 hour hold ends), a customer's mail held for your decision and an original the [mail shield](docs-src/mail-shield.md) kept (30 days), and mail in the queue when AliasZero delivers it itself (until it is delivered or given up). Quiet conversations are deleted once a day after `ALIASZERO_KEEP_DAYS`. Without the database key the database can't be read. Set a recovery key, so the service keeps a sealed copy of the key and signed, sealed backups. [docs/RECOVERY.md](docs/RECOVERY.md) has the steps.
 
 ## If something looks wrong
 
