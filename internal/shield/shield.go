@@ -698,9 +698,17 @@ func (c *cleaner) mail(raw []byte, name string, depth int) (*out, error) {
 	}
 	var b bytes.Buffer
 	for _, f := range []string{"From", "To", "Cc", "Date", "Subject", "Message-Id"} {
-		if v := m.Header.Get(f); v != "" && len(v) < 2000 {
-			b.WriteString(f + ": " + strings.Map(noBreaks, v) + "\r\n")
+		v := m.Header.Get(f)
+		if v == "" || len(v) >= 2000 {
+			continue
 		}
+		switch f {
+		case "Subject":
+			v, _ = Header(v, c.rep)
+		case "From", "To", "Cc":
+			v = c.addresses(v)
+		}
+		b.WriteString(f + ": " + strings.Map(noBreaks, v) + "\r\n")
 	}
 	b.WriteString("Mime-Version: 1.0\r\n")
 	for _, f := range contentFields {
@@ -720,6 +728,63 @@ func (c *cleaner) mail(raw []byte, name string, depth int) (*out, error) {
 	}
 	head.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": safeName(name, "mail", ".eml")}))
 	return &out{head, b.Bytes()}, nil
+}
+
+var words2047 = &mime.WordDecoder{CharsetReader: charset.NewReaderLabel}
+
+// Header returns an unstructured header field, such as Subject, without
+// the invisible characters text loses (see visible), written again as an
+// RFC 2047 encoded word when anything was taken out. Otherwise it is
+// returned byte for byte. rep counts what was taken out, and tag
+// characters that spell orders to an AI count as hidden orders.
+func Header(v string, rep *Report) (string, bool) {
+	d, err := words2047.DecodeHeader(v)
+	if err != nil {
+		d = v
+	}
+	t, n, tags := visible(d)
+	if n == 0 {
+		return v, false
+	}
+	c := &cleaner{rep: rep}
+	c.rep.Invisible += n
+	if tags != "" {
+		c.rep.Hidden++
+		c.orders(tags)
+	}
+	t = strings.Map(noBreaks, t)
+	e := mime.QEncoding.Encode("utf-8", t)
+	for rs := []rune(t); len(e) > 900 && len(rs) > 0; e = mime.QEncoding.Encode("utf-8", string(rs)) {
+		rs = rs[:len(rs)*3/4] // a header line may not pass 998 (RFC 5322 2.1.1)
+	}
+	return e, true
+}
+
+// addresses cleans the names and addresses of an address field the way
+// Header cleans a Subject. A field that can't be parsed is cleaned as text.
+func (c *cleaner) addresses(v string) string {
+	list, err := (&mail.AddressParser{WordDecoder: words2047}).ParseList(v)
+	if err != nil {
+		v, _ = Header(v, c.rep)
+		return v
+	}
+	n := 0
+	out := make([]string, len(list))
+	for i, a := range list {
+		name, k, tags := visible(a.Name)
+		addr, j, _ := visible(a.Address)
+		n += k + j
+		if tags != "" {
+			c.rep.Hidden++
+			c.orders(tags)
+		}
+		out[i] = (&mail.Address{Name: name, Address: addr}).String()
+	}
+	if n == 0 {
+		return v
+	}
+	c.rep.Invisible += n
+	return strings.Join(out, ", ")
 }
 
 func (c *cleaner) report(mt string, raw []byte) *out {

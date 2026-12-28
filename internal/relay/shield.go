@@ -115,6 +115,11 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		r.sent(ctx, eventShieldFailed)
 		rep.Notes = append(rep.Notes, shield.Note{Action: shield.Withheld, Name: "message", Why: why})
 	}
+	// The Subject loses invisible characters as the text does. Mail apps
+	// show it above the text, and an AI reads it first.
+	if v, changed := shield.Header(out.Subject, rep); changed && mode == ShieldOn {
+		out.Subject = v
+	}
 	sh, odd := r.unusual(ctx, from, customer, msg, rep)
 	if odd != "" {
 		r.sent(ctx, eventUnusual)
