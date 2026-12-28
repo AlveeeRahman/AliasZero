@@ -39,7 +39,11 @@ func VerifyValue(token string) string { return "aliaszero-verify=" + token }
 // CheckOwnership looks for the ownership TXT record.
 func CheckOwnership(ctx context.Context, r Resolver, domain, token string) Check {
 	c := Check{Label: "Proves you own the domain", Name: VerifyName(domain), Type: "TXT", Want: VerifyValue(token), Required: true}
-	txts, _ := r.LookupTXT(ctx, c.Name)
+	txts, err := r.LookupTXT(ctx, c.Name)
+	if err != nil && !isNotFound(err) {
+		c.Found = []string{lookupFailed}
+		return c
+	}
 	c.Found = txts
 	for _, t := range txts {
 		if strings.TrimSpace(t) == c.Want {

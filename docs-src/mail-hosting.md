@@ -17,7 +17,9 @@ Reading a hosted mailbox in Gmail or Outlook is open for testers. If you try it,
 5. The customer makes mailboxes, each with its own password, and signs in to them from any mail app.
 6. Once a day AliasZero checks the records of every ready domain again. Receivers look the records up for each message, so one removed after setup can send the domain's mail to spam. If a required record has gone or changed, the panel marks the domain "Records missing", names the records and asks the customer to put them back, and the log warns the operator. The domain's mailboxes keep working in the meantime.
 
-A domain is never added to Stalwart before its owner is proven, so nobody can claim a domain they don't control. Until then a domain is only a claim. Two customers can claim the same name, and the first to publish their ownership record wins it, so a stranger who types your domain first can't lock you out. A claim nobody proves is dropped after a while.
+A domain is never added to Stalwart before its owner is proven, so nobody can claim a domain they don't control. Until then a domain is only a claim. Two customers can claim the same name, and the first to publish their ownership record wins it, so a stranger who types your domain first can't lock you out. A claim nobody proves is dropped after a while. The panel never tells a customer whether a name is already hosted for someone else.
+
+The ownership record must stay in place after setup. The daily check looks for it too. If it is gone, the panel asks the customer to put it back and the log warns the operator. If it stays gone, the domain is released: it is no longer proven, no new mailboxes can be made on it, and an account that now controls the domain's DNS can prove it. A lookup that fails doesn't count, and one that finds the record again starts over. Nothing is deleted: the earlier mailboxes and their mail stay on Stalwart. The new owner's domain isn't added to Stalwart while those mailboxes are there. The log tells the operator, who moves or removes them in Stalwart and then runs `aliaszero mailhost release DOMAIN`.
 
 ## What the DNS check asks for
 
@@ -97,6 +99,7 @@ The panel refuses forms sent from other sites, sends a strict Content Security P
 ```
 aliaszero mailhost customer NAME   # make a customer, or give them a new link
 aliaszero mailhost customers       # list customers, their domains and limits
+aliaszero mailhost release DOMAIN  # drop the records of a released domain, once its old mailboxes are off Stalwart
 aliaszero mailhost ping            # check that AliasZero can reach Stalwart
 ```
 

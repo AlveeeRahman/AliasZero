@@ -135,7 +135,7 @@ func mailhostCmd(args []string, out io.Writer) error {
 		return errors.New("mail hosting is off: set ALIASZERO_MAILHOST=stalwart and the ALIASZERO_STALWART_* settings first (docs/MAILHOST.md)")
 	}
 	if len(rest) == 0 {
-		return errors.New("usage: aliaszero mailhost customer NAME | customers | ping")
+		return errors.New("usage: aliaszero mailhost customer NAME | customers | release DOMAIN | ping")
 	}
 	ctx := context.Background()
 	if rest[0] == "ping" {
@@ -195,13 +195,34 @@ func mailhostCmd(args []string, out io.Writer) error {
 			fmt.Fprintf(out, "%s: domains %d of %d, mailboxes up to %d, %d MB each, since %s\n", c.Name, len(ds), c.MaxDomains, c.MaxMailboxes, c.QuotaMB, c.CreatedAt.Format("2006-01-02"))
 			for _, d := range ds {
 				state := "waiting for DNS"
-				if !d.VerifiedAt.IsZero() {
+				switch {
+				case !d.LostAt.IsZero():
+					state = "released, its ownership record stayed gone (" + d.LostAt.Format("2006-01-02") + ")"
+				case !d.VerifiedAt.IsZero() && d.OwnerMissing > 0:
+					state = fmt.Sprintf("ready, but its ownership record has been gone for %d daily checks", d.OwnerMissing)
+				case !d.VerifiedAt.IsZero():
 					state = "ready"
 				}
 				fmt.Fprintf(out, "  %s %s\n", d.Name, state)
 			}
 		}
 		return nil
+	case "release":
+		// For the operator, once a released domain's earlier mailboxes are
+		// off the mail server: drop AliasZero's records of them so the
+		// domain's new owner can carry on. Nothing on Stalwart is touched.
+		if len(rest) != 2 {
+			return errors.New("usage: aliaszero mailhost release DOMAIN")
+		}
+		n, err := st.DropReleased(ctx, rest[1])
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return fmt.Errorf("%s has no released records: only a domain released because its ownership record stayed gone can be dropped", rest[1])
+		}
+		fmt.Fprintf(out, "dropped the released records of %s. This changed nothing on Stalwart: make sure the earlier mailboxes there are moved or removed\n", rest[1])
+		return nil
 	}
-	return errors.New("usage: aliaszero mailhost customer NAME | customers | ping")
+	return errors.New("usage: aliaszero mailhost customer NAME | customers | release DOMAIN | ping")
 }

@@ -47,7 +47,21 @@ type Domain struct {
 	// records that check found missing or wrong, empty when all were there.
 	DNSCheckedAt time.Time
 	DNSMissing   []string
+	// OwnerMissing counts the daily checks in a row that found the proven
+	// owner's ownership record gone. LostAt is when the domain was released
+	// for that reason, zero while it is held.
+	OwnerMissing int
+	LostAt       time.Time
 }
+
+// OwnerMissLimit is how many daily checks in a row must find a proven
+// domain's ownership record gone before the domain is released. One check
+// a day makes it about two weeks: long enough that a DNS outage, a DNS
+// provider move or a record deleted by mistake is seen on the panel and in
+// the log and put back, and short enough that a domain that has really
+// changed hands is freed for its new owner. A lookup that fails counts for
+// nothing, and a check that finds the record starts the count again.
+const OwnerMissLimit = 14
 
 // ClaimTTL is how long an unproven domain claim is kept. After that it is
 // dropped, so a name nobody can prove doesn't stay tied to an account.
@@ -81,6 +95,8 @@ const storeDomainsDDL = `CREATE TABLE IF NOT EXISTS domains (
 	verified_at TEXT NOT NULL DEFAULT '',
 	dns_checked_at TEXT NOT NULL DEFAULT '',
 	dns_missing TEXT NOT NULL DEFAULT '',
+	owner_missing INTEGER NOT NULL DEFAULT 0,
+	lost_at TEXT NOT NULL DEFAULT '',
 	UNIQUE(customer_id, name)
 );`
 
@@ -122,6 +138,27 @@ func addRecheckColumns(db *sql.DB) error {
 	for _, q := range []string{
 		`ALTER TABLE domains ADD COLUMN dns_checked_at TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE domains ADD COLUMN dns_missing TEXT NOT NULL DEFAULT ''`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addOwnerColumns adds the ownership recheck's columns to a domains table
+// made before they existed.
+func addOwnerColumns(db *sql.DB) error {
+	var ddl string
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'domains'`).Scan(&ddl); err != nil {
+		return err
+	}
+	if strings.Contains(ddl, "owner_missing") {
+		return nil
+	}
+	for _, q := range []string{
+		`ALTER TABLE domains ADD COLUMN owner_missing INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE domains ADD COLUMN lost_at TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			return err
@@ -185,6 +222,10 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := addRecheckColumns(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := addOwnerColumns(db); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -286,7 +327,7 @@ func (s *Store) AddDomain(ctx context.Context, c Customer, name string) (Domain,
 		return Domain{}, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM domains WHERE proven_at = '' AND created_at <> '' AND created_at < ?
+	if _, err := tx.ExecContext(ctx, `DELETE FROM domains WHERE proven_at = '' AND lost_at = '' AND created_at <> '' AND created_at < ?
 		AND id NOT IN (SELECT domain_id FROM mailboxes)`, now.Add(-ClaimTTL).Format(stamp)); err != nil {
 		return Domain{}, err
 	}
@@ -327,7 +368,7 @@ func (s *Store) Prove(ctx context.Context, d Domain, at time.Time) error {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE domains SET proven_at = ? WHERE id = ? AND proven_at = ''
+	res, err := tx.ExecContext(ctx, `UPDATE domains SET proven_at = ?, lost_at = '', owner_missing = 0 WHERE id = ? AND proven_at = ''
 		AND NOT EXISTS (SELECT 1 FROM domains WHERE name = ? AND proven_at <> '')`, at.UTC().Format(stamp), d.ID, d.Name)
 	if isUnique(err) {
 		return ErrTaken
@@ -363,12 +404,12 @@ func (s *Store) Proven(ctx context.Context, name string) (bool, error) {
 	return n > 0, err
 }
 
-const domainCols = `id, customer_id, name, verify_token, backend_id, created_at, proven_at, verified_at, dns_checked_at, dns_missing`
+const domainCols = `id, customer_id, name, verify_token, backend_id, created_at, proven_at, verified_at, dns_checked_at, dns_missing, owner_missing, lost_at`
 
 func scanDomain(sc interface{ Scan(...any) error }) (Domain, error) {
 	var d Domain
-	var created, proven, verified, checked, missing string
-	if err := sc.Scan(&d.ID, &d.CustomerID, &d.Name, &d.VerifyToken, &d.BackendID, &created, &proven, &verified, &checked, &missing); err != nil {
+	var created, proven, verified, checked, missing, lost string
+	if err := sc.Scan(&d.ID, &d.CustomerID, &d.Name, &d.VerifyToken, &d.BackendID, &created, &proven, &verified, &checked, &missing, &d.OwnerMissing, &lost); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return d, ErrNotFound
 		}
@@ -378,6 +419,7 @@ func scanDomain(sc interface{ Scan(...any) error }) (Domain, error) {
 	d.ProvenAt, _ = time.Parse(stamp, proven)
 	d.VerifiedAt, _ = time.Parse(stamp, verified)
 	d.DNSCheckedAt, _ = time.Parse(stamp, checked)
+	d.LostAt, _ = time.Parse(stamp, lost)
 	if missing != "" {
 		d.DNSMissing = strings.Split(missing, "\n")
 	}
@@ -446,6 +488,55 @@ func (s *Store) SetDNSState(ctx context.Context, domainID int64, at time.Time, m
 	_, err := s.db.ExecContext(ctx, `UPDATE domains SET dns_checked_at = ?, dns_missing = ? WHERE id = ?`,
 		at.UTC().Format(stamp), strings.Join(missing, "\n"), domainID)
 	return err
+}
+
+// SetOwnerMissing records how many daily checks in a row found a proven
+// domain's ownership record gone.
+func (s *Store) SetOwnerMissing(ctx context.Context, domainID int64, n int) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE domains SET owner_missing = ? WHERE id = ?`, n, domainID)
+	return err
+}
+
+// Release marks a proven domain as no longer proven, because its ownership
+// record stayed gone. The name is then free for whoever can prove it. The
+// domain's mailboxes, here and on the mail server, are kept.
+func (s *Store) Release(ctx context.Context, domainID int64, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE domains SET proven_at = '', owner_missing = 0, lost_at = ? WHERE id = ? AND proven_at <> ''`,
+		at.UTC().Format(stamp), domainID)
+	return err
+}
+
+// OthersHaveMailboxes reports whether another account's record of the same
+// name, such as one released earlier, still has mailboxes. Those mailboxes
+// are on the mail server's domain of that name, so it can't be handed to a
+// new owner until they are gone.
+func (s *Store) OthersHaveMailboxes(ctx context.Context, d Domain) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM mailboxes m JOIN domains d ON d.id = m.domain_id
+		WHERE d.name = ? AND d.id <> ?`, d.Name, d.ID).Scan(&n)
+	return n > 0, err
+}
+
+// DropReleased removes AliasZero's records of a released domain and its
+// mailboxes, for the operator once the mailboxes are off the mail server.
+// It never touches a domain that is proven or only claimed, and it deletes
+// nothing on the mail server. It returns how many domain records it removed.
+func (s *Store) DropReleased(ctx context.Context, name string) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	const released = `SELECT id FROM domains WHERE name = ? AND proven_at = '' AND lost_at <> ''`
+	if _, err := tx.ExecContext(ctx, `DELETE FROM mailboxes WHERE domain_id IN (`+released+`)`, name); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM domains WHERE id IN (`+released+`)`, name)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), tx.Commit()
 }
 
 // ReserveMailbox checks the customer's allowance and records the mailbox

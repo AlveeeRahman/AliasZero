@@ -150,6 +150,9 @@ type domainView struct {
 	// from the MX record (or the _imaps._tcp SRV record) Stalwart gave for
 	// the domain. Empty until the DNS records have been checked.
 	MailHost string
+	// Lost is set once the domain was released because its ownership
+	// record stayed gone.
+	Lost bool
 }
 
 // mailHost is the server host name in the checked records: the MX target,
@@ -213,10 +216,13 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, c Customer, msg, 
 	}
 	p.mu.Lock()
 	for _, dom := range domains {
-		v := domainView{Domain: dom, Verified: !dom.VerifiedAt.IsZero(), Missing: dom.DNSMissing, CheckedAt: dom.DNSCheckedAt, Ownership: Check{
+		v := domainView{Domain: dom, Verified: !dom.VerifiedAt.IsZero(), Missing: dom.DNSMissing, CheckedAt: dom.DNSCheckedAt, Lost: !dom.LostAt.IsZero(), Ownership: Check{
 			Label: "Proves you own the domain", Name: VerifyName(dom.Name), Type: "TXT", Want: VerifyValue(dom.VerifyToken), Required: true,
-			OK: !dom.ProvenAt.IsZero(),
+			OK: !dom.ProvenAt.IsZero() && dom.OwnerMissing == 0,
 		}}
+		if !dom.ProvenAt.IsZero() && dom.OwnerMissing > 0 {
+			v.Ownership.Warn = ownerGoneWarn
+		}
 		if res, ok := p.results[dom.ID]; ok && len(res) > 0 {
 			v.Ownership = res[0]
 			v.Checks = res[1:]
@@ -314,6 +320,10 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 		p.render(w, r, c, "", takenMsg)
 		return
 	}
+	if errors.Is(err, errMoving) {
+		p.render(w, r, c, "", "Your ownership is proven. The domain's mail is still being moved off an earlier setup on this server, and your provider has been told. Please check again later.")
+		return
+	}
 	if err != nil {
 		p.Log.Error("mailhost: check domain", "err", err)
 		p.render(w, r, c, "", "The mail server didn't answer. Please try again in a minute.")
@@ -396,6 +406,12 @@ func (p *Panel) Recheck(ctx context.Context) (int, error) {
 			return n, ctx.Err()
 		}
 		checks, _, err := p.runCheck(ctx, d)
+		if errors.Is(err, ErrTaken) {
+			// A released domain whose record is back, but another account
+			// has proven the name since. It stays released.
+			checks, err = []Check{CheckOwnership(ctx, p.Resolver, d.Name, d.VerifyToken)}, nil
+			checks[0].OK = false
+		}
 		if err != nil {
 			p.Log.Warn("mail hosting: daily DNS check could not finish", "domain", d.Name, "err", err)
 			continue
@@ -406,6 +422,9 @@ func (p *Panel) Recheck(ctx context.Context) (int, error) {
 		}
 		missing := missingRecords(checks)
 		if err := p.Store.SetDNSState(ctx, d.ID, p.now(), missing); err != nil {
+			return n, err
+		}
+		if err := p.countOwnership(ctx, d, checks[0].OK); err != nil {
 			return n, err
 		}
 		p.mu.Lock()
@@ -424,6 +443,36 @@ func (p *Panel) Recheck(ctx context.Context) (int, error) {
 	return n, nil
 }
 
+// countOwnership counts a daily check of a proven domain whose ownership
+// record was gone, and releases the domain once OwnerMissLimit checks in a
+// row found it gone. Nothing is deleted: the domain and its mailboxes stay
+// on the mail server, for the operator to move or remove.
+func (p *Panel) countOwnership(ctx context.Context, d Domain, found bool) error {
+	if d.ProvenAt.IsZero() || found {
+		return nil // runCheck starts the count again when the record is found
+	}
+	n := d.OwnerMissing + 1
+	if n < OwnerMissLimit {
+		if n == 1 {
+			p.Log.Warn("mail hosting: a domain's ownership record is gone, the domain is released if it stays gone",
+				"domain", d.Name, "customer", d.CustomerID)
+		}
+		return p.Store.SetOwnerMissing(ctx, d.ID, n)
+	}
+	if err := p.Store.Release(ctx, d.ID, p.now()); err != nil {
+		return err
+	}
+	p.Log.Warn("mail hosting: a domain's ownership record stayed gone, the domain is released and another account may prove it; its mailboxes are still on the mail server",
+		"domain", d.Name, "customer", d.CustomerID, "checks", n)
+	return nil
+}
+
+// errMoving means a new owner proved a domain whose earlier records still
+// have mailboxes on the mail server, so it isn't handed over yet.
+var errMoving = errors.New("the domain's earlier mailboxes are still on the mail server")
+
+const ownerGoneWarn = "The ownership record is missing. Put it back: a domain whose ownership record stays missing is released, and whoever controls its DNS can then prove it."
+
 // runCheck checks ownership first. Only a proven domain is added to the mail
 // server, so nobody can claim a domain that isn't theirs, and the first
 // customer to publish their ownership record wins a name two have claimed.
@@ -434,13 +483,30 @@ func (p *Panel) runCheck(ctx context.Context, d Domain) ([]Check, bool, error) {
 	if !own.OK && d.ProvenAt.IsZero() {
 		return []Check{own}, false, nil
 	}
-	own.OK = true // proven once is enough, the record may be removed later
 	if d.ProvenAt.IsZero() {
 		if err := p.Store.Prove(ctx, d, p.now()); err != nil {
 			return nil, false, err
 		}
+		d.ProvenAt = p.now()
+	} else if own.OK && d.OwnerMissing > 0 {
+		if err := p.Store.SetOwnerMissing(ctx, d.ID, 0); err != nil {
+			return nil, false, err
+		}
+	} else if !own.OK && conclusive([]Check{own}) {
+		// The record must stay: the daily check counts the days it is gone
+		// and releases the domain if it stays gone (see countOwnership).
+		own.Warn = ownerGoneWarn
+	} else if !own.OK {
+		own.OK = true // the lookup failed, which says nothing either way
 	}
 	if d.BackendID == "" {
+		if held, err := p.Store.OthersHaveMailboxes(ctx, d); err != nil {
+			return nil, false, err
+		} else if held {
+			p.Log.Warn("mail hosting: a released domain was proven by a new account, but the earlier account's mailboxes are still on the mail server. Move or remove them in Stalwart, then run aliaszero mailhost release with the domain",
+				"domain", d.Name, "customer", d.CustomerID)
+			return nil, false, errMoving
+		}
 		id, err := p.Backend.EnsureDomain(ctx, d.Name)
 		if err != nil {
 			return nil, false, err
@@ -499,7 +565,7 @@ func (p *Panel) addMailbox(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	d, err := p.Store.Domain(ctx, c.ID, r.PathValue("name"))
-	if err != nil || d.VerifiedAt.IsZero() || d.BackendID == "" {
+	if err != nil || d.VerifiedAt.IsZero() || d.BackendID == "" || d.ProvenAt.IsZero() {
 		p.render(w, r, c, "", "Check the domain's DNS records first. Mailboxes can be made once they are all in place.")
 		return
 	}
