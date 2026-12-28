@@ -49,9 +49,8 @@ if [ -n "${SCANROOM_BUSY_CHECK:-}" ]; then
 	chmod 755 /opt/scanroom/busy-check
 fi
 # sudo lets the user start serve.py with no arguments, and nothing else.
-rm -f /etc/sudoers.d/scanroom
-echo 'scanroom ALL=(root) NOPASSWD: /opt/scanroom/serve.py ""' >/etc/sudoers.d/aliaszero-scanroom
-chmod 440 /etc/sudoers.d/aliaszero-scanroom
+echo 'scanroom ALL=(root) NOPASSWD: /opt/scanroom/serve.py ""' >/etc/sudoers.d/scanroom
+chmod 440 /etc/sudoers.d/scanroom
 visudo -cq
 install -d -m 755 -o root -g root /var/lib/scanroom /var/lib/scanroom/.ssh
 printf 'restrict,from="%s",command="/opt/scanroom/door" %s\n' "$from" "$key" >/var/lib/scanroom/.ssh/authorized_keys
