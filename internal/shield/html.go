@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+	"golang.org/x/text/unicode/norm"
 )
 
 const maxHTMLDepth = 200
@@ -249,10 +250,11 @@ func (p *page) link(v string) (string, string) {
 		}
 		// https://bank.example@evil.example reads as the bank.
 		u.User = nil
+		host := hostForm(u.Hostname())
 		if len(p.c.rep.Links) < 500 {
-			p.c.rep.Links = append(p.c.rep.Links, strings.ToLower(u.Hostname()))
+			p.c.rep.Links = append(p.c.rep.Links, host)
 		}
-		return u.String(), strings.ToLower(u.Hostname())
+		return u.String(), host
 	case "mailto", "tel":
 		return u.String(), ""
 	case "":
@@ -401,10 +403,19 @@ func textOf(n *html.Node, limit int) string {
 	return s
 }
 
+// hostForm writes a host name the way a browser reads it: compatibility
+// characters such as fullwidth letters folded (NFKC) and the dots UTS #46
+// maps to a full stop turned into one, in lower case.
+func hostForm(s string) string {
+	return strings.ToLower(dots.Replace(norm.NFKC.String(s)))
+}
+
+var dots = strings.NewReplacer("\u3002", ".", "\uff0e", ".", "\uff61", ".")
+
 // namedSite is the web address a link's text claims, or "".
 func namedSite(s string) string {
 	s, _, _ = visible(s)
-	s = strings.ToLower(strings.TrimSpace(s))
+	s = hostForm(strings.TrimSpace(s))
 	if s == "" || strings.ContainsAny(s, " \n\t@") || utf8.RuneCountInString(s) > 200 {
 		return ""
 	}
