@@ -96,6 +96,16 @@ func (d *DNSSEC) Pins(ctx context.Context, name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	ans, err := d.ask(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return parseTLSA(ans, id, name)
+}
+
+// ask sends q to the resolver over UDP, and again over TCP when the UDP
+// answer was cut short.
+func (d *DNSSEC) ask(ctx context.Context, q []byte) ([]byte, error) {
 	timeout := d.Timeout
 	if timeout == 0 {
 		timeout = 5 * time.Second
@@ -106,19 +116,81 @@ func (d *DNSSEC) Pins(ctx context.Context, name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var h dnsmessage.Header
-	if h, err = peekHeader(ans); err == nil && h.Truncated {
-		if ans, err = exchange(ctx, "tcp", d.Server, q); err != nil {
-			return nil, err
-		}
+	if h, err := peekHeader(ans); err == nil && h.Truncated {
+		return exchange(ctx, "tcp", d.Server, q)
 	}
+	return ans, nil
+}
+
+// SRV returns the domain's Line SRV records when the resolver validated the
+// answer. DANE for the Line listener only counts when the SRV record that
+// names the listener is itself DNSSEC secure, as RFC 7672 section 2.2.1 asks
+// of MX records: a TLSA record found through a forged SRV answer would pin
+// whatever host the forger chose. No SRV record, with a validated denial, is
+// an empty list and no error. An answer without the AD bit is ErrInsecure.
+func (d *DNSSEC) SRV(ctx context.Context, domain string) ([]*net.SRV, error) {
+	name := "_" + srvService + "._" + srvProto + "." + strings.TrimSuffix(domain, ".") + "."
+	q, id, err := dnssecQuery(name, dnsmessage.TypeSRV)
 	if err != nil {
 		return nil, err
 	}
-	return parseTLSA(ans, id, name)
+	ans, err := d.ask(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	var p dnsmessage.Parser
+	h, err := p.Start(ans)
+	if err != nil {
+		return nil, err
+	}
+	if h.ID != id || !h.Response {
+		return nil, errors.New("pipe: DNS answer does not match the query")
+	}
+	switch h.RCode {
+	case dnsmessage.RCodeSuccess:
+	case dnsmessage.RCodeNameError:
+		if !h.AuthenticData {
+			return nil, ErrInsecure
+		}
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("pipe: SRV lookup for %s: %v", name, h.RCode)
+	}
+	if !h.AuthenticData {
+		return nil, ErrInsecure
+	}
+	if err := p.SkipAllQuestions(); err != nil {
+		return nil, err
+	}
+	var out []*net.SRV
+	for {
+		rh, err := p.AnswerHeader()
+		if errors.Is(err, dnsmessage.ErrSectionDone) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if rh.Type != dnsmessage.TypeSRV {
+			if err := p.SkipAnswer(); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		r, err := p.SRVResource()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, &net.SRV{Target: r.Target.String(), Port: r.Port, Priority: r.Priority, Weight: r.Weight})
+	}
+	return out, nil
 }
 
-func tlsaQuery(name string) ([]byte, uint16, error) {
+func tlsaQuery(name string) ([]byte, uint16, error) { return dnssecQuery(name, typeTLSA) }
+
+// dnssecQuery builds a query with the DO bit set, so the resolver validates
+// the answer and reports it with the AD bit.
+func dnssecQuery(name string, qtype dnsmessage.Type) ([]byte, uint16, error) {
 	n, err := dnsmessage.NewName(name)
 	if err != nil {
 		return nil, 0, err
@@ -133,7 +205,7 @@ func tlsaQuery(name string) ([]byte, uint16, error) {
 	if err := b.StartQuestions(); err != nil {
 		return nil, 0, err
 	}
-	if err := b.Question(dnsmessage.Question{Name: n, Type: typeTLSA, Class: dnsmessage.ClassINET}); err != nil {
+	if err := b.Question(dnsmessage.Question{Name: n, Type: qtype, Class: dnsmessage.ClassINET}); err != nil {
 		return nil, 0, err
 	}
 	if err := b.StartAdditionals(); err != nil {

@@ -34,9 +34,10 @@ FILE (default /etc/aliaszero/env). The guide is docs/V2-OWNER-PIPE.md.
 `
 
 // renewBefore is how long before the newest sealing key expires that a new
-// one is made. Senders keep a policy for a day, so 30 days leaves every
-// sender ample time to see the new key before the old one expires.
-const renewBefore = 30 * 24 * time.Hour
+// one is made. Senders keep a policy for a day, so 10 days leaves every
+// sender ample time to see the new key before the old one expires, with a
+// key life of 30 days.
+const renewBefore = 10 * 24 * time.Hour
 
 // pipePolicyFile is where one domain's policy file is kept.
 func pipePolicyFile(dir, domain string) string {

@@ -47,6 +47,13 @@ func (s *Sealer) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	}
 	t, err := s.Resolver.Lookup(ctx, d)
 	switch {
+	case errors.Is(err, ErrTrustConflict):
+		// The domain's two checked sources disagree on its key, so the
+		// message is neither sealed to a key that may be someone else's
+		// nor sent plain. It waits and is tried again.
+		s.log().Warn("pipe: DANE and policy disagree, not sending", "domain", d)
+		s.Stats.add(statRefused)
+		return fmt.Errorf("%w: %v", ErrSealFailed, err)
 	case errors.Is(err, ErrNotPublished):
 		s.Stats.add(statPlainNoKey)
 		return s.Next.Send(ctx, from, rcpt, raw)

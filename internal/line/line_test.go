@@ -587,7 +587,7 @@ func TestClientRoleKeepsHeaders(t *testing.T) {
 func TestBulkCapPerPeer(t *testing.T) {
 	p := newPair(t, nil)
 	p.h.wait = make(chan struct{})
-	big := bytes.Repeat([]byte("A"), BulkSize+1)
+	big := append([]byte("From: relay@"+sendDomain+"\r\n\r\n"), bytes.Repeat([]byte("A"), BulkSize+1)...)
 	errs := make(chan error, MaxBulkPerPeer+1)
 	for range MaxBulkPerPeer {
 		go func() { errs <- p.sender.Send(context.Background(), "relay@"+sendDomain, "owner@"+recvDomain, big) }()
@@ -718,5 +718,33 @@ func TestAnAnswerBeforeCloseStillCounts(t *testing.T) {
 	}
 	if n := p.smtp.n(); n != 0 {
 		t.Fatalf("also sent by SMTP %d times", n)
+	}
+}
+
+// A peer proves its domain with its key. The From header the owner reads
+// must be in that domain too, as the envelope sender is.
+func TestPeerFromHeaderMustBeItsOwn(t *testing.T) {
+	p := newPair(t, nil)
+	forged := []byte("From: CEO <ceo@bank.example>\r\nTo: owner@" + recvDomain + "\r\nSubject: hi\r\n\r\npay now\r\n")
+	err := p.sender.Send(context.Background(), "relay@"+sendDomain, "owner@"+recvDomain, forged)
+	var rej relay.Rejected
+	if !errors.As(err, &rej) || len(p.h.all()) != 0 {
+		t.Fatalf("From outside the peer's domain: %v, handed on %d", err, len(p.h.all()))
+	}
+	for name, raw := range map[string]string{
+		"no From":         "To: owner@" + recvDomain + "\r\n\r\nx\r\n",
+		"two From":        "From: a@" + sendDomain + "\r\nFrom: b@bank.example\r\n\r\nx\r\n",
+		"two in one From": "From: a@" + sendDomain + ", b@bank.example\r\n\r\nx\r\n",
+	} {
+		if err := p.sender.Send(context.Background(), "relay@"+sendDomain, "owner@"+recvDomain, []byte(raw)); !errors.As(err, &rej) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	sub := []byte("From: Help <help@desk." + sendDomain + ">\r\nTo: owner@" + recvDomain + "\r\n\r\nok\r\n")
+	if err := p.sender.Send(context.Background(), "relay@"+sendDomain, "owner@"+recvDomain, sub); err != nil {
+		t.Fatalf("From in a subdomain of the peer: %v", err)
+	}
+	if err := p.sender.Send(context.Background(), "relay@"+sendDomain, "owner@"+recvDomain, smimeMail); err != nil {
+		t.Fatalf("From in the peer's domain: %v", err)
 	}
 }

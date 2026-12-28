@@ -1,6 +1,7 @@
 package line
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/mail"
 	"net/netip"
 	"slices"
 	"sync"
@@ -428,6 +430,25 @@ func (s *Server) serveStream(ctx context.Context, w who, c *conn, str *quic.Stre
 		str.CancelWrite(3)
 		return
 	}
+	// The From header a reader sees must be in a domain the peer proved,
+	// as the envelope sender already is. The relay labels mail by the edge's
+	// DMARC result, and mail from a peer has none, so without this a peer
+	// could write any From (RFC 8601 section 7.1, and DMARC's alignment of
+	// the From domain). Mail programs in ALIASZERO_LINE_CLIENTS hand in their
+	// owner's own mail and are not checked here.
+	if peerDomain != "" {
+		hd, ok := headerFromDomain(raw)
+		aligned := ok && slices.ContainsFunc(append(slices.Clone(w.domains), peerDomain), func(d string) bool { return alignedDomain(hd, d) })
+		if ok && !aligned && published {
+			aligned = s.Discover(ctx, hd, w.pin)
+		}
+		if !aligned {
+			s.Log.Warn("line: From header is not in the peer's domain", "peer", w.name, "from_domain", hd)
+			answer(550, "From header is not in this peer's domain")
+			c.refusal()
+			return
+		}
+	}
 	switch {
 	case published:
 		raw = append(publishedAuthResults(s.Domain, peerDomain), raw...)
@@ -455,6 +476,22 @@ func (s *Server) serveStream(ctx context.Context, w who, c *conn, str *quic.Stre
 		s.Log.Warn("line: relay could not take the message now", "from", w.name, "err", err)
 		answer(451, "try again later")
 	}
+}
+
+// headerFromDomain is the lower-case domain of the message's one From
+// address. A message with no From, more than one, or one that does not
+// parse gives false.
+func headerFromDomain(raw []byte) (string, bool) {
+	m, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil || len(m.Header["From"]) != 1 {
+		return "", false
+	}
+	list, err := mail.ParseAddressList(m.Header.Get("From"))
+	if err != nil || len(list) != 1 {
+		return "", false
+	}
+	d := domainOf(list[0].Address)
+	return d, d != ""
 }
 
 // keyNotPublished is the answer to a message from a key found through

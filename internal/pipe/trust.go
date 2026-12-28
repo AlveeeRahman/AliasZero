@@ -52,17 +52,26 @@ type Trust struct {
 // Line pin is set for it by hand.
 var ErrNotPublished = errors.New("pipe: domain publishes no _aliaszero TXT record or Line TLSA record")
 
+// ErrTrustConflict means the domain's DNSSEC validated Line key (DANE) and
+// its HTTPS policy name different Line keys. One of them is not the
+// domain's own, and this server can't tell which, so mail to the domain is
+// held and tried again rather than sent plain or sealed to a key that may
+// be someone else's.
+var ErrTrustConflict = errors.New("pipe: the domain's DANE record and its policy name different Line keys")
+
 // Resolver finds and caches the Trust for a domain. The zero value works
 // with the system resolver, no DANE and the default HTTPS client.
 type Resolver struct {
 	// Pinned maps a domain to a pin set by hand. A pin set by hand always
 	// wins over DNS and HTTPS.
 	Pinned map[string]string
-	// LookupTXT and LookupSRV default to net.DefaultResolver.
+	// LookupTXT defaults to net.DefaultResolver. The Line SRV record is
+	// asked of DANE, since it only matters when DANE is on.
 	LookupTXT func(ctx context.Context, name string) ([]string, error)
-	LookupSRV func(ctx context.Context, service, proto, name string) (string, []*net.SRV, error)
-	// DANE answers TLSA queries with DNSSEC validation. Nil turns DANE off.
+	// DANE answers SRV and TLSA queries with DNSSEC validation. Nil turns
+	// DANE off.
 	DANE interface {
+		SRV(ctx context.Context, domain string) ([]*net.SRV, error)
 		Pins(ctx context.Context, name string) ([]string, error)
 	}
 	// Fetch gets a policy file. Nil uses FetchPolicy.
@@ -218,13 +227,25 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 	now := r.now()
 	e := entry{}
 
-	// The policy, if the domain signals one.
+	// The policy, if the domain signals one. RFC 8461 section 3.1 says the
+	// absence of a usable TXT record is not enough to drop a cached policy,
+	// and section 3.3 that a cached policy that has not run out is still
+	// applied when no new one can be found. So a failed or forged TXT answer
+	// (an error or "no such name") keeps the cached policy until its max_age
+	// ends. Without a cached policy, mail goes as before.
 	sigID, err := r.signal(ctx, domain)
-	if err != nil {
-		return e, err
-	}
+	cached := had && old.policy != nil && now.Before(old.stale)
 	var pol *Policy
-	if sigID != "" {
+	switch {
+	case err != nil && cached:
+		r.log().Warn("pipe: TXT lookup failed, using the cached policy", "domain", domain, "err", err)
+		e.signalID, pol, e.stale = old.signalID, old.policy, old.stale
+	case err != nil:
+		return e, err
+	case sigID == "" && cached:
+		r.log().Warn("pipe: no _aliaszero TXT record, using the cached policy until it runs out", "domain", domain)
+		e.signalID, pol, e.stale = old.signalID, old.policy, old.stale
+	case sigID != "":
 		e.signalID = sigID
 		if had && old.policy != nil && old.signalID == sigID && now.Before(old.stale) {
 			pol, e.stale = old.policy, old.stale
@@ -258,6 +279,16 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 		t.Pin, t.Source = danePins[0], SourceDANE
 		if pol != nil && slices.Contains(danePins, pol.LinePin()) {
 			t.Pin = pol.LinePin()
+		} else if pol != nil {
+			// Both sources are checked, DANE by DNSSEC and the policy by its
+			// certificate, and they disagree. Hold the mail for a while and
+			// look again, never send plain (RFC 7672 section 2.2 delays
+			// delivery when DANE can't be met).
+			r.log().Warn("pipe: DANE and the policy name different Line keys, mail to the domain waits",
+				"domain", domain, "dane_pin", danePins[0], "policy_pin", pol.LinePin())
+			e.err, e.policy, e.signalID, e.stale = ErrTrustConflict, nil, "", time.Time{}
+			e.until = now.Add(10 * time.Minute)
+			return e, nil
 		}
 	case pol != nil:
 		t.Pin, t.Source = pol.LinePin(), SourcePolicy
@@ -290,6 +321,10 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 	}
 	if t.Seal != nil && t.Seal.Expires.Before(now.Add(ttl)) {
 		ttl = t.Seal.Expires.Sub(now)
+	}
+	if pol != nil && e.stale.Before(now.Add(ttl)) {
+		// A kept policy is never used past its own max_age.
+		ttl = e.stale.Sub(now)
 	}
 	e.until = now.Add(ttl)
 	return e, nil
@@ -354,12 +389,17 @@ func (r *Resolver) danePins(ctx context.Context, domain string) ([]string, strin
 	if r.DANE == nil {
 		return nil, ""
 	}
-	look := r.LookupSRV
-	if look == nil {
-		look = net.DefaultResolver.LookupSRV
-	}
-	_, recs, err := look(ctx, srvService, srvProto, domain)
-	if err != nil || len(recs) == 0 {
+	// The SRV record comes from the same validating resolver and must be
+	// secure too (RFC 7672 sections 2.2.1 and 2.2.2): through an insecure
+	// SRV answer a forger could name a host in a zone of their own, signed,
+	// with a TLSA record for their own key.
+	recs, err := r.DANE.SRV(ctx, domain)
+	switch {
+	case errors.Is(err, ErrInsecure):
+		return nil, ""
+	case err != nil:
+		return nil, "DANE SRV lookup failed: " + err.Error()
+	case len(recs) == 0:
 		return nil, ""
 	}
 	var pins []string
