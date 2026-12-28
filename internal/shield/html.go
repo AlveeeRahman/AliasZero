@@ -104,6 +104,13 @@ func (p *page) kids(n *html.Node, l look, depth int) {
 func (p *page) node(n *html.Node, l look, depth int) {
 	switch n.Type {
 	case html.TextNode:
+		if l.size() < minFont && strings.TrimSpace(n.Data) != "" {
+			// Words right inside a wrapper too small to read.
+			p.c.rep.Hidden++
+			plain, _, tags := visible(n.Data)
+			p.c.orders(plain + " " + tags)
+			return
+		}
 		p.b.WriteString(html.EscapeString(p.c.text(n.Data)))
 		return
 	case html.ElementNode:
@@ -129,10 +136,10 @@ func (p *page) node(n *html.Node, l look, depth int) {
 	l = l.with(n, st)
 	// The style sheet that gave a button its dark background is gone, so its
 	// white text goes back to the normal colour.
-	if yes, ok := faint(l.fg, l.out); ok && yes {
+	if yes, ok := faint(l.fg, l.out, 0); ok && yes {
 		delete(st, "color")
 		l.fg = "#000000"
-		if y, _ := faint(l.fg, l.out); y {
+		if y, _ := faint(l.fg, l.out, 0); y {
 			l.fg = "#ffffff"
 		}
 		st["color"] = l.fg

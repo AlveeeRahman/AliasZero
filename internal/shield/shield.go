@@ -135,7 +135,12 @@ type cleaner struct {
 	// says a signed or encrypted part went through untouched.
 	attached int
 	sealed   bool
+	// alts are the multipart/alternative parts around the current part, the
+	// innermost last, with the words of their plain text and HTML parts.
+	alts []*alt
 }
+
+type alt struct{ plain, page strings.Builder }
 
 func (c *cleaner) grow(n int) error {
 	c.total += n
@@ -345,6 +350,9 @@ func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, er
 		s := toUTF8(raw, params["charset"], mt == "text/html")
 		if mt == "text/html" {
 			p := c.html(s, "message")
+			if a := c.alt(); a != nil {
+				a.page.WriteString(strip(p) + "\n")
+			}
 			if b := c.banner("html"); b != "" {
 				p = strings.Replace(p, "<body>", "<body>"+bannerHTML(b), 1)
 			}
@@ -352,6 +360,9 @@ func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, er
 		}
 		s = c.text(s)
 		c.sites(s)
+		if a := c.alt(); a != nil && mt == "text/plain" {
+			a.plain.WriteString(s + "\n")
+		}
 		if b := c.banner("text"); b != "" {
 			s = b + "\n" + s
 		}
@@ -413,6 +424,14 @@ func (c *cleaner) multipart(mt string, params map[string]string, body []byte, de
 	}
 	mr := multipart.NewReader(bytes.NewReader(body), b)
 	var kids []*out
+	if mt == "multipart/alternative" {
+		a := &alt{}
+		c.alts = append(c.alts, a)
+		defer func() {
+			c.alts = c.alts[:len(c.alts)-1]
+			c.unseen(a)
+		}()
+	}
 	for {
 		p, err := mr.NextRawPart()
 		if err == io.EOF {
@@ -452,6 +471,50 @@ func (c *cleaner) multipart(mt string, params map[string]string, body []byte, de
 		mt = "multipart/mixed"
 	}
 	return join(mt, kids, params["report-type"]), nil
+}
+
+// alt is the innermost multipart/alternative part around the current part,
+// or nil. An attached mail has alternatives of its own.
+func (c *cleaner) alt() *alt {
+	if len(c.alts) == 0 {
+		return nil
+	}
+	return c.alts[len(c.alts)-1]
+}
+
+// unseen judges the lines of a plain text alternative that say what its
+// HTML part does not. A reader of the page never sees them, and an AI that
+// reads the mail may read only the plain part, so they get the check hidden
+// text gets. A line counts when three words in a row in it are not in the
+// page. Lines the page also has were in plain sight.
+func (c *cleaner) unseen(a *alt) {
+	if a.plain.Len() == 0 || a.page.Len() == 0 {
+		return
+	}
+	seen := map[[3]string]bool{}
+	w := words(a.page.String())
+	for i := 0; i+3 <= len(w) && len(seen) < 1<<20; i++ {
+		seen[[3]string{w[i], w[i+1], w[i+2]}] = true
+	}
+	var out strings.Builder
+	for _, line := range strings.Split(a.plain.String(), "\n") {
+		lw := words(line)
+		for i := 0; i+3 <= len(lw); i++ {
+			if !seen[[3]string{lw[i], lw[i+1], lw[i+2]}] {
+				out.WriteString(line + "\n")
+				break
+			}
+		}
+	}
+	if s := out.String(); orderRe.MatchString(strings.Join(strings.Fields(s), " ")) {
+		c.rep.Hidden++
+		c.orders(s)
+	}
+}
+
+// words are the lower-case words of s, without punctuation.
+func words(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
 func join(mt string, kids []*out, reportType string) *out {

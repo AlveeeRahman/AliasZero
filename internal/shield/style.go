@@ -1,6 +1,7 @@
 package shield
 
 import (
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -330,10 +331,40 @@ func rgb(v string) ([4]float64, bool) {
 
 // look is what text inside an element looks like. bg is "" when nothing is
 // known about the background, for example because a picture or a style sheet
-// sets it. out is the background the rebuilt page really has.
-type look struct{ fg, bg, out string }
+// sets it. out is the background the rebuilt page really has. font is the
+// font size in pixels, 0 for the usual 16, and fade how much of the colour
+// opacity takes away, 0 for none.
+type look struct {
+	fg, bg, out string
+	font, fade  float64
+}
+
+// size is the font size in pixels.
+func (l look) size() float64 {
+	if l.font == 0 {
+		return 16
+	}
+	return l.font
+}
 
 func (l look) with(n *html.Node, st style) look {
+	if f, ok := fontSize(st["font-size"], l.size()); ok {
+		l.font = max(f, 0.001)
+	}
+	if n.DataAtom == atom.Font {
+		if f, ok := fontAttr(attr(n, "size"), l.size()); ok {
+			l.font = max(f, 0.001)
+		}
+	}
+	if v, ok := st["opacity"]; ok {
+		t, pc := strings.CutSuffix(v, "%")
+		if f, err := strconv.ParseFloat(t, 64); err == nil {
+			if pc {
+				f /= 100
+			}
+			l.fade = 1 - (1-l.fade)*min(max(f, 0), 1)
+		}
+	}
 	if attr(n, "class") != "" && l.bg == "#ffffff" {
 		l.bg = "" // a style sheet may have painted it
 	}
@@ -372,23 +403,106 @@ func (l look) with(n *html.Node, st style) look {
 	return l
 }
 
-// faint reports text that can hardly be told from its background. ok is false
-// when one of the colours is not known.
-func faint(fg, bg string) (yes, ok bool) {
+// minContrast is the contrast ratio below which text is too faint to read.
+// WCAG 2.2 asks 4.5 for body text and 3 for large text (1.4.3); light grey
+// footers have about 2.8, and text that blends into its background less
+// than 1.5.
+const minContrast = 1.5
+
+// faint reports text that can hardly be told from its background: its
+// colour, with what opacity takes away, has a WCAG contrast ratio below
+// minContrast. ok is false when one of the colours is not known.
+func faint(fg, bg string, fade float64) (yes, ok bool) {
 	f, ok1 := rgb(fg)
-	if ok1 && f[3] < 0.1 {
+	if ok1 && f[3]*(1-fade) < 0.1 {
 		return true, true
 	}
 	b, ok2 := rgb(bg)
 	if !ok1 || !ok2 || b[3] < 1 {
 		return false, false
 	}
-	d := 0.0
-	for i := 0; i < 3; i++ {
-		x := f[i] - b[i]
-		d += x * x
+	a := min(max(f[3], 0), 1) * (1 - fade)
+	var mix [3]float64
+	for i := range mix {
+		mix[i] = f[i]*a + b[i]*(1-a)
 	}
-	return d < 200, true // about 8 steps of 255 in every channel
+	l1, l2 := luminance(mix[0], mix[1], mix[2]), luminance(b[0], b[1], b[2])
+	return (max(l1, l2)+0.05)/(min(l1, l2)+0.05) < minContrast, true
+}
+
+// luminance is the relative luminance of an sRGB colour (WCAG 2.2, the
+// definition under 1.4.3).
+func luminance(r, g, b float64) float64 {
+	lin := func(c float64) float64 {
+		c = min(max(c, 0), 255) / 255
+		if c <= 0.04045 {
+			return c / 12.92
+		}
+		return math.Pow((c+0.055)/1.055, 2.4)
+	}
+	return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+}
+
+// minFont is the font size in pixels below which nobody reads text.
+const minFont = 4
+
+// fontSize reads a CSS font size, relative to the size of the element
+// around it (CSS Fonts 4, 2.5). rem and the size keywords count from 16
+// pixels, the usual default.
+func fontSize(v string, parent float64) (float64, bool) {
+	switch v {
+	case "xx-small":
+		return 9, true
+	case "x-small":
+		return 10, true
+	case "small":
+		return 13, true
+	case "medium":
+		return 16, true
+	case "large":
+		return 18, true
+	case "x-large":
+		return 24, true
+	case "xx-large":
+		return 32, true
+	case "xxx-large":
+		return 48, true
+	case "smaller":
+		return parent / 1.2, true
+	case "larger":
+		return parent * 1.2, true
+	}
+	for _, u := range []struct {
+		s string
+		m float64
+	}{{"rem", 16}, {"em", parent}, {"%", parent / 100}, {"px", 1}, {"pt", 4.0 / 3}, {"pc", 16}, {"in", 96}, {"cm", 96 / 2.54}, {"mm", 96 / 25.4},
+		{"q", 96 / 101.6}, {"ex", parent / 2}, {"ch", parent / 2}, {"vw", 10}, {"vh", 10}, {"vmin", 10}, {"vmax", 10}} {
+		if t, ok := strings.CutSuffix(v, u.s); ok {
+			n, err := strconv.ParseFloat(t, 64)
+			if err != nil || t == "" || strings.ContainsAny(t, "xXnNiIpP_eE") {
+				return 0, false
+			}
+			return n * u.m, true
+		}
+	}
+	if n, err := strconv.ParseFloat(v, 64); err == nil && n == 0 {
+		return 0, true // 0 needs no unit
+	}
+	return 0, false
+}
+
+// fontAttr reads the size of a font element: 1 to 7, or a step up or down
+// from 3 (HTML, the legacy font size).
+func fontAttr(v string, parent float64) (float64, bool) {
+	v = strings.TrimSpace(v)
+	n, err := strconv.Atoi(strings.TrimPrefix(v, "+"))
+	if err != nil {
+		return 0, false
+	}
+	if strings.HasPrefix(v, "+") || strings.HasPrefix(v, "-") {
+		n += 3
+	}
+	return []float64{10, 10, 13, 16, 18, 24, 32, 48}[min(max(n, 1), 7)], true
 }
 
 // hidden reports whether the reader could not have seen n. Hidden text is
@@ -402,24 +516,18 @@ func hidden(n *html.Node, st style, l look) bool {
 	if st["display"] == "none" || st["visibility"] == "hidden" || st["visibility"] == "collapse" || st["content-visibility"] == "hidden" {
 		return true
 	}
-	if v, ok := st["opacity"]; ok {
-		t, pc := strings.CutSuffix(v, "%")
-		if f, err := strconv.ParseFloat(t, 64); err == nil {
-			if pc {
-				f /= 100
-			}
-			if f < 0.1 {
-				return true
-			}
-		}
+	own := l.with(n, st)
+	if own.fade > 0.9 {
+		return true
 	}
 	small := func(k string, max float64) bool {
 		f, ok := length(st[k])
 		return ok && f <= max
 	}
 	// A wrapper with font-size 0 is an old layout trick: its children set
-	// their own size. Only text right inside it is hidden.
-	if small("font-size", 1.4) && !resized(n, 0) {
+	// their own size. Only text right inside it is hidden, which the text
+	// itself checks.
+	if own.size() < minFont && !resized(n, own.size(), 0) {
 		return true
 	}
 	if v := st["overflow"]; v == "hidden" || v == "clip" {
@@ -449,8 +557,7 @@ func hidden(n *html.Node, st style, l look) bool {
 	if !directText(n) {
 		return false
 	}
-	l = l.with(n, st)
-	yes, ok := faint(l.fg, l.bg)
+	yes, ok := faint(own.fg, own.bg, own.fade)
 	return ok && yes
 }
 
@@ -463,7 +570,9 @@ func directText(n *html.Node) bool {
 	return false
 }
 
-func resized(n *html.Node, d int) bool {
+// resized reports an element inside n that sets a size people can read,
+// or a picture.
+func resized(n *html.Node, size float64, d int) bool {
 	if d > 40 {
 		return true
 	}
@@ -471,7 +580,11 @@ func resized(n *html.Node, d int) bool {
 		if k.Type != html.ElementNode {
 			continue
 		}
-		if f, ok := length(parseStyle(attr(k, "style"))["font-size"]); ok && f > 1.4 || resized(k, d+1) || k.DataAtom == atom.Img {
+		f, ok := fontSize(parseStyle(attr(k, "style"))["font-size"], size)
+		if !ok {
+			f = size
+		}
+		if f >= minFont || resized(k, f, d+1) || k.DataAtom == atom.Img {
 			return true
 		}
 	}
