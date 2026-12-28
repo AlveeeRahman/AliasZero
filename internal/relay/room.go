@@ -21,6 +21,11 @@ import (
 // told that no copy could be made.
 const roomTries = 3
 
+// roomMailLimit is how many bytes of safe copies go into one mail to the
+// owner. Base64 makes them a third larger, and sending services refuse
+// mail of more than about 25 MB.
+var roomMailLimit = 16 << 20
+
 // VisitScanRoom opens the scan room when documents wait for it, and sends the
 // owner a mail with pictures of their pages. It returns how many mails were
 // dealt with. The original stays kept either way.
@@ -65,8 +70,14 @@ func (r *Relay) VisitScanRoom(ctx context.Context) (int, error) {
 			r.backOff(j.Tries + 1)
 			return done, err // the room is gone, the next pass opens it again
 		}
-		if err := r.sendCopies(ctx, h, res); err != nil {
-			return done, err
+		if serr := r.sendCopies(ctx, h, res); serr != nil {
+			if j.Tries+1 < roomTries {
+				r.backOff(j.Tries + 1)
+				return done, serr
+			}
+			// Tried often enough: the original stays kept, and the job ends,
+			// so it does not hold up the ones behind it.
+			r.log.Error("the safe copies could not be sent, the original stays kept", "id", h.ID, "err", redact.Err(serr))
 		}
 		if err := r.store.RoomJobDone(ctx, j.ID); err != nil {
 			return done, err
@@ -91,8 +102,9 @@ func (r *Relay) backOff(tries int) {
 }
 
 // roomDown counts a try for every waiting mail when the room can't be
-// reached. On the last try the owner gets the documents as they came,
-// labelled as not checked, so nothing waits for good.
+// reached. On the last try the owner is told that the documents stay held,
+// so nothing waits for good. A document that needed the room never comes
+// as it was: the room may be down because a document stopped it.
 func (r *Relay) roomDown(ctx context.Context, jobs []store.RoomJob, cause error) (int, error) {
 	done, least := 0, roomTries
 	for _, j := range jobs {
@@ -110,8 +122,12 @@ func (r *Relay) roomDown(ctx context.Context, jobs []store.RoomJob, cause error)
 		if err != nil {
 			return done, err
 		}
-		if err := r.sendCopies(ctx, h, roomResult{gone: r.roomDocs(ctx, h.Raw)}); err != nil {
-			return done, err
+		var gone []string
+		for _, d := range r.roomDocs(ctx, h.Raw) {
+			gone = append(gone, d.Name)
+		}
+		if err := r.sendCopies(ctx, h, roomResult{gone: gone}); err != nil {
+			r.log.Error("the note about held documents could not be sent, the original stays kept", "id", h.ID, "err", redact.Err(err))
 		}
 		if err := r.store.RoomJobDone(ctx, j.ID); err != nil {
 			return done, err
@@ -143,16 +159,18 @@ type safeCopy struct {
 // roomResult is what became of the documents of one kept mail.
 type roomResult struct {
 	ok     []safeCopy
-	lost   []string     // could not be turned into pictures
-	jammed []string     // crashed or jammed their reader
-	late   []string     // not finished when the time for the whole batch ran out
-	gone   []shield.Doc // never tried, because the room could not be reached
+	lost   []string // could not be turned into pictures
+	jammed []string // crashed or jammed their reader
+	late   []string // not finished when the time for the whole batch ran out
+	gone   []string // never tried, because the room could not be reached or stopped
+	big    []string // turned into pictures too large to mail with the others
 }
 
 // copies turns the documents of a kept mail into safe copies. An error means
 // the room went away.
 func (r *Relay) copies(ctx context.Context, room *scanroom.Room, raw []byte) (res roomResult, err error) {
 	docs := r.roomDocs(ctx, raw)
+	total := 0 // bytes of safe copies kept for the mail
 	for i, d := range docs {
 		p, err := room.PDF(d.Kind, d.Data)
 		switch {
@@ -172,24 +190,34 @@ func (r *Relay) copies(ctx context.Context, room *scanroom.Room, raw []byte) (re
 			res.jammed = append(res.jammed, d.Name)
 		case err != nil:
 			// The room went away while it read this document, which may be
-			// what broke it, so this one never comes as it was.
-			res.lost, res.gone = append(res.lost, d.Name), docs[i+1:]
+			// what broke it. Neither it nor the ones after it come as they
+			// were: they stay held.
+			res.lost = append(res.lost, d.Name)
+			for _, d := range docs[i+1:] {
+				res.gone = append(res.gone, d.Name)
+			}
 			return res, err
+		case total+len(p) > roomMailLimit:
+			// The pictures of a page are large, and a room that a document
+			// took over can answer with the largest pages it may.
+			res.big = append(res.big, d.Name)
 		default:
+			total += len(p)
 			res.ok = append(res.ok, safeCopy{d.Name, p})
 		}
 	}
 	return res, nil
 }
 
-// sendCopies mails the owner the safe copies of a kept mail. The documents
-// the room never looked at because it could not be reached come as they were,
-// labelled. A document the room did look at and could not turn, that jammed
-// it or that used up its time never comes as it was.
+// sendCopies mails the owner the safe copies of a kept mail. A document that
+// needed the room never comes as it was, whatever became of it: one the room
+// could not turn, that jammed it, used up its time, or that the room never
+// read because it could not be reached or stopped. It stays held, and the
+// mail says how to get the original.
 func (r *Relay) sendCopies(ctx context.Context, h store.Held, res roomResult) error {
 	alias := r.aliasByAddress(h.Alias)
 	owner := r.groupFor(alias.Address).forwardTo
-	if owner == "" || len(res.ok)+len(res.lost)+len(res.gone)+len(res.jammed)+len(res.late) == 0 {
+	if owner == "" || len(res.ok)+len(res.lost)+len(res.gone)+len(res.jammed)+len(res.late)+len(res.big) == 0 {
 		return nil
 	}
 	var b strings.Builder
@@ -207,9 +235,11 @@ func (r *Relay) sendCopies(ctx context.Context, h store.Held, res roomResult) er
 	for _, n := range res.late {
 		b.WriteString("Held: there was no time left to make a safe copy of " + n + ". Documents that take very long can be a trick, so open the original only if you trust the sender.\r\n")
 	}
-	for _, d := range res.gone {
-		subject = "Not checked: an attachment"
-		b.WriteString("Not checked: " + d.Name + " is attached as it came, because the scan room could not be reached. Open it only if you trust the sender.\r\n")
+	for _, n := range res.gone {
+		b.WriteString("Held: no safe copy could be made of " + n + ", because the scan room could not be reached or stopped. Open the original only if you trust the sender.\r\n")
+	}
+	for _, n := range res.big {
+		b.WriteString("Held: the safe copy of " + n + " is too large to mail with the others.\r\n")
 	}
 	for _, n := range res.jammed {
 		subject = "Warning about an attachment"
@@ -224,11 +254,6 @@ func (r *Relay) sendCopies(ctx context.Context, h store.Held, res roomResult) er
 		n := map[string]string{"filename": c.name + " (safe copy).pdf"}
 		body.WriteString("\r\n--" + bound + "\r\nContent-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: " +
 			mime.FormatMediaType("attachment", n) + "\r\n\r\n" + lines64(c.pdf))
-	}
-	for _, d := range res.gone {
-		n := map[string]string{"filename": "NOT CHECKED " + d.Name}
-		body.WriteString("\r\n--" + bound + "\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: " +
-			mime.FormatMediaType("attachment", n) + "\r\n\r\n" + lines64(d.Data))
 	}
 	body.WriteString("\r\n--" + bound + "--\r\n")
 	head := textproto.MIMEHeader{}
