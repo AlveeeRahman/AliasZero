@@ -62,6 +62,8 @@ With a recovery key set, the service makes a backup when it starts and then on a
 
 `sudo aliaszero backup` makes one now.
 
+The same recovery key also opens safe copies, the sealed copies of mail that could not be delivered, when `ALIASZERO_SAFE_COPY` is on. See [Safe copy](../docs-src/safe-copy.md).
+
 Each backup is two files, `aliaszero-<time>.azbackup` and `aliaszero-<time>.azbackup.sig`. The first holds a consistent copy of the database and the key ring, sealed to your recovery public key. The second is an ML-DSA-87 signature over it, made with the server's backup signing key.
 
 What this gives you, and what it doesn't:

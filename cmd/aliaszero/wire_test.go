@@ -175,7 +175,7 @@ func startNode(ctx context.Context, t *testing.T, w *world, domain, lineMode str
 	t.Cleanup(func() { st.Close() })
 
 	out := &outbox{}
-	wm, err := wireMail(cfg, st, nil, pr, out, log)
+	wm, err := wireMail(cfg, st, nil, pr, out, nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}

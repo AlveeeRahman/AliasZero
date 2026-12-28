@@ -30,6 +30,14 @@ const (
 // answer is kept with addresses masked.
 func (r *Relay) failed(ctx context.Context, kind, rcpt string, err error) {
 	r.sent(ctx, eventSendFailed)
+	if err := r.store.AddFailure(ctx, kind, rcpt, failureReason(err)); err != nil {
+		r.log.Error("record failed send", "err", redact.Err(err))
+	}
+}
+
+// failureReason is the provider's answer to a failed send with addresses
+// masked, at most 300 bytes.
+func failureReason(err error) string {
 	var reason string
 	var te *textproto.Error
 	if errors.As(err, &te) {
@@ -43,9 +51,7 @@ func (r *Relay) failed(ctx context.Context, kind, rcpt string, err error) {
 			reason = reason[:len(reason)-1]
 		}
 	}
-	if err := r.store.AddFailure(ctx, kind, rcpt, reason); err != nil {
-		r.log.Error("record failed send", "err", redact.Err(err))
-	}
+	return reason
 }
 
 // metricKinds always show in /metrics, at zero when nothing happened, so

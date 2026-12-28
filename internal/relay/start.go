@@ -288,7 +288,7 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 		r.markMaybeSent(ctx, "start", perCustomer, err)
 		_ = r.store.Forget(ctx, reserve)
 		r.failed(ctx, FailedStart, customer, err)
-		return "", sendFailed("send start", err, true)
+		return "", &sendFailure{kind: FailedStart, cause: err, err: sendFailed("send start", err, true)}
 	}
 	r.sent(ctx, eventOwnerSent)
 	key := dedupe

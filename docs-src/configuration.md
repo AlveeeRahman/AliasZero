@@ -97,6 +97,20 @@ These turn on `POST /events/{service}` for one sending service's webhook, so a b
 | `ALIASZERO_METRICS_TOKEN` | empty | Turns on `GET /metrics`, in the Prometheus text format, for requests with `Authorization: Bearer` and this token. At least 32 characters. Counts only, no addresses. Empty turns it off. `aliaszero failures` works without it. |
 | `ALIASZERO_TRUSTED_PROXIES` | empty | Proxies whose `X-Forwarded-For` header names the client, separated by commas, such as `127.0.0.1,::1` for Caddy on the same host. The limits per client in [HARDENING.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/HARDENING.md) need it behind a proxy. Empty means no forwarded header is read. |
 
+## Safe copy
+
+Off by default. See [Safe copy](safe-copy.md).
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ALIASZERO_SAFE_COPY` | `off` | Keeps a sealed copy of mail that could not be delivered. `dir` keeps it in a folder on this server, `both` also posts it to your own HTTPS endpoint, `post` posts it and removes it here once the endpoint took it. Needs `ALIASZERO_RECOVERY_PUBLIC_KEY`. |
+| `ALIASZERO_SAFE_DIR` | `safe` next to the database | The folder for copies. A full path. |
+| `ALIASZERO_SAFE_DAYS` | `30` | How many days a copy is kept. From `1` to `365`. |
+| `ALIASZERO_SAFE_MAX_MB` | `1024` | How much the copies may take on this server, in megabytes. At least `16`. |
+| `ALIASZERO_SAFE_URL` | empty | Your endpoint, an `https://` URL without a user name or `#`, for `post` and `both`. |
+| `ALIASZERO_SAFE_SECRET` | empty | The secret that signs each post, `whsec_` and the base64 of 24 to 64 random bytes. `aliaszero safe secret` makes one. |
+| `ALIASZERO_SAFE_URL_PRIVATE` | `off` | `on` lets the URL lead to a private or local address. |
+
 ## Sending a forward once
 
 | Setting | Default | What it does |

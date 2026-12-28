@@ -92,6 +92,10 @@ type Queue struct {
 	// should tell the owners. RunOnce serves several domains at once, so
 	// Keep and Late may be called from more than one goroutine.
 	Late func(ctx context.Context, q store.Queued, n Notice, err error)
+	// GaveUp, if set, is told about a customer's mail just before the
+	// queue removes it, given up or refused for good, so a safe copy of it
+	// can be kept (internal/safecopy).
+	GaveUp func(ctx context.Context, q store.Queued, err error)
 	// Log, if set, is told what the queue does.
 	Log func(msg string, args ...any)
 	// FirstTry bounds the try that Send makes before it queues the mail, so
@@ -369,6 +373,9 @@ func (q *Queue) settle(ctx context.Context, m store.Queued, err error, tried boo
 	switch {
 	case !keep && (Permanent(err) || old):
 		q.log("queued mail given up", "id", m.ID, "tries", m.Tries+1, "err", redact.Err(err))
+		if q.GaveUp != nil {
+			q.GaveUp(ctx, m, err)
+		}
 		if q.Late != nil {
 			q.Late(ctx, m, Failed, err)
 		}

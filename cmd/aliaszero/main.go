@@ -130,6 +130,8 @@ const usage = `usage: aliaszero COMMAND
                                          dropped the relay key, off by default)
   key COMMAND                            move, rotate and recover the database key
                                          (aliaszero key for the list)
+  safe [list|open|resend|drop|secret]    sealed copies of mail that could not
+                                         be delivered (ALIASZERO_SAFE_COPY)
   backup                                 write one sealed, signed backup now
   restore --recovery-key F --signer F BACKUP FOLDER
                                          open a backup with your offline key
@@ -247,6 +249,7 @@ func main() {
 		} else {
 			fmt.Println("recovery key: not set, so no recovery copy and no backups (see docs/RECOVERY.md)")
 		}
+		fmt.Println(safeSummary(cfg))
 		fmt.Println(pgpSummary(cfg))
 		if cfg.EncryptedReplies == "pass" {
 			fmt.Println("encrypted replies the relay can't open: sent on unchanged (ALIASZERO_ENCRYPTED_REPLIES=pass)")
@@ -323,6 +326,11 @@ func main() {
 		}
 	case "key":
 		if err := keyCmd(os.Args[2:], os.Stdout, log); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "safe":
+		if err := safeCmd(os.Args[2:], os.Stdout, log); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -522,6 +530,16 @@ func serve(log *slog.Logger) error {
 	if err := keepSafe(ctx, cfg, st, found, log); err != nil {
 		return err
 	}
+	safe, err := safeKeeper(cfg, st, found, log)
+	if err != nil {
+		// Safe copy is extra: without it mail still flows as before.
+		log.Error("safe copy is set but can't run, so no copies are kept", "err", err)
+		safe = nil
+	}
+	if safe != nil {
+		go safe.Run(ctx)
+		log.Info("safe copy on", "mode", cfg.SafeCopy, "dir", cfg.SafeDir, "days", cfg.SafeDays)
+	}
 
 	enc, rk, err := pgpPolicy(ctx, cfg, st)
 	if err != nil {
@@ -563,10 +581,17 @@ func serve(log *slog.Logger) error {
 			First: cfg.QueueFirstRetry, Max: cfg.QueueMaxRetryGap, GiveUp: cfg.QueueGiveUp,
 			Log: func(msg string, args ...any) { log.Warn(msg, args...) },
 		}
+		if safe != nil {
+			oq.GaveUp = safeGaveUp(safe, log)
+		}
 		go oq.Run(ctx)
 		smtp = oq
 	}
-	wm, err := wireMail(cfg, st, enc, pr, smtp, log)
+	var copier relay.SafeCopier
+	if safe != nil {
+		copier = safe
+	}
+	wm, err := wireMail(cfg, st, enc, pr, smtp, copier, log)
 	if err != nil {
 		return err
 	}
@@ -741,7 +766,7 @@ func shieldBox() (*box.Box, error) {
 // against DNS. The end-to-end test points it at the test key's record.
 var ownerDKIMLookup relay.LookupTXT
 
-func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipeRun, base relay.Sender, log *slog.Logger) (*mailWiring, error) {
+func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipeRun, base relay.Sender, safe relay.SafeCopier, log *slog.Logger) (*mailWiring, error) {
 	// The Sealer sits outside Line, so mail to a peer with a trusted sealing
 	// key is sealed (part B) both over Line and on every fallback.
 	sender, lr, err := lineSender(cfg, base, pr, log)
@@ -768,6 +793,7 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		BackgroundNotes: true,
 		// Direct delivery DKIM-signs and seals the edge's result into ARC.
 		SealResults: delivers(base),
+		Safe:        safe,
 	}, st, sender, log)
 	var inbound pipe.Handler = rl
 	if pr != nil {

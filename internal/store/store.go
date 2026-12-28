@@ -249,6 +249,22 @@ CREATE TABLE IF NOT EXISTS pipe_seen (
 	taken_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS pipe_seen_until ON pipe_seen(until);
+CREATE TABLE IF NOT EXISTS safe_copies (
+	id TEXT PRIMARY KEY,           -- random id, also the name of the sealed file
+	mail_key TEXT NOT NULL UNIQUE, -- blind index of the mail's key, so a retry finds its copy
+	domain_key TEXT NOT NULL,      -- blind index of the other side's domain, for its share
+	kind TEXT NOT NULL,            -- forward, reply, start or queued
+	reason TEXT NOT NULL,          -- refused, waiting or given-up
+	size INTEGER NOT NULL,         -- bytes of the sealed file on this server
+	tries INTEGER NOT NULL DEFAULT 1,
+	post TEXT NOT NULL DEFAULT '', -- '', pending, posted or stopped
+	post_tries INTEGER NOT NULL DEFAULT 0,
+	post_next TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS safe_copies_post ON safe_copies(post, post_next);
+CREATE INDEX IF NOT EXISTS safe_copies_created ON safe_copies(created_at);
 `
 
 // Open opens or creates the database at path. Databases written by the first
