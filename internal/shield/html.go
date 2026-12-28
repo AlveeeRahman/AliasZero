@@ -37,6 +37,10 @@ func init() {
 	}
 }
 
+// loads are attributes that make a mail app fetch something from the
+// internet. They are never written, and each one counts as a remote load.
+var loads = map[string]bool{"background": true, "srcset": true, "poster": true, "ping": true, "lowsrc": true, "dynsrc": true}
+
 // quiet are dropped elements every honest newsletter has, so leaving them out
 // is not worth a word.
 var quiet = map[atom.Atom]bool{atom.Meta: true, atom.Link: true, atom.Style: true, atom.Head: true, atom.Title: true, atom.Noscript: true, atom.Base: true}
@@ -53,7 +57,7 @@ func (c *cleaner) html(s, name string) string {
 		// Too deeply nested, or worse. The words are kept, the page is not.
 		c.rep.Active++
 		c.rep.note(Cleaned, name, "the page was built to confuse mail apps, so only its text was kept")
-		return "<pre>" + html.EscapeString(c.text(strip(s))) + "</pre>"
+		return "<!DOCTYPE html><html><body><pre>" + html.EscapeString(c.text(strip(s))) + "</pre></body></html>"
 	}
 	p := &page{c: c, name: name}
 	p.b.WriteString("<!DOCTYPE html><html><body>")
@@ -152,6 +156,9 @@ func (p *page) node(n *html.Node, l look, depth int) {
 				p.b.WriteString(" " + a.Key + `="` + html.EscapeString(v) + `"`)
 			}
 		}
+		if loads[a.Key] {
+			p.c.rep.Remote++
+		}
 		if len(a.Key) > 2 && strings.HasPrefix(a.Key, "on") {
 			p.c.rep.Active++
 			p.embedded()
@@ -188,6 +195,11 @@ func (p *page) node(n *html.Node, l look, depth int) {
 func (p *page) gone(n *html.Node, depth int) {
 	if n.Type != html.ElementNode || depth > maxHTMLDepth {
 		return
+	}
+	// Style sheets, a base address and header orders load or move things,
+	// so a signed mail that had them gets the clean copy.
+	if n.DataAtom == atom.Link || n.DataAtom == atom.Base || n.DataAtom == atom.Meta && attr(n, "http-equiv") != "" {
+		p.c.rep.Remote++
 	}
 	switch {
 	case n.DataAtom == atom.Style:
@@ -245,6 +257,11 @@ func (p *page) link(v string) (string, string) {
 }
 
 func (p *page) img(n *html.Node, st style) {
+	for _, a := range n.Attr {
+		if loads[a.Key] {
+			p.c.rep.Remote++
+		}
+	}
 	src := strings.TrimSpace(attr(n, "src"))
 	alt, _, _ := visible(attr(n, "alt"))
 	if len(alt) > 300 {

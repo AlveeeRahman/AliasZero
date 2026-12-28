@@ -8,6 +8,7 @@ It ends with 3 when the document can't be opened, and with 4 when a document
 reader crashed or hung on it, which ordinary documents do not cause.
 """
 import os
+import signal
 import struct
 import subprocess
 import sys
@@ -38,6 +39,10 @@ def pictures(path):
             yield page.size, page.tobytes()
 
 
+def too_long(*_):
+    raise subprocess.TimeoutExpired("pictures", 90)
+
+
 def ppm(path):
     """Reads a P6 picture as pdftoppm writes it."""
     with open(path, "rb") as f:
@@ -56,7 +61,12 @@ def main():
     with open(path, "wb") as f:
         f.write(sys.stdin.buffer.read())
     if kind == "image":
+        # Pictures are read in this process, so a clock of its own stops one
+        # that never ends.
+        signal.signal(signal.SIGALRM, too_long)
+        signal.alarm(90)
         pages = list(pictures(path))
+        signal.alarm(0)
     else:
         if kind != "pdf":
             run("soffice", "--headless", "--norestore", "--nolockcheck", "-env:UserInstallation=file://" + work + "/lo",

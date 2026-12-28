@@ -358,8 +358,9 @@ func TestStructure(t *testing.T) {
 	for i := 0; i < 30; i++ {
 		deep += fmt.Sprintf("--b%d\nContent-Type: multipart/mixed; boundary=b%d\n\n", i, i+1)
 	}
-	if _, _, err := clean(t, deep+"--b30\n\nx\n--b30--\n"); err == nil {
-		t.Error("30 levels accepted")
+	// Too deep is taken out with a note; the rest of the mail goes on.
+	if _, r, err := clean(t, deep+"--b30\n\nx\n--b30--\n"); err != nil || len(r.Withheld()) == 0 {
+		t.Errorf("30 levels: %v %+v", err, r.Notes)
 	}
 	inner := "Content-Type: message/rfc822\n\nFrom: a@b.example\nSubject: x\nContent-Type: text/html\n\n<script>alert(1)</script>hi"
 	if got, _, err := clean(t, inner); err != nil || strings.Contains(got, "alert") || !strings.Contains(got, "hi") {

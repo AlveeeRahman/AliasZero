@@ -127,3 +127,10 @@ func (s *Store) RoomJobDone(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM room_jobs WHERE quarantine_id = ?`, id)
 	return err
 }
+
+// ShapesSince counts the mails remembered since t.
+func (s *Store) ShapesSince(ctx context.Context, t time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM mail_shapes WHERE created_at >= ?`, t.UTC().Format(stamp)).Scan(&n)
+	return n, err
+}

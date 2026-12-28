@@ -10,6 +10,10 @@ import (
 	"image/jpeg"
 	"image/png"
 	"sync"
+
+	_ "golang.org/x/image/bmp" // registered for image.Decode
+	"golang.org/x/image/tiff"
+	_ "golang.org/x/image/webp"
 )
 
 // Redrawing a picture holds all its pixels in memory. One at a time, and none
@@ -53,6 +57,23 @@ func picture(kind string, raw []byte) ([]byte, error) {
 			return nil, err
 		}
 		return turned(b.Bytes(), orientation(raw)), nil
+	}
+	if kind == "webp" || kind == "bmp" || kind == "tiff" {
+		// Drawn again as a PNG: the same pixels in a format every app reads.
+		if kind == "tiff" && !oneTIFFPage(raw) {
+			return nil, errors.New("more than one page")
+		}
+		var m image.Image
+		if kind == "tiff" {
+			m, err = tiff.Decode(bytes.NewReader(raw))
+		} else {
+			m, _, err = image.Decode(bytes.NewReader(raw))
+		}
+		if err != nil {
+			return nil, err
+		}
+		err = (&png.Encoder{CompressionLevel: png.DefaultCompression}).Encode(&b, m)
+		return b.Bytes(), err
 	}
 	n := frames(raw)
 	if n < 0 || int64(n)*int64(cfg.Width)*int64(cfg.Height) > 4*maxPixels {
@@ -162,4 +183,36 @@ func turned(b []byte, o int) []byte {
 	l := len(exif) + 2
 	out := append([]byte{0xff, 0xd8, 0xff, 0xe1, byte(l >> 8), byte(l)}, exif...)
 	return append(out, b[2:]...)
+}
+
+// otherKind names the picture kinds that are drawn again as a PNG.
+func otherKind(b []byte) string {
+	switch {
+	case bytes.HasPrefix(b, []byte("II*\x00")) || bytes.HasPrefix(b, []byte("MM\x00*")):
+		return "tiff"
+	case bytes.HasPrefix(b, []byte("BM")) && len(b) > 54:
+		return "bmp"
+	case len(b) > 12 && string(b[:4]) == "RIFF" && string(b[8:12]) == "WEBP":
+		return "webp"
+	}
+	return ""
+}
+
+// oneTIFFPage reports a TIFF with a single page. A redraw keeps only the
+// first one, so a scan of several pages is not drawn again.
+func oneTIFFPage(b []byte) bool {
+	if len(b) < 8 {
+		return false
+	}
+	var o binary.ByteOrder = binary.BigEndian
+	if b[0] == 'I' {
+		o = binary.LittleEndian
+	}
+	off := int(o.Uint32(b[4:]))
+	if off < 8 || off+2 > len(b) {
+		return false
+	}
+	n := int(o.Uint16(b[off:]))
+	next := off + 2 + 12*n
+	return next+4 <= len(b) && o.Uint32(b[next:]) == 0
 }

@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=378b5664"></script>
+    <script src="_static/documentation_options.js?v=53448620"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -228,6 +228,13 @@
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
     Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="mail-shield.html">
+    Mail shield
   </a>
 </li>
 
@@ -442,6 +449,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="mail-shield.html">
+    Mail shield
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="security.html">
     Security
   </a>
@@ -535,6 +549,7 @@
 <li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
 <li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mail-shield.html">Mail shield</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
@@ -841,7 +856,8 @@ sudo<span class="w"> </span>sed<span class="w"> </span>-n<span class="w"> </span
 </section>
 <section id="tighten-dmarc-and-transport">
 <span id="7-tighten-dmarc-and-transport"></span><h2>7. Tighten DMARC and transport<a class="headerlink" href="#tighten-dmarc-and-transport" title="Link to this heading">#</a></h2>
-<p>After a week of passing DMARC reports, move the DMARC record to <code class="docutils literal notranslate"><span class="pre">p=quarantine</span></code>, then to <code class="docutils literal notranslate"><span class="pre">p=reject</span></code>. Your personal replies no longer use the domain, so nothing real fails, and nobody else can send mail that passes as your domain.</p>
+<p>DMARC is a rule in your DNS that tells other mail servers what to do with mail that pretends to come from your domain. <code class="docutils literal notranslate"><span class="pre">p=none</span></code> delivers it as usual, <code class="docutils literal notranslate"><span class="pre">p=quarantine</span></code> puts it in spam and <code class="docutils literal notranslate"><span class="pre">p=reject</span></code> refuses it. The big mail providers send you a report each day about who sent mail in your name, to the <code class="docutils literal notranslate"><span class="pre">rua=</span></code> address in the record.</p>
+<p>Save the report files to a folder and run <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">dmarc</span> <span class="pre">FOLDER</span></code>. It lists who sent mail in your name without proof and says when the next step is safe. It asks for 14 days of reports first. Go from <code class="docutils literal notranslate"><span class="pre">p=none</span></code> to <code class="docutils literal notranslate"><span class="pre">p=quarantine</span></code>, wait, and then go to <code class="docutils literal notranslate"><span class="pre">p=reject</span></code>. Your personal replies no longer use the domain, so nothing real fails, and nobody else can send mail that passes as your domain.</p>
 <p>Then set up MTA-STS and TLS-RPT, so other servers must use TLS to reach you. <a class="reference internal" href="encryption.html#level-1-make-senders-use-tls-to-reach-you"><span class="std std-ref">Encryption</span></a> has the steps.</p>
 </section>
 <section id="reply-from-more-mail-apps">

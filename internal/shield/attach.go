@@ -3,10 +3,14 @@ package shield
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/xml"
+	"io"
 	"path"
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/net/html/charset"
 )
 
 // file is a rebuilt attachment.
@@ -59,8 +63,20 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		return true
 	}
 	keep := func(ext, mt string, data []byte) (*file, error) {
+		if ext == "" && renders[ending(safeName(name, "attachment", ""))] {
+			// Never an unchanged file under a name that opens as a page.
+			ext, mt = ".bin", "application/octet-stream"
+			if looksText(data) {
+				ext, mt = ".txt", "text/plain"
+			}
+		}
 		n := safeName(name, "attachment", ext)
 		return &file{name: n, mime: mt, data: data}, nil
+	}
+	// tooLong passes a text file too large to rebuild as plain text.
+	tooLong := func() (*file, error) {
+		c.rep.note(Unchecked, shown, "it is too large to rebuild here, so it comes as a plain text file")
+		return &file{name: safeName(name, "attachment", ".txt"), mime: "text/plain", data: raw}, nil
 	}
 	// The endings a person sees and a computer acts on. "invoice.pdf.exe" and
 	// a name turned around with U+202E are both judged by the last one.
@@ -103,10 +119,7 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 	case "zip":
 		return c.zip(name, shown, raw, depth, withhold)
 	case "ole":
-		if kind := oleKind(raw); kind != "" && room(kind) {
-			return nil, nil
-		}
-		return c.ole(name, shown, ext, raw, withhold, keep)
+		return c.ole(name, shown, ext, raw, withhold, keep, room)
 	case "archive":
 		c.rep.note(Unchecked, shown, "this kind of archive can't be opened here, so check what is in it before you open a file from it")
 		return keep("", "application/octet-stream", raw)
@@ -122,12 +135,24 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		return withhold("it is a disk image, which can hold programs that skip the usual warnings")
 	}
 
+	// WEBP, BMP and TIFF are drawn again as a PNG. One that can't be is
+	// treated as before: the scan room, or passed on with a note.
+	if k := otherKind(raw); what == "" && k != "" {
+		if data, err := picture(k, raw); err == nil && data != nil {
+			return keep(".png", "image/png", data)
+		}
+	}
+
 	// Text of some kind, or a format without a reader here.
 	text := toUTF8(raw, cs, false)
+	xmlish := ext == "xml" || ext == "xsl" || ext == "xslt" || ext == "" && xmlType(mt)
 	head := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(text[:min(len(text), 4096)], "\uFEFF")))
 	isText := looksText(raw)
 	switch {
 	case isText && (ext == "ics" || mt == "text/calendar" || strings.HasPrefix(head, "begin:vcalendar")):
+		if len(raw) > maxText {
+			return tooLong()
+		}
 		s, active := calendar(c.text(text))
 		if active > 0 {
 			c.rep.Active += active
@@ -136,7 +161,10 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		f, err := keep(".ics", "text/calendar", []byte(crlf(s)))
 		f.charset = "utf-8"
 		return f, err
-	case isText && (ext == "svg" || mt == "image/svg+xml" || strings.Contains(head, "<svg")) && !strings.Contains(head, "<html"):
+	case ext == "svg" || isText && (mt == "image/svg+xml" || strings.Contains(head, "<svg")) && !strings.Contains(head, "<html"):
+		if len(raw) > maxText {
+			return tooLong()
+		}
 		s, active, err := svg(text)
 		if err != nil {
 			return withhold("the SVG picture is broken or hides code")
@@ -146,21 +174,37 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 			c.rep.note(Cleaned, shown, "code and outside links in the SVG picture were removed")
 		}
 		return keep(".svg", "image/svg+xml", []byte(s))
-	case isText && (ext == "htm" || ext == "html" || ext == "shtml" || ext == "xhtml" || ext == "xht" || mt == "text/html" || mt == "application/xhtml+xml" || pageRe.MatchString(head)):
+	case pageEnding[ext] || isText && (mt == "text/html" || mt == "application/xhtml+xml" || pageRe.MatchString(head)):
+		// A name that opens as a page is rebuilt as one, whatever is in it.
+		if len(raw) > maxText {
+			return tooLong()
+		}
 		before := c.rep.Active
 		s := c.html(text, shown)
 		if c.rep.Active > before {
 			c.rep.note(Cleaned, shown, "scripts and forms in the web page were removed")
 		}
 		return keep(".html", "text/html", []byte(s))
+	case xmlish && isText && ext != "xsl" && ext != "xslt" && len(raw) <= maxText && plainXML(raw):
+		return keep(".xml", "application/xml", raw) // data, such as an e-invoice
+	case renders[ext] || xmlish:
+		// It could open as a page, so it comes as plain text, unchanged.
+		c.rep.note(Unchecked, shown, "it could open as a web page, so it comes as a plain file of the same content")
+		if looksText(raw) {
+			return keep(".txt", "text/plain", raw)
+		}
+		return keep(".bin", "application/octet-stream", raw)
 	case isText && strings.HasPrefix(head, "#!"):
 		return keep(".txt", "text/plain", []byte(text))
 	case isText && strings.HasPrefix(mt, "text/") && utf8.ValidString(text):
+		if xmlType(mt) {
+			mt = "text/plain"
+		}
 		f, err := keep("", mt, []byte(text))
 		f.charset = "utf-8"
 		return f, err
 	}
-	if mt == "text/html" || mt == "image/svg+xml" || mt == "application/xhtml+xml" || strings.Contains(mt, "script") {
+	if mt == "text/html" || mt == "image/svg+xml" || mt == "application/xhtml+xml" || strings.Contains(mt, "script") || xmlType(mt) {
 		mt = "application/octet-stream" // says it is a page, but is not text
 	}
 	if !isText && otherPicture(raw) && room("image") {
@@ -195,6 +239,61 @@ func oleKind(b []byte) string {
 func otherPicture(b []byte) bool {
 	return bytes.HasPrefix(b, []byte("II*\x00")) || bytes.HasPrefix(b, []byte("MM\x00*")) || bytes.HasPrefix(b, []byte("BM")) && len(b) > 54 ||
 		len(b) > 12 && string(b[:4]) == "RIFF" && string(b[8:12]) == "WEBP"
+}
+
+// renders are endings a browser or mail app opens as a page, which can run
+// scripts. pageEnding are those rebuilt as HTML.
+var (
+	renders    = set("htm html shtml shtm xhtml xht xml xsl xslt svg svgz mht mhtml")
+	pageEnding = set("htm html shtml shtm xhtml xht")
+)
+
+// xmlType reports a content type a browser shows as XML, which can be a page.
+func xmlType(mt string) bool {
+	return mt == "text/xml" || mt == "application/xml" || mt == "text/xsl" || strings.HasSuffix(mt, "+xml")
+}
+
+// pageSpaces are the XML namespaces a browser runs or shows as a page.
+var pageSpaces = map[string]bool{
+	"http://www.w3.org/1999/xhtml": true, "http://www.w3.org/2000/svg": true, "http://www.w3.org/1998/math/mathml": true,
+	"http://www.w3.org/1999/xsl/transform": true, "http://www.w3.org/1999/xlink": true, "http://www.w3.org/2001/xinclude": true,
+	"http://www.w3.org/2003/xinclude": true, "http://www.w3.org/2002/xforms": true,
+}
+
+// plainXML reports XML that is only data: well formed, no document type, no
+// style sheet, and nothing in a namespace that a browser runs or shows as a
+// page. The parser reads it, so a namespace written with character
+// references is seen as what it is.
+func plainXML(b []byte) bool {
+	d := xml.NewDecoder(bytes.NewReader(b))
+	d.CharsetReader = charset.NewReaderLabel
+	page := func(ns string) bool { return pageSpaces[strings.ToLower(strings.TrimSpace(ns))] }
+	for {
+		t, err := d.Token()
+		if err == io.EOF {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+		switch t := t.(type) {
+		case xml.StartElement:
+			if page(t.Name.Space) {
+				return false
+			}
+			for _, a := range t.Attr {
+				if page(a.Name.Space) || (a.Name.Space == "xmlns" || a.Name.Space == "" && a.Name.Local == "xmlns") && page(a.Value) {
+					return false
+				}
+			}
+		case xml.ProcInst:
+			if !strings.EqualFold(t.Target, "xml") {
+				return false // xml-stylesheet and anything else that asks for something
+			}
+		case xml.Directive:
+			return false // a document type, which can define entities
+		}
+	}
 }
 
 var (
@@ -269,17 +368,28 @@ func looksText(b []byte) bool {
 // ole judges an old Office file (.doc, .xls, .ppt, .msg) by the names of the
 // streams inside it. Those that carry macros or a built-in object are taken
 // out, the rest is passed on.
-func (c *cleaner) ole(name, shown, ext string, raw []byte, withhold func(string) (*file, error), keep func(string, string, []byte) (*file, error)) (*file, error) {
+func (c *cleaner) ole(name, shown, ext string, raw []byte, withhold func(string) (*file, error), keep func(string, string, []byte) (*file, error), room func(string) bool) (*file, error) {
 	if ext == "" || ext == "msi" || oleName(raw, "_StringData") {
 		return withhold("it is a program or an unknown kind of Office file")
 	}
+	kind := oleKind(raw)
 	switch {
 	case oleName(raw, "_VBA_PROJECT") || oleName(raw, "VBA") || oleName(raw, "Macros"):
+		if kind != "" && room(kind) {
+			return nil, nil
+		}
 		return withhold("the document has macros, which are small programs")
-	case oleName(raw, "Equation Native") || oleName(raw, "\x01Ole10Native") || oleName(raw, "Package"):
+	case oleName(raw, "Equation Native") || oleName(raw, "\x01Ole10Native") || oleName(raw, "Package") || oleName(raw, "ObjectPool"):
+		if kind != "" && room(kind) {
+			return nil, nil
+		}
 		return withhold("the document has another program's file built in")
 	case oleName(raw, "EncryptedPackage"):
 		c.rep.note(Unchecked, shown, "the document has a password, so nobody could look inside")
+	case kind != "" && c.opt.Room && len(raw) <= 25<<20 && len(c.rep.Room) < maxDocs:
+		// The original comes too, and a picture copy follows as extra help.
+		c.rep.Room = append(c.rep.Room, Doc{shown, kind, raw})
+		c.rep.note(Unchecked, shown, "old Office files can only be checked for macros. A picture copy of its pages follows in a few minutes")
 	default:
 		c.rep.note(Unchecked, shown, "old Office files can only be checked for macros")
 	}
@@ -288,21 +398,27 @@ func (c *cleaner) ole(name, shown, ext string, raw []byte, withhold func(string)
 
 // oleName looks for a directory entry: the name in UTF-16, at the start of a
 // 128 byte record, with its length in bytes at offset 64 (MS-CFB 2.6.1).
+// Names are compared without case, as MS-CFB 2.6.4 does.
 func oleName(b []byte, name string) bool {
-	u := make([]byte, 0, 2*len(name)+2)
-	for i := 0; i < len(name); i++ {
-		u = append(u, name[i], 0)
-	}
-	u = append(u, 0, 0)
-	for off := 0; ; {
-		i := bytes.Index(b[off:], u)
-		if i < 0 {
-			return false
+	l := 2*len(name) + 2
+	for i := 0; i+128 <= len(b); i += 128 {
+		if int(b[i+64])|int(b[i+65])<<8 != l || b[i+l-2] != 0 || b[i+l-1] != 0 {
+			continue
 		}
-		i += off
-		if i%128 == 0 && i+66 <= len(b) && int(b[i+64])|int(b[i+65])<<8 == len(u) {
+		same := true
+		for k := 0; k < len(name) && same; k++ {
+			same = b[i+2*k+1] == 0 && lower(b[i+2*k]) == lower(name[k])
+		}
+		if same {
 			return true
 		}
-		off = i + 2
 	}
+	return false
+}
+
+func lower(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
 }

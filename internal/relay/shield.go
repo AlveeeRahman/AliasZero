@@ -94,7 +94,7 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 	case errors.Is(err, box.ErrNotStarted), mode == ShieldWatch && errors.Is(err, box.ErrBusy):
 		// The server has a problem, not the mail, so the mail goes on as it
 		// came and says so.
-		r.log.Error("mail shield is not working, mail passes unchecked", "why", err.Error())
+		r.log.Error("mail shield is not working, mail passes unchecked", "why", redact.Err(err))
 		r.sent(ctx, eventShieldDown)
 		out.Extra = append(out.Extra, [2]string{shieldHeader, "not checked, the cleaner is not working"})
 		return h, body, nil, nil
@@ -107,10 +107,10 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		if errors.Is(err, box.ErrStopped) {
 			// The alarm: ordinary mail does not break the lock.
 			why = "it made the program that reads mail crash or hang. Ordinary mail does not do that, so treat the sender as hostile"
-			r.log.Error("ALARM: a mail stopped the cleaner", "why", err.Error(), "alias", alias.Address)
+			r.log.Error("ALARM: a mail stopped the cleaner", "why", redact.Err(err), "alias", alias.Address)
 			r.sent(ctx, eventShieldAlarm)
 		} else {
-			r.log.Warn("mail shield could not read a mail", "why", err.Error())
+			r.log.Warn("mail shield could not read a mail", "why", redact.Err(err))
 		}
 		r.sent(ctx, eventShieldFailed)
 		rep.Notes = append(rep.Notes, shield.Note{Action: shield.Withheld, Name: "message", Why: why})
@@ -120,14 +120,37 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		r.sent(ctx, eventUnusual)
 		out.Extra = append(out.Extra, [2]string{unusualHeader, odd})
 	}
+	// Only mail that is plainly ordinary teaches the check what ordinary is,
+	// so a stranger can't make attacks look normal by sending many.
+	if failed || odd != "" || rep.Lossy() || rep.Active > 0 || !dmarcPassed(msg) {
+		sh = nil
+	}
 	if mode == ShieldWatch {
 		out.Extra = append(out.Extra, [2]string{shieldHeader, "watching, nothing was changed; " + summary(rep)})
 		return h, body, sh, nil
 	}
-	out.Extra = append(out.Extra, [2]string{shieldHeader, summary(rep)})
 
 	id := ""
-	if rep.Lossy() || failed {
+	if rep.Lossy() || failed || len(rep.Room) > 0 {
+		// The keep folder has a size of its own. When it is full, mail that
+		// lost a file waits at the sender's server, which tries again, so
+		// nothing harmful passes and nothing is lost. Mail that only lost
+		// parts of its text goes on clean, without a kept original.
+		if full, err := r.keepFull(ctx, dedupe, from, raw); err != nil {
+			return nil, nil, nil, err
+		} else if full && (failed || len(rep.Withheld()) > 0 || len(rep.Room) > 0) {
+			return nil, nil, nil, ErrCleanerBusy
+		} else if full {
+			out.Extra = append(out.Extra, [2]string{shieldHeader, "over the keep limit, original not kept; " + summary(rep)})
+			ch.Set("Mime-Version", "1.0")
+			if banner := shieldBanner(rep, "", odd); banner != "" {
+				ch, cb = shield.WithBanner(banner+"[AliasZero] The original could not be kept, because the space for kept mail is full.\n", ch, cb)
+			}
+			return ch, cb, sh, nil
+		}
+	}
+	out.Extra = append(out.Extra, [2]string{shieldHeader, summary(rep)})
+	if rep.Lossy() || failed || len(rep.Room) > 0 {
 		// The original is kept first. When that fails the mail waits for the
 		// next try, so nothing is ever left out for good.
 		if id, err = r.keepOriginal(ctx, alias, envFrom, from, raw, dedupe); err != nil {
@@ -142,23 +165,42 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		r.log.Info("mail cleaned, original kept", "id", id, "alias", alias.Address, "notes", len(rep.Notes))
 	}
 	if banner := shieldBanner(rep, id, odd); banner != "" {
-		opt.Banner = banner
+		// The banner goes into the clean copy as it is: the mail is not
+		// cleaned a second time.
 		if failed {
 			ch, cb = shield.Text(banner)
-		} else if bh, bb, _, err := r.cfg.Clean(ctx, h, body, opt); err == nil {
-			ch, cb = bh, bb
 		} else {
-			// The clean copy is there already, so a second run that fails
-			// must not hold it up. The note goes above it as a part.
-			ch, cb = shield.Above(banner, ch, cb)
+			ch, cb = shield.WithBanner(banner, ch, cb)
 		}
 	}
 	ch.Set("Mime-Version", "1.0")
 	return ch, cb, sh, nil
 }
 
+// keepLimit is how much the kept originals may take up together.
+var keepLimit int64 = 2 << 30
+
+// keepFull reports that the kept originals take up keepLimit, or those of
+// this sender's domain their share of it, and logs it once an hour.
+func (r *Relay) keepFull(ctx context.Context, dedupe string, from *mail.Address, raw []byte) (bool, error) {
+	fits, err := r.store.KeepFits(ctx, originalID(dedupe), from.Address, int64(len(raw)), keepLimit)
+	if err != nil || fits {
+		return false, err
+	}
+	r.shieldMu.Lock()
+	defer r.shieldMu.Unlock()
+	if r.now().Sub(r.keepWarned) >= time.Hour {
+		r.keepWarned = r.now()
+		r.log.Warn("the mail shield's keep folder is full, or one sender's domain used up its share. Mail that lost a file waits at the sender's server", "from", redact.Email(from.Address))
+	}
+	return true, nil
+}
+
+// originalID is the key a mail's original is kept under.
+func originalID(dedupe string) string { return dedupe + " original" }
+
 func (r *Relay) keepOriginal(ctx context.Context, alias *mail.Address, envFrom string, from *mail.Address, raw []byte, dedupe string) (string, error) {
-	key := dedupe + " original"
+	key := originalID(dedupe)
 	id, added, err := r.store.Quarantine(ctx, key, store.Held{Alias: alias.Address, EnvFrom: envFrom, Sender: from.Address, Raw: raw, Reason: reasonShield})
 	if err != nil || added {
 		return id, err
@@ -323,6 +365,11 @@ func (r *Relay) unusual(ctx context.Context, from, customer *mail.Address, msg *
 // learn remembers a forwarded mail's shape.
 func (r *Relay) learn(ctx context.Context, sh *shape) {
 	if sh == nil {
+		return
+	}
+	// At most a tenth of the window a day, so a burst can't push out what
+	// the check knows of ordinary mail.
+	if n, err := r.store.ShapesSince(ctx, r.now().Add(-24*time.Hour)); err != nil || n >= novelty.Window/10 {
 		return
 	}
 	if err := r.store.AddShape(ctx, sh.sender, sh.row, novelty.Window, novelty.PerSender, r.now().Add(-365*24*time.Hour)); err != nil {

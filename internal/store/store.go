@@ -141,6 +141,10 @@ CREATE TABLE IF NOT EXISTS quarantine (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS quarantine_mail ON quarantine(mail_key);
+CREATE TABLE IF NOT EXISTS quarantine_domains (
+	quarantine_id TEXT PRIMARY KEY,
+	domain_key TEXT NOT NULL       -- blind index of the sender's domain, for its fair share
+);
 CREATE TABLE IF NOT EXISTS mail_shapes (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	domain_key TEXT NOT NULL,      -- blind index of the sender's domain
@@ -975,6 +979,7 @@ func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	_, _ = s.db.ExecContext(ctx, `UPDATE held_starts SET raw = '' WHERE raw != '' AND expires_at < ?`, time.Now().UTC().Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM held_starts WHERE created_at < ?`, time.Now().UTC().Add(-30*24*time.Hour).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM quarantine WHERE created_at < ?`, time.Now().UTC().Add(-QuarantineKeep).Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM quarantine_domains WHERE quarantine_id NOT IN (SELECT id FROM quarantine)`)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM failures WHERE created_at < ?`, time.Now().UTC().Add(-FailureKeep).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM sending WHERE created_at < ?`, time.Now().UTC().Add(-SendingKeep).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM bounce_failures WHERE last_at < ?`, time.Now().UTC().Add(-BounceFailureKeep).Format(stamp))

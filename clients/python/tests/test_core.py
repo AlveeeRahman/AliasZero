@@ -197,4 +197,7 @@ def test_subject_start_matches_the_go_client():
     assert subject_start("Jane <Jane.Doe@Example.org>", "Your listing is live") == "jane.doe@example.org: Your listing is live"
     assert subject_start("d.sample@acme-nord.de.example", " Hi\r\n") == "d.sample@acme-nord.de.example: Hi"
     assert subject_start("not an address", "Hi") == ""
+    # Longer than mail allows: refused at once, however it is built.
+    assert subject_start("!@!." + "!." * 100_000 + "@", "Hi") == ""
+    assert subject_start("j@" + "a." * 150 + "example", "Hi") == ""
     assert subject_start("", "Hi") == ""

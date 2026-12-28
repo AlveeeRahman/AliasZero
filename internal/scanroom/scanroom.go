@@ -29,8 +29,12 @@ const (
 	maxPages = 60
 	maxSide  = 2600
 	maxSize  = 26 << 20
-	batchFor = 20 * time.Minute
 )
+
+// batchFor is how long one session may take, with every document in it and
+// the time the machine needs to start. serve.py stops a little earlier by
+// itself, so it can clean up its container.
+var batchFor = 20 * time.Minute
 
 // ErrFailed means the room could not open this document.
 var ErrFailed = errors.New("the document could not be opened")
@@ -39,8 +43,13 @@ var ErrFailed = errors.New("the document could not be opened")
 // room answer nonsense. Ordinary documents do not do that.
 var ErrJammed = errors.New("the document crashed or jammed its reader")
 
+// ErrLate means the time for the whole batch ran out while the room read
+// this document. The session is over.
+var ErrLate = errors.New("the time for this batch of documents ran out")
+
 // Room is one session with the scan machine.
 type Room struct {
+	ctx    context.Context
 	in     io.WriteCloser
 	out    *bufio.Reader
 	wait   func() error
@@ -79,7 +88,10 @@ func Open(ctx context.Context, command string) (*Room, error) {
 		cancel()
 		return nil, err
 	}
-	return &Room{in: in, out: bufio.NewReaderSize(out, 1<<16), wait: cmd.Wait, cancel: cancel}, nil
+	// When the time is up nobody waits for an answer any more, also when a
+	// child of the command, such as ssh, still holds the pipes.
+	stop := context.AfterFunc(ctx, func() { _, _ = in.Close(), out.Close() })
+	return &Room{ctx: ctx, in: in, out: bufio.NewReaderSize(out, 1<<16), wait: cmd.Wait, cancel: func() { stop(); cancel() }}, nil
 }
 
 // Close ends the session.
@@ -92,9 +104,17 @@ func (r *Room) Close() error {
 }
 
 // PDF returns a new PDF with pictures of the document's pages. After
-// ErrFailed or ErrJammed the next document can still be sent. After any other error the
-// session is over.
+// ErrFailed or ErrJammed the next document can still be sent. After any other
+// error, ErrLate included, the session is over.
 func (r *Room) PDF(kind string, doc []byte) ([]byte, error) {
+	b, err := r.read(kind, doc)
+	if err != nil && !errors.Is(err, ErrFailed) && !errors.Is(err, ErrJammed) && errors.Is(r.ctx.Err(), context.DeadlineExceeded) {
+		return nil, ErrLate
+	}
+	return b, err
+}
+
+func (r *Room) read(kind string, doc []byte) ([]byte, error) {
 	if len(kind) == 0 || len(kind) > 16 || len(doc) == 0 || len(doc) > maxSize {
 		return nil, ErrFailed
 	}
@@ -116,6 +136,9 @@ func pdf(in io.Reader) ([]byte, error) {
 	}
 	if b[0] == 2 {
 		return nil, ErrJammed
+	}
+	if b[0] == 3 {
+		return nil, ErrLate
 	}
 	if b[0] != 0 {
 		return nil, errors.New("scan room: an answer that makes no sense")

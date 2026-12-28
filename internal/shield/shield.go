@@ -30,8 +30,9 @@ import (
 	"golang.org/x/net/html/charset"
 )
 
-// Limits for one mail. A mail over them is not cleaned in part: Clean
-// returns an error and the caller decides.
+// Limits for one mail. A part over them is taken out with a note, and the
+// rest of the mail goes on. Only a mail whose structure can't be read at all
+// makes Clean return an error. The box that runs Clean sets its time limit.
 const (
 	maxDepth = 8        // nested multiparts, attached mails and archives
 	maxParts = 400      // parts in one mail, archive members included
@@ -81,6 +82,7 @@ type Report struct {
 	AIOrders  bool // hidden text was written as an order to an AI assistant
 	Links     []string
 	Files     int
+	Rebuilt   int   // files whose bytes changed when they were written again
 	Room      []Doc // documents for the scan room
 }
 
@@ -143,6 +145,12 @@ func (c *cleaner) grow(n int) error {
 	return nil
 }
 
+// skip takes one part out with a note, so the rest of the mail goes on.
+func (c *cleaner) skip(name, why string) (*out, error) {
+	c.rep.note(Withheld, or(name, "part of the mail"), why)
+	return nil, nil
+}
+
 // Clean rebuilds the content described by h and body. The returned header
 // holds only the content fields. An encrypted mail comes back unchanged.
 func Clean(h textproto.MIMEHeader, body []byte, opt Options) (textproto.MIMEHeader, []byte, *Report, error) {
@@ -171,6 +179,87 @@ func Above(s string, h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader,
 	return p.head, p.body
 }
 
+// WithBanner writes s above the text of a mail that Clean already rebuilt,
+// without cleaning it again: into its first plain text and first HTML part,
+// or as a part of its own above a mail that has neither. A sealed mail,
+// signed or encrypted as a whole, is left as it is.
+func WithBanner(s string, h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader, []byte) {
+	if s == "" {
+		return h, body
+	}
+	mt, _, _ := mime.ParseMediaType(h.Get("Content-Type"))
+	switch mt {
+	case "multipart/encrypted", "multipart/signed", "application/pkcs7-mime", "application/x-pkcs7-mime":
+		return h, body
+	}
+	said := map[string]bool{}
+	p, ok := banner(s, &out{h, body}, said, 0)
+	if !ok || len(said) == 0 {
+		return Above(s, h, body)
+	}
+	return p.head, p.body
+}
+
+// banner finds the text parts of a rebuilt mail. Every part was written by
+// this package, so its structure is known to be plain.
+func banner(s string, p *out, said map[string]bool, depth int) (*out, bool) {
+	mt, params, err := mime.ParseMediaType(p.head.Get("Content-Type"))
+	if err != nil || depth > maxDepth {
+		return p, false
+	}
+	if disp, _, _ := mime.ParseMediaType(p.head.Get("Content-Disposition")); disp == "attachment" || params["name"] != "" {
+		return p, true // a file, not the text of the mail
+	}
+	switch {
+	case (mt == "text/plain" || mt == "text/html") && !said[mt]:
+		raw, err := decode(p.head.Get("Content-Transfer-Encoding"), p.body)
+		if err != nil {
+			return p, false
+		}
+		said[mt] = true
+		t := string(raw)
+		if mt == "text/html" {
+			if !strings.Contains(t, "<body>") {
+				return p, false
+			}
+			return htmlPart(strings.Replace(t, "<body>", "<body>"+bannerHTML(s), 1)), true
+		}
+		return textPart(s + "\n" + t), true
+	case mt == "multipart/mixed" || mt == "multipart/alternative" || mt == "multipart/related" || mt == "multipart/report":
+		mr := multipart.NewReader(bytes.NewReader(p.body), params["boundary"])
+		var kids []*out
+		for {
+			k, err := mr.NextRawPart()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return p, false
+			}
+			data, err := io.ReadAll(k)
+			if err != nil {
+				return p, false
+			}
+			head := textproto.MIMEHeader{}
+			for _, f := range contentFields {
+				if v := k.Header.Get(f); v != "" {
+					head.Set(f, v)
+				}
+			}
+			n, ok := banner(s, &out{head, data}, said, depth+1)
+			if !ok {
+				return p, false
+			}
+			kids = append(kids, n)
+		}
+		if mt == "multipart/mixed" && depth == 0 && len(said) == 0 {
+			return p, true
+		}
+		return join(mt, kids, params["report-type"]), true
+	}
+	return p, true
+}
+
 // banner gives the note for the first text or HTML part of the mail itself.
 func (c *cleaner) banner(kind string) string {
 	if c.opt.Banner == "" || c.said[kind] || c.attached > 0 {
@@ -189,7 +278,7 @@ type out struct {
 func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, error) {
 	c.parts++
 	if depth > maxDepth || c.parts > maxParts {
-		return nil, fmt.Errorf("%w: too many parts", ErrUnreadable)
+		return c.skip(partName(h, nil), "the mail holds too many parts, or parts inside each other too deep, to check them all")
 	}
 	ct := h.Get("Content-Type")
 	mt, params, err := mime.ParseMediaType(ct)
@@ -217,14 +306,14 @@ func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, er
 		return same(h, body), nil
 	}
 
+	name := partName(h, params)
 	raw, err := decode(h.Get("Content-Transfer-Encoding"), body)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return c.skip(name, "it is written in a way mail apps don't agree on, so it can't be checked")
 	}
 	if err := c.grow(len(raw)); err != nil {
-		return nil, err
+		return c.skip(name, "the mail unpacks to far more than its size, which can jam a computer")
 	}
-	name := partName(h, params)
 	disp, _, _ := mime.ParseMediaType(h.Get("Content-Disposition"))
 	attached := disp == "attachment" || name != ""
 
@@ -241,7 +330,17 @@ func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, er
 		return nil, nil
 	case !attached && (mt == "text/plain" || mt == "text/html" || mt == "text/enriched"):
 		if len(raw) > maxText {
-			return nil, fmt.Errorf("%w: the text is over %d MB", ErrUnreadable, maxText>>20)
+			// Too long to rebuild, so it comes whole as a plain text file.
+			c.rep.note(Unchecked, "message.txt", "the text is too long to check, so it comes as a plain text file")
+			head := textproto.MIMEHeader{}
+			cp := map[string]string{"name": "message.txt"}
+			if cs := params["charset"]; token(cs) {
+				cp["charset"] = cs
+			}
+			head.Set("Content-Type", mime.FormatMediaType("text/plain", cp))
+			head.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": "message.txt"}))
+			head.Set("Content-Transfer-Encoding", "base64")
+			return &out{head, encode64(raw)}, nil
 		}
 		s := toUTF8(raw, params["charset"], mt == "text/html")
 		if mt == "text/html" {
@@ -271,6 +370,9 @@ func (c *cleaner) file(h textproto.MIMEHeader, mt string, params map[string]stri
 	}
 	if f == nil {
 		return nil, nil
+	}
+	if !bytes.Equal(f.data, raw) {
+		c.rep.Rebuilt++
 	}
 	head := textproto.MIMEHeader{}
 	cp := map[string]string{}
@@ -307,7 +409,7 @@ func (c *cleaner) file(h textproto.MIMEHeader, mt string, params map[string]stri
 func (c *cleaner) multipart(mt string, params map[string]string, body []byte, depth int) (*out, error) {
 	b := params["boundary"]
 	if b == "" {
-		return nil, fmt.Errorf("%w: a multipart without a boundary", ErrUnreadable)
+		return c.skip("", "a part of the mail is broken, so it can't be checked")
 	}
 	mr := multipart.NewReader(bytes.NewReader(body), b)
 	var kids []*out
@@ -322,11 +424,16 @@ func (c *cleaner) multipart(mt string, params map[string]string, body []byte, de
 			if len(kids) > 0 && errors.Is(err, io.ErrUnexpectedEOF) {
 				break
 			}
-			return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+			if depth == 0 && len(kids) == 0 {
+				return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+			}
+			c.skip("", "the rest of the mail is broken, so it can't be checked")
+			break
 		}
 		data, err := io.ReadAll(p)
 		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
-			return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+			c.skip(partName(p.Header, nil), "this part is broken, so it can't be checked")
+			continue
 		}
 		k, err := c.part(p.Header, data, depth+1)
 		if err != nil {
@@ -386,7 +493,9 @@ func (c *cleaner) signed(h textproto.MIMEHeader, params map[string]string, body 
 	if err != nil {
 		return nil, err
 	}
-	dirty := inner.Active+inner.Sheets+inner.Hidden+inner.Invisible+inner.Remote > 0 || inner.Lossy()
+	// Anything rebuilt counts: pictures drawn again, loads taken out. The
+	// original bytes would bring all of it back.
+	dirty := inner.Active+inner.Sheets+inner.Hidden+inner.Invisible+inner.Remote+inner.Rebuilt > 0 || inner.Lossy()
 	c.rep.merge(inner)
 	if !dirty {
 		c.sealed = true
@@ -409,6 +518,7 @@ func (r *Report) merge(o *Report) {
 	r.AIOrders = r.AIOrders || o.AIOrders
 	r.Links = append(r.Links, o.Links...)
 	r.Files += o.Files
+	r.Rebuilt += o.Rebuilt
 	r.Room = append(r.Room, o.Room...)
 }
 
@@ -552,23 +662,32 @@ func decode(cte string, body []byte) ([]byte, error) {
 }
 
 // decode64 ignores everything outside the alphabet, as RFC 2045 section 6.8
-// asks, and stops at the first padding.
+// asks. Padding ends a piece, and a body written in several padded pieces is
+// read piece by piece, as mail apps do.
 func decode64(b []byte) []byte {
-	clean := make([]byte, 0, len(b))
+	var out []byte
+	piece := make([]byte, 0, len(b))
+	flush := func() {
+		if len(piece)%4 == 1 {
+			piece = piece[:len(piece)-1]
+		}
+		dst := make([]byte, base64.RawStdEncoding.DecodedLen(len(piece)))
+		n, _ := base64.RawStdEncoding.Decode(dst, piece)
+		out = append(out, dst[:n]...)
+		piece = piece[:0]
+	}
 	for _, c := range b {
-		if c == '=' {
-			break
-		}
-		if 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '+' || c == '/' {
-			clean = append(clean, c)
+		switch {
+		case c == '=':
+			if len(piece) > 0 {
+				flush()
+			}
+		case 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '+' || c == '/':
+			piece = append(piece, c)
 		}
 	}
-	if len(clean)%4 == 1 {
-		clean = clean[:len(clean)-1]
-	}
-	dst := make([]byte, base64.RawStdEncoding.DecodedLen(len(clean)))
-	n, _ := base64.RawStdEncoding.Decode(dst, clean)
-	return dst[:n]
+	flush()
+	return out
 }
 
 func looseQP(b []byte) []byte {

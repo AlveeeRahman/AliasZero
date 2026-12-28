@@ -1,0 +1,4 @@
+go test fuzz v1
+string("multipart/altermative; boundary=x")
+string("")
+[]byte("BoB@eXAmple.Com\n--x\n")

@@ -130,6 +130,7 @@ test('subject start matches the Go client', function (): void {
     eq('jane.doe@example.org: Your listing is live', Contact::subjectStart('Jane <Jane.Doe@Example.org>', 'Your listing is live'));
     eq('d.sample@acme-nord.de.example: Hi', Contact::subjectStart('d.sample@acme-nord.de.example', " Hi\r\n"));
     eq('', Contact::subjectStart('not an address', 'x'));
+    eq('', Contact::subjectStart('j@' . str_repeat('a.', 150) . 'example', 'x'));
 });
 
 // ---- message ------------------------------------------------------------

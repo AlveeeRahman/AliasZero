@@ -1,8 +1,11 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/textproto"
 	"strings"
 	"testing"
@@ -239,5 +242,92 @@ func TestShapeOfAMail(t *testing.T) {
 		if got := madeUp(d); got != want {
 			t.Errorf("%s: %d", d, got)
 		}
+	}
+}
+
+// Only plainly ordinary mail teaches the novelty check: mail whose sender
+// was not proven, or that needed cleaning, is not remembered.
+func TestOnlyOrdinaryMailIsLearned(t *testing.T) {
+	f := newFixture(t)
+	f.relay.cfg.Clean, f.relay.cfg.Shield = inProcess, ShieldOn
+	ctx := context.Background()
+	f.take(t, withFile("l1", "<p>Hello</p>", "a.txt", "x"))                   // sender not proven
+	f.take(t, withFile("l2", "<script>x</script><p>Hello</p>", "a.txt", "x")) // needed cleaning
+	pass := "Authentication-Results: mx.cloudflare.net; dkim=pass header.d=customer.example; dmarc=pass header.from=customer.example\r\n"
+	f.take(t, append([]byte(pass), withFile("l3", "<p>Hello</p>", "a.txt", "x")...)) // ordinary and proven
+	past, err := f.relay.store.Shapes(ctx, novelty.Window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(past) != 1 {
+		t.Fatalf("%d mails remembered, want 1", len(past))
+	}
+}
+
+// When the kept originals fill their limit, mail that lost a file waits at
+// the sender's server, and mail that only lost bits of its text goes on clean
+// without a kept original. Nothing harmful passes and nothing is lost.
+func TestFullKeepFolder(t *testing.T) {
+	f := newFixture(t)
+	f.relay.cfg.Clean, f.relay.cfg.Shield = inProcess, ShieldOn
+	f.take(t, withFile("k1", "Hello", "run.bat", "echo"))
+	old := keepLimit
+	keepLimit = 1
+	defer func() { keepLimit = old }()
+	if res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", withFile("k2", "Hello", "run.bat", "echo")); !errors.Is(err, ErrCleanerBusy) {
+		t.Fatalf("got %v %v", res, err)
+	}
+	f.take(t, withFile("k3", `<a href="javascript:alert(1)">Hello</a>`, "a.txt", "x"))
+	got := f.last()
+	if !strings.Contains(got, "original not kept") || strings.Contains(got, "javascript:") || strings.Contains(got, "run.bat") {
+		t.Fatal(got)
+	}
+	if l, _ := f.relay.store.ListQuarantine(context.Background()); len(l) != 1 {
+		t.Fatalf("%d kept", len(l))
+	}
+}
+
+// One domain can't fill the keep folder. What it used up stays within its
+// share, and mail of another domain is still cleaned with its original kept.
+func TestOneDomainCantFillTheKeepFolder(t *testing.T) {
+	f := newFixture(t)
+	f.relay.cfg.Clean, f.relay.cfg.Shield = inProcess, ShieldOn
+	old := keepLimit
+	keepLimit = 8 * int64(len(withFile("f0", "Hello", "run.bat", "echo")))
+	defer func() { keepLimit = old }()
+	kept, waiting := 0, 0
+	for i := range 8 {
+		raw := bytes.ReplaceAll(withFile(fmt.Sprintf("f%d", i), "Hello", "run.bat", "echo"), []byte("jane@customer.example"), []byte("jane@flood.example"))
+		_, err := f.relay.Handle(t.Context(), "jane@flood.example", "support@example.com", raw)
+		switch {
+		case err == nil:
+			kept++
+		case errors.Is(err, ErrCleanerBusy):
+			waiting++
+		default:
+			t.Fatal(err)
+		}
+	}
+	if kept == 0 || kept > 4 || kept+waiting != 8 {
+		t.Fatalf("%d kept, %d waiting", kept, waiting)
+	}
+	f.take(t, withFile("other", "Hello", "run.bat", "echo"))
+	if got := f.last(); strings.Contains(got, "not kept") || strings.Contains(got, "run.bat\"") {
+		t.Fatal(got)
+	}
+}
+
+// Review L2: a cleaner error that quotes a header line does not put the
+// customer's address in the log.
+func TestReviewL2ShieldLogHasNoMailText(t *testing.T) {
+	f := newFixture(t)
+	var buf bytes.Buffer
+	f.relay.log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	f.relay.cfg.Shield = ShieldOn
+	f.relay.cfg.Clean = failing(1, errors.New(`malformed MIME header line: Reply-To: jane@customer.example`))
+	_, _ = f.relay.Handle(context.Background(), envFrom, "support@example.com", withFile("r2", "Hello", "a.txt", "x"))
+	logs := buf.String()
+	if !strings.Contains(logs, "could not read a mail") || strings.Contains(logs, "jane@customer.example") {
+		t.Fatalf("log:\n%s", logs)
 	}
 }
