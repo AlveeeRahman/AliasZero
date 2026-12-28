@@ -1,6 +1,7 @@
 package shield
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"strconv"
@@ -80,9 +81,13 @@ func parseStyle(s string) style {
 // of its place, cover the mail app or load a file.
 var okStyle = map[string]func(string) bool{}
 
+// colourKey are the properties whose value is one colour.
+var colourKey = map[string]bool{}
+
 func init() {
 	for _, k := range []string{"color", "background-color", "border-color", "border-top-color", "border-bottom-color", "border-left-color", "border-right-color"} {
 		okStyle[k] = func(v string) bool { return colour(v) != "" }
+		colourKey[k] = true
 	}
 	for _, k := range []string{"width", "height", "max-width", "min-width", "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "padding", "padding-top", "padding-right",
 		"padding-bottom", "padding-left", "font-size", "line-height", "letter-spacing", "border-radius", "border-width", "border-spacing", "border-top-width", "border-bottom-width"} {
@@ -139,7 +144,11 @@ func (s style) write() string {
 		if i > 0 {
 			b.WriteByte(';')
 		}
-		b.WriteString(k + ":" + s[k])
+		v := s[k]
+		if colourKey[k] {
+			v = colour(v)
+		}
+		b.WriteString(k + ":" + v)
 	}
 	return b.String()
 }
@@ -264,7 +273,11 @@ func fontList(v string) bool {
 	return strings.Count(v, `"`)%2 == 0 && strings.Count(v, `'`)%2 == 0
 }
 
-// colour returns a colour that is safe to write, or "".
+// colour returns a colour that is safe to write, or "". A colour given by a
+// function is written again as the #rrggbb or #rrggbbaa it stands for, so
+// the mail app paints exactly the colour the hidden text check judged. A
+// function this package can't work out, such as color-mix() or lab(), is
+// left out, and the text keeps the colour around it.
 func colour(v string) string {
 	v = strings.ToLower(strings.TrimSpace(v))
 	if h, ok := strings.CutPrefix(v, "#"); ok {
@@ -279,47 +292,59 @@ func colour(v string) string {
 		return v
 	}
 	if i := strings.IndexByte(v, '('); i > 0 {
-		switch v[:i] {
-		case "rgb", "rgba", "hsl", "hsla":
-		default:
+		c, ok := rgb(v)
+		if !ok {
 			return ""
 		}
-		if !strings.HasSuffix(v, ")") || len(v) > 60 {
-			return ""
+		hex := func(f float64) string { return fmt.Sprintf("%02x", int(math.Round(min(max(f, 0), 255)))) }
+		out := "#" + hex(c[0]) + hex(c[1]) + hex(c[2])
+		if c[3] < 1 {
+			out += hex(c[3] * 255)
 		}
-		for _, c := range v[i+1 : len(v)-1] {
-			if !(c >= '0' && c <= '9' || strings.ContainsRune(" .,%/", c)) {
-				return ""
-			}
-		}
-		return v
+		return out
 	}
-	if colourNames[v] {
+	if _, ok := namedRGB[v]; ok || v == "transparent" || v == "currentcolor" || v == "inherit" {
 		return v
 	}
 	return ""
 }
 
-// The names of CSS Color Module Level 4, section 6.1, and the two keywords.
-var colourNames = set(`transparent currentcolor inherit aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue
-	chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange
-	darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick
-	floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen
-	lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey
-	lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen
-	mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise
-	palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue
-	slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen`)
+// namedRGB are the named colours of CSS Color Module Level 4, section 6.1.
+var namedRGB = map[string][3]float64{}
 
-// rgb gives the red, green, blue and alpha of a colour it understands.
+func init() {
+	f := strings.Fields(`aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige f5f5dc bisque ffe4c4 black 000000 blanchedalmond ffebcd blue 0000ff
+	blueviolet 8a2be2 brown a52a2a burlywood deb887 cadetblue 5f9ea0 chartreuse 7fff00 chocolate d2691e coral ff7f50 cornflowerblue 6495ed cornsilk fff8dc crimson dc143c
+	cyan 00ffff darkblue 00008b darkcyan 008b8b darkgoldenrod b8860b darkgray a9a9a9 darkgreen 006400 darkgrey a9a9a9 darkkhaki bdb76b darkmagenta 8b008b darkolivegreen 556b2f
+	darkorange ff8c00 darkorchid 9932cc darkred 8b0000 darksalmon e9967a darkseagreen 8fbc8f darkslateblue 483d8b darkslategray 2f4f4f darkslategrey 2f4f4f
+	darkturquoise 00ced1 darkviolet 9400d3 deeppink ff1493 deepskyblue 00bfff dimgray 696969 dimgrey 696969 dodgerblue 1e90ff firebrick b22222 floralwhite fffaf0
+	forestgreen 228b22 fuchsia ff00ff gainsboro dcdcdc ghostwhite f8f8ff gold ffd700 goldenrod daa520 gray 808080 green 008000 greenyellow adff2f grey 808080
+	honeydew f0fff0 hotpink ff69b4 indianred cd5c5c indigo 4b0082 ivory fffff0 khaki f0e68c lavender e6e6fa lavenderblush fff0f5 lawngreen 7cfc00 lemonchiffon fffacd
+	lightblue add8e6 lightcoral f08080 lightcyan e0ffff lightgoldenrodyellow fafad2 lightgray d3d3d3 lightgreen 90ee90 lightgrey d3d3d3 lightpink ffb6c1 lightsalmon ffa07a
+	lightseagreen 20b2aa lightskyblue 87cefa lightslategray 778899 lightslategrey 778899 lightsteelblue b0c4de lightyellow ffffe0 lime 00ff00 limegreen 32cd32
+	linen faf0e6 magenta ff00ff maroon 800000 mediumaquamarine 66cdaa mediumblue 0000cd mediumorchid ba55d3 mediumpurple 9370db mediumseagreen 3cb371 mediumslateblue 7b68ee
+	mediumspringgreen 00fa9a mediumturquoise 48d1cc mediumvioletred c71585 midnightblue 191970 mintcream f5fffa mistyrose ffe4e1 moccasin ffe4b5 navajowhite ffdead
+	navy 000080 oldlace fdf5e6 olive 808000 olivedrab 6b8e23 orange ffa500 orangered ff4500 orchid da70d6 palegoldenrod eee8aa palegreen 98fb98 paleturquoise afeeee
+	palevioletred db7093 papayawhip ffefd5 peachpuff ffdab9 peru cd853f pink ffc0cb plum dda0dd powderblue b0e0e6 purple 800080 rebeccapurple 663399 red ff0000
+	rosybrown bc8f8f royalblue 4169e1 saddlebrown 8b4513 salmon fa8072 sandybrown f4a460 seagreen 2e8b57 seashell fff5ee sienna a0522d silver c0c0c0 skyblue 87ceeb
+	slateblue 6a5acd slategray 708090 slategrey 708090 snow fffafa springgreen 00ff7f steelblue 4682b4 tan d2b48c teal 008080 thistle d8bfd8 tomato ff6347 turquoise 40e0d0
+	violet ee82ee wheat f5deb3 white ffffff whitesmoke f5f5f5 yellow ffff00 yellowgreen 9acd32`)
+	for i := 0; i+1 < len(f); i += 2 {
+		n, _ := strconv.ParseUint(f[i+1], 16, 32)
+		namedRGB[f[i]] = [3]float64{float64(n >> 16 & 255), float64(n >> 8 & 255), float64(n & 255)}
+	}
+}
+
+// rgb gives the red, green, blue and alpha of a colour it understands: a
+// name, #hex, rgb(), rgba(), hsl() and hsla() in the legacy and the modern
+// syntax (CSS Color 4, sections 5 and 7). currentcolor and inherit depend
+// on the element, so look resolves them.
 func rgb(v string) ([4]float64, bool) {
-	switch v {
-	case "white":
-		return [4]float64{255, 255, 255, 1}, true
-	case "black":
-		return [4]float64{0, 0, 0, 1}, true
-	case "transparent":
+	if v == "transparent" {
 		return [4]float64{0, 0, 0, 0}, true
+	}
+	if c, ok := namedRGB[v]; ok {
+		return [4]float64{c[0], c[1], c[2], 1}, true
 	}
 	if h, ok := strings.CutPrefix(v, "#"); ok {
 		if len(h) <= 4 {
@@ -341,29 +366,96 @@ func rgb(v string) ([4]float64, bool) {
 		}
 		return [4]float64{float64(n >> 16 & 255), float64(n >> 8 & 255), float64(n & 255), a}, true
 	}
-	if !strings.HasPrefix(v, "rgb") {
+	i := strings.IndexByte(v, '(')
+	if i <= 0 || !strings.HasSuffix(v, ")") || len(v) > 80 {
 		return [4]float64{}, false
 	}
-	fs := strings.FieldsFunc(v[strings.IndexByte(v, '(')+1:len(v)-1], func(r rune) bool { return r == ',' || r == ' ' || r == '/' })
-	if len(fs) < 3 {
+	fn := v[:i]
+	fs := strings.FieldsFunc(v[i+1:len(v)-1], func(r rune) bool { return r == ',' || r == ' ' || r == '/' || r == '\t' })
+	if len(fs) != 3 && len(fs) != 4 {
 		return [4]float64{}, false
 	}
 	o := [4]float64{0, 0, 0, 1}
-	for i := 0; i < len(fs) && i < 4; i++ {
-		t, pc := strings.CutSuffix(fs[i], "%")
-		n, err := strconv.ParseFloat(t, 64)
-		if err != nil {
+	if len(fs) == 4 {
+		t, pc := strings.CutSuffix(fs[3], "%")
+		a, ok := cssNumber(t)
+		if !ok {
 			return o, false
 		}
 		if pc {
-			n /= 100
-			if i < 3 {
-				n *= 255
-			}
+			a /= 100
 		}
-		o[i] = n
+		o[3] = min(max(a, 0), 1)
 	}
-	return o, true
+	switch fn {
+	case "rgb", "rgba":
+		for k := 0; k < 3; k++ {
+			t, pc := strings.CutSuffix(fs[k], "%")
+			n, ok := cssNumber(t)
+			if !ok {
+				return o, false
+			}
+			if pc {
+				n = n * 255 / 100
+			}
+			o[k] = min(max(n, 0), 255)
+		}
+		return o, true
+	case "hsl", "hsla":
+		h, ok := hue(fs[0])
+		if !ok {
+			return o, false
+		}
+		var sl [2]float64
+		for k := 0; k < 2; k++ {
+			n, ok := cssNumber(strings.TrimSuffix(fs[k+1], "%"))
+			if !ok {
+				return o, false
+			}
+			sl[k] = min(max(n, 0), 100) / 100
+		}
+		// CSS Color 4, section 7.1: hsl to rgb.
+		f := func(n float64) float64 {
+			k := math.Mod(n+h/30, 12)
+			a := sl[0] * min(sl[1], 1-sl[1])
+			return 255 * (sl[1] - a*max(-1, min(k-3, 9-k, 1)))
+		}
+		o[0], o[1], o[2] = f(0), f(8), f(4)
+		return o, true
+	}
+	return o, false
+}
+
+// cssNumber reads a plain CSS number: digits, a point, a sign.
+func cssNumber(s string) (float64, bool) {
+	if s == "" || len(s) > 12 || strings.ContainsAny(s, "xXnNiIpP_eE") {
+		return 0, false
+	}
+	n, err := strconv.ParseFloat(s, 64)
+	return n, err == nil && !math.IsNaN(n) && !math.IsInf(n, 0)
+}
+
+// hue reads an angle in degrees, with deg, grad, rad or turn, or none.
+func hue(s string) (float64, bool) {
+	m := 1.0
+	for _, u := range []struct {
+		s string
+		m float64
+	}{{"deg", 1}, {"grad", 0.9}, {"rad", 180 / math.Pi}, {"turn", 360}} {
+		if t, ok := strings.CutSuffix(s, u.s); ok {
+			s, m = t, u.m
+			break
+		}
+	}
+	n, ok := cssNumber(s)
+	if !ok {
+		return 0, false
+	}
+	n = math.Mod(n*m, 360)
+	if n < 0 {
+		n += 360
+	}
+	return n, true
 }
 
 // look is what text inside an element looks like. bg is "" when nothing is
@@ -434,8 +526,12 @@ func (l look) with(n *html.Node, st style) look {
 	if strings.Contains(st["background-image"], "(") {
 		l.bg = ""
 	}
-	if c := colour(st["color"]); c != "" && c != "inherit" {
-		l.fg = c
+	if c := colour(st["color"]); c != "" && c != "inherit" && c != "currentcolor" {
+		l.fg = c // currentcolor as a colour is the colour around it (CSS Color 4, 6.4)
+	}
+	// A background in currentcolor is painted in the text's own colour.
+	if colour(st["background-color"]) == "currentcolor" || strings.Contains(" "+st["background"]+" ", " currentcolor ") {
+		l.bg, l.out = l.fg, l.fg
 	}
 	return l
 }
