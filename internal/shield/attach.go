@@ -3,10 +3,14 @@ package shield
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/xml"
+	"io"
 	"path"
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/net/html/charset"
 )
 
 // file is a rebuilt attachment.
@@ -141,6 +145,7 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 
 	// Text of some kind, or a format without a reader here.
 	text := toUTF8(raw, cs, false)
+	xmlish := ext == "xml" || ext == "xsl" || ext == "xslt" || ext == "" && xmlType(mt)
 	head := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(text[:min(len(text), 4096)], "\uFEFF")))
 	isText := looksText(raw)
 	switch {
@@ -180,18 +185,26 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 			c.rep.note(Cleaned, shown, "scripts and forms in the web page were removed")
 		}
 		return keep(".html", "text/html", []byte(s))
-	case ext == "xml" && isText && !activeXML(head+strings.ToLower(text[:min(len(text), 1<<20)])):
+	case xmlish && isText && ext != "xsl" && ext != "xslt" && len(raw) <= maxText && plainXML(raw):
 		return keep(".xml", "application/xml", raw) // data, such as an e-invoice
-	case renders[ext]:
-		return keep("", "application/octet-stream", raw) // as .txt or .bin
+	case renders[ext] || xmlish:
+		// It could open as a page, so it comes as plain text, unchanged.
+		c.rep.note(Unchecked, shown, "it could open as a web page, so it comes as a plain file of the same content")
+		if looksText(raw) {
+			return keep(".txt", "text/plain", raw)
+		}
+		return keep(".bin", "application/octet-stream", raw)
 	case isText && strings.HasPrefix(head, "#!"):
 		return keep(".txt", "text/plain", []byte(text))
 	case isText && strings.HasPrefix(mt, "text/") && utf8.ValidString(text):
+		if xmlType(mt) {
+			mt = "text/plain"
+		}
 		f, err := keep("", mt, []byte(text))
 		f.charset = "utf-8"
 		return f, err
 	}
-	if mt == "text/html" || mt == "image/svg+xml" || mt == "application/xhtml+xml" || strings.Contains(mt, "script") {
+	if mt == "text/html" || mt == "image/svg+xml" || mt == "application/xhtml+xml" || strings.Contains(mt, "script") || xmlType(mt) {
 		mt = "application/octet-stream" // says it is a page, but is not text
 	}
 	if !isText && otherPicture(raw) && room("image") {
@@ -235,15 +248,52 @@ var (
 	pageEnding = set("htm html shtml shtm xhtml xht")
 )
 
-// activeXML reports XML that a browser would show as a page or run: a style
-// sheet, XHTML, SVG, XSLT or a script.
-func activeXML(low string) bool {
-	for _, w := range []string{"<?xml-stylesheet", "http://www.w3.org/1999/xhtml", "http://www.w3.org/2000/svg", "http://www.w3.org/1999/xsl/transform", "<script", "<html", "javascript:"} {
-		if strings.Contains(low, w) {
+// xmlType reports a content type a browser shows as XML, which can be a page.
+func xmlType(mt string) bool {
+	return mt == "text/xml" || mt == "application/xml" || mt == "text/xsl" || strings.HasSuffix(mt, "+xml")
+}
+
+// pageSpaces are the XML namespaces a browser runs or shows as a page.
+var pageSpaces = map[string]bool{
+	"http://www.w3.org/1999/xhtml": true, "http://www.w3.org/2000/svg": true, "http://www.w3.org/1998/math/mathml": true,
+	"http://www.w3.org/1999/xsl/transform": true, "http://www.w3.org/1999/xlink": true, "http://www.w3.org/2001/xinclude": true,
+	"http://www.w3.org/2003/xinclude": true, "http://www.w3.org/2002/xforms": true,
+}
+
+// plainXML reports XML that is only data: well formed, no document type, no
+// style sheet, and nothing in a namespace that a browser runs or shows as a
+// page. The parser reads it, so a namespace written with character
+// references is seen as what it is.
+func plainXML(b []byte) bool {
+	d := xml.NewDecoder(bytes.NewReader(b))
+	d.CharsetReader = charset.NewReaderLabel
+	page := func(ns string) bool { return pageSpaces[strings.ToLower(strings.TrimSpace(ns))] }
+	for {
+		t, err := d.Token()
+		if err == io.EOF {
 			return true
 		}
+		if err != nil {
+			return false
+		}
+		switch t := t.(type) {
+		case xml.StartElement:
+			if page(t.Name.Space) {
+				return false
+			}
+			for _, a := range t.Attr {
+				if page(a.Name.Space) || (a.Name.Space == "xmlns" || a.Name.Space == "" && a.Name.Local == "xmlns") && page(a.Value) {
+					return false
+				}
+			}
+		case xml.ProcInst:
+			if !strings.EqualFold(t.Target, "xml") {
+				return false // xml-stylesheet and anything else that asks for something
+			}
+		case xml.Directive:
+			return false // a document type, which can define entities
+		}
 	}
-	return false
 }
 
 var (

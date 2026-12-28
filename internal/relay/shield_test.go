@@ -261,18 +261,22 @@ func TestOnlyOrdinaryMailIsLearned(t *testing.T) {
 	}
 }
 
-// When the kept originals fill their limit, mail that needs cleaning goes
-// on as it came, with a header that says so, and nothing is lost.
-func TestFullKeepFolderForwardsTheOriginal(t *testing.T) {
+// When the kept originals fill their limit, mail that lost a file waits at
+// the sender's server, and mail that only lost bits of its text goes on clean
+// without a kept original. Nothing harmful passes and nothing is lost.
+func TestFullKeepFolder(t *testing.T) {
 	old := keepLimit
 	keepLimit = 1
 	defer func() { keepLimit = old }()
 	f := newFixture(t)
 	f.relay.cfg.Clean, f.relay.cfg.Shield = inProcess, ShieldOn
-	f.take(t, withFile("k1", "<script>x</script>Hello", "run.bat", "echo"))
-	f.take(t, withFile("k2", "<script>y</script>Hello", "run.bat", "echo"))
+	f.take(t, withFile("k1", "Hello", "run.bat", "echo"))
+	if res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", withFile("k2", "Hello", "run.bat", "echo")); !errors.Is(err, ErrCleanerBusy) {
+		t.Fatalf("got %v %v", res, err)
+	}
+	f.take(t, withFile("k3", `<a href="javascript:alert(1)">Hello</a>`, "a.txt", "x"))
 	got := f.last()
-	if !strings.Contains(got, "over the keep limit, original forwarded") || !strings.Contains(got, "<script>y</script>") {
+	if !strings.Contains(got, "original not kept") || strings.Contains(got, "javascript:") || strings.Contains(got, "run.bat") {
 		t.Fatal(got)
 	}
 	if l, _ := f.relay.store.ListQuarantine(context.Background()); len(l) != 1 {

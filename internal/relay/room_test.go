@@ -96,8 +96,23 @@ func TestDeadScanRoom(t *testing.T) {
 	if len(f.sender.out) != n+1 {
 		t.Fatalf("%d mails", len(f.sender.out)-n)
 	}
+	// The room took the document and then stopped, so the document may be
+	// what stopped it: it is never sent as it came.
 	got := f.last()
-	if !strings.Contains(got, "Subject: Not checked: an attachment") || !strings.Contains(got, "NOT CHECKED contract.rtf") {
+	if !strings.Contains(got, "Subject: No safe copy of an attachment") || strings.Contains(got, "NOT CHECKED") {
+		t.Fatal(got[:min(len(got), 1500)])
+	}
+	// A room that can't be opened at all never saw the document.
+	f = newFixture(t)
+	f.relay.cfg.Clean = inProcess
+	f.relay.cfg.Shield, f.relay.cfg.ScanRoom = ShieldOn, "/nonexistent/scanroom"
+	f.take(t, withFile("s2", "<p>See attached</p>", "contract.rtf", odd))
+	f.relay.now = func() time.Time { return at }
+	for i := 0; i < roomTries; i++ {
+		at = at.Add(time.Hour)
+		_, _ = f.relay.VisitScanRoom(ctx)
+	}
+	if got := f.last(); !strings.Contains(got, "Subject: Not checked: an attachment") || !strings.Contains(got, "NOT CHECKED contract.rtf") {
 		t.Fatal(got[:min(len(got), 1500)])
 	}
 	if j, _ := f.relay.store.RoomJobs(ctx); len(j) != 0 {

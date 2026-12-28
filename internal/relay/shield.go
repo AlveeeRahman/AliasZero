@@ -132,13 +132,21 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 
 	id := ""
 	if rep.Lossy() || failed || len(rep.Room) > 0 {
-		// The keep folder has a size of its own. When it is full the mail
-		// goes on as it came, as in watch mode, so nothing is ever lost.
+		// The keep folder has a size of its own. When it is full, mail that
+		// lost a file waits at the sender's server, which tries again, so
+		// nothing harmful passes and nothing is lost. Mail that only lost
+		// parts of its text goes on clean, without a kept original.
 		if full, err := r.keepFull(ctx); err != nil {
 			return nil, nil, nil, err
+		} else if full && (failed || len(rep.Withheld()) > 0 || len(rep.Room) > 0) {
+			return nil, nil, nil, ErrCleanerBusy
 		} else if full {
-			out.Extra = append(out.Extra, [2]string{shieldHeader, "over the keep limit, original forwarded; " + summary(rep)})
-			return h, body, sh, nil
+			out.Extra = append(out.Extra, [2]string{shieldHeader, "over the keep limit, original not kept; " + summary(rep)})
+			ch.Set("Mime-Version", "1.0")
+			if banner := shieldBanner(rep, "", odd); banner != "" {
+				ch, cb = shield.WithBanner(banner+"[AliasZero] The original could not be kept, because the space for kept mail is full.\n", ch, cb)
+			}
+			return ch, cb, sh, nil
 		}
 	}
 	out.Extra = append(out.Extra, [2]string{shieldHeader, summary(rep)})

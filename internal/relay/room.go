@@ -161,7 +161,10 @@ func (r *Relay) copies(ctx context.Context, room *scanroom.Room, raw []byte) (ok
 			r.sent(ctx, eventRoomAlarm)
 			jammed = append(jammed, d.Name)
 		case err != nil:
-			return ok, lost, rep.Room[i:], jammed, err
+			// The room went away while it read this document, which may be
+			// what broke it, so this one never comes as it was.
+			lost = append(lost, d.Name)
+			return ok, lost, rep.Room[i+1:], jammed, err
 		default:
 			ok = append(ok, safeCopy{d.Name, p})
 		}

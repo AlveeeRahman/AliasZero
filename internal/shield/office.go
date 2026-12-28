@@ -181,11 +181,18 @@ func (c *cleaner) ooxml(name, shown string, ms []member, withhold func(string) (
 	gone := map[string]bool{}
 	what := map[string]bool{}
 	types := partTypes(ms)
+	if macroSheets(ms, types) {
+		return withhold("the workbook has old Excel 4 macros, which are small programs")
+	}
 	var kept []member
 	for _, m := range ms {
 		low := strings.ToLower(m.name)
 		base := path.Base(low)
-		switch {
+		switch ct := types.of(low); {
+		case strings.Contains(ct, "vbaproject"):
+			gone[low] = true
+			what["macros"] = true
+			continue
 		case strings.HasPrefix(base, "vbaproject") || base == "vbadata.xml" || strings.Contains(low, "customui/"):
 			gone[low] = true
 			what["macros"] = true
@@ -487,12 +494,38 @@ func partTypes(ms []member) contentTypes {
 	return t
 }
 
+// of is the content type of a part.
+func (t contentTypes) of(low string) string {
+	if ct, ok := t.part[low]; ok {
+		return ct
+	}
+	return t.ext[strings.TrimPrefix(path.Ext(low), ".")]
+}
+
+// macroSheets finds Excel 4 macro sheets and dialog sheets by their content
+// type or their relationship, whatever the part is called.
+func macroSheets(ms []member, t contentTypes) bool {
+	for _, m := range ms {
+		low := strings.ToLower(m.name)
+		if ct := t.of(low); strings.Contains(ct, "macrosheet") || strings.Contains(ct, "dialogsheet") {
+			return true
+		}
+		if !strings.HasSuffix(low, ".rels") {
+			continue
+		}
+		for _, r := range relRe.FindAllString(string(m.data), -1) {
+			switch strings.ToLower(path.Base(attrs(r)["Type"])) {
+			case "xlmacrosheet", "xlintlmacrosheet", "macrosheet", "dialogsheet", "xldialogsheet":
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // xml reports a part whose content type is a kind of XML.
 func (t contentTypes) xml(low string) bool {
-	ct, ok := t.part[low]
-	if !ok {
-		ct = t.ext[strings.TrimPrefix(path.Ext(low), ".")]
-	}
+	ct := t.of(low)
 	// Only the type itself: "openxmlformats" in a font's type is no XML.
 	ct, _, _ = strings.Cut(ct, ";")
 	ct = strings.TrimSpace(ct)

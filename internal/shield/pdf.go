@@ -25,10 +25,19 @@ const pdfBudget = 64 << 20
 var pdfActs = map[string]bool{"JS": true, "JavaScript": true, "AA": true, "Launch": true, "RichMedia": true, "XFA": true, "ImportData": true, "SubmitForm": true,
 	"GoToE": true, "GoToR": true, "EmbeddedFile": true, "EmbeddedFiles": true, "EF": true, "Rendition": true, "Movie": true, "Sound": true, "3D": true, "PRC": true, "U3D": true}
 
-// objHead is the start of an indirect object, "12 0 obj". A reader parses an
-// object wherever its cross-reference table points, also inside the data of
-// another stream, so encoded data is only safe without one.
-var objHead = regexp.MustCompile(`\d\s+\d+\s+obj\b`)
+// objHead is the start of an indirect object, "12 0 obj", written the many
+// ways readers accept: any white space (NUL included), comments, and
+// numbers with a sign or a point. A reader parses an object wherever its
+// cross-reference table points, also inside the data of another stream.
+var objHead = regexp.MustCompile(`[+-]?[\d.]+(?:[\x00\t\n\f\r ]|%[^\r\n]*)+[+-]?[\d.]+(?:[\x00\t\n\f\r ]|%[^\r\n]*)+obj`)
+
+// Limits for streams the first reading of the tokens missed. Ordinary PDFs
+// have none, so a file over them is not judged here.
+const (
+	maxMissed   = 2000     // streams found again from an object start
+	maxResync   = 64 << 20 // bytes read again to find them
+	maxBackward = 64       // object starts tried for one of them
+)
 
 // pdf switches a PDF's actions off in place. Each active name becomes a name
 // of the same length that no reader knows, so every offset in the file stays
@@ -37,10 +46,15 @@ var objHead = regexp.MustCompile(`\d\s+\d+\s+obj\b`)
 // The file is read token by token, so a word inside a string or a comment is
 // never taken for a keyword. A stream counts as stream data only when its
 // /Length leads exactly to "endstream". Everything else is searched as plain
-// text, so a mistake in the tokens means more searching, never less.
+// text, so a mistake in the tokens means more searching, never less. A
+// stream keyword the tokens did not reach, for example after a stray "(",
+// is read again from the start of its object, as a reader would.
 func pdf(raw []byte) ([]byte, int) {
 	b := bytes.Clone(raw)
 	sc := scanPDF(b)
+	if sc.broken {
+		return raw, pdfBroken
+	}
 	budget := pdfBudget
 	found := false
 
@@ -60,48 +74,12 @@ func pdf(raw []byte) ([]byte, int) {
 		found = disarm(b[at:]) || found
 	}
 
-	starts := map[int]bool{}
 	for _, s := range sc.streams {
-		starts[s.start] = true
-		if !s.proven {
-			// Its end is not known for sure, so its bytes were searched as
-			// plain text above. An object stream is unpacked from its start,
-			// to see what a reader would find in it.
-			if s.objstm() && unprovenStream(b[s.start:], sc.locked, true, &budget) == pdfBroken {
-				return raw, pdfBroken
-			}
-			continue
-		}
-		data := b[s.start:s.end]
-		if len(s.filters) > 0 && objHead.Match(data) && dryRun(data) {
-			return raw, pdfBroken // plain objects hidden in encoded data
-		}
-		if s.xref() || s.image() && !s.objstm() || len(s.filters) == 0 {
-			continue
-		}
-		if !s.flate() {
-			if s.objstm() && !sc.locked {
-				return raw, pdfBroken // objects packed in a way not read here
-			}
-			continue
-		}
-		n, st := flateStream(data, sc.locked, s.objstm(), &budget)
-		switch st {
+		switch st := judge(b, s, sc.locked, &budget); st {
 		case pdfBroken:
 			return raw, pdfBroken
 		case pdfCleaned:
 			found = true
-			copy(data, n)
-		}
-	}
-	// Streams the tokens did not show, for example after a stream whose
-	// length could not be proven. A reader finds them through its table.
-	for _, start := range rawStreams(b) {
-		if starts[start] || sc.inProven(start) {
-			continue
-		}
-		if unprovenStream(b[start:], sc.locked, false, &budget) == pdfBroken {
-			return raw, pdfBroken
 		}
 	}
 	switch {
@@ -111,6 +89,38 @@ func pdf(raw []byte) ([]byte, int) {
 		return b, pdfCleaned
 	}
 	return b, pdfClean
+}
+
+// judge looks at one stream's data, and switches actions off in it where it
+// can. It writes into b.
+func judge(b []byte, s pdfStream, locked bool, budget *int) int {
+	if !s.proven {
+		// Its end is not known for sure, so its bytes were searched as plain
+		// text. An object stream is unpacked from its start, to see what a
+		// reader would find in it.
+		if s.objstm() {
+			return unprovenStream(b[s.start:], locked, true, budget)
+		}
+		return pdfClean
+	}
+	data := b[s.start:s.end]
+	if len(s.filters) > 0 && objHead.Match(data) {
+		return pdfBroken // an object hidden in encoded data
+	}
+	if s.xref() || s.image() && !s.objstm() || len(s.filters) == 0 {
+		return pdfClean
+	}
+	if !s.flate() {
+		if s.objstm() && (!locked || looksText(data)) {
+			return pdfBroken // objects packed in a way not read here
+		}
+		return pdfClean
+	}
+	n, st := flateStream(data, locked, s.objstm(), budget)
+	if st == pdfCleaned {
+		copy(data, n)
+	}
+	return st
 }
 
 // flateStream switches actions off inside one proven FlateDecode stream. The
@@ -169,13 +179,18 @@ func unprovenStream(b []byte, locked, objstm bool, budget *int) int {
 }
 
 // inflate unpacks a zlib stream within the budget. over says the budget ran
-// out. A read error returns what came before it.
+// out. A read error returns what came before it. Every try costs at least
+// 32 KB of the budget, so many tiny streams can't take long either.
 func inflate(z []byte, budget *int) (p []byte, err error, over bool) {
+	*budget -= 32 << 10
+	if *budget < 0 {
+		return nil, nil, true
+	}
 	r, err := zlib.NewReader(bytes.NewReader(z))
 	if err != nil {
 		return nil, err, false
 	}
-	lim := max(*budget, 0)
+	lim := *budget
 	p, err = io.ReadAll(io.LimitReader(r, int64(lim)+1))
 	*budget -= min(len(p), lim)
 	if len(p) > lim {
@@ -199,10 +214,10 @@ func dryRun(b []byte) bool {
 	return false
 }
 
-// rawStreams lists where the data of every "stream" keyword would start,
-// read as plain bytes, so a stream the tokens missed is still looked at.
-func rawStreams(b []byte) []int {
-	var out []int
+// rawStreams lists every "stream" keyword read as plain bytes: where the
+// word ends, and where its data would start.
+func rawStreams(b []byte) [][2]int {
+	var out [][2]int
 	for j := 0; ; {
 		k := bytes.Index(b[j:], []byte("stream"))
 		if k < 0 {
@@ -214,7 +229,7 @@ func rawStreams(b []byte) []int {
 			continue
 		}
 		if s := nextLine(b, j); s < len(b) {
-			out = append(out, s)
+			out = append(out, [2]int{j, s})
 		}
 	}
 }
@@ -266,6 +281,8 @@ type pdfScan struct {
 	streams []pdfStream
 	proven  []pdfStream // sorted by start
 	locked  bool
+	broken  bool         // too many missed streams to judge
+	objAt   map[int]bool // where "obj" keywords end that the tokens read
 }
 
 func (sc *pdfScan) inProven(i int) bool {
@@ -274,17 +291,91 @@ func (sc *pdfScan) inProven(i int) bool {
 }
 
 // scanPDF reads the file twice: once to learn the plain integer objects that
-// stream lengths may point to, and once with those lengths known.
+// stream lengths may point to, and once with those lengths known. Then it
+// finds again, from the start of their objects, the streams that the tokens
+// missed.
 func scanPDF(b []byte) *pdfScan {
-	ints, _ := scanTokens(b, nil)
-	_, sc := scanTokens(b, ints)
+	ints, _ := scanTokens(b, nil, 0, len(b), false)
+	_, sc := scanTokens(b, ints, 0, len(b), false)
+	sc.locked = lockedPDF(b, sc.locked)
+	starts := map[int]bool{}
 	for _, s := range sc.streams {
-		if s.proven {
-			sc.proven = append(sc.proven, s)
+		starts[s.start] = true
+	}
+	mark := func() {
+		sc.proven = sc.proven[:0]
+		for _, s := range sc.streams {
+			if s.proven {
+				sc.proven = append(sc.proven, s)
+			}
+		}
+		sort.Slice(sc.proven, func(i, j int) bool { return sc.proven[i].start < sc.proven[j].start })
+	}
+	mark()
+	heads := objHead.FindAllIndex(b, -1)
+	missed, read := 0, 0
+	for _, r := range rawStreams(b) {
+		kw, start := r[0], r[1]
+		if starts[start] || sc.inProven(kw-6) {
+			continue
+		}
+		// Object starts before the keyword, nearest first. One the tokens
+		// read in step settles it: they did not see a stream there.
+		h := sort.Search(len(heads), func(i int) bool { return heads[i][1] > kw-6 }) - 1
+		for tried := 0; h >= 0 && tried < maxBackward; h, tried = h-1, tried+1 {
+			if sc.objAt[heads[h][1]] {
+				break
+			}
+			read += kw - heads[h][0]
+			if read > maxResync {
+				sc.broken = true
+				return sc
+			}
+			_, again := scanTokens(b, ints, heads[h][0], kw, false)
+			var hit *pdfStream
+			for i := range again.streams {
+				if again.streams[i].start == start {
+					hit = &again.streams[i]
+				}
+			}
+			if hit == nil {
+				if tried == maxBackward-1 {
+					sc.broken = true // too far from any object start read in step
+					return sc
+				}
+				continue
+			}
+			if missed++; missed > maxMissed {
+				sc.broken = true
+				return sc
+			}
+			sc.streams = append(sc.streams, *hit)
+			starts[start] = true
+			break
 		}
 	}
-	sort.Slice(sc.proven, func(i, j int) bool { return sc.proven[i].start < sc.proven[j].start })
+	mark()
 	return sc
+}
+
+// lockedPDF reads /Encrypt where readers do: in the trailer or cross
+// reference stream that the last startxref leads to. A file without a
+// usable startxref is read the way readers repair one, from any trailer.
+func lockedPDF(b []byte, anyTrailer bool) bool {
+	i := bytes.LastIndex(b, []byte("startxref"))
+	if i < 0 {
+		return anyTrailer
+	}
+	k, s, e := lexPDF(b, i+9)
+	if k != tWord {
+		return anyTrailer
+	}
+	off, err := strconv.Atoi(string(b[s:e]))
+	if err != nil || off < 0 || off >= len(b) {
+		return anyTrailer
+	}
+	_, sc := scanTokens(b, nil, off, len(b), true)
+	return sc.locked
 }
 
 // maxNest is how deep the tokens keep track of nested dictionaries and
@@ -431,8 +522,11 @@ func (d *pdfDict) token(k int, tok, n string) {
 // scanTokens reads the file's tokens at the top level, the dictionaries
 // there and the streams that follow them. ints maps object numbers to the
 // integers they hold, -1 when an object is defined twice with two values.
-func scanTokens(b []byte, lengths map[int]int) (map[int]int, *pdfScan) {
-	sc := &pdfScan{}
+//
+// It reads from b[from:] and stops at until. With one, it stops after the
+// first dictionary at the top.
+func scanTokens(b []byte, lengths map[int]int, from, until int, one bool) (map[int]int, *pdfScan) {
+	sc := &pdfScan{objAt: map[int]bool{}}
 	ints := map[int]int{}
 	var (
 		stack    []int // tDictOpen or tArrOpen
@@ -447,9 +541,9 @@ func scanTokens(b []byte, lengths map[int]int) (map[int]int, *pdfScan) {
 		objInt   int
 		objIsInt bool
 	)
-	for i := 0; i < len(b); {
+	for i := from; i < until; {
 		k, s, e := lexPDF(b, i)
-		if k == tEOF {
+		if k == tEOF || s >= until {
 			break
 		}
 		i = e
@@ -511,6 +605,9 @@ func scanTokens(b []byte, lengths map[int]int) (map[int]int, *pdfScan) {
 					sc.locked = true
 				}
 				last, lastEnd, d, trailer = d, e, nil, false
+				if one {
+					return ints, sc
+				}
 			}
 			continue
 		}
@@ -519,6 +616,7 @@ func scanTokens(b []byte, lengths map[int]int) (map[int]int, *pdfScan) {
 		}
 		switch tok {
 		case "obj":
+			sc.objAt[e] = true
 			if n, err := strconv.Atoi(w2); err == nil && isInt(w1) {
 				objNum, objToks, objIsInt = n, 0, false
 			}
@@ -549,7 +647,7 @@ func scanTokens(b []byte, lengths map[int]int) (map[int]int, *pdfScan) {
 // and returns where the tokens go on.
 func (sc *pdfScan) stream(b []byte, e int, d *pdfDict, lengths map[int]int) int {
 	s := pdfStream{start: nextLine(b, e), keys: d.keys, filters: d.filters, parms: d.parms}
-	if v, ok := d.keys["Filter"]; ok && len(s.filters) == 0 && v != "null" {
+	if v, ok := d.keys["Filter"]; ok && len(s.filters) == 0 && v != "null" && v != "array" {
 		s.filters = []string{"?"} // a reference or something odd: not read here
 	}
 	if _, ok := d.keys["F"]; ok {

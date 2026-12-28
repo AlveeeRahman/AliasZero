@@ -23,7 +23,6 @@ import (
 	"net/textproto"
 	"path"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -32,14 +31,13 @@ import (
 )
 
 // Limits for one mail. A part over them is taken out with a note, and the
-// rest of the mail goes on. Only a mail whose structure can't be read at all,
-// or that takes longer than maxTime, makes Clean return an error.
+// rest of the mail goes on. Only a mail whose structure can't be read at all
+// makes Clean return an error. The box that runs Clean sets its time limit.
 const (
 	maxDepth = 8        // nested multiparts, attached mails and archives
 	maxParts = 400      // parts in one mail, archive members included
 	maxText  = 4 << 20  // one text or HTML part
 	maxTotal = 64 << 20 // bytes unpacked from one mail
-	maxTime  = 60 * time.Second
 )
 
 // ErrUnreadable means the mail's structure could not be read, so it could
@@ -137,16 +135,6 @@ type cleaner struct {
 	// says a signed or encrypted part went through untouched.
 	attached int
 	sealed   bool
-	deadline time.Time
-}
-
-// late reports that the mail took too long. It is checked often, so one mail
-// can't hold up the mail behind it for long.
-func (c *cleaner) late() error {
-	if !c.deadline.IsZero() && time.Now().After(c.deadline) {
-		return fmt.Errorf("%w: it took too long", ErrUnreadable)
-	}
-	return nil
 }
 
 func (c *cleaner) grow(n int) error {
@@ -166,7 +154,7 @@ func (c *cleaner) skip(name, why string) (*out, error) {
 // Clean rebuilds the content described by h and body. The returned header
 // holds only the content fields. An encrypted mail comes back unchanged.
 func Clean(h textproto.MIMEHeader, body []byte, opt Options) (textproto.MIMEHeader, []byte, *Report, error) {
-	c := &cleaner{opt: opt, rep: &Report{}, said: map[string]bool{}, deadline: time.Now().Add(maxTime)}
+	c := &cleaner{opt: opt, rep: &Report{}, said: map[string]bool{}}
 	p, err := c.part(h, body, 0)
 	if err != nil {
 		return nil, nil, c.rep, err
@@ -289,9 +277,6 @@ type out struct {
 
 func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, error) {
 	c.parts++
-	if err := c.late(); err != nil {
-		return nil, err
-	}
 	if depth > maxDepth || c.parts > maxParts {
 		return c.skip(partName(h, nil), "the mail holds too many parts, or parts inside each other too deep, to check them all")
 	}
