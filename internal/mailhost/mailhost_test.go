@@ -151,6 +151,16 @@ type fakeBackend struct {
 	zone      string
 	sendLimit int   // the last limit asked for
 	limitErr  error // what EnsureSendLimit returns
+	checked   bool  // EnsureMailChecks was called
+	checksErr error // what EnsureMailChecks returns
+}
+
+func (f *fakeBackend) EnsureMailChecks(context.Context) ([]Setting, error) {
+	if f.checksErr != nil {
+		return nil, f.checksErr
+	}
+	f.checked = true
+	return []Setting{{Name: "a check", OK: true}}, nil
 }
 
 func (f *fakeBackend) EnsureSendLimit(_ context.Context, perHour int) error {
@@ -175,6 +185,9 @@ func (f *fakeBackend) DomainZone(context.Context, string) (string, error) { retu
 func (f *fakeBackend) CreateMailbox(_ context.Context, local, domainID, _ string, quota int64) (string, error) {
 	if f.sendLimit == 0 {
 		return "", errors.New("mailbox made before the sending limit was set")
+	}
+	if !f.checked {
+		return "", errors.New("mailbox made before the mail checks were turned on")
 	}
 	f.mailboxes[local+"@"+domainID] = quota
 	return "m" + local, nil

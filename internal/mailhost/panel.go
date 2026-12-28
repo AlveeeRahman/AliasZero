@@ -555,6 +555,16 @@ func hasDKIM(rs []Record) bool {
 	return false
 }
 
+// LogSettings warns the operator about each mail server setting that isn't
+// in place, with what to change.
+func LogSettings(log *slog.Logger, settings []Setting) {
+	for _, st := range settings {
+		if !st.OK {
+			log.Warn("mail hosting: a check against forged mail is not in place on Stalwart", "check", st.Name, "fix", st.Note)
+		}
+	}
+}
+
 // MinPassword is the shortest mailbox password the panel accepts.
 const MinPassword = 12
 
@@ -601,6 +611,14 @@ func (p *Panel) addMailbox(w http.ResponseWriter, r *http.Request) {
 		p.render(w, r, c, "", "The mail server isn't ready to make mailboxes. Please try again later.")
 		return
 	}
+	settings, err := p.Backend.EnsureMailChecks(ctx)
+	if err != nil {
+		_ = p.Store.DropMailbox(ctx, id)
+		p.Log.Error("mailhost: checks against forged mail", "err", err)
+		p.render(w, r, c, "", "The mail server isn't ready to make mailboxes. Please try again later.")
+		return
+	}
+	LogSettings(p.Log, settings)
 	bid, err := p.Backend.CreateMailbox(ctx, local, d.BackendID, password, c.QuotaMB<<20)
 	if err != nil {
 		_ = p.Store.DropMailbox(ctx, id)

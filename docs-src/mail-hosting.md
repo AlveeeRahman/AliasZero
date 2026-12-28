@@ -35,7 +35,22 @@ These records are required. The domain isn't ready until each one is right.
 
 The panel also lists records that help but that mail works without: MTA-STS and TLS reporting, which ask other servers to use checked TLS ([RFC 8461](https://www.rfc-editor.org/rfc/rfc8461), [RFC 8460](https://www.rfc-editor.org/rfc/rfc8460)), and service and auto-setup records, which let mail apps find the server by themselves ([RFC 6186](https://www.rfc-editor.org/rfc/rfc6186), [RFC 8314](https://www.rfc-editor.org/rfc/rfc8314)).
 
-SPF and DMARC are what stop forged mail. Until a domain publishes them, a mail server can't tell a stranger's mail that claims to come from that domain from the real thing, and Stalwart accepts it like any other server would. That is why the panel holds a domain back until both are in place, and why it keeps a note next to a `p=none` policy until the customer moves to `quarantine` or `reject`.
+SPF, DKIM and DMARC are how a receiving server tells a stranger's mail that claims to come from a domain from the real thing. They only stop forged mail when the receiver acts on them. That is why the panel holds a domain back until its records are in place, and keeps a note next to a `p=none` policy until the customer moves to `quarantine` or `reject`.
+
+## Checks AliasZero turns on in Stalwart
+
+Out of the box, Stalwart checks DMARC on incoming mail but only records the result, so mail forged with a domain whose policy is `reject` still lands in the Inbox. Stalwart also checks that a signed-in mailbox sends with its own envelope address, but not the From line people see. AliasZero turns these checks on through Stalwart's management API when the relay starts, before it makes each mailbox, and when you run `aliaszero mailhost ping`:
+
+| What it does | Stalwart setting |
+|---|---|
+| Refuses mail from outside that fails DMARC when the sender's domain has `p=reject` | `SenderAuth`, `dmarcVerify`: `strict` for port 25 |
+| Files mail from outside in Junk when it fails DMARC and the sender's domain has `p=quarantine` | a spam filter tag `DMARC_POLICY_QUARANTINE` that scores as spam (`SpamTag`, type Score, at least `SpamSettings` `scoreSpam`) |
+| Refuses mail a mailbox sends unless its From address is on the mailbox's domain, so one customer can't send as another | the system Sieve script `aliaszero-from-check`, run for signed-in mail by `MtaStageData`, `script` |
+| Holds back mail a mailbox's filter rules send (redirects, notifications, automatic replies) once it passes the hourly limit | two `MtaOutboundThrottle` entries named `AliasZero: ...` |
+
+If you changed one of these settings in Stalwart yourself, AliasZero leaves it alone. `aliaszero mailhost ping` and the log then name the check that isn't in place and the setting to change. SPF failures alone aren't refused, because mail forwarded by another server fails SPF and is judged by DMARC instead ([RFC 7489](https://www.rfc-editor.org/rfc/rfc7489#section-10.1), section 10.1).
+
+A mailbox can send From any address on its own domain. The relay's `reply+` addresses work when the relay sends through a mailbox on the same domain.
 
 ## What your Stalwart server needs
 
@@ -78,7 +93,7 @@ Put these in AliasZero's environment file, next to the relay's settings.
 | `ALIASZERO_MAILHOST_MAX_DOMAINS` | `1` | Domains each new customer may add. |
 | `ALIASZERO_MAILHOST_MAX_MAILBOXES` | `5` | Mailboxes each new customer may make. |
 | `ALIASZERO_MAILHOST_QUOTA_MB` | `1024` | Storage for each mailbox, in megabytes. |
-| `ALIASZERO_MAILHOST_SENDS_PER_HOUR` | `20` | Messages each hosted mailbox may send in an hour. AliasZero sets this as a throttle in Stalwart, keyed on the signed-in account, so each mailbox has its own count and mail from outside isn't counted. Stalwart refuses more with a temporary error, and the mail app tries again later. |
+| `ALIASZERO_MAILHOST_SENDS_PER_HOUR` | `20` | Messages each hosted mailbox may send in an hour. AliasZero sets this as a throttle in Stalwart, keyed on the signed-in account, so each mailbox has its own count and mail from outside isn't counted. Stalwart refuses more with a temporary error, and the mail app tries again later. Mail a mailbox's filter rules send, such as a redirect, has its own count with the same limit, and mail over it waits in Stalwart's queue for the next hour. Automatic replies have no return address, so they share one count for the whole server. |
 
 `aliaszero check` shows whether mail hosting is on and where the panel listens. If Stalwart can't be reached when the server starts, AliasZero logs a warning and keeps relaying mail. The panel never stops the relay.
 
@@ -100,7 +115,7 @@ The panel refuses forms sent from other sites, sends a strict Content Security P
 aliaszero mailhost customer NAME   # make a customer, or give them a new link
 aliaszero mailhost customers       # list customers, their domains and limits
 aliaszero mailhost release DOMAIN  # drop the records of a released domain, once its old mailboxes are off Stalwart
-aliaszero mailhost ping            # check that AliasZero can reach Stalwart
+aliaszero mailhost ping            # check that AliasZero can reach Stalwart, and set and list the checks above
 ```
 
 The limits a customer gets are the ones set when their link was made. Change the settings and run `aliaszero mailhost customer NAME` again to give them new ones.
