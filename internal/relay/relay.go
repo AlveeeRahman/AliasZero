@@ -603,31 +603,48 @@ func (r *Relay) siteMailer(from string, msg *Message, raw []byte, customer *mail
 	return true, ""
 }
 
-// seenAt reports whether a customer's message was already forwarded for
-// alias: under its key, or under the plain id an older version recorded,
-// in a conversation of the same support address.
-func (r *Relay) seenAt(ctx context.Context, alias *mail.Address, dedupe, plain string) (bool, error) {
-	if _, _, err := r.store.Lookup(ctx, dedupe); err == nil {
-		return true, nil
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return false, err
+// seenAt reports whether a customer's message was already forwarded: under
+// its key, or under the key 2.2.2 and older wrote (support address and
+// Message-ID), so a delivery retried across an upgrade is not forwarded
+// twice. That older key is never written again. The bare Message-ID is no
+// longer looked up for a customer's own id: it matched any earlier mail
+// that carried the same id, from anyone. An id the relay made itself
+// (NewMessageID) still is, so the relay's own answer that comes back, with
+// anything added on top, is known again and not forwarded.
+func (r *Relay) seenAt(ctx context.Context, dedupe, legacy, msgID string) (bool, error) {
+	keys := []string{dedupe, legacy}
+	if r.ownMessageID(msgID) {
+		keys = append(keys, msgID)
 	}
-	tok, _, err := r.store.Lookup(ctx, plain)
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
+	for _, k := range keys {
+		if _, _, err := r.store.Lookup(ctx, k); err == nil {
+			return true, nil
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return false, err
+		}
 	}
-	if err != nil {
-		return false, err
+	return false, nil
+}
+
+// ownMessageID reports whether id has the form NewMessageID gives it: 32
+// hex digits at one of the relay's domains.
+func (r *Relay) ownMessageID(id string) bool {
+	id = strings.Trim(id, "<>")
+	at := strings.LastIndexByte(id, '@')
+	if at != 32 || !r.ourDomain(id[at+1:]) {
+		return false
 	}
-	t, err := r.store.Thread(ctx, tok)
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	a, err := mail.ParseAddress(t.Alias)
-	return err == nil && sameAddr(a.Address, alias.Address), nil
+	_, err := hex.DecodeString(id[:at])
+	return err == nil
+}
+
+// contentKey ties a delivery to its envelope sender, its From address and
+// its body, for the dedupe key.
+func contentKey(envFrom, from string, body []byte) string {
+	h := sha256.New()
+	h.Write([]byte(asciiLower(strings.Trim(strings.TrimSpace(envFrom), "<>")) + "\n" + addrKey(from) + "\n"))
+	h.Write(body)
+	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 // customerMail forwards a customer's message to the owner. envFrom is the
@@ -725,16 +742,21 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		plain = rawKey(raw)
 	}
 	// One message sent to two support addresses is two deliveries, and each
-	// address's owner gets it, so the key holds the support address too.
-	dedupe := strings.ToLower(alias.Address) + " " + plain
+	// address's owner gets it, so the key holds the support address too. A
+	// Message-ID is only the sender's word (RFC 5322 section 3.6.4), and
+	// anyone who learns a customer's can write it on a mail of their own, so
+	// the key also holds who sent the mail and a hash of its body. A retried
+	// delivery has all of them the same and is still known again.
+	dedupe := strings.ToLower(alias.Address) + " " + plain + " " + contentKey(envFrom, from.Address, msg.Body)
+	legacy := strings.ToLower(alias.Address) + " " + plain
 	if original(ctx) {
 		// The clean copy went out under the usual key. The original the
 		// owner asked for is a delivery of its own, so the mail's plain id,
 		// which the clean copy recorded, does not make it a duplicate.
 		dedupe += " original"
-		plain = dedupe
+		legacy += " original"
 	}
-	if dup, err := r.seenAt(ctx, alias, dedupe, plain); err != nil {
+	if dup, err := r.seenAt(ctx, dedupe, legacy, msgID); err != nil {
 		return "", err
 	} else if dup {
 		// The same message again, for example a retried delivery. It was
