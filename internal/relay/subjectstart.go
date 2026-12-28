@@ -73,17 +73,19 @@ func decodedSubject(msg *Message) string {
 	return raw
 }
 
-// subjectStartFor reports whether mail to the support address alias is a
-// Subject start: it comes from an owner mailbox and its Subject begins with
-// an address and a colon. Mail from anyone else, or with any other Subject,
-// is ordinary support mail.
+// subjectStartFor reports whether mail to the support address alias may be
+// a Subject start: its Subject begins with an address and a colon. Whether
+// it comes from an owner mailbox is decided by subjectStart; mail that
+// fails there, or has any other Subject, is ordinary support mail.
 func (r *Relay) subjectStartFor(msg *Message) bool {
 	froms := msg.Header.Values("From")
 	if len(froms) != 1 {
 		return false
 	}
-	from, err := mail.ParseAddress(froms[0])
-	if err != nil || !(group{owners: r.allOwners()}).has(from.Address) {
+	// Whoever the From is, a Subject start goes through the owner checks,
+	// which do the same work for every sender. Only mail that passes them
+	// is treated as one, see subjectStart.
+	if _, err := mail.ParseAddress(froms[0]); err != nil {
 		return false
 	}
 	_, _, _, ok := parseSubjectStart(r.startSubject(msg))
@@ -193,7 +195,7 @@ func (r *Relay) addressedTo(msg *Message, addr string) bool {
 				continue
 			}
 			for _, a := range list {
-				if strings.EqualFold(a.Address, addr) {
+				if sameAddr(a.Address, addr) {
 					return true
 				}
 			}
@@ -207,7 +209,7 @@ func (r *Relay) addressedTo(msg *Message, addr string) bool {
 // rcpt is a coded start address or anything else.
 func (r *Relay) subjectStartAlias(rcpt string) *mail.Address {
 	for _, a := range r.aliases() {
-		if strings.EqualFold(a.Address, rcpt) {
+		if sameAddr(a.Address, rcpt) {
 			return a
 		}
 	}

@@ -128,6 +128,14 @@ func TestTheClientAddressComesOnlyFromATrustedProxy(t *testing.T) {
 		{"two header lines", proxied, req("127.0.0.1:1", "192.0.2.99", "203.0.113.1"), "203.0.113.1", true},
 		{"proxy with no header", proxied, req("127.0.0.1:1"), "", false},
 		{"IPv6 client keyed by its /64", proxied, req("127.0.0.1:1", "2001:db8:1:2::77"), "2001:db8:1:2::/64", true},
+		// A forwarded entry that does not read as one address, or a loopback
+		// address that is no trusted proxy, must not lift the limit.
+		{"proxy writes address and port", proxied, req("127.0.0.1:1", "203.0.113.9:5555"), "203.0.113.9", true},
+		{"proxy writes a bracketed IPv6 address", proxied, req("127.0.0.1:1", "[2001:db8::1]:443"), "2001:db8::/64", true},
+		{"an entry that is no address", proxied, req("127.0.0.1:1", "unknown"), "127.0.0.1", true},
+		{"a trailing comma", proxied, req("127.0.0.1:1", "198.51.100.4,"), "127.0.0.1", true},
+		{"a bad entry hides a picked key", proxied, req("127.0.0.1:1", "192.0.2.99, garbage"), "127.0.0.1", true},
+		{"a loopback client that is no trusted proxy", proxied, req("127.0.0.1:1", "203.0.113.1", "127.0.0.5"), "127.0.0.5", true},
 	}
 	for _, c := range cases {
 		key, limited := c.s.source(c.r)

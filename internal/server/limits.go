@@ -43,16 +43,17 @@ const MaxEnvelopeAddress = 1024
 // NewHTTPServer is the HTTP server for Routes with every timeout set, so a
 // client that sends its headers or body slowly, or keeps a connection idle,
 // is cut off (net/http Server docs: ReadHeaderTimeout, ReadTimeout,
-// WriteTimeout, IdleTimeout, MaxHeaderBytes). Errors net/http logs itself,
+// WriteTimeout, IdleTimeout, MaxHeaderBytes). Serve it on Listen, which caps
+// the connections open at once. Errors net/http logs itself,
 // such as a recovered panic, go to log and never to the client.
 func NewHTTPServer(addr string, h http.Handler, log *slog.Logger) *http.Server {
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           h,
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
-		IdleTimeout:       60 * time.Second,
+		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    MaxHeaderBytes,
 	}
 	if log != nil {
@@ -76,29 +77,36 @@ func (s *Server) initLimits() {
 // comes from 127.0.0.1, so the proxy must be listed in TrustedProxies for
 // limits per client to apply. X-Forwarded-For is read only from a trusted
 // proxy, from the right, and the first address that is not a trusted proxy
-// is the client, so a client cannot pick its own key.
+// is the client, so a client cannot pick its own key. That client is
+// limited even when it is a loopback address. An entry that is not an
+// address (with a port, as some proxies write it, is fine) ends the search
+// before any client is found: everything to its left may be the client's
+// own words, so the request is limited under the proxy's own key rather
+// than not at all.
 func (s *Server) source(r *http.Request) (string, bool) {
 	a, ok := remoteAddr(r.RemoteAddr)
 	if !ok {
 		return "", false
 	}
 	if s.trusted(a) {
+		proxy := a
 		var list []string
 		for _, v := range r.Header.Values("X-Forwarded-For") {
 			list = append(list, strings.Split(v, ",")...)
 		}
 		for i := len(list) - 1; i >= 0; i-- {
-			p, err := netip.ParseAddr(strings.TrimSpace(list[i]))
-			if err != nil {
-				break
+			p, ok := remoteAddr(strings.TrimSpace(list[i]))
+			if !ok || p.Zone() != "" {
+				return ratelimit.Key(proxy), true
 			}
-			a = p.Unmap()
-			if !s.trusted(a) {
-				break
+			if !s.trusted(p) {
+				return ratelimit.Key(p), true
 			}
 		}
+		// The proxy named no client but itself and other trusted proxies.
+		return "", false
 	}
-	if a.IsLoopback() || s.trusted(a) {
+	if a.IsLoopback() {
 		return "", false
 	}
 	return ratelimit.Key(a), true

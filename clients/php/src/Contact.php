@@ -180,13 +180,24 @@ final class Contact
         $s = strtolower($prefix) . 'new.' . $local . '=' . $dom . '@' . strtolower($supportDomain);
         $as = strtolower(trim($as));
         if ($as === '') {
-            return $s;
+            return self::fitSmtp($s);
         }
         if (strpbrk($as, "@=<> \t\r\n\"") !== false) {
             return '';
         }
         $at = strrpos($s, '@');
-        return substr($s, 0, $at) . '=' . $as . substr($s, $at);
+        return self::fitSmtp(substr($s, 0, $at) . '=' . $as . substr($s, $at));
+    }
+
+    /**
+     * The address when it keeps the limits of RFC 5321 section 4.5.3.1,
+     * counted in octets: 64 for the local part and 254 for the address.
+     * Otherwise ''. Matches fitSMTP in the Go client.
+     */
+    private static function fitSmtp(string $addr): string
+    {
+        $at = strrpos($addr, '@');
+        return $at === false || $at < 1 || $at > 64 || strlen($addr) > 254 ? '' : $addr;
     }
 
     /**
@@ -198,6 +209,6 @@ final class Contact
     public static function subjectStart(string $customer, string $subject): string
     {
         $addr = self::plainAddress($customer);
-        return $addr === '' ? '' : $addr . ': ' . self::cleanLine($subject);
+        return $addr === '' || self::fitSmtp($addr) === '' ? '' : $addr . ': ' . self::cleanLine($subject);
     }
 }

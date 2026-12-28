@@ -106,3 +106,22 @@ describe("an address longer than mail allows", () => {
     expect(startAddress("reply+", "example.com", "j@" + "a.".repeat(150) + "example")).toBe("");
   });
 });
+
+// Shared with the Go, Python and PHP tests: RFC 5321 section 4.5.3.1 limits
+// a local part to 64 octets and an address to 254, in octets.
+describe("RFC 5321 octet limits", () => {
+  it("keeps start addresses and Subject starts inside them", async () => {
+    const { startAddress, subjectStart } = await import("../src/index.js");
+    const x = (n: number) => "x".repeat(n);
+    expect(startAddress("reply+", "example.com", `jane@${x(41)}.example`)).toBe(`reply+new.jane=${x(41)}.example@example.com`);
+    expect(startAddress("reply+", "example.com", `jane@${x(42)}.example`)).toBe("");
+    expect(startAddress("reply+", "example.com", `${"ö".repeat(20)}@${x(15)}.example`)).toBe("");
+    expect(startAddress("reply+", "example.com", `jane@${x(36)}.example`)).toBe(`reply+new.jane=${x(36)}.example@example.com`);
+    expect(startAddress("reply+", "example.com", `jane@${x(36)}.example`, "founder")).toBe("");
+    expect(startAddress("reply+", "example.com", `${"a".repeat(60)}@${"b".repeat(61)}.example`)).toBe("");
+    expect(subjectStart(`${"e".repeat(64)}@x.example`, "Hi")).toBe(`${"e".repeat(64)}@x.example: Hi`);
+    expect(subjectStart(`${"e".repeat(65)}@x.example`, "Hi")).toBe("");
+    expect(subjectStart(`${"ö".repeat(130)}@x.example`, "Hi")).toBe("");
+    expect(subjectStart(`jane@${"ö".repeat(130)}.example`, "Hi")).toBe("");
+  });
+});

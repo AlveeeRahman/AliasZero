@@ -97,7 +97,18 @@ def start_address(prefix: str, support_domain: str, customer: str, as_local: str
     if any(c in as_local for c in "@=<> \t\r\n\""):
         return ""
     chosen = f"={as_local}" if as_local else ""
-    return f"{prefix.lower()}new.{local}={dom}{chosen}@{support_domain.lower()}"
+    return _fit_smtp(f"{prefix.lower()}new.{local}={dom}{chosen}@{support_domain.lower()}")
+
+
+def _fit_smtp(addr: str) -> str:
+    """``addr`` when it keeps the limits of RFC 5321 section 4.5.3.1, counted
+    in octets: 64 for the local part and 254 for the address. Otherwise "".
+    Matches fitSMTP in the Go client."""
+    raw = addr.encode("utf-8")
+    at = raw.rfind(b"@")
+    if at < 1 or at > 64 or len(raw) > 254:
+        return ""
+    return addr
 
 
 def subject_start(customer: str, subject: str) -> str:
@@ -111,6 +122,6 @@ def subject_start(customer: str, subject: str) -> str:
     i = addr.rfind("<")
     if i >= 0 and addr.endswith(">"):
         addr = addr[i + 1 : -1]
-    if len(addr) > LIMITS["email"] or not _EMAIL.match(addr):
+    if len(addr) > LIMITS["email"] or not _EMAIL.match(addr) or not _fit_smtp(addr):
         return ""
     return f"{addr}: {clean_line(subject)}"

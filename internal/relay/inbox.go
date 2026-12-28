@@ -24,9 +24,9 @@ type group struct {
 }
 
 func (g group) has(addr string) bool {
-	addr = strings.ToLower(addr)
+	addr = addrKey(addr)
 	for _, o := range g.owners {
-		if addr == o {
+		if addr == addrKey(o) {
 			return true
 		}
 	}
@@ -48,9 +48,8 @@ func (g group) hasASCII(addr string) bool {
 
 // groupFor is the group of one support address.
 func (r *Relay) groupFor(alias string) group {
-	alias = strings.ToLower(alias)
 	for _, in := range r.inboxes() {
-		if in.Alias == alias && len(in.Owners) > 0 {
+		if sameAddr(in.Alias, alias) && len(in.Owners) > 0 {
 			return group{key: "inbox " + strings.Join(in.Owners, ","), forwardTo: in.Owners[0], owners: in.Owners}
 		}
 	}
@@ -62,7 +61,7 @@ func (r *Relay) groupFor(alias string) group {
 // lists the mailbox. Nil means the mailbox answers for none there.
 func (r *Relay) aliasFor(owner, domain string) *mail.Address {
 	for _, a := range r.aliases() {
-		if r.domainOf(a.Address) == strings.ToLower(domain) && r.groupFor(a.Address).has(owner) {
+		if domainKey(r.domainOf(a.Address)) == domainKey(domain) && r.groupFor(a.Address).has(owner) {
 			return a
 		}
 	}
@@ -74,8 +73,8 @@ func (r *Relay) aliasFor(owner, domain string) *mail.Address {
 func (r *Relay) aliasLocals(domain string) map[string]bool {
 	out := map[string]bool{}
 	for _, a := range r.aliases() {
-		if local, dom, ok := strings.Cut(strings.ToLower(a.Address), "@"); ok && dom == strings.ToLower(domain) {
-			out[local] = true
+		if local, dom, ok := strings.Cut(a.Address, "@"); ok && domainKey(dom) == domainKey(domain) {
+			out[asciiLower(local)] = true
 		}
 	}
 	return out
@@ -85,7 +84,7 @@ func (r *Relay) aliasLocals(domain string) map[string]bool {
 // nil.
 func (r *Relay) aliasByLocal(local, domain string) *mail.Address {
 	for _, a := range r.aliases() {
-		if strings.EqualFold(a.Address, local+"@"+domain) {
+		if sameAddr(a.Address, local+"@"+domain) {
 			return a
 		}
 	}

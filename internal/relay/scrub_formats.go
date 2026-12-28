@@ -21,7 +21,7 @@ func decodeWords(v string) string {
 	if !strings.Contains(v, "=?") {
 		return v
 	}
-	if dec, err := new(mime.WordDecoder).DecodeHeader(v); err == nil {
+	if dec, err := wordDecoder.DecodeHeader(v); err == nil {
 		return dec
 	}
 	return v
@@ -94,11 +94,11 @@ var cp1252 = map[byte]rune{
 }
 
 // toUTF8 converts text in charset to UTF-8 for matching, and returns back,
-// which converts it to charset again. Charsets that keep ASCII as ASCII,
-// other than the ones handled here, are matched as they are: the address
-// still reads as ASCII there. ok is false for UTF-16 that isn't whole.
+// which converts it to charset again. Every charset x/text knows is read,
+// and UTF-7 and UTF-32 too, because an address only reads as ASCII bytes in
+// some of them. ok is false for a charset no decoder here knows, and for
+// UTF-7, UTF-16 or UTF-32 that isn't whole: such text can't be checked.
 func toUTF8(charset string, b []byte) (text []byte, back func([]byte) []byte, ok bool) {
-	same := func(b []byte) []byte { return b }
 	switch strings.ToLower(strings.Trim(strings.TrimSpace(charset), `"`)) {
 	case "iso-8859-1", "iso8859-1", "iso_8859-1", "latin1", "latin-1", "l1", "windows-1252", "cp1252", "x-cp1252":
 		rev := map[rune]byte{}
@@ -167,7 +167,7 @@ func toUTF8(charset string, b []byte) (text []byte, back func([]byte) []byte, ok
 			return o
 		}, true
 	}
-	return b, same, true
+	return otherCharset(charset, b)
 }
 
 // flowedLine is one line of format=flowed text (RFC 3676): its quote depth

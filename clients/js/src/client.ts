@@ -153,6 +153,9 @@ export class AliasZeroClient {
     if (Object.keys(errors).length) throw new AliasZeroValidationError(errors);
     const to = o.to ?? this.opts.supportAddress;
     if (!to) throw new AliasZeroError("no support address: pass supportAddress to the client or `to` here");
+    // The relay takes mail from its own domain for its own, so a visitor
+    // who types an address there would never be heard.
+    if (domainOf(c.email) && domainOf(c.email) === domainOf(to)) throw new AliasZeroValidationError({ email: OWN_ADDRESS_ERROR });
     const msg = buildContactMessage(c, { to, defaultSubject: o.defaultSubject });
     const res = await this.send(msg.raw, { to: msg.envelopeTo, from: msg.envelopeFrom, signal: o.signal });
     return { ...res, messageId: msg.messageId };
@@ -168,4 +171,16 @@ export class AliasZeroClient {
       return false;
     }
   }
+}
+
+/** The message for a contact form sender on the support address's own domain. It matches the other clients. */
+export const OWN_ADDRESS_ERROR = "Please enter your own email address.";
+
+/** The domain of `addr` ("Name <a@b>" too), lower case, without a final dot. */
+function domainOf(addr: string): string {
+  let a = addr.trim();
+  const i = a.lastIndexOf("<");
+  if (i >= 0 && a.endsWith(">")) a = a.slice(i + 1, -1);
+  const at = a.lastIndexOf("@");
+  return at < 0 ? "" : a.slice(at + 1).toLowerCase().replace(/\.$/, "");
 }

@@ -78,7 +78,7 @@ func signs(keys []string, name string) bool {
 // signing domain equals the From domain or one is a subdomain of the other,
 // and the shorter one still has a dot (so "com" never aligns with anything).
 func aligned(d, from string) bool {
-	d, from = strings.ToLower(strings.TrimSuffix(d, ".")), strings.ToLower(strings.TrimSuffix(from, "."))
+	d, from = domainKey(strings.TrimSuffix(d, ".")), domainKey(strings.TrimSuffix(from, "."))
 	if d == from {
 		return true
 	}

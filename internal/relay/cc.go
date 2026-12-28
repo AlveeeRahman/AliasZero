@@ -21,7 +21,7 @@ const ccHeader = "X-AliasZero-Cc"
 // member reports whether addr may continue a conversation: its customer, or
 // with ReplyCc one of the others the customer wrote to.
 func (r *Relay) member(ctx context.Context, token, threadCustomer, addr string) bool {
-	if strings.EqualFold(threadCustomer, addr) {
+	if sameAddr(threadCustomer, addr) {
 		return true
 	}
 	if !r.cfg.ReplyCc {
@@ -55,7 +55,7 @@ func (r *Relay) ccCandidates(msg *Message, skip ...string) []string {
 		}
 		for _, a := range list {
 			addr := strings.ToLower(a.Address)
-			if seen[addr] || !plainAddress(addr) || r.isOurs(addr) || r.isOwner(addr) {
+			if seen[addr] || !plainAddress(addr) || r.isOurs(addr) || r.privateLookAlike(addr) {
 				continue
 			}
 			seen[addr] = true
