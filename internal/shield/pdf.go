@@ -57,6 +57,14 @@ func pdf(raw []byte) ([]byte, int) {
 	}
 	budget := pdfBudget
 	found := false
+	var key *pdfKey
+	if sc.locked {
+		// An empty password locks nothing: every reader opens the file, so it
+		// is opened here too and judged like any other.
+		if key = openPDF(b); key != nil {
+			sc.locked = false
+		}
+	}
 
 	// Plain names everywhere, except in the data of proven streams that are
 	// encoded: there they are bytes of something else.
@@ -75,7 +83,13 @@ func pdf(raw []byte) ([]byte, int) {
 	}
 
 	for _, s := range sc.streams {
-		switch st := judge(b, s, sc.locked, &budget); st {
+		st := pdfClean
+		if key != nil && !s.xref() {
+			st = judgeOpened(b, s, key, &budget)
+		} else {
+			st = judge(b, s, sc.locked, &budget)
+		}
+		switch st {
 		case pdfBroken:
 			return raw, pdfBroken
 		case pdfCleaned:
@@ -89,6 +103,40 @@ func pdf(raw []byte) ([]byte, int) {
 		return b, pdfCleaned
 	}
 	return b, pdfClean
+}
+
+// judgeOpened judges an encrypted stream by what it decrypts to. What was
+// changed is encrypted again in place, to the same length.
+func judgeOpened(b []byte, s pdfStream, key *pdfKey, budget *int) int {
+	data := b[s.start:s.end]
+	if !s.proven {
+		// Its end is where readers stop: before endstream and the line end.
+		data = bytes.TrimSuffix(data, []byte("endstream"))
+		data = bytes.TrimSuffix(bytes.TrimSuffix(data, []byte("\n")), []byte("\r"))
+	}
+	if s.proven && len(s.filters) > 0 && objHead.Match(data) {
+		return pdfBroken // an object hidden in encoded data
+	}
+	plain, seal, ok := key.open(s.num, s.gen, data)
+	if !ok {
+		// Not encrypted, whatever the file says. A reader shows nothing of
+		// it, or takes it as it is.
+		if s.objstm() {
+			return pdfBroken
+		}
+		return judge(b, s, false, budget)
+	}
+	o := s
+	o.start, o.end = 0, len(plain)
+	act := len(s.filters) == 0 && s.proven && disarm(plain)
+	st := judge(plain, o, false, budget)
+	if st == pdfClean && act {
+		st = pdfCleaned
+	}
+	if st == pdfCleaned {
+		copy(data, seal(plain))
+	}
+	return st
 }
 
 // judge looks at one stream's data, and switches actions off in it where it
@@ -252,6 +300,7 @@ func nextLine(b []byte, i int) int {
 // pdfStream is one stream the tokens showed.
 type pdfStream struct {
 	start, end int // its data; end is only sure when proven
+	num, gen   int // the object it belongs to
 	proven     bool
 	keys       map[string]string // the dictionary's names and plain values
 	filters    []string
@@ -537,6 +586,7 @@ func scanTokens(b []byte, lengths map[int]int, from, until int, one bool) (map[i
 		trailer  bool
 		w1, w2   string // the last two words at the top, for "N G obj"
 		objNum   = -1
+		objGen   int
 		objToks  int
 		objInt   int
 		objIsInt bool
@@ -619,6 +669,7 @@ func scanTokens(b []byte, lengths map[int]int, from, until int, one bool) (map[i
 			sc.objAt[e] = true
 			if n, err := strconv.Atoi(w2); err == nil && isInt(w1) {
 				objNum, objToks, objIsInt = n, 0, false
+				objGen, _ = strconv.Atoi(w1)
 			}
 		case "endobj":
 			if objNum >= 0 && objIsInt && objToks == 2 {
@@ -634,6 +685,9 @@ func scanTokens(b []byte, lengths map[int]int, from, until int, one bool) (map[i
 		case "stream":
 			if last != nil && onlySpace(b, lastEnd, s) {
 				i = max(i, sc.stream(b, e, last, lengths))
+				if k := len(sc.streams) - 1; objNum >= 0 {
+					sc.streams[k].num, sc.streams[k].gen = objNum, objGen
+				}
 				objNum = -1
 			}
 		}
