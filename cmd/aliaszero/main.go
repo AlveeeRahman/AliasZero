@@ -63,6 +63,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/safenet"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
+	"github.com/AlveeeRahman/AliasZero/internal/shield/box"
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/spam"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
@@ -338,6 +339,8 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+	case box.Command: // started by serve for each mail, see internal/shield/box
+		os.Exit(box.Main(os.Stdin, os.Stdout))
 	case "serve":
 		if err := serve(log); err != nil {
 			log.Error("aliaszero stopped", "err", err)
@@ -679,6 +682,35 @@ func relayInboxes(in []config.Inbox) []relay.Inbox {
 // smtpRelay is the outgoing SMTP account (ALIASZERO_SEND=relay). Each
 // connection's TLS version and key exchange go to the debug log, and a
 // classical key exchange to the warning log once.
+// cleaner returns the mail shield's box, which runs this same program again
+// for each mail. A box that does not work here is said at the start, and mail
+// still arrives.
+func cleaner(cfg config.Config, log *slog.Logger) relay.Cleaner {
+	if cfg.Shield == "off" || cfg.Shield == "" {
+		return nil
+	}
+	b, err := shieldBox()
+	if err == nil {
+		err = b.Test(context.Background())
+	}
+	if err != nil {
+		log.Error("the mail shield does not work on this server, mail passes unchecked", "err", err)
+	}
+	return b.Clean
+}
+
+func shieldBox() (*box.Box, error) {
+	// /proc/self/exe stays this very program while an update replaces the
+	// file it came from.
+	exe := "/proc/self/exe"
+	if _, err := os.Stat(exe); err != nil {
+		if exe, err = os.Executable(); err != nil {
+			return box.New(exe), err
+		}
+	}
+	return box.New(exe, box.Command), nil
+}
+
 // wireMail builds the mail path that serve runs around base, the sender that
 // hands mail to the SMTP relay or delivers it directly. Outgoing mail to a
 // domain whose sealing key is trusted through DNS (internal encryption, part
@@ -707,7 +739,7 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		DomainRatePerHour: cfg.DomainRatePerHour, DMARCFailRatePerHour: cfg.DMARCFailRatePerHour,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
-		Shield: relay.ShieldMode(cfg.Shield), ShieldKeepImages: cfg.ShieldKeepImages, ScanRoom: cfg.ScanRoomCmd,
+		Shield: relay.ShieldMode(cfg.Shield), ShieldKeepImages: cfg.ShieldKeepImages, Clean: cleaner(cfg, log), ScanRoom: cfg.ScanRoomCmd,
 		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup, BounceAddress: delivers(base),
 		ServiceBounces: serviceBounces(cfg, base),
 		// A delivery event's note to the owner goes out after the event is

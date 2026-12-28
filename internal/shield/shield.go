@@ -165,6 +165,12 @@ func Text(s string) (textproto.MIMEHeader, []byte) {
 	return p.head, p.body
 }
 
+// Above puts s as a text part of its own above content that is clean already.
+func Above(s string, h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader, []byte) {
+	p := join("multipart/mixed", []*out{textPart(s), {h, body}}, "")
+	return p.head, p.body
+}
+
 // banner gives the note for the first text or HTML part of the mail itself.
 func (c *cleaner) banner(kind string) string {
 	if c.opt.Banner == "" || c.said[kind] || c.attached > 0 {

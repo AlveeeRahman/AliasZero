@@ -158,6 +158,8 @@ type Config struct {
 	// leaves pictures that load from the internet.
 	Shield           ShieldMode
 	ShieldKeepImages bool
+	// Clean does the shield's work. It is needed when Shield is not off.
+	Clean Cleaner
 	// ScanRoom is the command that leads to the scan machine. Empty means
 	// there is none.
 	ScanRoom    string

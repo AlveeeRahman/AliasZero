@@ -28,6 +28,7 @@ const odd = `{\rtf1\ansi The contract\par{\object\objemb x}}`
 
 func TestSafeCopyFollows(t *testing.T) {
 	f := newFixture(t)
+	f.relay.cfg.Clean = inProcess
 	f.relay.cfg.Shield, f.relay.cfg.ScanRoom = ShieldOn, scanRoom(t)
 	ctx := context.Background()
 	f.take(t, withFile("s1", "<p>See attached</p>", "contract.rtf", odd))
@@ -53,6 +54,7 @@ func TestSafeCopyFollows(t *testing.T) {
 // A room that never answers costs three tries, then the owner is told.
 func TestDeadScanRoom(t *testing.T) {
 	f := newFixture(t)
+	f.relay.cfg.Clean = inProcess
 	f.relay.cfg.Shield, f.relay.cfg.ScanRoom = ShieldOn, "/bin/false"
 	ctx := context.Background()
 	f.take(t, withFile("s1", "<p>See attached</p>", "contract.rtf", odd))

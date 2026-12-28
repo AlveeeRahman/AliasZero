@@ -17,6 +17,9 @@ Restart=on-failure
 RestartSec=2s
 KillSignal=SIGTERM
 TimeoutStopSec=20s
+# The mail shield reads each mail in a process of its own. If the kernel ever
+# stops that one for using too much memory, the relay keeps running.
+OOMPolicy=continue
 
 # /var/lib/aliaszero holds the database (ALIASZERO_DB_PATH).
 StateDirectory=aliaszero

@@ -53,7 +53,7 @@ func (r *Relay) VisitScanRoom(ctx context.Context) (int, error) {
 		if err != nil {
 			return done, err
 		}
-		copies, lost, err := r.copies(room, h.Raw)
+		copies, lost, err := r.copies(ctx, room, h.Raw)
 		if err != nil && j.Tries+1 < roomTries {
 			return done, err // the room is gone, the next pass opens it again
 		}
@@ -76,12 +76,12 @@ type safeCopy struct {
 	pdf  []byte
 }
 
-func (r *Relay) copies(room *scanroom.Room, raw []byte) (ok []safeCopy, lost []string, err error) {
+func (r *Relay) copies(ctx context.Context, room *scanroom.Room, raw []byte) (ok []safeCopy, lost []string, err error) {
 	msg, err := Parse(raw)
 	if err != nil {
 		return nil, nil, nil
 	}
-	_, _, rep, err := cleanMail(content(msg.Header), msg.Body, shield.Options{Room: true})
+	_, _, rep, err := r.cfg.Clean(ctx, content(msg.Header), msg.Body, shield.Options{Room: true})
 	if err != nil {
 		return nil, nil, nil
 	}

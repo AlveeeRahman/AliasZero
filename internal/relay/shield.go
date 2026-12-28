@@ -8,12 +8,12 @@ import (
 	"net/mail"
 	"net/textproto"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/novelty"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/shield"
+	"github.com/AlveeeRahman/AliasZero/internal/shield/box"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -37,10 +37,22 @@ const (
 
 	eventShieldCleaned = "shield-cleaned"
 	eventShieldFailed  = "shield-failed"
+	eventShieldAlarm   = "shield-alarm"
+	eventShieldDown    = "shield-down"
 	eventUnusual       = "mail-unusual"
 
 	reasonShield = "shield"
+
+	// watchLimit is how long a mail waits for a shield that only watches.
+	watchLimit = 30 * time.Second
 )
+
+// Cleaner is shield.Clean, or a box.Box that runs it in a process of its own.
+type Cleaner func(context.Context, textproto.MIMEHeader, []byte, shield.Options) (textproto.MIMEHeader, []byte, *shield.Report, error)
+
+// ErrCleanerBusy means the mails in front are still being cleaned. It is
+// temporary, so the sender's server tries again.
+var ErrCleanerBusy = box.ErrBusy
 
 type originalKey struct{}
 
@@ -68,12 +80,37 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 	// The scan room works from the kept original, so a mail that arrived
 	// encrypted to the relay and was opened here never goes there.
 	opt.Room = mode == ShieldOn && r.cfg.ScanRoom != "" && len(body) > 0 && len(msg.Body) > 0 && &body[0] == &msg.Body[0]
-	ch, cb, rep, err := cleanMail(h, body, opt)
+	cctx := ctx
+	if mode == ShieldWatch {
+		var cancel context.CancelFunc
+		cctx, cancel = context.WithTimeout(ctx, watchLimit)
+		defer cancel()
+	}
+	ch, cb, rep, err := r.cfg.Clean(cctx, h, body, opt)
+	switch {
+	case errors.Is(err, box.ErrNotStarted), mode == ShieldWatch && errors.Is(err, box.ErrBusy):
+		// The server has a problem, not the mail, so the mail goes on as it
+		// came and says so.
+		r.log.Error("mail shield is not working, mail passes unchecked", "why", err.Error())
+		r.sent(ctx, eventShieldDown)
+		out.Extra = append(out.Extra, [2]string{shieldHeader, "not checked, the cleaner is not working"})
+		return h, body, nil, nil
+	case errors.Is(err, box.ErrBusy):
+		return nil, nil, nil, err
+	}
 	failed := err != nil
 	if failed {
-		r.log.Warn("mail shield could not read a mail", "why", err.Error())
+		why := "the mail is broken, or was built to confuse mail apps"
+		if errors.Is(err, box.ErrStopped) {
+			// The alarm: ordinary mail does not break the lock.
+			why = "it made the program that reads mail crash or hang. Ordinary mail does not do that, so treat the sender as hostile"
+			r.log.Error("ALARM: a mail stopped the cleaner", "why", err.Error(), "alias", alias.Address)
+			r.sent(ctx, eventShieldAlarm)
+		} else {
+			r.log.Warn("mail shield could not read a mail", "why", err.Error())
+		}
 		r.sent(ctx, eventShieldFailed)
-		rep.Notes = append(rep.Notes, shield.Note{Action: shield.Withheld, Name: "message", Why: "the mail is broken, or was built to confuse mail apps"})
+		rep.Notes = append(rep.Notes, shield.Note{Action: shield.Withheld, Name: "message", Why: why})
 	}
 	sh, odd := r.unusual(ctx, from, customer, msg, raw, rep)
 	if odd != "" {
@@ -105,28 +142,16 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		opt.Banner = banner
 		if failed {
 			ch, cb = shield.Text(banner)
-		} else if ch, cb, _, err = cleanMail(h, body, opt); err != nil {
-			return nil, nil, nil, err
+		} else if bh, bb, _, err := r.cfg.Clean(ctx, h, body, opt); err == nil {
+			ch, cb = bh, bb
+		} else {
+			// The clean copy is there already, so a second run that fails
+			// must not hold it up. The note goes above it as a part.
+			ch, cb = shield.Above(banner, ch, cb)
 		}
 	}
 	ch.Set("Mime-Version", "1.0")
 	return ch, cb, sh, nil
-}
-
-// cleaning lets one mail at a time be taken apart, so a burst of large mails
-// can't use up the memory of a small server.
-var cleaning sync.Mutex
-
-// cleanMail never lets a mail bring the service down.
-func cleanMail(h textproto.MIMEHeader, body []byte, opt shield.Options) (ch textproto.MIMEHeader, cb []byte, rep *shield.Report, err error) {
-	cleaning.Lock()
-	defer cleaning.Unlock()
-	defer func() {
-		if p := recover(); p != nil {
-			ch, cb, rep, err = nil, nil, &shield.Report{}, errors.New("the cleaner stopped on this mail")
-		}
-	}()
-	return shield.Clean(h, body, opt)
 }
 
 func (r *Relay) keepOriginal(ctx context.Context, alias *mail.Address, envFrom string, from *mail.Address, raw []byte, dedupe string) (string, error) {

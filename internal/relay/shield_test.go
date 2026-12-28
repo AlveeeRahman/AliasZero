@@ -2,12 +2,31 @@ package relay
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/textproto"
 	"strings"
 	"testing"
 
 	"github.com/AlveeeRahman/AliasZero/internal/novelty"
+	"github.com/AlveeeRahman/AliasZero/internal/shield"
+	"github.com/AlveeeRahman/AliasZero/internal/shield/box"
 )
+
+// inProcess is the cleaner without its box, which has tests of its own.
+func inProcess(_ context.Context, h textproto.MIMEHeader, body []byte, opt shield.Options) (textproto.MIMEHeader, []byte, *shield.Report, error) {
+	return shield.Clean(h, body, opt)
+}
+
+// failing is a cleaner that answers err from its nth run on.
+func failing(n int, err error) Cleaner {
+	return func(ctx context.Context, h textproto.MIMEHeader, body []byte, opt shield.Options) (textproto.MIMEHeader, []byte, *shield.Report, error) {
+		if n--; n <= 0 {
+			return nil, nil, &shield.Report{}, err
+		}
+		return inProcess(ctx, h, body, opt)
+	}
+}
 
 // withFile is customerMail with an HTML body and one attached file.
 func withFile(id, page, file, data string) []byte {
@@ -43,7 +62,7 @@ func TestShieldIsOffByDefault(t *testing.T) {
 
 func TestShieldWatchChangesNothing(t *testing.T) {
 	f := newFixture(t)
-	f.relay.cfg.Shield = ShieldWatch
+	f.relay.cfg.Shield, f.relay.cfg.Clean = ShieldWatch, inProcess
 	f.take(t, withFile("s1", "<script>x</script>Hello", "run.bat", "echo"))
 	got := f.last()
 	if !strings.Contains(got, "watching, nothing was changed") || !strings.Contains(got, "<script>") || !strings.Contains(got, "run.bat") {
@@ -56,7 +75,7 @@ func TestShieldWatchChangesNothing(t *testing.T) {
 
 func TestShieldForwardsAtOnceAndKeepsTheOriginal(t *testing.T) {
 	f := newFixture(t)
-	f.relay.cfg.Shield = ShieldOn
+	f.relay.cfg.Shield, f.relay.cfg.Clean = ShieldOn, inProcess
 	raw := withFile("s1", "<script>x</script>Hello", "run.bat", "echo")
 	f.take(t, raw)
 	got := f.last()
@@ -90,7 +109,7 @@ func TestShieldForwardsAtOnceAndKeepsTheOriginal(t *testing.T) {
 // Ordinary mail gets no note, no copy and keeps its text.
 func TestShieldLeavesOrdinaryMailQuiet(t *testing.T) {
 	f := newFixture(t)
-	f.relay.cfg.Shield = ShieldOn
+	f.relay.cfg.Shield, f.relay.cfg.Clean = ShieldOn, inProcess
 	f.take(t, []byte(crlf(customerMail)))
 	f.take(t, withFile("s2", "<p>Hello <b>there</b></p>", "notes.txt", "one, two"))
 	got := f.last()
@@ -104,7 +123,7 @@ func TestShieldLeavesOrdinaryMailQuiet(t *testing.T) {
 
 func TestShieldOnBrokenMail(t *testing.T) {
 	f := newFixture(t)
-	f.relay.cfg.Shield = ShieldOn
+	f.relay.cfg.Shield, f.relay.cfg.Clean = ShieldOn, inProcess
 	raw := []byte(strings.Replace(string(withFile("s1", "Hello", "a.txt", "x")), "boundary=b", "x=y", 1))
 	f.take(t, raw)
 	if l, _ := f.relay.store.ListQuarantine(context.Background()); len(l) != 1 || !strings.Contains(f.last(), "aliaszero release") {
@@ -112,8 +131,70 @@ func TestShieldOnBrokenMail(t *testing.T) {
 	}
 }
 
+// A mail that breaks the cleaner is still delivered as a note, with the
+// original kept, and the owner is told that this was no accident.
+func TestAMailThatStopsTheCleanerRingsTheAlarm(t *testing.T) {
+	f := newFixture(t)
+	f.relay.cfg.Shield, f.relay.cfg.Clean = ShieldOn, failing(1, box.ErrStopped)
+	f.take(t, withFile("s1", "Hello", "a.txt", "x"))
+	got := strings.ReplaceAll(f.last(), "=\r\n", "")
+	if l, _ := f.relay.store.ListQuarantine(context.Background()); len(l) != 1 || !strings.Contains(got, "treat the sender as hostile") || !strings.Contains(got, "aliaszero release "+l[0].ID) {
+		t.Fatal(got)
+	}
+}
+
+// Whatever happens to the cleaner, a shield that only watches changes and
+// delays nothing.
+func TestWatchingNeverGetsInTheWay(t *testing.T) {
+	for _, err := range []error{box.ErrStopped, box.ErrNotStarted, box.ErrBusy, shield.ErrUnreadable} {
+		f := newFixture(t)
+		raw := withFile("s1", "<script>x</script>Hello", "run.bat", "echo")
+		f.take(t, raw)
+		_, want, _ := strings.Cut(f.last(), "\r\n\r\n")
+		f = newFixture(t)
+		f.relay.cfg.Shield, f.relay.cfg.Clean = ShieldWatch, failing(1, err)
+		f.take(t, raw)
+		if _, got, _ := strings.Cut(f.last(), "\r\n\r\n"); got != want || !strings.Contains(f.last(), shieldHeader) {
+			t.Errorf("%v: the mail changed", err)
+		}
+		if l, _ := f.relay.store.ListQuarantine(context.Background()); len(l) != 0 {
+			t.Errorf("%v: watching kept a copy", err)
+		}
+	}
+}
+
+// When the server can't run the cleaner at all, mail still arrives and says
+// that nobody looked. When it is only busy, the sender tries again.
+func TestACleanerThatDoesNotWorkHere(t *testing.T) {
+	f := newFixture(t)
+	f.relay.cfg.Shield, f.relay.cfg.Clean = ShieldOn, failing(1, box.ErrNotStarted)
+	f.take(t, withFile("s1", "Hello", "a.txt", "x"))
+	if got := f.last(); !strings.Contains(got, "not checked") || !strings.Contains(got, "a.txt") {
+		t.Fatal(got)
+	}
+	f.relay.cfg.Clean = failing(1, box.ErrBusy)
+	raw := withFile("s2", "Hello", "a.txt", "x")
+	if _, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", raw); !errors.Is(err, box.ErrBusy) {
+		t.Fatalf("got %v", err)
+	}
+	f.relay.cfg.Clean = inProcess
+	f.take(t, raw) // the retry
+}
+
+// The second run only adds the note, so the clean copy goes out without it
+// being there.
+func TestTheNoteDoesNotNeedASecondRun(t *testing.T) {
+	f := newFixture(t)
+	f.relay.cfg.Shield, f.relay.cfg.Clean = ShieldOn, failing(2, box.ErrStopped)
+	f.take(t, withFile("s1", "<script>x</script>Hello", "run.bat", "echo"))
+	if got := f.last(); strings.Contains(got, "<script>") || !strings.Contains(got, "Hello") || !strings.Contains(got, "[AliasZero]") {
+		t.Fatal(got)
+	}
+}
+
 func TestUnusualMail(t *testing.T) {
 	f := newFixture(t)
+	f.relay.cfg.Clean = inProcess
 	f.relay.cfg.Shield, f.relay.cfg.RatePerHour, f.relay.cfg.DomainRatePerHour, f.relay.cfg.DailySendLimit = ShieldOn, 0, 0, 0
 	ctx := context.Background()
 	key := f.relay.store.CustomerKey("example.net")
