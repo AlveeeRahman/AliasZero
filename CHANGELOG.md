@@ -16,7 +16,7 @@ Version 2.2.3 adds the optional mail shield, which forwards a rebuilt, clean cop
 - WEBP, BMP and TIFF pictures are drawn again here as PNG. Old Office files without macros and binary workbooks without macros arrive with a note instead of being held.
 - The shield puts a note on a mail with several signs of an attack. It works from the first mail on, aims to be wrong about one ordinary mail in 100, learns what is ordinary for you, and never holds a mail back. It learns only from mail whose sender's domain vouched for it and that needed no cleaning, a few mails a day.
 - The kept originals have a space of their own. When it is full, a mail that lost a file waits at the sender's server, which tries again, and a mail that only lost parts of its text arrives clean without a kept original. Nothing harmful passes and nothing is lost.
-- Held mail now counts against the hourly sending limits, and the folder of held mail has a size limit of its own. When it is full, the sender's server is asked to try again later.
+- Held mail now counts against each sender's hourly limits, as forwarded mail does, and the folder of held mail has a size limit of its own. When it is full, the sender's server is asked to try again later.
 - A reply is refused, and only you are told, when an attached file shows your private address, for example in a PDF's or Word file's author field.
 - New `aliaszero dmarc FOLDER` reads your DMARC reports, says in plain words who sent mail in your name, and when a stricter rule is safe.
 - The docs show how to limit an Amazon SES key to sending mail from your own domain.
