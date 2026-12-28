@@ -273,9 +273,12 @@ func (s *Store) Customers(ctx context.Context) ([]Customer, error) {
 }
 
 // AddDomain records a claim on a domain for a customer, within their
-// allowance, with a fresh ownership token. A name another customer has
-// proven is taken. A name another customer has only claimed is not: the
-// first to publish their ownership record wins it (see Prove).
+// allowance, with a fresh ownership token. It returns ErrTaken only when the
+// customer already has the name. A name another customer has claimed or
+// even proven is still recorded as a claim, so adding a name never tells a
+// customer whether it is hosted here. Only the ownership proof decides who
+// gets it: the first to publish their record wins a name, and a claim on a
+// name someone else holds can't be proven (see Prove).
 func (s *Store) AddDomain(ctx context.Context, c Customer, name string) (Domain, error) {
 	now := time.Now().UTC()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -287,11 +290,11 @@ func (s *Store) AddDomain(ctx context.Context, c Customer, name string) (Domain,
 		AND id NOT IN (SELECT domain_id FROM mailboxes)`, now.Add(-ClaimTTL).Format(stamp)); err != nil {
 		return Domain{}, err
 	}
-	var proven int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM domains WHERE name = ? AND proven_at <> ''`, name).Scan(&proven); err != nil {
+	var mine int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM domains WHERE customer_id = ? AND name = ?`, c.ID, name).Scan(&mine); err != nil {
 		return Domain{}, err
 	}
-	if proven > 0 {
+	if mine > 0 {
 		return Domain{}, ErrTaken
 	}
 	var n int

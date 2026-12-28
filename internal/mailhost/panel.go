@@ -6,6 +6,7 @@ import (
 	"errors"
 	"html/template"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -35,6 +36,10 @@ type Panel struct {
 	// SendsPerHour is how many messages one mailbox may send in an hour.
 	// The mail server enforces it. No mailbox is made until it is in place.
 	SendsPerHour int
+	// PublicURL is the panel's address as customers see it, such as
+	// https://mail-panel.example.com. A form whose Origin is any other
+	// scheme, host or port is refused.
+	PublicURL string
 
 	mu        sync.Mutex
 	lastCheck map[int64]time.Time
@@ -69,10 +74,10 @@ func (p *Panel) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{token}/domains", p.addDomain)
 	mux.HandleFunc("POST /c/{token}/domains/{name}/check", p.check)
 	mux.HandleFunc("POST /c/{token}/domains/{name}/mailboxes", p.addMailbox)
-	return headers(mux)
+	return p.headers(mux)
 }
 
-func headers(next http.Handler) http.Handler {
+func (p *Panel) headers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
@@ -82,7 +87,7 @@ func headers(next http.Handler) http.Handler {
 		if r.URL.Path != "/mailhost.css" {
 			h.Set("Cache-Control", "no-store")
 		}
-		if r.Method == http.MethodPost && !sameOrigin(r) {
+		if r.Method == http.MethodPost && !sameOrigin(r, p.PublicURL) {
 			http.Error(w, "This form must be sent from the panel page.", http.StatusForbidden)
 			return
 		}
@@ -92,16 +97,43 @@ func headers(next http.Handler) http.Handler {
 }
 
 // sameOrigin refuses a form posted from another site. Browsers send
-// Sec-Fetch-Site; older ones send Origin.
-func sameOrigin(r *http.Request) bool {
+// Sec-Fetch-Site; older ones send Origin. An origin is the scheme, host and
+// port together (RFC 6454 section 4), so Origin is compared with all three
+// of the panel's public address. Without one (tests) it is compared with the
+// request's Host.
+func sameOrigin(r *http.Request, public string) bool {
 	if s := r.Header.Get("Sec-Fetch-Site"); s != "" {
 		return s == "same-origin"
 	}
-	if o := r.Header.Get("Origin"); o != "" {
-		u, err := url.Parse(o)
-		return err == nil && strings.EqualFold(u.Host, r.Host)
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return true
 	}
-	return true
+	u, err := url.Parse(o)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if public == "" {
+		return strings.EqualFold(u.Host, r.Host)
+	}
+	want, err := url.Parse(public)
+	return err == nil && origin(u) == origin(want)
+}
+
+// origin is the scheme://host:port of an address, in lower case, with the
+// scheme's default port written out.
+func origin(u *url.URL) string {
+	scheme := strings.ToLower(u.Scheme)
+	port := u.Port()
+	if port == "" {
+		switch scheme {
+		case "https":
+			port = "443"
+		case "http":
+			port = "80"
+		}
+	}
+	return scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
 type domainView struct {
@@ -245,7 +277,7 @@ func (p *Panel) addDomain(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrLimit):
 		p.render(w, r, c, "", "You have added as many domains as your plan allows.")
 	case errors.Is(err, ErrTaken):
-		p.render(w, r, c, "", "That domain is already set up here.")
+		p.render(w, r, c, "", "That domain is already in your list.")
 	case err != nil:
 		p.Log.Error("mailhost: add domain", "err", err)
 		p.render(w, r, c, "", "Something went wrong. Please try again.")
@@ -261,11 +293,9 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := p.Store.Domain(r.Context(), c.ID, r.PathValue("name"))
 	if err != nil {
-		if taken, _ := p.Store.Proven(r.Context(), r.PathValue("name")); taken {
-			p.render(w, r, c, "", "Another account proved this domain first, so it can't be added here.")
-			return
-		}
-		p.render(w, r, c, "", "That domain isn't in your list.")
+		// The same answer whether or not the name is hosted for someone
+		// else, so the panel can't be used to find out.
+		p.render(w, r, c, "", "That domain isn't in your list. Add it to see its ownership record.")
 		return
 	}
 	p.mu.Lock()
@@ -281,7 +311,7 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 	}
 	checks, ready, err := p.runCheck(r.Context(), d)
 	if errors.Is(err, ErrTaken) {
-		p.render(w, r, c, "", "Another account proved this domain first, so it can't be added here.")
+		p.render(w, r, c, "", takenMsg)
 		return
 	}
 	if err != nil {
@@ -308,6 +338,12 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 	}
 	p.render(w, r, c, msg, "")
 }
+
+// takenMsg answers a customer whose ownership record is published but whose
+// claim can't be proven, because another account holds the name. Only
+// someone who controls the domain's DNS gets this far, so it says no more
+// than that the domain can't be set up for them.
+const takenMsg = "This domain can't be set up on your account. If it is yours, ask your provider."
 
 func (p *Panel) initMaps() {
 	if p.lastCheck == nil {

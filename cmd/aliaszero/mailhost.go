@@ -63,7 +63,7 @@ func startMailhost(ctx context.Context, getenv func(string) string, relayDB stri
 		log.Error("mail hosting: database, the panel is not running", "err", err)
 		return none
 	}
-	panel := &mailhost.Panel{Store: st, Backend: backend, Resolver: net.DefaultResolver, Log: log, SendsPerHour: mc.SendsPerHour}
+	panel := &mailhost.Panel{Store: st, Backend: backend, Resolver: net.DefaultResolver, Log: log, SendsPerHour: mc.SendsPerHour, PublicURL: mc.PublicURL}
 	srv := &http.Server{
 		Addr: mc.Listen, Handler: panel.Handler(),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second,
