@@ -121,7 +121,8 @@ func TestSPFPassCountsOnlyForTheDomainItChecked(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return f.relay.senderKey(msg, envFrom, "x@sender.example")
+		k, _, u := f.relay.senderKey(msg, envFrom, "x@sender.example")
+		return k, u
 	}
 	proven := f.relay.store.Index("sender-domain", "bounce.example")
 	if k, unproven := key("Authentication-Results: mx.cloudflare.net; spf=pass smtp.mailfrom=bounce.example; dmarc=fail header.from=sender.example\n", "b@bounce.example"); unproven || k != proven {
@@ -169,7 +170,8 @@ func TestDMARCPassCountsOnlyForTheDomainItChecked(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return f.relay.senderKey(msg, "x@attacker.example", "x@gmail.com")
+		k, _, u := f.relay.senderKey(msg, "x@attacker.example", "x@gmail.com")
+		return k, u
 	}
 	if _, unproven := key("Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=attacker.example\n"); !unproven {
 		t.Fatal("dmarc pass for another domain was taken as proof of the From domain")

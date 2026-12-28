@@ -31,6 +31,7 @@ import (
 	"unicode"
 
 	"golang.org/x/net/idna"
+	"golang.org/x/net/publicsuffix"
 
 	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
@@ -329,6 +330,7 @@ const (
 	eventDMARCFail    = "inbound-dmarc-fail" // a forwarded message that proved no domain, keyed by its network
 	eventUnproven     = "inbound-unproven"   // a forwarded message that proved no domain, one count for all
 	eventSentUnproven = "sent-unproven"      // a forward of mail that proved no domain, for the daily share
+	eventSentDomain   = "sent-domain"        // a forward, by the registrable domain the mail proved, for the daily share
 )
 
 // ownerReserve is the share of the daily cap kept for the owner's replies
@@ -343,6 +345,60 @@ func ownerReserve(limit int) int { return limit / 5 }
 // use up only this half, and customers whose domain checks out keep the
 // rest.
 func unprovenShare(limit int) int { return (limit - ownerReserve(limit) + 1) / 2 }
+
+// domainShare is how many forwards of mail from one registrable domain fit
+// in a day: half of the forwards' share, like unprovenShare. One sender with
+// one domain, however many subdomains it makes up, then leaves the other
+// half to everyone else.
+func domainShare(limit int) int { return (limit - ownerReserve(limit) + 1) / 2 }
+
+// openReserve is the part of the forwards' share kept for customers already
+// in a conversation: mail that starts one stops that far below the
+// forwards' share, as forwards stop ownerReserve below the cap. However many
+// new senders write, the people the owner is talking with still get
+// through. A forwards' share under 10 keeps no reserve.
+func openReserve(limit int) int {
+	if share := limit - ownerReserve(limit); share >= 10 {
+		return share / 5
+	}
+	return 0
+}
+
+// underForwardShares reports whether one more forward fits the daily parts
+// of the forward share: the one for the registrable domain the mail proved
+// (org, "" for unproven mail, which has its own part), and, for mail that
+// starts a conversation, the forwards' share less openReserve. Like the cap it is
+// temporary, and the owner gets one note a day.
+func (r *Relay) underForwardShares(ctx context.Context, alias *mail.Address, org string, newThread bool) error {
+	limit := r.cfg.DailySendLimit
+	if limit <= 0 {
+		return nil
+	}
+	since := r.now().Add(-24 * time.Hour)
+	if org != "" {
+		n, err := r.store.CountEvents(ctx, eventSentDomain, r.store.Index("sent-domain", org), since)
+		if err != nil {
+			return err
+		}
+		if share := domainShare(limit); n >= share {
+			r.log.Warn("daily share for one sender domain reached", "share", share, "sent", n)
+			r.noteLimit(ctx, alias, eventSentDomain)
+			return ErrQuota
+		}
+	}
+	if keep := openReserve(limit); newThread && keep > 0 {
+		n, err := r.store.CountEvents(ctx, eventSent, "", since)
+		if err != nil {
+			return err
+		}
+		if stop := limit - ownerReserve(limit) - keep; n >= stop {
+			r.log.Warn("daily share for new conversations reached", "share", stop, "sent", n)
+			r.noteLimit(ctx, alias, eventSentDomain)
+			return ErrQuota
+		}
+	}
+	return nil
+}
 
 // underDailyLimit reports whether one more send of this kind (eventSent or
 // eventOwnerSent) fits in the daily cap. The cap is one total shared by
@@ -788,7 +844,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			return "", ErrBusy
 		}
 	}
-	domainKey, unproven := r.senderKey(msg, envFrom, from.Address)
+	domainKey, org, unproven := r.senderKey(msg, envFrom, from.Address)
 	if err := r.underDomainLimit(ctx, domainKey, unproven); err != nil {
 		return "", err
 	}
@@ -840,6 +896,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		token = t
 	}
 	newThread := token == ""
+	if err := r.underForwardShares(ctx, alias, org, newThread); err != nil {
+		return "", err
+	}
 	if newThread {
 		token = newToken()
 	}
@@ -1032,6 +1091,13 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	r.learn(ctx, sh)
 	if unproven && r.cfg.DailySendLimit > 0 {
 		r.sent(ctx, eventSentUnproven)
+	}
+	if r.cfg.DailySendLimit > 0 {
+		if org != "" {
+			if err := r.store.AddEvent(ctx, eventSentDomain, r.store.Index("sent-domain", org)); err != nil {
+				r.log.Error("count send", "err", redact.Err(err))
+			}
+		}
 	}
 	if r.cfg.RatePerHour > 0 {
 		if err := r.store.AddEvent(ctx, eventInbound, customerKey); err != nil {
@@ -1951,19 +2017,35 @@ func deliveryReport(msg *Message) bool {
 // This follows M3AAWG practice of limiting inbound mail by connecting
 // address, and Stalwart's inbound throttle keys (RemoteIp for any mail,
 // SenderDomain for a named domain), crates/common/src/config/smtp/queue.rs.
-func (r *Relay) senderKey(msg *Message, envFrom, from string) (string, bool) {
+func (r *Relay) senderKey(msg *Message, envFrom, from string) (key, org string, unproven bool) {
 	if dmarc, checked := edgeResult(msg, "dmarc", "header.from"); dmarc == "pass" {
 		if d := domainOf(from); d != "" && domainOf(checked) == d {
-			return r.store.Index("sender-domain", d), false
+			org = registrable(d)
+			return r.store.Index("sender-domain", org), org, false
 		}
 	}
 	env := domainOf(strings.Trim(strings.TrimSpace(envFrom), "<>"))
 	if spf, checked := edgeResult(msg, "spf", "smtp.mailfrom"); spf == "pass" && env != "" {
 		if domainOf(checked) == env {
-			return r.store.Index("sender-domain", env), false
+			org = registrable(env)
+			return r.store.Index("sender-domain", org), org, false
 		}
 	}
-	return r.store.Index("sender-net", senderNet(msg)), true
+	return r.store.Index("sender-net", senderNet(msg)), "", true
+}
+
+// registrable is the domain one party registered, the public suffix and one
+// label more (golang.org/x/net/publicsuffix, the organizational domain of
+// RFC 7489 section 3.2): mail.shop.example and x.shop.example are both
+// shop.example. Anyone can make up subdomains of their own domain, so the
+// limits that count senders count this. A domain that is itself a public
+// suffix, or doesn't convert, stands for itself.
+func registrable(d string) string {
+	d = domainKey(d)
+	if o, err := publicsuffix.EffectiveTLDPlusOne(d); err == nil {
+		return o
+	}
+	return d
 }
 
 // senderNet is the network the sending server connected from, as
