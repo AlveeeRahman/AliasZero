@@ -6,8 +6,10 @@
 package redact
 
 import (
+	"mime"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -31,15 +33,50 @@ func Token(token string) string {
 	return token[:4] + "…"
 }
 
-// emailRe matches an address with a quoted or Unicode local part and a
-// Unicode domain too, as SMTPUTF8 servers echo them.
-var emailRe = regexp.MustCompile(`(?:"[^"\r\n@]*"|[\p{L}\p{N}._%+\-]+)@[\p{L}\p{N}.\-]+\.\p{L}[\p{L}\p{N}\-]+`)
+// emailRe matches an address with a quoted local part, or one of every
+// character RFC 5322 section 3.2.3 allows in an atom, and a Unicode domain
+// or an address literal (RFC 5321 section 4.1.3), as SMTPUTF8 servers echo
+// them.
+var emailRe = regexp.MustCompile(`(?:"[^"\r\n@]*"|[\p{L}\p{N}!#$%&'*+/=?^_` + "`" + `{|}~.\-]+)@(?:\[[^\]\s@]{1,64}\]|[\p{L}\p{N}.\-]+\.\p{L}[\p{L}\p{N}\-]+)`)
+
+// wordRe matches an RFC 2047 encoded word.
+var wordRe = regexp.MustCompile(`=\?[^?\s]{1,40}\?[bBqQ]\?[^?\s]{0,400}\?=`)
+
+var words = &mime.WordDecoder{}
 
 // Text masks every address in s, for example an SMTP error that echoes the
-// recipient. Reply addresses lose their token too.
+// recipient. Reply addresses lose their token too. An address hidden from
+// the pattern is found first: invisible characters are taken out, %40 is
+// read as @, and an encoded word that holds an @ is decoded.
 func Text(s string) string {
+	if strings.ContainsFunc(s, invisible) {
+		s = strings.Map(func(r rune) rune {
+			if invisible(r) {
+				return -1
+			}
+			return r
+		}, s)
+	}
+	if strings.Contains(s, "%40") {
+		s = pct40.ReplaceAllString(s, "@")
+	}
+	if strings.Contains(s, "=?") {
+		s = wordRe.ReplaceAllStringFunc(s, func(w string) string {
+			if d, err := words.DecodeHeader(w); err == nil && strings.Contains(d, "@") {
+				return d
+			}
+			return w
+		})
+	}
 	return emailRe.ReplaceAllStringFunc(s, Email)
 }
+
+var pct40 = regexp.MustCompile(`%40`)
+
+// invisible are format characters, such as zero-width spaces and
+// direction marks, which split an address for a pattern but not for a
+// reader.
+func invisible(r rune) bool { return unicode.Is(unicode.Cf, r) }
 
 // Err is Text for an error, nil safe.
 func Err(err error) string {
