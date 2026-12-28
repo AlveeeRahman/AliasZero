@@ -242,6 +242,13 @@ CREATE TABLE IF NOT EXISTS key_check (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	value TEXT NOT NULL            -- sealed: a fixed text, so a wrong key is caught at once
 );
+CREATE TABLE IF NOT EXISTS pipe_seen (
+	key TEXT PRIMARY KEY,          -- blind index of the opened sealed mail's id
+	state TEXT NOT NULL,           -- taken or done
+	until TEXT NOT NULL,           -- after this the mail is too old to open anyway
+	taken_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pipe_seen_until ON pipe_seen(until);
 `
 
 // Open opens or creates the database at path. Databases written by the first
@@ -961,8 +968,9 @@ func (s *Store) PutRelayKey(ctx context.Context, data []byte) error {
 }
 
 // Prune deletes conversations idle for longer than keep, rate limit events
-// older than two days, held mails whose hold ended, and replay records and
-// held starts older than thirty days, and returns
+// older than two days, held mails whose hold ended, replay records and
+// held starts older than thirty days, and opened sealed mail that is too old
+// to open again, and returns
 // how many conversations went.
 func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	cut := time.Now().UTC().Add(-keep).Format(stamp)
@@ -983,6 +991,7 @@ func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM failures WHERE created_at < ?`, time.Now().UTC().Add(-FailureKeep).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM sending WHERE created_at < ?`, time.Now().UTC().Add(-SendingKeep).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM bounce_failures WHERE last_at < ?`, time.Now().UTC().Add(-BounceFailureKeep).Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM pipe_seen WHERE until < ?`, time.Now().UTC().Format(stamp))
 	return res.RowsAffected()
 }
 

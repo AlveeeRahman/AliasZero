@@ -771,7 +771,7 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 	}, st, sender, log)
 	var inbound pipe.Handler = rl
 	if pr != nil {
-		inbound = &pipe.Opener{Next: rl, Keys: pr.keys, Resolver: pr.res, Domain: cfg.Domain, Log: log, Stats: pr.stats}
+		inbound = &pipe.Opener{Next: rl, Keys: pr.keys, Resolver: pr.res, Domain: cfg.Domain, Log: log, Stats: pr.stats, Replay: st}
 	}
 	return &mailWiring{inbound: inbound, relay: rl, line: lr, out: sender}, nil
 }

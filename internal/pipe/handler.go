@@ -15,6 +15,7 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/line"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
+	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
 // Handler is what the relay offers the inbound route and the Line server.
@@ -44,8 +45,11 @@ type Opener struct {
 	Log          *slog.Logger
 	Now          func() time.Time
 	Stats        *Stats
+	// Replay keeps the sealed mail already opened. Nil keeps the list in
+	// memory, which a restart empties.
+	Replay ReplayList
 
-	seen replayCache
+	mem memReplay
 }
 
 // DefaultEdgeAuthServ is the authserv-id Cloudflare Email Routing writes.
@@ -99,13 +103,27 @@ func (o *Opener) Handle(ctx context.Context, from, rcpt string, raw []byte) (rel
 		// sealing key) is caught as well.
 		seen = sha256.Sum256(signedMessage(inner.From, inner.Rcpt, inner.Sent, inner.Raw))
 	}
-	if o.seen.has(seen, now) {
+	until := inner.Sent.Add(MaxAge + time.Hour)
+	state, err := o.replay().ClaimSealed(ctx, seen, until, now)
+	switch {
+	case errors.Is(err, store.ErrSealedListFull):
+		o.log().Warn("pipe: the list of opened sealed mail is full, sealed message waits", "rcpt_domain", domainOf(rcpt))
+		return "", errors.New("sealed message can't be taken now, try again later")
+	case err != nil:
+		o.log().Error("pipe: the list of opened sealed mail can't be read, sealed message waits", "rcpt_domain", domainOf(rcpt), "err", err)
+		return "", errors.New("sealed message can't be checked now, try again later")
+	case state == store.SealedDone:
 		// The same envelope again, as a retry after a lost answer or a copy
 		// someone recorded. It was handed on the first time, so it is
 		// dropped with a success answer, as the relay drops a duplicate
 		// (RFC 9180 section 9.7.3: HPKE itself has no replay protection).
 		o.log().Info("pipe: sealed message already opened, dropped", "rcpt_domain", domainOf(rcpt), "key", inner.KeyID)
 		return relay.Dropped, nil
+	case state == store.SealedTaken:
+		// A second copy that arrived while the first is still being
+		// handled. It waits, and its retry finds the first one done.
+		o.log().Info("pipe: sealed message is being handled now, copy waits", "rcpt_domain", domainOf(rcpt), "key", inner.KeyID)
+		return "", relay.ErrInFlight
 	}
 	o.Stats.add(statOpened)
 	envFrom := from
@@ -113,10 +131,21 @@ func (o *Opener) Handle(ctx context.Context, from, rcpt string, raw []byte) (rel
 		envFrom = inner.From
 	}
 	res, err := o.Next.Handle(ctx, envFrom, rcpt, append(ah.header, inner.Raw...))
+	// The claim is settled even when the request was cancelled, so it never
+	// stands in the way of a retry longer than SealedTakeover.
+	sctx := context.WithoutCancel(ctx)
 	if err == nil {
-		// Marked only once the message was taken, so a retry after a
+		// Marked done only once the message was taken, so a retry after a
 		// temporary failure still goes through.
-		o.seen.add(seen, inner.Sent.Add(MaxAge+time.Hour), now)
+		if ferr := o.replay().FinishSealed(sctx, seen); ferr != nil {
+			// The relay's own duplicate check by Message-ID still stops a
+			// copy, so the mail that was taken is not failed for this.
+			o.log().Error("pipe: opened sealed message not marked done", "rcpt_domain", domainOf(rcpt), "err", ferr)
+		}
+		return res, nil
+	}
+	if rerr := o.replay().ReleaseSealed(sctx, seen); rerr != nil {
+		o.log().Error("pipe: claim on a sealed message not released, its retry waits up to 15 minutes", "rcpt_domain", domainOf(rcpt), "err", rerr)
 	}
 	return res, err
 }
@@ -133,51 +162,79 @@ type tempError struct{ err error }
 
 func (e *tempError) Error() string { return e.err.Error() }
 
-// replayCache remembers opened envelopes until they would be too old to
-// open anyway. It lives in memory, so after a restart the relay's own
-// duplicate check by Message-ID is what stops a copy.
-type replayCache struct {
+// ReplayList is the list of sealed mail already opened. *store.Store keeps
+// it in the database, so a restart does not empty it.
+type ReplayList interface {
+	ClaimSealed(ctx context.Context, id [32]byte, until, now time.Time) (string, error)
+	FinishSealed(ctx context.Context, id [32]byte) error
+	ReleaseSealed(ctx context.Context, id [32]byte) error
+}
+
+func (o *Opener) replay() ReplayList {
+	if o.Replay != nil {
+		return o.Replay
+	}
+	return &o.mem
+}
+
+// memReplay is the list in memory, used when an Opener has no Replay. It
+// follows the same rules as the database list but is empty after a
+// restart, so a production Opener always gets the store.
+type memReplay struct {
 	mu sync.Mutex
-	m  map[[32]byte]time.Time
+	m  map[[32]byte]memEntry
 }
 
-// maxReplayEntries bounds the memory the cache uses.
-const maxReplayEntries = 200000
-
-func (c *replayCache) has(id [32]byte, now time.Time) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	until, ok := c.m[id]
-	return ok && now.Before(until)
+type memEntry struct {
+	state        string
+	until, taken time.Time
 }
 
-func (c *replayCache) add(id [32]byte, until, now time.Time) {
+func (c *memReplay) ClaimSealed(_ context.Context, id [32]byte, until, now time.Time) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.m == nil {
-		c.m = map[[32]byte]time.Time{}
+		c.m = map[[32]byte]memEntry{}
 	}
-	if len(c.m) >= maxReplayEntries {
-		for k, u := range c.m {
-			if !now.Before(u) {
+	if e, ok := c.m[id]; ok && now.Before(e.until) {
+		if e.state == store.SealedDone {
+			return store.SealedDone, nil
+		}
+		if now.Sub(e.taken) < store.SealedTakeover {
+			return store.SealedTaken, nil
+		}
+	}
+	if len(c.m) >= store.SealedMax {
+		for k, e := range c.m {
+			if !now.Before(e.until) {
 				delete(c.m, k)
 			}
 		}
-		// Still full: drop the entries closest to running out. They are
-		// also the ones the age limit refuses soonest.
-		for len(c.m) >= maxReplayEntries {
-			var oldest [32]byte
-			first := true
-			var min time.Time
-			for k, u := range c.m {
-				if first || u.Before(min) {
-					oldest, min, first = k, u, false
-				}
-			}
-			delete(c.m, oldest)
+		if len(c.m) >= store.SealedMax {
+			return "", store.ErrSealedListFull
 		}
 	}
-	c.m[id] = until
+	c.m[id] = memEntry{state: store.SealedTaken, until: until, taken: now}
+	return "", nil
+}
+
+func (c *memReplay) FinishSealed(_ context.Context, id [32]byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.m[id]; ok {
+		e.state = store.SealedDone
+		c.m[id] = e
+	}
+	return nil
+}
+
+func (c *memReplay) ReleaseSealed(_ context.Context, id [32]byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.m[id]; ok && e.state == store.SealedTaken {
+		delete(c.m, id)
+	}
+	return nil
 }
 
 type checked struct {
