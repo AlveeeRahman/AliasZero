@@ -50,13 +50,20 @@ const (
 // stream keyword the tokens did not reach, for example after a stray "(",
 // is read again from the start of its object, as a reader would.
 func pdf(raw []byte) ([]byte, int) {
+	b, st, _ := pdfMail(raw)
+	return b, st
+}
+
+// pdfMail is pdf, and also reports whether mail links were all that was
+// switched off.
+func pdfMail(raw []byte) ([]byte, int, bool) {
 	b := bytes.Clone(raw)
 	sc := scanPDF(b)
 	if sc.broken {
-		return raw, pdfBroken
+		return raw, pdfBroken, false
 	}
 	budget := pdfBudget
-	found := false
+	found, other := false, false
 	var key *pdfKey
 	if sc.locked {
 		// An empty password locks nothing: every reader opens the file, so it
@@ -93,18 +100,19 @@ func pdf(raw []byte) ([]byte, int) {
 		}
 		switch st {
 		case pdfBroken:
-			return raw, pdfBroken
+			return raw, pdfBroken, false
 		case pdfCleaned:
-			found = true
+			found, other = true, true
 		}
 	}
+	other = other || file.other
 	switch {
 	case sc.locked:
-		return b, pdfLocked
+		return b, pdfLocked, file.mail && !other
 	case found:
-		return b, pdfCleaned
+		return b, pdfCleaned, file.mail && !other
 	}
-	return b, pdfClean
+	return b, pdfClean, false
 }
 
 // judgeOpened judges an encrypted stream by what it decrypts to. What was
@@ -799,6 +807,9 @@ func (a *actor) disarm(b []byte) (changed bool) {
 		n, end := name(b, i)
 		if a.active(b, i, end, n) {
 			changed = true
+			if n != "URI" {
+				a.other = true
+			}
 			for k := i + 1; k < end; k++ {
 				b[k] = 'z'
 			}
@@ -819,6 +830,8 @@ type actor struct {
 	prevEnd  int
 	resolved int // objects looked up, for all open actions together
 	lenient  bool
+	mail     bool // a mail link was switched off
+	other    bool // something else was
 }
 
 func (a *actor) active(b []byte, i, end int, n string) bool {
@@ -836,9 +849,50 @@ func (a *actor) active(b []byte, i, end int, n string) bool {
 		return prev == "S"
 	case n == "URL":
 		return prev == "FS"
+	case n == "URI" && prev != "S":
+		// The target of a URI action. A mail link would make the owner's mail
+		// app write from the owner's own address, and the target can't be
+		// written again in place, so the action is switched off.
+		if mailURI(b, end) {
+			a.mail = true
+			return true
+		}
 	}
 	return false
 }
+
+// mailURI reports whether the value at b[i:] is a mail link, or a reference
+// to an object, which can't be told without looking it up (ISO 32000-1,
+// 12.6.4.7: the URI is a string).
+func mailURI(b []byte, i int) bool {
+	k, s, e := lexPDF(b, i)
+	switch k {
+	case tString:
+		v := pdfString(b[s:e])
+		if v == nil && e-s > 2 && b[s] == '<' {
+			return true // hex readers disagree on, so it can't be told
+		}
+		if len(v) >= 2 && v[0] == 0xfe && v[1] == 0xff {
+			var o []byte
+			for j := 2; j+1 < len(v); j += 2 {
+				if v[j] == 0 {
+					o = append(o, v[j+1])
+				} else {
+					o = append(o, '?')
+				}
+			}
+			v = o
+		}
+		v = bytes.TrimLeft(v, "\x00\t\n\f\r ")
+		return len(v) >= 7 && bytes.EqualFold(v[:7], []byte("mailto:"))
+	case tWord:
+		k2, _, e2 := lexPDF(b, e)
+		k3, s3, e3 := lexPDF(b, e2)
+		return k2 == tWord && k3 == tWord && string(b[s3:e3]) == "R"
+	}
+	return false
+}
+
 
 // viewOnly reports whether the open action at b[i:] is a destination, or a
 // GoTo action with no action after it (ISO 32000-1, 12.3.2 and 12.6.4.2).

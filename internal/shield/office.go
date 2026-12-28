@@ -329,7 +329,7 @@ func (c *cleaner) ooxml(name, shown string, ms []member, withhold func(string) (
 		low := strings.ToLower(m.name)
 		switch {
 		case strings.HasSuffix(low, ".rels"):
-			kept[i].data = rels(m.name, m.data, gone, what)
+			kept[i].data = c.rels(m.name, m.data, gone, what)
 		case low == "[content_types].xml":
 			s := plainMain.Replace(string(m.data))
 			s = typeRe.ReplaceAllStringFunc(s, func(t string) string {
@@ -514,12 +514,19 @@ func (c *cleaner) officeXML(low string, b []byte, what map[string]bool) []byte {
 		if badField(tight.String()) || badField(spaced.String()) {
 			what["fields that load or start something"] = true
 			s = instrRe.ReplaceAllString(s, "$1$3")
+		} else if c.mailField(tight.String()) || c.mailField(spaced.String()) {
+			what["mail links that would write from your own address"] = true
+			s = instrRe.ReplaceAllString(s, "$1$3")
 		}
 	}
 	s = simpleRe.ReplaceAllStringFunc(s, func(m string) string {
 		p := simpleRe.FindStringSubmatch(m)
 		if badField(unesc(p[2][1 : len(p[2])-1])) {
 			what["fields that load or start something"] = true
+			return p[1] + `""`
+		}
+		if c.mailField(unesc(p[2][1 : len(p[2])-1])) {
+			what["mail links that would write from your own address"] = true
 			return p[1] + `""`
 		}
 		return m
@@ -529,6 +536,10 @@ func (c *cleaner) officeXML(low string, b []byte, what map[string]bool) []byte {
 			p := formulaRe.FindStringSubmatch(m)
 			if callRe.MatchString(unesc(p[2])) {
 				what["formulas that load or start something"] = true
+				return ""
+			}
+			if c.mailField(unesc(p[2])) {
+				what["mail links that would write from your own address"] = true
 				return ""
 			}
 			return m
@@ -557,7 +568,7 @@ func badField(s string) bool {
 	return false
 }
 
-func rels(name string, b []byte, gone, what map[string]bool) []byte {
+func (c *cleaner) rels(name string, b []byte, gone, what map[string]bool) []byte {
 	dir := path.Dir(path.Dir(name))
 	return []byte(relRe.ReplaceAllStringFunc(string(b), func(r string) string {
 		a := attrs(r)
@@ -574,6 +585,18 @@ func rels(name string, b []byte, gone, what map[string]bool) []byte {
 			return r
 		}
 		low := strings.ToLower(strings.TrimSpace(t))
+		if kind == "hyperlink" && strings.HasPrefix(low, "mailto:") {
+			// A mail link would make the owner's mail app write from the
+			// owner's own address, as in a page.
+			if nt, mail := c.mailText(t); mail && nt != t {
+				if nt == "" {
+					what["mail links that would write from your own address"] = true
+					nt = nowhere
+				}
+				return setTarget(r, nt)
+			}
+			return r
+		}
 		if kind == "hyperlink" && (strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "mailto:") || strings.HasPrefix(low, "#")) {
 			return r
 		}
@@ -581,13 +604,27 @@ func rels(name string, b []byte, gone, what map[string]bool) []byte {
 			return r
 		}
 		what["links that load files from elsewhere"] = true
-		return xattrRe.ReplaceAllStringFunc(r, func(m string) string {
-			if k, _, _ := strings.Cut(m, "="); strings.TrimSpace(k) == "Target" {
-				return `Target="` + nowhere + `"`
-			}
-			return m
-		})
+		return setTarget(r, nowhere)
 	}))
+}
+
+var xmlAttr = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
+
+// setTarget writes t as the Target of a Relationship element.
+func setTarget(r, t string) string {
+	return xattrRe.ReplaceAllStringFunc(r, func(m string) string {
+		if k, _, _ := strings.Cut(m, "="); strings.TrimSpace(k) == "Target" {
+			return `Target="` + xmlAttr.Replace(t) + `"`
+		}
+		return m
+	})
+}
+
+// mailField reports a HYPERLINK field or formula that writes mail, which
+// with a start address would write from the owner's own address.
+func (c *cleaner) mailField(s string) bool {
+	low := strings.ToLower(s)
+	return c.opt.Start != nil && strings.Contains(low, "hyperlink") && strings.Contains(low, "mailto:")
 }
 
 // odf rebuilds a LibreOffice document without its macros.
@@ -611,6 +648,13 @@ func (c *cleaner) odf(name, shown string, ms []member, withhold func(string) (*f
 			s = odfLink.ReplaceAllStringFunc(s, func(l string) string {
 				p := odfLink.FindStringSubmatch(l)
 				v := strings.ToLower(p[2][1 : len(p[2])-1])
+				if nt, mail := c.mailText(unesc(p[2][1 : len(p[2])-1])); mail && strings.HasPrefix(strings.TrimSpace(v), "mailto:") {
+					if nt == "" {
+						what["mail links that would write from your own address"] = true
+						nt = nowhere
+					}
+					return p[1] + `"` + xmlAttr.Replace(nt) + `"`
+				}
 				if strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") || strings.HasPrefix(v, "mailto:") || !strings.Contains(v, ":") && !strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "..") {
 					return l
 				}

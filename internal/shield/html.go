@@ -281,22 +281,29 @@ func (p *page) link(v string) (string, string) {
 // body. A link to more than one address, or to something that is not an
 // address, can't be one start address, so it loses its target.
 func (p *page) mailto(u *url.URL) string {
-	st := p.c.opt.Start
-	if st == nil {
-		return u.String()
-	}
-	gone := func() string {
+	out, ok := p.c.mailLink(u)
+	if !ok {
 		p.c.rep.Active++
 		p.c.rep.note(Cleaned, p.name, "a mail link that would have written from your own address lost its target")
-		return ""
+	}
+	return out
+}
+
+// mailLink is a mail link written again for Options.Start, wherever it was
+// found: in a page, a document or a PDF. ok is false when the link can't
+// be one start address and must lose its target.
+func (c *cleaner) mailLink(u *url.URL) (string, bool) {
+	st := c.opt.Start
+	if st == nil {
+		return u.String(), true
 	}
 	to, err := url.PathUnescape(u.Opaque)
 	if err != nil {
-		return gone()
+		return "", false
 	}
 	raw, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
-		return gone()
+		return "", false
 	}
 	q := url.Values{} // field names are case-insensitive (RFC 6068 section 2)
 	for k, v := range raw {
@@ -311,22 +318,22 @@ func (p *page) mailto(u *url.URL) string {
 	// Cc and Bcc are left out: an answer through the support address goes
 	// to the one customer (AGENTS.md, "Sending mail for the owner").
 	if len(rcpts) != 1 {
-		return gone()
+		return "", false
 	}
 	addr := rcpts[0]
 	if !st.ours(addr) {
 		if addr = st.address(addr); addr == "" {
-			return gone()
+			return "", false
 		}
 	}
 	for k := range q {
 		if k != "subject" && k != "body" {
-			p.c.rep.Changed++ // cc, bcc and the like are left out
+			c.rep.Changed++ // cc, bcc and the like are left out
 			break
 		}
 	}
 	if addr != rcpts[0] {
-		p.c.rep.Changed++
+		c.rep.Changed++
 	}
 	out := "mailto:" + addr
 	var keep []string
@@ -338,7 +345,26 @@ func (p *page) mailto(u *url.URL) string {
 	if len(keep) > 0 {
 		out += "?" + strings.Join(keep, "&")
 	}
-	return out
+	return out, true
+}
+
+// mailText is mailLink for a link written as text, such as the target of a
+// document's hyperlink. It returns the new target, or "" when the link
+// loses it. A target that is not a mail link comes back as it is.
+func (c *cleaner) mailText(t string) (string, bool) {
+	v := strings.TrimSpace(t)
+	if len(v) < 7 || !strings.EqualFold(v[:7], "mailto:") || c.opt.Start == nil {
+		return t, false
+	}
+	u, err := url.Parse("mailto:" + v[7:])
+	if err != nil || u.Opaque == "" && u.RawQuery == "" {
+		return "", true
+	}
+	out, ok := c.mailLink(u)
+	if !ok {
+		return "", true
+	}
+	return out, true
 }
 
 // ours reports an address on one of the support domains.

@@ -120,17 +120,20 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		}
 		return keep(map[string]string{"png": ".png", "jpeg": ".jpg", "gif": ".gif"}[what], "image/"+what, data)
 	case "pdf":
-		data, st := pdf(raw)
-		switch st {
-		case pdfBroken:
+		data, st, mailOnly := pdfMail(raw)
+		switch {
+		case st == pdfBroken:
 			if room("pdf") {
 				return nil, nil
 			}
 			return withhold("the PDF hides automatic actions where they can't be switched off safely")
-		case pdfCleaned:
+		case st == pdfCleaned && mailOnly:
+			c.rep.Active++
+			c.rep.note(Cleaned, shown, "mail links in the PDF, which would have written from your own address, were switched off")
+		case st == pdfCleaned:
 			c.rep.Active++
 			c.rep.note(Cleaned, shown, "scripts and automatic actions in the PDF were switched off")
-		case pdfLocked:
+		case st == pdfLocked:
 			c.rep.note(Unchecked, shown, "the PDF is locked, so it could only be checked in part")
 		}
 		return keep(".pdf", "application/pdf", data)
