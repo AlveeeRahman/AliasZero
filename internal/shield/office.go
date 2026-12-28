@@ -9,6 +9,7 @@ import (
 	"mime"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -34,9 +35,12 @@ func (c *cleaner) zip(name, shown string, raw []byte, depth int, withhold func(s
 	if len(zr.File) > maxMembers {
 		return withhold("the archive holds too many files to check")
 	}
+	if !zipAgrees(raw, zr) {
+		return withhold("the archive lists its files in two ways that don't agree, so different programs would see different files in it")
+	}
 	seen := map[string]bool{}
 	var ms []member
-	locked := false
+	var locked []string // members with a password, which nobody can look into
 	total := 0
 	for _, f := range zr.File {
 		n := strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(f.Name, "\\", "/")), "/")
@@ -50,10 +54,7 @@ func (c *cleaner) zip(name, shown string, raw []byte, depth int, withhold func(s
 		}
 		seen[strings.ToLower(n)] = true
 		if f.Flags&1 != 0 {
-			locked = true
-			if e := ending(n); runs[e] || macroEnding[e] {
-				return withhold("the archive has a password and holds a ." + e + " file, which runs as a program")
-			}
+			locked = append(locked, n)
 			continue
 		}
 		data, err := unpack(f)
@@ -68,9 +69,15 @@ func (c *cleaner) zip(name, shown string, raw []byte, depth int, withhold func(s
 		}
 		ms = append(ms, member{n, data})
 	}
-	if locked {
-		c.rep.note(Unchecked, shown, "the archive has a password, so nobody could look inside")
-		return &file{name: safeName(name, "attachment", ".zip"), mime: "application/zip", data: raw}, nil
+	// A file with a password is taken out, and the others are read as usual:
+	// one locked file must not carry the rest past the checks.
+	office := seen["[content_types].xml"] || len(ms) > 0 && ms[0].name == "mimetype"
+	if len(locked) > 0 && (len(ms) == 0 || office) {
+		return withhold("the archive has a password, so nobody could look inside")
+	}
+	for _, n := range locked {
+		c.rep.Active++
+		c.rep.note(Withheld, or(path.Base(n), "file"), "it is in the archive "+shown+" with a password, so nobody could look inside")
 	}
 	if seen["[content_types].xml"] {
 		return c.ooxml(name, shown, ms, withhold)
@@ -105,6 +112,76 @@ func (c *cleaner) zip(name, shown string, raw []byte, depth int, withhold func(s
 	}
 	return &file{name: safeName(name, "attachment", ".zip"), mime: "application/zip", data: b}, nil
 }
+
+// zipAgrees checks every member's local header against the central
+// directory (APPNOTE.TXT 4.3.7 and 4.3.12): the same name, password flag and
+// method. Programs that read the local headers one after the other then see
+// the same files as this reader. A local header in the bytes between the
+// members would be a file only those programs see.
+func zipAgrees(raw []byte, zr *zip.Reader) bool {
+	type span struct{ from, to int64 }
+	spans := make([]span, 0, len(zr.File))
+	budget := int64(16 << 20) // bytes searched for local headers, for all members
+	size := int64(len(raw))
+	for _, f := range zr.File {
+		data, err := f.DataOffset()
+		n := int64(len(f.Name))
+		if err != nil || data < 30+n || data > size {
+			return false
+		}
+		// The local header is 30 bytes, the name and extra fields of up to
+		// 65535 bytes, so it starts at most that far before the data.
+		at, lo, hi := int64(-1), max(0, data-30-n-65535), data-30-n+4
+		for hi > lo && at < 0 {
+			if budget -= hi - lo; budget < 0 {
+				return false
+			}
+			k := int64(bytes.LastIndex(raw[lo:hi], []byte("PK\x03\x04")))
+			if k < 0 {
+				break
+			}
+			k += lo
+			if k+30 <= size && int64(le16(raw[k+26:])) == n && k+30+n+int64(le16(raw[k+28:])) == data {
+				at = k
+			}
+			hi = k + 3
+		}
+		if at < 0 || le16(raw[at+6:])&1 != f.Flags&1 || le16(raw[at+8:]) != f.Method || string(raw[at+30:at+30+n]) != f.Name {
+			return false
+		}
+		end := data + int64(f.CompressedSize64)
+		if f.CompressedSize64 > uint64(size) || end > size {
+			return false
+		}
+		if f.Flags&8 != 0 {
+			end = min(size, end+24) // a data descriptor follows the data
+		}
+		spans = append(spans, span{at, end})
+	}
+	// The central directory starts where the end record says, counted back
+	// from the end record itself, as Go and other readers do with a prefix.
+	stop := size
+	if e := int64(bytes.LastIndex(raw[max(0, size-65557):], []byte("PK\x05\x06"))); e >= 0 {
+		e += max(0, size-65557)
+		if e+22 <= size {
+			if cd := e - int64(le32(raw[e+12:])); cd >= 0 && le32(raw[e+12:]) != 0xffffffff {
+				stop = cd
+			}
+		}
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].from < spans[j].from })
+	at := int64(0)
+	for _, s := range append(spans, span{stop, stop}) {
+		if s.from > at && s.from <= size && bytes.Contains(raw[at:s.from], []byte("PK\x03\x04")) {
+			return false
+		}
+		at = max(at, s.to)
+	}
+	return true
+}
+
+func le16(b []byte) uint16 { return uint16(b[0]) | uint16(b[1])<<8 }
+func le32(b []byte) uint32 { return uint32(le16(b)) | uint32(le16(b[2:]))<<16 }
 
 func unpack(f *zip.File) ([]byte, error) {
 	if f.UncompressedSize64 > maxMember {
