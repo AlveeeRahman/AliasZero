@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"net/mail"
+	"net/textproto"
 	"path"
 	"regexp"
 	"sort"
@@ -252,11 +254,20 @@ func (c *cleaner) ooxml(name, shown string, ms []member, withhold func(string) (
 	if macroSheets(ms, types) {
 		return withhold("the workbook has old Excel 4 macros, which are small programs")
 	}
+	chunks := importedParts(ms)
 	var kept []member
 	for _, m := range ms {
 		low := strings.ToLower(m.name)
 		base := path.Base(low)
 		switch ct := types.of(low); {
+		case chunks[low] || shownKind(ct, base) != "":
+			// Word imports these and shows them in the document, so they are
+			// cleaned like attachments of their kind.
+			d, err := c.chunk(shownKind(ct, base), shown, m.data, what)
+			if err != nil {
+				return nil, err
+			}
+			m.data = d
 		case strings.Contains(ct, "vbaproject"):
 			gone[low] = true
 			what["macros"] = true
@@ -354,6 +365,123 @@ func (c *cleaner) ooxml(name, shown string, ms []member, withhold func(string) (
 		ext = "docx"
 	}
 	return &file{name: safeName(name, "document", "."+ext), mime: "application/octet-stream", data: b}, nil
+}
+
+// importedParts are the parts an altChunk relationship names (ECMA-376
+// part 1, 17.17.2.1): content Word imports from another format.
+func importedParts(ms []member) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range ms {
+		low := strings.ToLower(m.name)
+		if !strings.HasSuffix(low, ".rels") {
+			continue
+		}
+		dir := path.Dir(path.Dir(m.name))
+		for _, r := range relRe.FindAllString(string(m.data), -1) {
+			a := attrs(r)
+			if !strings.EqualFold(path.Base(a["Type"]), "aFChunk") || strings.EqualFold(a["TargetMode"], "External") {
+				continue
+			}
+			t := a["Target"]
+			full := strings.TrimPrefix(path.Clean(path.Join("/", dir, t)), "/")
+			if strings.HasPrefix(t, "/") {
+				full = strings.TrimPrefix(path.Clean(t), "/")
+			}
+			out[strings.ToLower(full)] = true
+		}
+	}
+	return out
+}
+
+// shownKind is the kind of a part that an Office program shows as a page:
+// "html", "mht" or "rtf", by its content type or name, or "".
+func shownKind(ct, base string) string {
+	ct, _, _ = strings.Cut(ct, ";")
+	switch ct = strings.TrimSpace(ct); {
+	case ct == "text/html" || ct == "application/xhtml+xml":
+		return "html"
+	case ct == "message/rfc822" || ct == "multipart/related" || ct == "application/x-mimearchive":
+		return "mht"
+	case ct == "application/rtf" || ct == "text/rtf":
+		return "rtf"
+	}
+	switch ending(base) {
+	case "htm", "html", "xhtml", "xht":
+		return "html"
+	case "mht", "mhtml":
+		return "mht"
+	case "rtf":
+		return "rtf"
+	}
+	return ""
+}
+
+// chunk cleans a part that is shown as a page inside a document. kind ""
+// is a part an altChunk names whose format is not one of those: it is
+// judged by its content.
+func (c *cleaner) chunk(kind, shown string, d []byte, what map[string]bool) ([]byte, error) {
+	if kind == "" {
+		switch k := sniff(d); {
+		case k == "rtf":
+			kind = "rtf"
+		case k == "" && looksText(d) && pageRe.MatchString(strings.ToLower(string(d[:min(len(d), 4096)]))):
+			kind = "html"
+		case k == "" && looksText(d) && bytes.Contains(bytes.ToLower(d[:min(len(d), 4096)]), []byte("content-type:")):
+			kind = "mht"
+		case k == "" && looksText(d):
+			return d, nil // plain text
+		default:
+			what["built-in files"] = true
+			return nil, nil
+		}
+	}
+	// An imported page is part of the document, not the text of the mail.
+	c.attached++
+	defer func() { c.attached-- }()
+	switch kind {
+	case "html":
+		before := c.rep.Active + c.rep.Remote + c.rep.Sheets
+		s := c.html(toUTF8(d, "", true), shown)
+		if c.rep.Active+c.rep.Remote+c.rep.Sheets > before {
+			what["web content that loads or runs something"] = true
+		}
+		return append([]byte("\xef\xbb\xbf"), s...), nil // the mark tells Word the text is UTF-8
+	case "rtf":
+		if rtfObject.Match(d) {
+			what["built-in files"] = true
+			return []byte(`{\rtf1 }`), nil
+		}
+		return d, nil
+	}
+	// A web archive is a mail in all but name (RFC 2557).
+	m, err := mail.ReadMessage(bytes.NewReader(d))
+	if err == nil {
+		var body []byte
+		if body, err = io.ReadAll(m.Body); err == nil {
+			before := c.rep.Active + c.rep.Remote + c.rep.Sheets + len(c.rep.Notes)
+			p, err := c.part(textproto.MIMEHeader(m.Header), body, maxDepth-2)
+			if err != nil {
+				return nil, err
+			}
+			if p != nil {
+				if c.rep.Active+c.rep.Remote+c.rep.Sheets+len(c.rep.Notes) > before {
+					what["web content that loads or runs something"] = true
+				}
+				var b bytes.Buffer
+				b.WriteString("MIME-Version: 1.0\r\n")
+				for _, f := range contentFields {
+					if v := p.head.Get(f); v != "" {
+						b.WriteString(f + ": " + v + "\r\n")
+					}
+				}
+				b.WriteString("\r\n")
+				b.Write(p.body)
+				return b.Bytes(), nil
+			}
+		}
+	}
+	what["web content that loads or runs something"] = true
+	return []byte("MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><body></body></html>\r\n"), nil
 }
 
 // blank is a 1 by 1 picture that stands in for a broken one.
@@ -670,7 +798,7 @@ func utf16Text(b []byte) []byte {
 
 func list(m map[string]bool) string {
 	var ks []string
-	for _, k := range []string{"macros", "controls", "built-in files", "broken pictures", "fields that load or start something", "formulas that load or start something", "links to other programs", "links that load files from elsewhere", "links that start something", "automatic actions"} {
+	for _, k := range []string{"macros", "controls", "built-in files", "web content that loads or runs something", "broken pictures", "fields that load or start something", "formulas that load or start something", "links to other programs", "links that load files from elsewhere", "links that start something", "automatic actions"} {
 		if m[k] {
 			ks = append(ks, k)
 		}
