@@ -1,8 +1,10 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/textproto"
 	"strings"
 	"testing"
@@ -281,5 +283,20 @@ func TestFullKeepFolder(t *testing.T) {
 	}
 	if l, _ := f.relay.store.ListQuarantine(context.Background()); len(l) != 1 {
 		t.Fatalf("%d kept", len(l))
+	}
+}
+
+// Review L2: a cleaner error that quotes a header line does not put the
+// customer's address in the log.
+func TestReviewL2ShieldLogHasNoMailText(t *testing.T) {
+	f := newFixture(t)
+	var buf bytes.Buffer
+	f.relay.log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	f.relay.cfg.Shield = ShieldOn
+	f.relay.cfg.Clean = failing(1, errors.New(`malformed MIME header line: Reply-To: jane@customer.example`))
+	_, _ = f.relay.Handle(context.Background(), envFrom, "support@example.com", withFile("r2", "Hello", "a.txt", "x"))
+	logs := buf.String()
+	if !strings.Contains(logs, "could not read a mail") || strings.Contains(logs, "jane@customer.example") {
+		t.Fatalf("log:\n%s", logs)
 	}
 }
