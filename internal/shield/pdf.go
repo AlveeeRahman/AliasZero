@@ -67,19 +67,21 @@ func pdf(raw []byte) ([]byte, int) {
 	}
 
 	// Plain names everywhere, except in the data of proven streams that are
-	// encoded: there they are bytes of something else.
+	// encoded: there they are bytes of something else. One actor for the
+	// whole file, so its lookups have one budget.
+	file := &actor{whole: b}
 	at := 0
 	for _, s := range sc.proven {
 		if len(s.filters) == 0 {
 			continue
 		}
 		if s.start > at {
-			found = disarmIn(b[at:s.start], b) || found
+			found = file.disarm(b[at:s.start]) || found
 		}
 		at = max(at, s.end)
 	}
 	if at < len(b) {
-		found = disarmIn(b[at:], b) || found
+		found = file.disarm(b[at:]) || found
 	}
 
 	for _, s := range sc.streams {
@@ -249,7 +251,9 @@ func inflate(z []byte, budget *int) (p []byte, err error, over bool) {
 
 // dryRun reports whether b holds an active name, without changing it.
 func dryRun(b []byte) bool {
-	a := actor{whole: b}
+	// Where nothing can be switched off, an object an open action points
+	// to, which can't be looked up, is not taken as an action.
+	a := actor{lenient: true}
 	for i := 0; i < len(b); i++ {
 		if b[i] != '/' {
 			continue
@@ -780,13 +784,14 @@ func name(b []byte, i int) (string, int) {
 	return string(n), j
 }
 
-// disarm renames active names in b in place.
-func disarm(b []byte) bool { return disarmIn(b, b) }
+// disarm renames active names in b, the data of a stream, in place. An
+// open action there that points to an object is switched off: objects in a
+// stream have no "obj" to be found by.
+func disarm(b []byte) bool { return (&actor{}).disarm(b) }
 
-// disarmIn renames active names in b, a piece of whole, in place. Objects
-// an open action points to are looked up in whole.
-func disarmIn(b, whole []byte) (changed bool) {
-	a := actor{whole: whole}
+// disarm renames active names in b, a piece of a.whole, in place.
+func (a *actor) disarm(b []byte) (changed bool) {
+	a.prev, a.prevEnd = "", 0
 	for i := 0; i < len(b); i++ {
 		if b[i] != '/' {
 			continue
@@ -809,10 +814,11 @@ func disarmIn(b, whole []byte) (changed bool) {
 // named by a web address (ISO 32000-1, 12.6.4.6 and 7.11.5). A link a person
 // clicks stays.
 type actor struct {
-	whole    []byte
+	whole    []byte // the file, where objects are looked up; nil for none
 	prev     string // the name before the one being judged
 	prevEnd  int
 	resolved int // objects looked up, for all open actions together
+	lenient  bool
 }
 
 func (a *actor) active(b []byte, i, end int, n string) bool {
@@ -850,6 +856,9 @@ func (a *actor) viewOnly(b []byte, i int) bool {
 		k3, s3, e3 := lexPDF(b, e2)
 		if k2 != tWord || k3 != tWord || string(b[s3:e3]) != "R" || !isInt(string(b[s:e])) || !isInt(string(b[s2:e2])) {
 			return false
+		}
+		if a.whole == nil {
+			return a.lenient
 		}
 		if a.resolved++; a.resolved > 16 {
 			return false

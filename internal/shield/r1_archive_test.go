@@ -189,3 +189,14 @@ func TestR1OrdinaryTarStillPasses(t *testing.T) {
 		t.Errorf("%+v", r.Notes)
 	}
 }
+
+// A tar whose first file is a PDF is an ordinary tar: it is written again,
+// with the PDF cleaned.
+func TestR1TarWithAPDFFirst(t *testing.T) {
+	pdfIn := jsPDF("", jsAct)
+	_, got, r := one(t, "docs.tar", "application/x-tar", tarOf(t, false, "invoice.pdf", string(pdfIn), "a.txt", "hi"))
+	m := tarFiles(t, got, false)
+	if len(r.Withheld()) != 0 || strings.Contains(m["invoice.pdf"], "/JavaScript") || m["a.txt"] != "hi" {
+		t.Errorf("%+v %v", r.Notes, len(m))
+	}
+}

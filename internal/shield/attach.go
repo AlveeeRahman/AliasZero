@@ -94,7 +94,9 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 	}
 	// A PDF reader opens a file whose %PDF- mark is anywhere in its first
 	// kilobyte, whatever comes before it. Such a file is two kinds at once.
-	if pdfMark(raw) && what != "pdf" && what != "zip" && what != "exe" && what != "png" && what != "jpeg" && what != "gif" {
+	// Archives that are written again, and pictures that are drawn again,
+	// lose the PDF; the others would pass it on as it came.
+	if pdfMark(raw) && !rewritten[what] {
 		return withhold("it is built to open both as a PDF and as another kind of file")
 	}
 
@@ -138,6 +140,9 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		return c.ole(name, shown, ext, raw, withhold, keep, room)
 	case "gzip", "bzip2":
 		return c.compressed(name, shown, what, raw, depth, withhold, func() (*file, error) {
+			if pdfMark(raw) {
+				return withhold("it is built to open both as a PDF and as another kind of file")
+			}
 			c.rep.note(Unchecked, shown, "this kind of archive can't be opened here, so check what is in it before you open a file from it")
 			return keep("", "application/octet-stream", raw)
 		})
@@ -218,7 +223,16 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		}
 		return keep(".bin", "application/octet-stream", raw)
 	case isText && (ext == "csv" || ext == "tsv" || csvType(mt)):
-		data, n := defuseCSV(raw, ext == "tsv" || mt == "text/tab-separated-values")
+		in := raw
+		if len(raw) >= 2 && (raw[0] == 0xff && raw[1] == 0xfe || raw[0] == 0xfe && raw[1] == 0xff) {
+			// Table programs write and read UTF-16 too. The copy is UTF-8
+			// with a mark, which they read the same.
+			in = []byte("\xef\xbb\xbf" + strings.TrimPrefix(toUTF8(raw, "utf-16", false), "\uFEFF"))
+		}
+		data, n := defuseCSV(in, ext == "tsv" || mt == "text/tab-separated-values")
+		if n == 0 {
+			data = raw
+		}
 		if n > 0 {
 			c.rep.Active += n
 			c.rep.note(Cleaned, shown, "cells that a table program would run as formulas were turned into plain text")
@@ -352,16 +366,24 @@ func defuseCSV(b []byte, tabs bool) ([]byte, int) {
 	return out.Bytes(), n
 }
 
-// number reports a plain number with a sign, such as -12.50, +3, -1,234.00
-// or -1.5e3, which a table program reads as a number, not a formula.
+// number reports a plain number with a sign, such as -12.50, +3, -1,234.00,
+// -$12.50 or -1.5e3, which a table program reads as a number, not a
+// formula, and a cell of nothing but dashes, which stands for none.
 func number(s string) bool {
-	t := strings.NewReplacer(",", "", "%", "").Replace(s)
+	if strings.Trim(s, "-+ ") == "" {
+		return true
+	}
+	t := strings.NewReplacer(",", "", "%", "", "$", "", "€", "", "£", "", "¥", "").Replace(s)
 	if !strings.ContainsAny(t, "0123456789") || strings.ContainsFunc(t, func(r rune) bool { return !strings.ContainsRune("0123456789.eE+-", r) }) {
 		return false
 	}
 	_, err := strconv.ParseFloat(t, 64)
 	return err == nil
 }
+
+// rewritten are the kinds of file that are written again from what was
+// read, so nothing else in their bytes reaches the reader.
+var rewritten = map[string]bool{"pdf": true, "zip": true, "exe": true, "png": true, "jpeg": true, "gif": true, "tar": true, "gzip": true, "bzip2": true}
 
 // maxDocs is how many documents of one mail go to the scan room.
 const maxDocs = 5

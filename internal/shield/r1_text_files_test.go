@@ -61,3 +61,19 @@ func TestR1OrdinaryCSVUnchanged(t *testing.T) {
 		t.Errorf("%q %+v", got, r.Notes)
 	}
 }
+
+// A UTF-16 table hides no formula, and a dash or a currency amount is no
+// formula.
+func TestR1CSVMore(t *testing.T) {
+	u16 := []byte{0xff, 0xfe}
+	for _, r := range "a,=1+1\r\n" {
+		u16 = append(u16, byte(r), 0)
+	}
+	if _, got, r := one(t, "u.csv", "text/csv", u16); !strings.Contains(string(got), "'=1+1") || len(r.Notes) != 1 {
+		t.Errorf("%q %+v", got, r.Notes)
+	}
+	in := "item,amount,note\r\nTea,-$4.50,-\r\nCake,-€3,--\r\n"
+	if _, got, r := one(t, "shop.csv", "text/csv", []byte(in)); string(got) != in || len(r.Notes) != 0 {
+		t.Errorf("%q %+v", got, r.Notes)
+	}
+}
