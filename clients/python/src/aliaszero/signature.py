@@ -32,8 +32,13 @@ def verify_signature(
     now: float | None = None,
     max_skew: int = 300,
 ) -> bool:
-    """Check a signature the way the server does, including the five minute window."""
-    if not timestamp.isdigit() or not envelope_to:
+    """Check a signature the way the server does, including the five minute window.
+
+    Odd input, such as a timestamp in non-ASCII digits or a signature that is
+    not ASCII, gives False, never an exception."""
+    if not isinstance(timestamp, str) or not isinstance(signature, str):
+        return False
+    if not (timestamp.isascii() and timestamp.isdigit()) or not envelope_to or not signature.isascii():
         return False
     current = int(time.time() if now is None else now)
     if abs(current - int(timestamp)) > max_skew:

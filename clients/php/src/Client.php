@@ -141,9 +141,30 @@ final class Client
         if ($to === '') {
             throw new \LogicException('aliaszero: no support address: pass one to the constructor or to submitContact');
         }
+        // The relay takes mail from its own domain for its own, so a visitor
+        // who types an address there would never be heard.
+        $d = self::domainOf($c->email);
+        if ($d !== '' && $d === self::domainOf($to)) {
+            throw new ValidationException(['email' => self::OWN_ADDRESS_ERROR]);
+        }
         $m = Message::fromContact($c, $to, $defaultSubject, ($this->clock)());
         $status = $this->send($m->raw, $m->envelopeTo, $m->envelopeFrom);
         return ['status' => $status, 'message_id' => $m->messageId];
+    }
+
+    /** The message for a contact form sender on the support address's own domain. It matches the other clients. */
+    public const OWN_ADDRESS_ERROR = 'Please enter your own email address.';
+
+    /** The domain of an address ("Name <a@b>" too), lower case, without a final dot. */
+    private static function domainOf(string $addr): string
+    {
+        $a = trim($addr);
+        $i = strrpos($a, '<');
+        if ($i !== false && str_ends_with($a, '>')) {
+            $a = substr($a, $i + 1, -1);
+        }
+        $at = strrpos($a, '@');
+        return $at === false ? '' : rtrim(strtolower(substr($a, $at + 1)), '.');
     }
 
     /** Reports whether GET /healthz answers "ok". The relay answers it only on its own host. */

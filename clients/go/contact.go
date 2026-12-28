@@ -124,7 +124,19 @@ func StartAddress(prefix, supportDomain, customer string) string {
 		return ""
 	}
 	local, dom, _ := strings.Cut(addr, "@")
-	return strings.ToLower(prefix) + "new." + local + "=" + dom + "@" + strings.ToLower(supportDomain)
+	return fitSMTP(strings.ToLower(prefix) + "new." + local + "=" + dom + "@" + strings.ToLower(supportDomain))
+}
+
+// fitSMTP returns addr when it keeps the limits of RFC 5321 section
+// 4.5.3.1, counted in octets: 64 for the local part, and 254 for the
+// address, which makes a path of 256 with its angle brackets. Otherwise "",
+// because a mail server may refuse the address or cut it short.
+func fitSMTP(addr string) string {
+	at := strings.LastIndexByte(addr, '@')
+	if at < 1 || at > 64 || len(addr) > 254 {
+		return ""
+	}
+	return addr
 }
 
 // StartAddressAs is StartAddress for writing as one chosen support address,
@@ -142,7 +154,7 @@ func StartAddressAs(prefix, supportDomain, customer, as string) string {
 		return ""
 	}
 	at := strings.LastIndexByte(s, '@')
-	return s[:at] + "=" + as + s[at:]
+	return fitSMTP(s[:at] + "=" + as + s[at:])
 }
 
 // SubjectStart is the Subject for a Subject start: the owner writes a new
@@ -155,7 +167,7 @@ func SubjectStart(customer, subject string) string {
 	if i := strings.LastIndexByte(addr, '<'); i >= 0 && strings.HasSuffix(addr, ">") {
 		addr = addr[i+1 : len(addr)-1]
 	}
-	if len(addr) > Limits.Email || !emailRe.MatchString(addr) {
+	if len(addr) > Limits.Email || !emailRe.MatchString(addr) || fitSMTP(addr) == "" {
 		return ""
 	}
 	return addr + ": " + CleanLine(subject)

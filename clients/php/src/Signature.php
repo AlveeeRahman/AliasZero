@@ -20,7 +20,7 @@ final class Signature
     /** Checks a signature and the 5 minute time window. */
     public static function verify(string $secret, string $ts, string $from, string $to, string $body, string $signature, ?int $now = null): bool
     {
-        if (!preg_match('/^\d{1,12}$/', $ts)) {
+        if (!preg_match('/^[0-9]{1,12}\z/', $ts) || preg_match('/[^\x20-\x7e]/', $signature)) {
             return false;
         }
         $now ??= time();

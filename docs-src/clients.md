@@ -110,7 +110,7 @@ Other parts of the package:
 - `client.Health(ctx)` checks `/healthz` on the relay's host.
 - `aliaszero.Sign` and `aliaszero.VerifySignature` expose the signature. See [HTTP API](http-api.md).
 - `aliaszero.BuildContactMessage` builds the mail that `SubmitContact` sends.
-- `aliaszero.StartAddress(prefix, supportDomain, customer)` returns the start address for a customer, for example `reply+new.jane=example.org@example.com`.
+- `aliaszero.StartAddress(prefix, supportDomain, customer)` returns the start address for a customer, for example `reply+new.jane=example.org@example.com`. It is empty when the result would be longer than mail allows (RFC 5321), so use a Subject start for such an address.
 - `aliaszero.CleanLine` trims a one-line value and removes line breaks, so it can't start a new mail header.
 
 ## JavaScript and TypeScript
@@ -245,7 +245,7 @@ All three packages check the same limits, in characters:
 | `AliasZeroAuthError` | `ErrAuth` | HTTP 401: a wrong secret, or clocks more than five minutes apart. |
 | `AliasZeroBadRequest` | `ErrBadRequest` | HTTP 400. |
 | `AliasZeroTemporaryError` | `ErrTemporary` | A network error, a timeout or any other answer, such as 429 or 5xx. Safe to retry. |
-| `AliasZeroValidationError` | `*ValidationError` | The contact input failed the checks. Nothing was sent. |
+| `AliasZeroValidationError` | `*ValidationError` | The contact input failed the checks, or the visitor's address is on the support address's own domain. Nothing was sent. |
 
 ## Try it with no mail at all
 

@@ -98,7 +98,21 @@ export function startAddress(prefix: string, supportDomain: string, customer: st
   const at = addr.indexOf("@");
   const chosen = as.trim().toLowerCase();
   if (/[@=<>\s"]/.test(chosen)) return "";
-  return `${prefix.toLowerCase()}new.${addr.slice(0, at)}=${addr.slice(at + 1)}${chosen ? "=" + chosen : ""}@${supportDomain.toLowerCase()}`;
+  return fitSmtp(`${prefix.toLowerCase()}new.${addr.slice(0, at)}=${addr.slice(at + 1)}${chosen ? "=" + chosen : ""}@${supportDomain.toLowerCase()}`);
+}
+
+const utf8 = new TextEncoder();
+
+/**
+ * fitSmtp returns `addr` when it keeps the limits of RFC 5321 section
+ * 4.5.3.1, counted in octets: 64 for the local part and 254 for the address.
+ * Otherwise "". Matches fitSMTP in the Go client.
+ */
+function fitSmtp(addr: string): string {
+  const at = addr.lastIndexOf("@");
+  const local = utf8.encode(addr.slice(0, Math.max(at, 0))).length;
+  if (at < 1 || local > 64 || utf8.encode(addr).length > 254) return "";
+  return addr;
 }
 
 /**
@@ -112,6 +126,6 @@ export function subjectStart(customer: string, subject: string): string {
   let addr = cleanLine(customer).toLowerCase();
   const i = addr.lastIndexOf("<");
   if (i >= 0 && addr.endsWith(">")) addr = addr.slice(i + 1, -1);
-  if (addr.length > LIMITS.email || !START_EMAIL.test(addr)) return "";
+  if (addr.length > LIMITS.email || !START_EMAIL.test(addr) || !fitSmtp(addr)) return "";
   return `${addr}: ${cleanLine(subject)}`;
 }
