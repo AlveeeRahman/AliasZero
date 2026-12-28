@@ -13,8 +13,10 @@ AliasZero is MIT licensed. The `aliaszero` server binary is built with the Go mo
 | github.com/quic-go/quic-go | v0.66.0 | MIT |
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause |
 | golang.org/x/crypto | v0.60.0 | BSD-3-Clause |
+| golang.org/x/image | v0.49.0 | BSD-3-Clause |
 | golang.org/x/net | v0.64.0 | BSD-3-Clause |
-| golang.org/x/sys | v0.50.0 | BSD-3-Clause |
+| golang.org/x/sys | v0.51.0 | BSD-3-Clause |
+| golang.org/x/text | v0.45.0 | BSD-3-Clause |
 | modernc.org/sqlite | v1.63.0 | BSD-3-Clause, with SQLite itself in the public domain (see its LICENSE-SQLITE and LICENSE-3RD-PARTY.md) |
 | modernc.org/libc | v1.80.1 | BSD-3-Clause, with third-party parts listed in its LICENSE-3RD-PARTY.md |
 | modernc.org/mathutil | v1.7.1 | BSD-3-Clause |

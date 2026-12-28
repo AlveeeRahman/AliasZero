@@ -2,15 +2,27 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
-## Unreleased
+## 2.2.3 (2026-12-28)
 
-- New, optional and off by default: the [mail shield](docs-src/mail-shield.md). With `ALIASZERO_SHIELD=on`, AliasZero rebuilds every customer mail and its attachments from their harmless parts and forwards the clean copy right away. It does not need to know an attack to leave it behind. When something was left out, the original is kept for 30 days and `aliaszero release` sends it to you. `watch` changes nothing and only reports.
+Version 2.2.3 adds the optional mail shield, which forwards a rebuilt, clean copy of every customer mail, and fixes what a security review of it found. It is off by default, so a 2.2.2 settings file forwards mail exactly as before. Subject start, `reply+` addresses and encrypted mail work as in 2.2.2.
+
+- New, optional and off by default: the [mail shield](docs-src/mail-shield.md). With `ALIASZERO_SHIELD=on`, AliasZero rebuilds every customer mail and its attachments from their harmless parts and forwards the clean copy right away. It does not need to know an attack to leave it behind. When something was left out, the original is kept for 30 days and `aliaszero release` sends it to you. `watch` changes nothing and only reports. Scripts and forms in the text of a mail are left out without a note, because mail apps never run them.
 - The shield reads each mail in a locked process of its own, without settings, keys, files or network. A mail that makes it crash or hang can't stop AliasZero, and you are told. `aliaszero.service` gets `OOMPolicy=continue` for this, so install the new unit file too.
-- The shield puts a note on a mail with several signs of an attack. It works from the first mail on, aims to be wrong about one ordinary mail in 100, learns what is ordinary for you, and never holds a mail back.
+- PDF files are read token by token, the way a PDF reader reads them, so words inside strings and comments, a fake end of a stream, a fake encryption entry and objects packed in object streams can't hide scripts and automatic actions. A PDF whose actions can't be switched off safely goes to the scan room, or is taken out.
+- A file whose name opens it as a web page (HTML, SVG, XML and similar) is always rebuilt as one, or comes as a plain file of the same content. Plain XML data, such as an e-invoice, keeps its name.
+- Signed mail is passed on as it came only when nothing had to change. When a picture was drawn again or anything was taken out, you get the clean copy, because anyone can label a mail as signed.
+- Word, Excel and PowerPoint parts are checked by what they are, not by their names, and fields, formulas and template links are found under any namespace prefix. Old Excel 4 macro sheets are found by their type too.
+- A part of a mail that can't be read is taken out with a note, and the rest of the mail arrives. A very long text comes as a plain text file.
+- WEBP, BMP and TIFF pictures are drawn again here as PNG. Old Office files without macros and binary workbooks without macros arrive with a note instead of being held.
+- The shield puts a note on a mail with several signs of an attack. It works from the first mail on, aims to be wrong about one ordinary mail in 100, learns what is ordinary for you, and never holds a mail back. It learns only from mail whose sender's domain vouched for it and that needed no cleaning, a few mails a day.
+- The kept originals have a space of their own. When it is full, a mail that lost a file waits at the sender's server, which tries again, and a mail that only lost parts of its text arrives clean without a kept original. Nothing harmful passes and nothing is lost.
+- Held mail now counts against the hourly sending limits, and the folder of held mail has a size limit of its own. When it is full, the sender's server is asked to try again later.
+- A reply is refused, and only you are told, when an attached file shows your private address, for example in a PDF's or Word file's author field.
 - New `aliaszero dmarc FOLDER` reads your DMARC reports, says in plain words who sent mail in your name, and when a stricter rule is safe.
 - The docs show how to limit an Amazon SES key to sending mail from your own domain.
-- New `ALIASZERO_SCANROOM_CMD` leads to a scan room on a second machine. Documents that can't be made safe on the AliasZero server are opened there in a locked container, and a PDF with pictures of their pages follows by mail. A document that crashes the reader rings an alarm.
-- The database gets three new tables. Version 2.2.2 can still read it.
+- New `ALIASZERO_SCANROOM_CMD` leads to a scan room on a second machine. Documents that can't be made safe on the AliasZero server are opened there in a locked container, and a PDF with pictures of their pages follows by mail. A document that crashes the reader rings an alarm. When the room can't be reached, AliasZero waits longer between tries, and in the end sends you the document as it came, labelled "Not checked". `SCANROOM_BUSY_CHECK` keeps a shared scan machine on while another job runs.
+- The database gets three new tables. Versions 2.2.1 and 2.2.2 can still read it, so you can go back.
+- The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.3. Nothing in the clients changes.
 
 ## 2.2.2 (2026-12-25)
 

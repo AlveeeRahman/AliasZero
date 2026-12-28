@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=378b5664"></script>
+    <script src="_static/documentation_options.js?v=53448620"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -228,6 +228,13 @@
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
     Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="mail-shield.html">
+    Mail shield
   </a>
 </li>
 
@@ -442,6 +449,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="mail-shield.html">
+    Mail shield
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="security.html">
     Security
   </a>
@@ -535,6 +549,7 @@
 <li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
 <li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mail-shield.html">Mail shield</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
@@ -843,11 +858,23 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 <td><p><code class="docutils literal notranslate"><span class="pre">label</span></code></p></td>
 <td><p>What happens to customer mail whose From domain failed DMARC. <code class="docutils literal notranslate"><span class="pre">label</span></code> forwards it with <code class="docutils literal notranslate"><span class="pre">Unverified:</span></code> in front of the sender’s name. <code class="docutils literal notranslate"><span class="pre">hold</span></code> keeps it on the server and sends you a note, then <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">release</span> <span class="pre">ID</span></code> forwards it and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">drop</span> <span class="pre">ID</span></code> deletes it. <code class="docutils literal notranslate"><span class="pre">reject</span></code> refuses it. A missing or broken DMARC record is always labelled.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_REPLY_CC</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SHIELD</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p>The <a class="reference internal" href="mail-shield.html"><span class="std std-doc">mail shield</span></a>. <code class="docutils literal notranslate"><span class="pre">watch</span></code> changes nothing and reports in a header what it would do. <code class="docutils literal notranslate"><span class="pre">on</span></code> forwards a clean copy and keeps the original for 30 days when something was left out.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SHIELD_IMAGES</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">block</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">block</span></code> leaves out pictures that load from the internet. <code class="docutils literal notranslate"><span class="pre">keep</span></code> leaves out only the tiny ones that track you.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SCANROOM_CMD</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>The full path of a program that leads to the <a class="reference internal" href="mail-shield.html#the-scan-room"><span class="std std-ref">scan room</span></a>. Needs <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SHIELD=on</span></code>. Only variables that start with <code class="docutils literal notranslate"><span class="pre">SCANROOM_</span></code> are passed to it.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_REPLY_CC</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> sends your replies to the other To and Cc addresses of the customer’s mail as well, when it passed DMARC. Your own addresses and the owners are left out. The forward’s From names them, so you see who your reply reaches.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_MORE_DOMAINS</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_MORE_DOMAINS</span></code></p></td>
 <td><p>empty</p></td>
 <td><p>More domains on this install, separated by commas. Support addresses may be on any of them, and each conversation keeps the domain of its support address. Owners may be on none of them. Each needs its own Email Routing to the same Worker. Domains can also be added without a restart with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">domains</span> <span class="pre">add</span></code>. See the setup guide.</p></td>
 </tr>
