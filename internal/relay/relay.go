@@ -741,12 +741,26 @@ func (r *Relay) ownMessageID(id string) bool {
 	return err == nil
 }
 
-// contentKey ties a delivery to its envelope sender, its From address and
-// its body, for the dedupe key.
-func contentKey(envFrom, from string, body []byte) string {
+// contentKey ties a delivery to its envelope sender, its From address, the
+// headers the owner sees, its authentication results and its body, for the
+// dedupe key.
+func contentKey(envFrom, from string, msg *Message) string {
 	h := sha256.New()
 	h.Write([]byte(asciiLower(strings.Trim(strings.TrimSpace(envFrom), "<>")) + "\n" + addrKey(from) + "\n"))
-	h.Write(body)
+	// The headers that change what the owner sees and where an answer goes.
+	// A copy with another Subject, Reply-To or Cc is another mail.
+	for _, k := range []string{"From", "Reply-To", "To", "Cc", "Subject"} {
+		for _, v := range msg.Header.Values(k) {
+			h.Write([]byte(k + ":" + strings.TrimSpace(v) + "\n"))
+		}
+	}
+	// How the mail proved its sender: a copy without the DKIM signature, or
+	// one that failed DMARC, never stands for the signed mail.
+	for _, m := range []string{"dkim", "dmarc"} {
+		v, d := edgeResult(msg, m, "header.d")
+		h.Write([]byte(m + "=" + v + " " + d + "\n"))
+	}
+	h.Write(msg.Body)
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
@@ -856,9 +870,11 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// address's owner gets it, so the key holds the support address too. A
 	// Message-ID is only the sender's word (RFC 5322 section 3.6.4), and
 	// anyone who learns a customer's can write it on a mail of their own, so
-	// the key also holds who sent the mail and a hash of its body. A retried
-	// delivery has all of them the same and is still known again.
-	dedupe := strings.ToLower(alias.Address) + " " + plain + " " + contentKey(envFrom, from.Address, msg.Body)
+	// the key also holds who sent the mail, the headers that decide what the
+	// owner sees and where an answer goes, how the mail proved its sender
+	// and a hash of its body. A retried delivery has all of them the same
+	// and is still known again.
+	dedupe := strings.ToLower(alias.Address) + " " + plain + " " + contentKey(envFrom, from.Address, msg)
 	legacy := strings.ToLower(alias.Address) + " " + plain
 	if original(ctx) {
 		// The clean copy went out under the usual key. The original the
