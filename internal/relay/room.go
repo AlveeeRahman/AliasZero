@@ -184,6 +184,8 @@ func (r *Relay) copies(ctx context.Context, room *scanroom.Room, raw []byte) (re
 				res.late = append(res.late, d.Name)
 			}
 			return res, nil
+		case errors.Is(err, scanroom.ErrTooBig):
+			res.big = append(res.big, d.Name)
 		case errors.Is(err, scanroom.ErrJammed):
 			r.log.Error("ALARM: a document crashed or jammed its reader in the scan room", "kind", d.Kind)
 			r.sent(ctx, eventRoomAlarm)
@@ -271,10 +273,16 @@ func (r *Relay) sendCopies(ctx context.Context, h store.Held, res roomResult) er
 			out.InReplyTo, out.References = id, []string{id}
 		}
 	}
+	// A safe copy is a send like a forward: it counts toward the daily cap
+	// and waits for the next visit when the cap is used up.
+	if err := r.underDailyLimit(ctx, eventSent, alias); err != nil {
+		return err
+	}
 	if err := r.send.Send(ctx, alias.Address, owner, out.Build(&Message{Header: head, Body: body.Bytes()})); err != nil {
 		r.failed(ctx, FailedNote, owner, err)
 		return err
 	}
+	r.sent(ctx, eventSent)
 	return nil
 }
 

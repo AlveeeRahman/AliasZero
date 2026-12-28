@@ -218,3 +218,31 @@ func TestRoomDoubleSafeCopy(t *testing.T) {
 		t.Fatal(got[:min(len(got), 1500)])
 	}
 }
+
+// F14: a safe copy is a send like a forward. It counts toward the daily cap,
+// and once the cap is used up it waits instead of going out uncounted.
+func TestSafeCopiesKeepTheDailyCap(t *testing.T) {
+	f := newFixture(t)
+	roomDouble(t, f, "ok")
+	f.take(t, withFile("c1", "<p>See attached</p>", "contract.rtf", odd))
+	ctx := context.Background()
+	since := f.relay.now().Add(-24 * time.Hour)
+	before, _ := f.relay.store.CountEvents(ctx, eventSent, "", since)
+	f.relay.cfg.DailySendLimit = 1000
+	if done, err := f.relay.VisitScanRoom(ctx); done != 1 || err != nil {
+		t.Fatal(done, err)
+	}
+	after, _ := f.relay.store.CountEvents(ctx, eventSent, "", since)
+	if after != before+1 {
+		t.Fatalf("the safe copy was not counted: %d -> %d", before, after)
+	}
+	f.take(t, withFile("c2", "<p>See attached</p>", "deal.rtf", odd))
+	f.relay.cfg.DailySendLimit = 1 // the cap is used up now
+	n := len(f.sender.out)
+	f.relay.VisitScanRoom(ctx)
+	for _, m := range f.sender.out[n:] {
+		if strings.Contains(string(m.raw), "deal.rtf (safe copy).pdf") {
+			t.Fatal("a safe copy went out past the daily cap")
+		}
+	}
+}
