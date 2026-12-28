@@ -13,6 +13,19 @@ import (
 // QuarantineKeep is how long a held mail is kept before Prune deletes it.
 const QuarantineKeep = 30 * 24 * time.Hour
 
+// The quarantine holds at most QuarantineMaxMails mails waiting for a
+// decision, taking up at most QuarantineMaxBytes, so mail that is held
+// rather than forwarded can't fill the disk. Released mail doesn't count.
+const (
+	QuarantineMaxMails = 1000
+	QuarantineMaxBytes = 1 << 30
+)
+
+// ErrQuarantineFull is returned by Quarantine when the quarantine is at its
+// cap. The relay then asks the sending server to try again later, so the
+// mail waits there and nothing is lost.
+var ErrQuarantineFull = errors.New("quarantine full")
+
 // Held is one customer mail the relay kept back instead of forwarding.
 type Held struct {
 	ID       string
@@ -38,6 +51,14 @@ func (s *Store) Quarantine(ctx context.Context, mailID string, h Held) (string, 
 	}
 	if n > 0 {
 		return "", false, nil
+	}
+	var waiting int
+	var size int64
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(length(raw)), 0) FROM quarantine WHERE released = 0`).Scan(&waiting, &size); err != nil {
+		return "", false, err
+	}
+	if waiting >= QuarantineMaxMails || size+int64(len(h.Raw)) > QuarantineMaxBytes {
+		return "", false, ErrQuarantineFull
 	}
 	b := make([]byte, 6)
 	if _, err := rand.Read(b); err != nil {

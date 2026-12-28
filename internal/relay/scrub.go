@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/base64"
 	"errors"
@@ -44,6 +45,11 @@ var errPGPSigned = errors.New("the reply is PGP signed, and the signature names 
 
 // errUncheckable means the reply carries an attachment that names its sender
 // in a form the relay can't rewrite: Outlook's winmail.dat, or a public key.
+// errFileNamesOwner means an attached file carries a private address, for
+// example in a PDF's or Word file's author field. The relay can't rewrite a
+// file without breaking it, so the reply is refused and only the owner hears.
+var errFileNamesOwner = errors.New("an attached file has your private address in it, for example in its author or properties, remove it from the file's properties or send the file another way")
+
 var errUncheckable = errors.New("the reply has an attachment the relay can't check for your private address, such as winmail.dat from Outlook or a public key, send it again without it")
 
 // errRightsProtected means the reply was sent with Outlook's Encrypt or Do
@@ -507,6 +513,8 @@ func (s *scrubber) part(h textproto.MIMEHeader, body []byte, depth int) ([]byte,
 		// A public key saved under another type still names its owner.
 		if dec, ok := decode(cte, body); ok && bytes.Contains(dec, []byte("-----BEGIN PGP PUBLIC KEY BLOCK-----")) {
 			return nil, errUncheckable
+		} else if ok && s.fileNamesOwner(dec) {
+			return nil, errFileNamesOwner
 		}
 	}
 	return body, nil
@@ -1009,4 +1017,66 @@ func wrap76(s string) []byte {
 	}
 	b.WriteString(s + "\r\n")
 	return b.Bytes()
+}
+
+// metaFiles are the parts of Office (OOXML) and OpenDocument files that hold
+// the author and similar properties.
+var metaFiles = map[string]bool{
+	"docProps/core.xml": true, "docProps/app.xml": true, "docProps/custom.xml": true,
+	"meta.xml": true,
+}
+
+// maxMetaFile caps how much of one properties part is read, so a crafted
+// archive can't make the relay unpack a large file.
+const maxMetaFile = 1 << 20
+
+// fileNamesOwner reports whether an attached file shows a private address:
+// in its bytes as plain or UTF-16 text (PDF Info and XMP, older Office
+// files), or in the properties parts of an Office or OpenDocument archive.
+// Only addresses count, not the owner's name, which a document can mention
+// for good reason.
+func (s *scrubber) fileNamesOwner(b []byte) bool {
+	if s.re.Match(b) || s.re.Match(utf16Text(b)) {
+		return true
+	}
+	if !bytes.HasPrefix(b, []byte("PK\x03\x04")) {
+		return false
+	}
+	z, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		return false
+	}
+	for _, f := range z.File {
+		if !metaFiles[f.Name] || f.UncompressedSize64 > maxMetaFile {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			continue
+		}
+		data, err := io.ReadAll(io.LimitReader(rc, maxMetaFile))
+		rc.Close()
+		if err == nil && s.re.Match(data) {
+			return true
+		}
+	}
+	return false
+}
+
+// utf16Text keeps the ASCII letters of little- or big-endian UTF-16 text, so
+// an address stored that way can be matched. Other bytes become spaces.
+func utf16Text(b []byte) []byte {
+	out := make([]byte, 0, len(b)/2)
+	for i := 0; i+1 < len(b); i += 2 {
+		lo, hi := b[i], b[i+1]
+		switch {
+		case hi == 0 && lo >= 0x20 && lo < 0x7f:
+			out = append(out, lo)
+		case lo == 0 && hi >= 0x20 && hi < 0x7f:
+			out = append(out, hi)
+		default:
+			out = append(out, ' ')
+		}
+	}
+	return out
 }

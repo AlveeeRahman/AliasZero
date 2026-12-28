@@ -158,12 +158,12 @@ var plainMain = strings.NewReplacer(
 
 var (
 	doctypeRe = regexp.MustCompile(`(?i)<!(DOCTYPE|ENTITY)`)
-	relRe     = regexp.MustCompile(`(?s)<(?:\w+:)?Relationship\b[^>]*>`)
-	typeRe    = regexp.MustCompile(`(?s)<(?:\w+:)?(?:Override|Default)\b[^>]*>`)
+	relRe     = regexp.MustCompile(`(?s)<(?:\w+:)?Relationship\b(?:[^>"']|"[^"]*"|'[^']*')*>`)
+	typeRe    = regexp.MustCompile(`(?s)<(?:\w+:)?(?:Override|Default)\b(?:[^>"']|"[^"]*"|'[^']*')*>`)
 	xattrRe   = regexp.MustCompile(`(?s)([\w:]+)\s*=\s*("[^"]*"|'[^']*')`)
-	instrRe   = regexp.MustCompile(`(?s)(<w:instrText\b[^>]*>)(.*?)(</w:instrText>)`)
-	simpleRe  = regexp.MustCompile(`(?s)(w:instr\s*=\s*)("[^"]*"|'[^']*')`)
-	formulaRe = regexp.MustCompile(`(?s)(<f\b[^>]*>)(.*?)(</f>)`)
+	instrRe   = regexp.MustCompile(`(?s)(<(?:\w+:)?instrText\b(?:[^>"']|"[^"]*"|'[^']*')*>)(.*?)(</(?:\w+:)?instrText>)`)
+	simpleRe  = regexp.MustCompile(`(?s)(\binstr\s*=\s*)("[^"]*"|'[^']*')`)
+	formulaRe = regexp.MustCompile(`(?s)(<(?:\w+:)?f\b(?:[^>"']|"[^"]*"|'[^']*')*>)(.*?)(</(?:\w+:)?f>)`)
 	ddeAttrRe = regexp.MustCompile(`(ddeService|ddeTopic|progId)\s*=\s*("[^"]*"|'[^']*')`)
 	fieldRe   = regexp.MustCompile(`(?i)\b(DDEAUTO|DDE|INCLUDETEXT|INCLUDEPICTURE|IMPORT|LINK|MACROBUTTON|GOTOBUTTON|DATABASE)\b`)
 	callRe    = regexp.MustCompile(`(?i)\b(CALL|EXEC|REGISTER|WEBSERVICE|FILTERXML|RTD|IMAGE)\s*\(|\w+\|'?[^!<]{0,200}'?!`)
