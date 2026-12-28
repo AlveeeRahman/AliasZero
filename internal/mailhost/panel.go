@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/idna"
 )
 
 //go:embed panel.css
@@ -255,8 +257,30 @@ var domainRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]
 
 // ValidDomain reports whether name is a plain domain name: lower case
 // letters, digits and hyphens, at least two labels, punycode for other
-// scripts.
-func ValidDomain(name string) bool { return len(name) <= 253 && domainRE.MatchString(name) }
+// scripts. A label with "--" in its third and fourth places is reserved for
+// A-labels (RFC 5890 section 2.3.1), so it must start xn-- and decode to a
+// valid name under IDNA2008, the same name Stalwart stores for it.
+func ValidDomain(name string) bool {
+	if len(name) > 253 || !domainRE.MatchString(name) {
+		return false
+	}
+	for _, label := range strings.Split(name, ".") {
+		if len(label) < 4 || label[2:4] != "--" {
+			continue
+		}
+		if !strings.HasPrefix(label, "xn--") {
+			return false
+		}
+		u, err := idna.Lookup.ToUnicode(label)
+		if err != nil || u == label {
+			return false
+		}
+		if a, err := idna.Lookup.ToASCII(u); err != nil || a != label {
+			return false
+		}
+	}
+	return true
+}
 
 var localRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$`)
 

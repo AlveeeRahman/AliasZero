@@ -75,3 +75,29 @@ func TestDMARCWithARepeatedTagIsRefused(t *testing.T) {
 		t.Errorf("unknown policy with no report address: ok=%v warn=%q, want refused with a reason", c.OK, c.Warn)
 	}
 }
+
+// ValidDomain takes only names Stalwart stores as typed. Stalwart turns a
+// Unicode name into its A-label and refuses a trailing dot, and the panel
+// lower-cases and trims the dot first, so those can't differ. A label that
+// starts xn-- but isn't valid Punycode, or has -- in its third and fourth
+// places without being an A-label, is not a valid name (RFC 5890 section
+// 2.3.1): Stalwart would take it as it is, but no real domain has one.
+func TestValidDomainRefusesFakeALabels(t *testing.T) {
+	for name, want := range map[string]bool{
+		"example.test":            true,
+		"xn--bcher-kva.test":      true,
+		"mail.xn--bcher-kva.test": true,
+		"a--b.example.test":       true,
+		"xn--a.test":              false,
+		"xn--.test":               false,
+		"ab--cd.test":             false,
+		"xn--bcher-kva.xn--zz":    false,
+		"Example.test":            false,
+		"example.test.":           false,
+		"bücher.test":             false,
+	} {
+		if got := ValidDomain(name); got != want {
+			t.Errorf("ValidDomain(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
