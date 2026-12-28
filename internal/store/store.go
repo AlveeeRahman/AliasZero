@@ -147,6 +147,14 @@ CREATE TABLE IF NOT EXISTS mail_shapes (
 	shape TEXT NOT NULL,           -- counts such as links and files, no words
 	created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS mail_alarm (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	level REAL NOT NULL            -- how strange a mail must be to be labelled
+);
+CREATE TABLE IF NOT EXISTS room_jobs (
+	quarantine_id TEXT PRIMARY KEY, -- the kept original with documents for the scan room
+	tries INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS mail_shapes_domain ON mail_shapes(domain_key, id);
 CREATE TABLE IF NOT EXISTS failures (
 	id TEXT PRIMARY KEY,

@@ -158,8 +158,11 @@ type Config struct {
 	// leaves pictures that load from the internet.
 	Shield           ShieldMode
 	ShieldKeepImages bool
-	LookupTXT        LookupTXT   // nil uses the system resolver
-	LookupCNAME      LookupCNAME // nil uses the system resolver
+	// ScanRoom is the command that leads to the scan machine. Empty means
+	// there is none.
+	ScanRoom    string
+	LookupTXT   LookupTXT   // nil uses the system resolver
+	LookupCNAME LookupCNAME // nil uses the system resolver
 
 	// LeakPolicy decides what happens when the owner's reply names the
 	// owner's own address in its text. Empty means LeakRewrite.

@@ -65,6 +65,9 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		return h, body, nil, nil
 	}
 	opt := shield.Options{KeepRemoteImages: r.cfg.ShieldKeepImages}
+	// The scan room works from the kept original, so a mail that arrived
+	// encrypted to the relay and was opened here never goes there.
+	opt.Room = mode == ShieldOn && r.cfg.ScanRoom != "" && len(body) > 0 && len(msg.Body) > 0 && &body[0] == &msg.Body[0]
 	ch, cb, rep, err := cleanMail(h, body, opt)
 	failed := err != nil
 	if failed {
@@ -89,6 +92,11 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		// next try, so nothing is ever left out for good.
 		if id, err = r.keepOriginal(ctx, alias, envFrom, from, raw, dedupe); err != nil {
 			return nil, nil, nil, fmt.Errorf("keep the original: %w", err)
+		}
+		if len(rep.Room) > 0 {
+			if err := r.store.AddRoomJob(ctx, id); err != nil {
+				return nil, nil, nil, err
+			}
 		}
 		r.sent(ctx, eventShieldCleaned)
 		r.log.Info("mail cleaned, original kept", "id", id, "alias", alias.Address, "notes", len(rep.Notes))
@@ -220,7 +228,15 @@ func (r *Relay) unusual(ctx context.Context, from, customer *mail.Address, msg *
 		rows[i] = p
 	}
 	p, col, ok := novelty.Score(rows, row)
-	if !ok || p > novelty.Alpha || col < 0 || col >= len(shapeNames) {
+	if !ok {
+		return sh, ""
+	}
+	level := r.store.AlarmLevel(ctx, novelty.Alpha)
+	odd := p <= level && col >= 0 && col < len(shapeNames)
+	if err := r.store.SetAlarmLevel(ctx, novelty.Next(level, odd)); err != nil {
+		r.log.Error("store the alarm level", "err", redact.Err(err))
+	}
+	if !odd {
 		return sh, ""
 	}
 	return sh, shapeNames[col]

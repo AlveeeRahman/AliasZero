@@ -623,6 +623,27 @@ func serve(log *slog.Logger) error {
 		}
 	}()
 
+	// Documents the shield could not rebuild come back from the scan room as
+	// pictures, in a mail of their own.
+	if cfg.ScanRoomCmd != "" {
+		go func() {
+			t := time.NewTicker(time.Minute)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+				if n, err := rl.VisitScanRoom(ctx); err != nil {
+					log.Error("scan room", "err", err)
+				} else if n > 0 {
+					log.Info("safe copies sent", "mails", n)
+				}
+			}
+		}()
+	}
+
 	stopMailhost := startMailhost(ctx, os.Getenv, cfg.DBPath, log)
 
 	errc := make(chan error, 1)
@@ -686,7 +707,7 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		DomainRatePerHour: cfg.DomainRatePerHour, DMARCFailRatePerHour: cfg.DMARCFailRatePerHour,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
-		Shield: relay.ShieldMode(cfg.Shield), ShieldKeepImages: cfg.ShieldKeepImages,
+		Shield: relay.ShieldMode(cfg.Shield), ShieldKeepImages: cfg.ShieldKeepImages, ScanRoom: cfg.ScanRoomCmd,
 		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup, BounceAddress: delivers(base),
 		ServiceBounces: serviceBounces(cfg, base),
 		// A delivery event's note to the owner goes out after the event is

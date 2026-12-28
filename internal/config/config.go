@@ -75,6 +75,9 @@ type Config struct {
 	// or keep. See internal/shield.
 	Shield           string
 	ShieldKeepImages bool
+	// ScanRoomCmd, from ALIASZERO_SCANROOM_CMD, leads to the scan machine
+	// that turns documents into pictures. See scanroom/.
+	ScanRoomCmd string
 	// MetricsToken turns on GET /metrics for requests that send it as a
 	// bearer token, from ALIASZERO_METRICS_TOKEN. Empty turns it off.
 	MetricsToken string
@@ -717,6 +720,12 @@ func Load(getenv func(string) string) (Config, error) {
 	case "block":
 	default:
 		errs = append(errs, errors.New("ALIASZERO_SHIELD_IMAGES must be block or keep"))
+	}
+	if c.ScanRoomCmd = get("ALIASZERO_SCANROOM_CMD", ""); c.ScanRoomCmd != "" && !strings.HasPrefix(c.ScanRoomCmd, "/") {
+		errs = append(errs, errors.New("ALIASZERO_SCANROOM_CMD must start with the full path of a program"))
+	}
+	if c.ScanRoomCmd != "" && c.Shield != "on" {
+		errs = append(errs, errors.New("ALIASZERO_SCANROOM_CMD needs ALIASZERO_SHIELD=on"))
 	}
 	c.MetricsToken = get("ALIASZERO_METRICS_TOKEN", "")
 	if c.MetricsToken != "" && (len(c.MetricsToken) < 32 || strings.ContainsAny(c.MetricsToken, " \t\r\n")) {

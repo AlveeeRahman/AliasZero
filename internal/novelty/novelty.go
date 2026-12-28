@@ -33,6 +33,21 @@ const (
 	standout  = 3.0 // spreads away from the middle
 )
 
+// Next moves the level after every scored mail (Gibbs and Candes, "Adaptive
+// Conformal Inference Under Distribution Shift", arXiv:2106.00170). A label
+// makes the check a little stricter with itself, every quiet mail a little
+// more watchful. Over time the share of labelled mail settles at Alpha even
+// when the mail changes its nature. The bounds stop a flood of strange mail
+// from switching the check off.
+func Next(level float64, labelled bool) float64 {
+	const step = 0.002
+	level += step * Alpha
+	if labelled {
+		level -= step
+	}
+	return math.Max(Alpha/2, math.Min(2*Alpha, level))
+}
+
 // Row is one mail as numbers, always in the same order.
 type Row []float64
 

@@ -48,6 +48,9 @@ type Options struct {
 	// KeepRemoteImages leaves pictures that load from the internet. Tiny and
 	// hidden ones, which only track the reader, are removed either way.
 	KeepRemoteImages bool
+	// Room says there is a scan room. Documents that can't be rebuilt here
+	// are then taken out and listed in Report.Room.
+	Room bool
 	// Banner is a note written above the text of the mail.
 	Banner string
 }
@@ -78,6 +81,13 @@ type Report struct {
 	AIOrders  bool // hidden text was written as an order to an AI assistant
 	Links     []string
 	Files     int
+	Room      []Doc // documents for the scan room
+}
+
+// Doc is a document whose pages the scan room can turn into pictures.
+type Doc struct {
+	Name, Kind string
+	Data       []byte
 }
 
 func (r *Report) note(action, name, why string) {
@@ -392,6 +402,7 @@ func (r *Report) merge(o *Report) {
 	r.AIOrders = r.AIOrders || o.AIOrders
 	r.Links = append(r.Links, o.Links...)
 	r.Files += o.Files
+	r.Room = append(r.Room, o.Room...)
 }
 
 // encrypted reports whether a multipart/encrypted part is what RFC 1847 and

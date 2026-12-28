@@ -263,7 +263,7 @@ Technique ids follow ATT&CK Enterprise v20 and D3FEND 1.6.0.
 | --- | --- | --- | --- |
 | T1684.002 Social Engineering: Email Spoofing | Exactly one From, aligned DKIM, repeated signed headers refused | D3-MAN, D3-TAAN | In place |
 | T1684.001 Social Engineering: Impersonation | The real sender address and a DMARC label on every forward | D3-SRA, D3-HD | In place, warns only |
-| T1566.001, T1566.002 Phishing: Attachment, Link | Forwards labelled, not filtered | D3-EF | Partly, spam filtering is Cloudflare's |
+| T1566.001, T1566.002 Phishing: Attachment, Link | Forwards labelled, not filtered. With `ALIASZERO_SHIELD=on`, forwards a copy rebuilt from its harmless parts | D3-EF | Partly, spam filtering is Cloudflare's |
 | T1598 Phishing for Information | Your address removed from replies, quotes and signatures | D3-MH | In place |
 | T1557 Adversary-in-the-Middle | TLS on every hop, no redirects, HMAC-signed posts with a replay window | D3-ET, D3-MAN | In place, the origin TLS mode is your setting |
 | T1040 Network Sniffing | https only from the Worker, TLS required on port 25, queued instead of sent in clear | D3-ET | In place |

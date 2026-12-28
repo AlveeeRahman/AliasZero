@@ -2,6 +2,13 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
+## Unreleased
+
+- New, optional and off by default: the [mail shield](docs-src/mail-shield.md). With `ALIASZERO_SHIELD=on`, AliasZero rebuilds every customer mail and its attachments from their harmless parts and forwards the clean copy right away. It does not need to know an attack to leave it behind. When something was left out, the original is kept for 30 days and `aliaszero release` sends it to you. `watch` changes nothing and only reports.
+- The shield learns what your mail normally looks like and puts a note on a mail that is very different. It aims to be wrong about one ordinary mail in 100 and never holds one back.
+- New `ALIASZERO_SCANROOM_CMD` leads to a scan room on a second machine. Documents that can't be made safe on the AliasZero server are opened there in a locked container, and a PDF with pictures of their pages follows by mail.
+- The database gets three new tables. Version 2.2.2 can still read it.
+
 ## 2.2.2 (2026-12-25)
 
 Version 2.2.2 makes AliasZero work with more sending services and adds an optional endpoint for their delivery events. A 2.2.1 settings file and database work unchanged, and the Email Worker stays as it is. Amazon SES, Resend and SMTP hosts AliasZero doesn't know are sent to exactly as in 2.2.1.

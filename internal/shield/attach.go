@@ -49,6 +49,15 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		c.rep.note(Withheld, shown, why)
 		return nil, nil
 	}
+	// room hands the document to the scan room, when there is one.
+	room := func(kind string) bool {
+		if !c.opt.Room || len(raw) > 25<<20 || len(c.rep.Room) >= maxDocs {
+			return false
+		}
+		c.rep.Room = append(c.rep.Room, Doc{shown, kind, raw})
+		c.rep.note(Withheld, shown, "it can't be made safe here. A picture copy of its pages follows in a few minutes")
+		return true
+	}
 	keep := func(ext, mt string, data []byte) (*file, error) {
 		n := safeName(name, "attachment", ext)
 		return &file{name: n, mime: mt, data: data}, nil
@@ -68,6 +77,9 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		if err != nil {
 			return withhold("the picture is broken, or was built to break the app that shows it")
 		}
+		if data == nil && room("image") {
+			return nil, nil
+		}
 		if data == nil {
 			c.rep.note(Unchecked, shown, "the picture is too large to redraw here")
 			data = raw
@@ -77,6 +89,9 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		data, st := pdf(raw)
 		switch st {
 		case pdfBroken:
+			if room("pdf") {
+				return nil, nil
+			}
 			return withhold("the PDF hides automatic actions where they can't be switched off safely")
 		case pdfCleaned:
 			c.rep.Active++
@@ -88,12 +103,18 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 	case "zip":
 		return c.zip(name, shown, raw, depth, withhold)
 	case "ole":
+		if kind := oleKind(raw); kind != "" && room(kind) {
+			return nil, nil
+		}
 		return c.ole(name, shown, ext, raw, withhold, keep)
 	case "archive":
 		c.rep.note(Unchecked, shown, "this kind of archive can't be opened here, so check what is in it before you open a file from it")
 		return keep("", "application/octet-stream", raw)
 	case "rtf":
 		if rtfObject.Match(raw) {
+			if room("rtf") {
+				return nil, nil
+			}
 			return withhold("the RTF file has another program's file built in")
 		}
 		return keep(".rtf", "application/rtf", raw)
@@ -142,10 +163,38 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 	if mt == "text/html" || mt == "image/svg+xml" || mt == "application/xhtml+xml" || strings.Contains(mt, "script") {
 		mt = "application/octet-stream" // says it is a page, but is not text
 	}
+	if !isText && otherPicture(raw) && room("image") {
+		return nil, nil
+	}
 	if !isText && !plainMedia(mt) {
 		c.rep.note(Unchecked, shown, "this kind of file can't be checked here")
 	}
 	return keep("", mt, raw)
+}
+
+// maxDocs is how many documents of one mail go to the scan room.
+const maxDocs = 5
+
+// oleKind names an old Office document by the stream that holds its content.
+// A document with a password is not one the room can open.
+func oleKind(b []byte) string {
+	switch {
+	case oleName(b, "EncryptedPackage"):
+		return ""
+	case oleName(b, "WordDocument"):
+		return "doc"
+	case oleName(b, "Workbook") || oleName(b, "Book"):
+		return "xls"
+	case oleName(b, "PowerPoint Document"):
+		return "ppt"
+	}
+	return ""
+}
+
+// otherPicture knows the picture kinds that are not redrawn here.
+func otherPicture(b []byte) bool {
+	return bytes.HasPrefix(b, []byte("II*\x00")) || bytes.HasPrefix(b, []byte("MM\x00*")) || bytes.HasPrefix(b, []byte("BM")) && len(b) > 54 ||
+		len(b) > 12 && string(b[:4]) == "RIFF" && string(b[8:12]) == "WEBP"
 }
 
 var (

@@ -125,6 +125,7 @@ command-line
 clients
 http-api
 troubleshooting
+mail-shield
 security
 encryption
 mail-hosting

@@ -37,7 +37,7 @@ The server runs on any Linux host. DNS and the mail edge are on Cloudflare.
 |---|---|---|---|
 | T1684.002 Social Engineering: Email Spoofing | exactly one From, aligned DKIM, repeated signed headers refused | D3-MAN, D3-TAAN | in place |
 | T1684.001 Social Engineering: Impersonation | the real sender address and a DMARC label on every forward | D3-SRA, D3-HD | in place, warns only |
-| T1566.001, T1566.002 Phishing: Attachment, Link | forwards labelled, not filtered | D3-EF | partly, spam filtering is Cloudflare's |
+| T1566.001, T1566.002 Phishing: Attachment, Link | forwards labelled, not filtered. With `ALIASZERO_SHIELD=on`, forwards a copy rebuilt from its harmless parts | D3-EF | partly, spam filtering is Cloudflare's |
 | T1598 Phishing for Information | your address removed from replies, quotes and signatures | D3-MH | in place |
 | T1557 Adversary-in-the-Middle | TLS on every hop, no redirects, HMAC-signed posts with a replay window | D3-ET, D3-MAN | in place, the origin TLS mode is your setting |
 | T1040 Network Sniffing | https only from the Worker, TLS required for SMTP | D3-ET | in place |

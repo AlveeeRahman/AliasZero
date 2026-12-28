@@ -66,3 +66,62 @@ func (s *Store) QuarantineID(ctx context.Context, mailID string) (string, error)
 	err := s.db.QueryRowContext(ctx, `SELECT id FROM quarantine WHERE mail_key = ?`, s.msgKey(mailID)).Scan(&id)
 	return id, err
 }
+
+// AlarmLevel is the level AddShape's caller last set, or start.
+func (s *Store) AlarmLevel(ctx context.Context, start float64) float64 {
+	v := start
+	if err := s.db.QueryRowContext(ctx, `SELECT level FROM mail_alarm WHERE id = 1`).Scan(&v); err != nil {
+		return start
+	}
+	return v
+}
+
+// SetAlarmLevel stores the level for the next mail.
+func (s *Store) SetAlarmLevel(ctx context.Context, v float64) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO mail_alarm (id, level) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET level = excluded.level`, v)
+	return err
+}
+
+// RoomJob is a kept mail whose documents wait for the scan room.
+type RoomJob struct {
+	ID    string // the quarantine id
+	Tries int
+}
+
+// AddRoomJob queues a kept mail once.
+func (s *Store) AddRoomJob(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO room_jobs (quarantine_id) VALUES (?)`, id)
+	return err
+}
+
+// RoomJobs lists what waits, and forgets mails that are no longer kept.
+func (s *Store) RoomJobs(ctx context.Context) ([]RoomJob, error) {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM room_jobs WHERE quarantine_id NOT IN (SELECT id FROM quarantine)`); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT quarantine_id, tries FROM room_jobs ORDER BY tries, rowid LIMIT 20`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RoomJob
+	for rows.Next() {
+		var j RoomJob
+		if err := rows.Scan(&j.ID, &j.Tries); err != nil {
+			return nil, err
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// RoomJobTried counts a try. RoomJobDone takes the mail off the list.
+func (s *Store) RoomJobTried(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE room_jobs SET tries = tries + 1 WHERE quarantine_id = ?`, id)
+	return err
+}
+
+func (s *Store) RoomJobDone(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM room_jobs WHERE quarantine_id = ?`, id)
+	return err
+}

@@ -77,3 +77,38 @@ func TestFast(t *testing.T) {
 		t.Errorf("one mail took %s", d)
 	}
 }
+
+// Mail changes its nature halfway. The adjusting level brings the share of
+// labelled mail back to about Alpha.
+func TestLevelFollowsChange(t *testing.T) {
+	r := rand.New(rand.NewSource(4))
+	var past []Row
+	for i := 0; i < Window; i++ {
+		past = append(past, ordinary(r))
+	}
+	level, labelled, n := Alpha, 0, 3000
+	for i := 0; i < n; i++ {
+		x := ordinary(r)
+		if i > n/3 { // slowly longer mails with more links
+			x[0] += 4 * float64(i) / float64(n)
+			x[2] += 3 * float64(i) / float64(n)
+		}
+		p, _, _ := Score(past, x)
+		odd := p <= level
+		if odd {
+			labelled++
+		}
+		level = Next(level, odd)
+		past = append(past[1:], x)
+	}
+	t.Logf("%d of %d labelled, level %.4f", labelled, n, level)
+	if labelled > n*3/200 {
+		t.Errorf("%d of %d ordinary mails labelled", labelled, n)
+	}
+	for i := 0; i < 1000; i++ {
+		level = Next(level, true)
+	}
+	if level < Alpha/2 {
+		t.Error("a flood switched the check off")
+	}
+}
