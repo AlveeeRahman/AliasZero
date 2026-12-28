@@ -55,7 +55,7 @@ func (r *Relay) ccCandidates(msg *Message, skip ...string) []string {
 		}
 		for _, a := range list {
 			addr := strings.ToLower(a.Address)
-			if seen[addr] || !plainAddress(addr) || r.isOurs(addr) || r.isOwner(addr) {
+			if seen[addr] || !plainAddress(addr) || r.isOurs(addr) || r.privateLookAlike(addr) {
 				continue
 			}
 			seen[addr] = true

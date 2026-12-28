@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"golang.org/x/net/idna"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Addresses are compared in one form everywhere: the local part with only
@@ -55,3 +56,24 @@ func sameAddr(a, b string) bool { return addrKey(a) == addrKey(b) }
 
 // lowerAddr is addr as it is stored: ASCII letters folded, nothing else.
 func lowerAddr(addr string) string { return asciiLower(addr) }
+
+// looseKey is addr after compatibility caseless folding (Unicode chapter
+// 3.13, D146, approximated with NFKC and full lower-casing). Two addresses
+// with the same looseKey read alike: fullwidth letters, a Kelvin sign for
+// k, a long s for s. It is never used to route mail, only to refuse an
+// address that reads as one of the owner's.
+func looseKey(addr string) string {
+	return addrKey(norm.NFKC.String(strings.ToLower(norm.NFKC.String(addr))))
+}
+
+// privateLookAlike reports whether addr is one of the owner's private
+// mailboxes, or reads like one.
+func (r *Relay) privateLookAlike(addr string) bool {
+	k, lk := addrKey(addr), looseKey(addr)
+	for _, p := range r.privateAddresses() {
+		if k == addrKey(p) || lk == looseKey(p) {
+			return true
+		}
+	}
+	return false
+}

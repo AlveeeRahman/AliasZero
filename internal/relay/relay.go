@@ -679,10 +679,16 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		r.log.Info("mail from a mailer daemon dropped", "alias", alias.Address)
 		return Dropped, nil
 	}
-	// Answers go to Reply-To when the customer set one.
+	// Answers go to Reply-To when the customer set one. A Reply-To that
+	// names an owner mailbox, or reads like one, is ignored, as for Cc: the
+	// support answers would go to the owner's private mailbox.
 	customer := from
 	if rt, err := mail.ParseAddress(msg.Header.Get("Reply-To")); err == nil && plainAddress(rt.Address) && !r.isOurs(rt.Address) {
-		customer = rt
+		if r.privateLookAlike(rt.Address) {
+			r.log.Info("Reply-To naming an owner mailbox ignored", "alias", alias.Address)
+		} else {
+			customer = rt
+		}
 	}
 	if hit, err := r.senderBlocked(ctx, alias, from.Address, customer.Address, strings.Trim(strings.TrimSpace(envFrom), "<>")); err != nil || hit {
 		if err != nil {
