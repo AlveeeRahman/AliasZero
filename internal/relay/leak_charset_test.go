@@ -74,10 +74,10 @@ func TestAUTF7BodyIsScrubbed(t *testing.T) {
 
 func TestUTF7MatchesRFC2152(t *testing.T) {
 	for enc, want := range map[string]string{
-		"Hi Mom -+Jjo--!":       "Hi Mom -\u263a-!",
-		"+ZeVnLIqe-":            "\u65e5\u672c\u8a9e",
-		"A+ImIDkQ.":             "A\u2262\u0391.",
-		"1 +- 1 = 2":            "1 + 1 = 2",
+		"Hi Mom -+Jjo--!":      "Hi Mom -\u263a-!",
+		"+ZeVnLIqe-":           "\u65e5\u672c\u8a9e",
+		"A+ImIDkQ.":            "A\u2262\u0391.",
+		"1 +- 1 = 2":           "1 + 1 = 2",
 		"+AG8-wner+AEA-x.test": "owner@x.test",
 	} {
 		got, ok := utf7Decode([]byte(enc))
