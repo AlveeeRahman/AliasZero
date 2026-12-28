@@ -505,7 +505,7 @@ func (c *cleaner) unseen(a *alt) {
 	}
 	seen := map[[3]string]bool{}
 	w := words(a.page.String())
-	for i := 0; i+3 <= len(w) && len(seen) < 1<<20; i++ {
+	for i := 0; i+3 <= len(w) && len(seen) < 1<<18; i++ {
 		seen[[3]string{w[i], w[i+1], w[i+2]}] = true
 	}
 	var out strings.Builder

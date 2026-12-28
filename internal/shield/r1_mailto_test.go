@@ -21,6 +21,7 @@ func TestR1MailtoGoesToTheStartAddress(t *testing.T) {
 		`<a href="mailto:Eve+html@Evil.example?subject=order%201&cc=boss@evil.example&bcc=x@evil.example&body=hi">mail me</a>`: `href="mailto:reply+new.eve+html=evil.example=support@example.com?subject=order%201&amp;body=hi"`,
 		`<a href="mailto:jane.doe@customer.example">Jane</a>`:                                                                  `href="mailto:reply+new.jane.doe=customer.example=support@example.com"`,
 		`<a href="mailto:?to=jane@customer.example&subject=x">Jane</a>`:                                                        `href="mailto:reply+new.jane=customer.example=support@example.com?subject=x"`,
+		`<a href="mailto:jane@customer.example?Subject=Hi">Jane</a>`:                                                           `href="mailto:reply+new.jane=customer.example=support@example.com?subject=Hi"`,
 		`<a href="mailto:support@example.com?subject=help">us</a>`:                                                             `href="mailto:support@example.com?subject=help"`,
 	} {
 		got, _ := pageWith(t, Options{Start: start}, in)
@@ -29,7 +30,7 @@ func TestR1MailtoGoesToTheStartAddress(t *testing.T) {
 		}
 	}
 	// A link that can't be turned into one start address loses its target.
-	for _, in := range []string{`<a href="mailto:a@x.example,b@y.example">two</a>`, `<a href="mailto:not-an-address">x</a>`, `<a href="mailto:%22a%20b%22@x.example">q</a>`, `<a href="mailto:">none</a>`} {
+	for _, in := range []string{`<a href="mailto:a@x.example,b@y.example">two</a>`, `<a href="mailto:a@x.example?TO=b@y.example">two</a>`, `<a href="mailto:not-an-address">x</a>`, `<a href="mailto:%22a%20b%22@x.example">q</a>`, `<a href="mailto:">none</a>`} {
 		got, r := pageWith(t, Options{Start: start}, in)
 		if strings.Contains(got, "mailto:") || !r.Lossy() {
 			t.Errorf("%s: %s %+v", in, got, r.Notes)

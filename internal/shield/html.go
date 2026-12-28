@@ -286,9 +286,13 @@ func (p *page) mailto(u *url.URL) string {
 	if err != nil {
 		return gone()
 	}
-	q, err := url.ParseQuery(u.RawQuery)
+	raw, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
 		return gone()
+	}
+	q := url.Values{} // field names are case-insensitive (RFC 6068 section 2)
+	for k, v := range raw {
+		q[strings.ToLower(k)] = append(q[strings.ToLower(k)], v...)
 	}
 	var rcpts []string
 	for _, v := range append(strings.Split(to, ","), q["to"]...) {
