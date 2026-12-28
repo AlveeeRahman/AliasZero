@@ -6,12 +6,15 @@ import (
 	"errors"
 	"html/template"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/idna"
 )
 
 //go:embed panel.css
@@ -35,6 +38,10 @@ type Panel struct {
 	// SendsPerHour is how many messages one mailbox may send in an hour.
 	// The mail server enforces it. No mailbox is made until it is in place.
 	SendsPerHour int
+	// PublicURL is the panel's address as customers see it, such as
+	// https://mail-panel.example.com. A form whose Origin is any other
+	// scheme, host or port is refused.
+	PublicURL string
 
 	mu        sync.Mutex
 	lastCheck map[int64]time.Time
@@ -69,10 +76,10 @@ func (p *Panel) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{token}/domains", p.addDomain)
 	mux.HandleFunc("POST /c/{token}/domains/{name}/check", p.check)
 	mux.HandleFunc("POST /c/{token}/domains/{name}/mailboxes", p.addMailbox)
-	return headers(mux)
+	return p.headers(mux)
 }
 
-func headers(next http.Handler) http.Handler {
+func (p *Panel) headers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
@@ -82,7 +89,7 @@ func headers(next http.Handler) http.Handler {
 		if r.URL.Path != "/mailhost.css" {
 			h.Set("Cache-Control", "no-store")
 		}
-		if r.Method == http.MethodPost && !sameOrigin(r) {
+		if r.Method == http.MethodPost && !sameOrigin(r, p.PublicURL) {
 			http.Error(w, "This form must be sent from the panel page.", http.StatusForbidden)
 			return
 		}
@@ -92,16 +99,43 @@ func headers(next http.Handler) http.Handler {
 }
 
 // sameOrigin refuses a form posted from another site. Browsers send
-// Sec-Fetch-Site; older ones send Origin.
-func sameOrigin(r *http.Request) bool {
+// Sec-Fetch-Site; older ones send Origin. An origin is the scheme, host and
+// port together (RFC 6454 section 4), so Origin is compared with all three
+// of the panel's public address. Without one (tests) it is compared with the
+// request's Host.
+func sameOrigin(r *http.Request, public string) bool {
 	if s := r.Header.Get("Sec-Fetch-Site"); s != "" {
 		return s == "same-origin"
 	}
-	if o := r.Header.Get("Origin"); o != "" {
-		u, err := url.Parse(o)
-		return err == nil && strings.EqualFold(u.Host, r.Host)
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return true
 	}
-	return true
+	u, err := url.Parse(o)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if public == "" {
+		return strings.EqualFold(u.Host, r.Host)
+	}
+	want, err := url.Parse(public)
+	return err == nil && origin(u) == origin(want)
+}
+
+// origin is the scheme://host:port of an address, in lower case, with the
+// scheme's default port written out.
+func origin(u *url.URL) string {
+	scheme := strings.ToLower(u.Scheme)
+	port := u.Port()
+	if port == "" {
+		switch scheme {
+		case "https":
+			port = "443"
+		case "http":
+			port = "80"
+		}
+	}
+	return scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
 type domainView struct {
@@ -118,6 +152,9 @@ type domainView struct {
 	// from the MX record (or the _imaps._tcp SRV record) Stalwart gave for
 	// the domain. Empty until the DNS records have been checked.
 	MailHost string
+	// Lost is set once the domain was released because its ownership
+	// record stayed gone.
+	Lost bool
 }
 
 // mailHost is the server host name in the checked records: the MX target,
@@ -181,10 +218,13 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, c Customer, msg, 
 	}
 	p.mu.Lock()
 	for _, dom := range domains {
-		v := domainView{Domain: dom, Verified: !dom.VerifiedAt.IsZero(), Missing: dom.DNSMissing, CheckedAt: dom.DNSCheckedAt, Ownership: Check{
+		v := domainView{Domain: dom, Verified: !dom.VerifiedAt.IsZero(), Missing: dom.DNSMissing, CheckedAt: dom.DNSCheckedAt, Lost: !dom.LostAt.IsZero(), Ownership: Check{
 			Label: "Proves you own the domain", Name: VerifyName(dom.Name), Type: "TXT", Want: VerifyValue(dom.VerifyToken), Required: true,
-			OK: !dom.ProvenAt.IsZero(),
+			OK: !dom.ProvenAt.IsZero() && dom.OwnerMissing == 0,
 		}}
+		if !dom.ProvenAt.IsZero() && dom.OwnerMissing > 0 {
+			v.Ownership.Warn = ownerGoneWarn
+		}
 		if res, ok := p.results[dom.ID]; ok && len(res) > 0 {
 			v.Ownership = res[0]
 			v.Checks = res[1:]
@@ -217,8 +257,30 @@ var domainRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]
 
 // ValidDomain reports whether name is a plain domain name: lower case
 // letters, digits and hyphens, at least two labels, punycode for other
-// scripts.
-func ValidDomain(name string) bool { return len(name) <= 253 && domainRE.MatchString(name) }
+// scripts. A label with "--" in its third and fourth places is reserved for
+// A-labels (RFC 5890 section 2.3.1), so it must start xn-- and decode to a
+// valid name under IDNA2008, the same name Stalwart stores for it.
+func ValidDomain(name string) bool {
+	if len(name) > 253 || !domainRE.MatchString(name) {
+		return false
+	}
+	for _, label := range strings.Split(name, ".") {
+		if len(label) < 4 || label[2:4] != "--" {
+			continue
+		}
+		if !strings.HasPrefix(label, "xn--") {
+			return false
+		}
+		u, err := idna.Lookup.ToUnicode(label)
+		if err != nil || u == label {
+			return false
+		}
+		if a, err := idna.Lookup.ToASCII(u); err != nil || a != label {
+			return false
+		}
+	}
+	return true
+}
 
 var localRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$`)
 
@@ -245,7 +307,7 @@ func (p *Panel) addDomain(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrLimit):
 		p.render(w, r, c, "", "You have added as many domains as your plan allows.")
 	case errors.Is(err, ErrTaken):
-		p.render(w, r, c, "", "That domain is already set up here.")
+		p.render(w, r, c, "", "That domain is already in your list.")
 	case err != nil:
 		p.Log.Error("mailhost: add domain", "err", err)
 		p.render(w, r, c, "", "Something went wrong. Please try again.")
@@ -261,11 +323,9 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := p.Store.Domain(r.Context(), c.ID, r.PathValue("name"))
 	if err != nil {
-		if taken, _ := p.Store.Proven(r.Context(), r.PathValue("name")); taken {
-			p.render(w, r, c, "", "Another account proved this domain first, so it can't be added here.")
-			return
-		}
-		p.render(w, r, c, "", "That domain isn't in your list.")
+		// The same answer whether or not the name is hosted for someone
+		// else, so the panel can't be used to find out.
+		p.render(w, r, c, "", "That domain isn't in your list. Add it to see its ownership record.")
 		return
 	}
 	p.mu.Lock()
@@ -281,7 +341,11 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 	}
 	checks, ready, err := p.runCheck(r.Context(), d)
 	if errors.Is(err, ErrTaken) {
-		p.render(w, r, c, "", "Another account proved this domain first, so it can't be added here.")
+		p.render(w, r, c, "", takenMsg)
+		return
+	}
+	if errors.Is(err, errMoving) {
+		p.render(w, r, c, "", "Your ownership is proven. The domain's mail is still being moved off an earlier setup on this server, and your provider has been told. Please check again later.")
 		return
 	}
 	if err != nil {
@@ -308,6 +372,12 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 	}
 	p.render(w, r, c, msg, "")
 }
+
+// takenMsg answers a customer whose ownership record is published but whose
+// claim can't be proven, because another account holds the name. Only
+// someone who controls the domain's DNS gets this far, so it says no more
+// than that the domain can't be set up for them.
+const takenMsg = "This domain can't be set up on your account. If it is yours, ask your provider."
 
 func (p *Panel) initMaps() {
 	if p.lastCheck == nil {
@@ -360,6 +430,12 @@ func (p *Panel) Recheck(ctx context.Context) (int, error) {
 			return n, ctx.Err()
 		}
 		checks, _, err := p.runCheck(ctx, d)
+		if errors.Is(err, ErrTaken) {
+			// A released domain whose record is back, but another account
+			// has proven the name since. It stays released.
+			checks, err = []Check{CheckOwnership(ctx, p.Resolver, d.Name, d.VerifyToken)}, nil
+			checks[0].OK = false
+		}
 		if err != nil {
 			p.Log.Warn("mail hosting: daily DNS check could not finish", "domain", d.Name, "err", err)
 			continue
@@ -370,6 +446,9 @@ func (p *Panel) Recheck(ctx context.Context) (int, error) {
 		}
 		missing := missingRecords(checks)
 		if err := p.Store.SetDNSState(ctx, d.ID, p.now(), missing); err != nil {
+			return n, err
+		}
+		if err := p.countOwnership(ctx, d, checks[0].OK); err != nil {
 			return n, err
 		}
 		p.mu.Lock()
@@ -388,6 +467,36 @@ func (p *Panel) Recheck(ctx context.Context) (int, error) {
 	return n, nil
 }
 
+// countOwnership counts a daily check of a proven domain whose ownership
+// record was gone, and releases the domain once OwnerMissLimit checks in a
+// row found it gone. Nothing is deleted: the domain and its mailboxes stay
+// on the mail server, for the operator to move or remove.
+func (p *Panel) countOwnership(ctx context.Context, d Domain, found bool) error {
+	if d.ProvenAt.IsZero() || found {
+		return nil // runCheck starts the count again when the record is found
+	}
+	n := d.OwnerMissing + 1
+	if n < OwnerMissLimit {
+		if n == 1 {
+			p.Log.Warn("mail hosting: a domain's ownership record is gone, the domain is released if it stays gone",
+				"domain", d.Name, "customer", d.CustomerID)
+		}
+		return p.Store.SetOwnerMissing(ctx, d.ID, n)
+	}
+	if err := p.Store.Release(ctx, d.ID, p.now()); err != nil {
+		return err
+	}
+	p.Log.Warn("mail hosting: a domain's ownership record stayed gone, the domain is released and another account may prove it; its mailboxes are still on the mail server",
+		"domain", d.Name, "customer", d.CustomerID, "checks", n)
+	return nil
+}
+
+// errMoving means a new owner proved a domain whose earlier records still
+// have mailboxes on the mail server, so it isn't handed over yet.
+var errMoving = errors.New("the domain's earlier mailboxes are still on the mail server")
+
+const ownerGoneWarn = "The ownership record is missing. Put it back: a domain whose ownership record stays missing is released, and whoever controls its DNS can then prove it."
+
 // runCheck checks ownership first. Only a proven domain is added to the mail
 // server, so nobody can claim a domain that isn't theirs, and the first
 // customer to publish their ownership record wins a name two have claimed.
@@ -398,13 +507,30 @@ func (p *Panel) runCheck(ctx context.Context, d Domain) ([]Check, bool, error) {
 	if !own.OK && d.ProvenAt.IsZero() {
 		return []Check{own}, false, nil
 	}
-	own.OK = true // proven once is enough, the record may be removed later
 	if d.ProvenAt.IsZero() {
 		if err := p.Store.Prove(ctx, d, p.now()); err != nil {
 			return nil, false, err
 		}
+		d.ProvenAt = p.now()
+	} else if own.OK && d.OwnerMissing > 0 {
+		if err := p.Store.SetOwnerMissing(ctx, d.ID, 0); err != nil {
+			return nil, false, err
+		}
+	} else if !own.OK && conclusive([]Check{own}) {
+		// The record must stay: the daily check counts the days it is gone
+		// and releases the domain if it stays gone (see countOwnership).
+		own.Warn = ownerGoneWarn
+	} else if !own.OK {
+		own.OK = true // the lookup failed, which says nothing either way
 	}
 	if d.BackendID == "" {
+		if held, err := p.Store.OthersHaveMailboxes(ctx, d); err != nil {
+			return nil, false, err
+		} else if held {
+			p.Log.Warn("mail hosting: a released domain was proven by a new account, but the earlier account's mailboxes are still on the mail server. Move or remove them in Stalwart, then run aliaszero mailhost release with the domain",
+				"domain", d.Name, "customer", d.CustomerID)
+			return nil, false, errMoving
+		}
 		id, err := p.Backend.EnsureDomain(ctx, d.Name)
 		if err != nil {
 			return nil, false, err
@@ -453,6 +579,16 @@ func hasDKIM(rs []Record) bool {
 	return false
 }
 
+// LogSettings warns the operator about each mail server setting that isn't
+// in place, with what to change.
+func LogSettings(log *slog.Logger, settings []Setting) {
+	for _, st := range settings {
+		if !st.OK {
+			log.Warn("mail hosting: a check against forged mail is not in place on Stalwart", "check", st.Name, "fix", st.Note)
+		}
+	}
+}
+
 // MinPassword is the shortest mailbox password the panel accepts.
 const MinPassword = 12
 
@@ -463,7 +599,7 @@ func (p *Panel) addMailbox(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	d, err := p.Store.Domain(ctx, c.ID, r.PathValue("name"))
-	if err != nil || d.VerifiedAt.IsZero() || d.BackendID == "" {
+	if err != nil || d.VerifiedAt.IsZero() || d.BackendID == "" || d.ProvenAt.IsZero() {
 		p.render(w, r, c, "", "Check the domain's DNS records first. Mailboxes can be made once they are all in place.")
 		return
 	}
@@ -499,6 +635,14 @@ func (p *Panel) addMailbox(w http.ResponseWriter, r *http.Request) {
 		p.render(w, r, c, "", "The mail server isn't ready to make mailboxes. Please try again later.")
 		return
 	}
+	settings, err := p.Backend.EnsureMailChecks(ctx)
+	if err != nil {
+		_ = p.Store.DropMailbox(ctx, id)
+		p.Log.Error("mailhost: checks against forged mail", "err", err)
+		p.render(w, r, c, "", "The mail server isn't ready to make mailboxes. Please try again later.")
+		return
+	}
+	LogSettings(p.Log, settings)
 	bid, err := p.Backend.CreateMailbox(ctx, local, d.BackendID, password, c.QuotaMB<<20)
 	if err != nil {
 		_ = p.Store.DropMailbox(ctx, id)

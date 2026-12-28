@@ -39,7 +39,11 @@ func VerifyValue(token string) string { return "aliaszero-verify=" + token }
 // CheckOwnership looks for the ownership TXT record.
 func CheckOwnership(ctx context.Context, r Resolver, domain, token string) Check {
 	c := Check{Label: "Proves you own the domain", Name: VerifyName(domain), Type: "TXT", Want: VerifyValue(token), Required: true}
-	txts, _ := r.LookupTXT(ctx, c.Name)
+	txts, err := r.LookupTXT(ctx, c.Name)
+	if err != nil && !isNotFound(err) {
+		c.Found = []string{lookupFailed}
+		return c
+	}
 	c.Found = txts
 	for _, t := range txts {
 		if strings.TrimSpace(t) == c.Want {
@@ -155,8 +159,14 @@ func checkTXT(ctx context.Context, r Resolver, rec Record, label string, match f
 
 // checkSPF passes when the domain has exactly one SPF record (RFC 7208
 // section 4.5 makes two a permanent error), it allows every sender the mail
-// server's record allows, and it ends in -all or ~all so that other senders
-// fail. Extra mechanisms, such as a separate sending service, are fine.
+// server's record allows, and its first "all" is -all or ~all so that other
+// senders fail. Extra mechanisms, such as a separate sending service, are
+// fine. Receivers try the terms left to right and stop at the first match
+// (section 4.6.2), so a record is refused when anything before that all lets
+// every address pass: +all, a bare all or ?all, or an ip4 or ip6 range with
+// prefix 0. Mechanisms after the first all are never tested (section 5.1),
+// so a record with any is refused too: what the customer meant by them never
+// takes effect.
 func checkSPF(ctx context.Context, r Resolver, rec Record) Check {
 	c := Check{Label: "Lets the mail server send for the domain (SPF)", Name: rec.Name, Type: "TXT", Want: rec.Value, Required: true}
 	txts, err := r.LookupTXT(ctx, rec.Name)
@@ -171,28 +181,83 @@ func checkSPF(ctx context.Context, r Resolver, rec Record) Check {
 		}
 	}
 	c.Found = spf
+	if len(spf) > 1 {
+		c.Warn = "The domain has more than one SPF record, so receivers ignore all of them. Merge them into one."
+	}
 	if len(spf) != 1 {
 		return c
 	}
 	have := map[string]bool{}
-	ends := false
+	seenAll := false
 	for _, term := range strings.Fields(strings.ToLower(spf[0]))[1:] {
-		have[strings.TrimPrefix(term, "+")] = true
-		if term == "-all" || term == "~all" {
-			ends = true
+		if spfModifier(term) {
+			continue // modifiers such as exp= may sit anywhere (section 6)
+		}
+		if seenAll {
+			c.Warn = "The record has " + term + " after its all term. Receivers stop at all, so nothing after it is ever used. Move all to the end."
+			return c
+		}
+		q, mech := spfQualifier(term)
+		if mech == "all" {
+			seenAll = true
+			if q != '-' && q != '~' {
+				c.Warn = "The record's " + term + " lets any server on the internet send as the domain. End it with -all or ~all instead."
+				return c
+			}
+			continue
+		}
+		if q == '+' && spfEveryAddress(mech) {
+			c.Warn = "The record's " + term + " lets any server on the internet send as the domain. Remove it."
+			return c
+		}
+		if q == '+' {
+			have[mech] = true
 		}
 	}
 	for _, term := range strings.Fields(strings.ToLower(rec.Value))[1:] {
-		term = strings.TrimPrefix(term, "+")
-		if strings.HasSuffix(term, "all") {
+		if _, mech := spfQualifier(term); mech == "all" || spfModifier(term) {
 			continue
 		}
-		if !have[term] {
+		if !have[strings.TrimPrefix(term, "+")] {
 			return c
 		}
 	}
-	c.OK = ends
+	c.OK = seenAll
 	return c
+}
+
+// spfQualifier splits an SPF mechanism into its qualifier, '+' when none is
+// written (RFC 7208 section 4.6.2), and the mechanism itself.
+func spfQualifier(term string) (byte, string) {
+	if term != "" && strings.IndexByte("+-~?", term[0]) >= 0 {
+		return term[0], term[1:]
+	}
+	return '+', term
+}
+
+// spfModifier reports whether a term is a modifier, name=value (RFC 7208
+// section 4.6.1), rather than a mechanism. A mechanism has no "=" before its
+// first ":" or "/".
+func spfModifier(term string) bool {
+	i := strings.IndexAny(term, "=:/")
+	return i > 0 && term[i] == '='
+}
+
+// spfEveryAddress reports whether an ip4 or ip6 mechanism covers every
+// address, such as ip4:0.0.0.0/0.
+func spfEveryAddress(mech string) bool {
+	v, ok := strings.CutPrefix(mech, "ip4:")
+	if !ok {
+		if v, ok = strings.CutPrefix(mech, "ip6:"); !ok {
+			return false
+		}
+	}
+	_, n, err := net.ParseCIDR(v)
+	if err != nil {
+		return false
+	}
+	ones, _ := n.Mask.Size()
+	return ones == 0
 }
 
 // checkDMARC passes when the domain has exactly one DMARC record with a
@@ -220,16 +285,25 @@ func checkDMARC(ctx context.Context, r Resolver, rec Record) Check {
 		}
 	}
 	c.Found = dmarc
+	if len(dmarc) > 1 {
+		c.Warn = "The domain has more than one DMARC record, so receivers ignore all of them. Keep one."
+	}
 	if len(dmarc) != 1 {
 		return c
 	}
+	// A tag given twice has no defined meaning: RFC 7489 section 6.3 gives
+	// each tag one value, and receivers differ (Stalwart reads "p=reject;
+	// p=none" as no policy at all). So such a record is refused, not read
+	// by its first value.
 	tags := map[string]string{}
 	for _, part := range strings.Split(dmarc[0], ";")[1:] {
 		if k, v, ok := strings.Cut(part, "="); ok {
 			k = strings.ToLower(strings.TrimSpace(k))
-			if _, dup := tags[k]; !dup {
-				tags[k] = strings.ToLower(strings.TrimSpace(v))
+			if _, dup := tags[k]; dup || k == "v" {
+				c.Warn = "The record has the " + k + "= tag more than once, so receivers may ignore the record or read a different policy. Keep one " + k + "= tag."
+				return c
 			}
+			tags[k] = strings.ToLower(strings.TrimSpace(v))
 		}
 	}
 	switch tags["p"] {
@@ -243,7 +317,9 @@ func checkDMARC(ctx context.Context, r Resolver, rec Record) Check {
 		if hasMailtoURI(tags["rua"]) {
 			c.OK = true
 			c.Warn = "The record has no valid p= policy, so receivers treat it as p=none, which only reports. Add p=quarantine or p=reject."
+			return c
 		}
+		c.Warn = "The record has no valid p= policy (reject, quarantine or none), so receivers ignore it. Add p=quarantine or p=reject."
 		return c
 	}
 	if tags["t"] == "y" {

@@ -54,16 +54,23 @@ func startMailhost(ctx context.Context, getenv func(string) string, relayDB stri
 		// The panel still starts: Stalwart may come up later, and each
 		// action reports its own error to the customer.
 		log.Warn("mail hosting: Stalwart does not answer yet", "err", err)
-	} else if err := backend.EnsureSendLimit(ctx, mc.SendsPerHour); err != nil {
-		// The panel sets it again before it makes each mailbox.
-		log.Warn("mail hosting: Stalwart sending limit not set yet", "err", err)
+	} else {
+		// The panel sets both again before it makes each mailbox.
+		if err := backend.EnsureSendLimit(ctx, mc.SendsPerHour); err != nil {
+			log.Warn("mail hosting: Stalwart sending limit not set yet", "err", err)
+		}
+		if settings, err := backend.EnsureMailChecks(ctx); err != nil {
+			log.Warn("mail hosting: Stalwart checks against forged mail not set yet", "err", err)
+		} else {
+			mailhost.LogSettings(log, settings)
+		}
 	}
 	st, err := mailhost.OpenStore(mc.DBPath)
 	if err != nil {
 		log.Error("mail hosting: database, the panel is not running", "err", err)
 		return none
 	}
-	panel := &mailhost.Panel{Store: st, Backend: backend, Resolver: net.DefaultResolver, Log: log, SendsPerHour: mc.SendsPerHour}
+	panel := &mailhost.Panel{Store: st, Backend: backend, Resolver: net.DefaultResolver, Log: log, SendsPerHour: mc.SendsPerHour, PublicURL: mc.PublicURL}
 	srv := &http.Server{
 		Addr: mc.Listen, Handler: panel.Handler(),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second,
@@ -135,7 +142,7 @@ func mailhostCmd(args []string, out io.Writer) error {
 		return errors.New("mail hosting is off: set ALIASZERO_MAILHOST=stalwart and the ALIASZERO_STALWART_* settings first (docs/MAILHOST.md)")
 	}
 	if len(rest) == 0 {
-		return errors.New("usage: aliaszero mailhost customer NAME | customers | ping")
+		return errors.New("usage: aliaszero mailhost customer NAME | customers | release DOMAIN | ping")
 	}
 	ctx := context.Background()
 	if rest[0] == "ping" {
@@ -147,6 +154,29 @@ func mailhostCmd(args []string, out io.Writer) error {
 			return err
 		}
 		fmt.Fprintln(out, "Stalwart answers and takes the secret")
+		// Ping sets what the relay sets when it starts, so it also checks
+		// that the secret may change Stalwart's settings, and says what is
+		// in place.
+		if err := b.EnsureSendLimit(ctx, mc.SendsPerHour); err != nil {
+			return fmt.Errorf("sending limit not set: %w", err)
+		}
+		fmt.Fprintf(out, "in place: each mailbox may send %d messages an hour, and mail its filter rules send is counted too\n", mc.SendsPerHour)
+		settings, err := b.EnsureMailChecks(ctx)
+		if err != nil {
+			return fmt.Errorf("checks against forged mail not set: %w", err)
+		}
+		missing := 0
+		for _, st := range settings {
+			if st.OK {
+				fmt.Fprintf(out, "in place: %s\n", st.Name)
+				continue
+			}
+			missing++
+			fmt.Fprintf(out, "NOT in place: %s. %s\n", st.Name, st.Note)
+		}
+		if missing > 0 {
+			return fmt.Errorf("%d check(s) against forged mail are not in place on Stalwart, see above", missing)
+		}
 		return nil
 	}
 	if os.Geteuid() == 0 {
@@ -195,13 +225,34 @@ func mailhostCmd(args []string, out io.Writer) error {
 			fmt.Fprintf(out, "%s: domains %d of %d, mailboxes up to %d, %d MB each, since %s\n", c.Name, len(ds), c.MaxDomains, c.MaxMailboxes, c.QuotaMB, c.CreatedAt.Format("2006-01-02"))
 			for _, d := range ds {
 				state := "waiting for DNS"
-				if !d.VerifiedAt.IsZero() {
+				switch {
+				case !d.LostAt.IsZero():
+					state = "released, its ownership record stayed gone (" + d.LostAt.Format("2006-01-02") + ")"
+				case !d.VerifiedAt.IsZero() && d.OwnerMissing > 0:
+					state = fmt.Sprintf("ready, but its ownership record has been gone for %d daily checks", d.OwnerMissing)
+				case !d.VerifiedAt.IsZero():
 					state = "ready"
 				}
 				fmt.Fprintf(out, "  %s %s\n", d.Name, state)
 			}
 		}
 		return nil
+	case "release":
+		// For the operator, once a released domain's earlier mailboxes are
+		// off the mail server: drop AliasZero's records of them so the
+		// domain's new owner can carry on. Nothing on Stalwart is touched.
+		if len(rest) != 2 {
+			return errors.New("usage: aliaszero mailhost release DOMAIN")
+		}
+		n, err := st.DropReleased(ctx, rest[1])
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return fmt.Errorf("%s has no released records: only a domain released because its ownership record stayed gone can be dropped", rest[1])
+		}
+		fmt.Fprintf(out, "dropped the released records of %s. This changed nothing on Stalwart: make sure the earlier mailboxes there are moved or removed\n", rest[1])
+		return nil
 	}
-	return errors.New("usage: aliaszero mailhost customer NAME | customers | ping")
+	return errors.New("usage: aliaszero mailhost customer NAME | customers | release DOMAIN | ping")
 }
