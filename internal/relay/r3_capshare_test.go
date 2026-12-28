@@ -21,7 +21,10 @@ func TestR3StrangersOwnThreadsCantEatTheOpenConversationReserve(t *testing.T) {
 	f.relay.cfg.DailySendLimit = 90
 	f.relay.cfg.RatePerHour = 0
 	f.relay.cfg.DomainRatePerHour = 0
-	sent := func() int { n, _ := f.relay.store.CountEvents(ctx, eventSent, "", f.relay.now().Add(-24*60*60*1e9)); return n }
+	sent := func() int {
+		n, _ := f.relay.store.CountEvents(ctx, eventSent, "", f.relay.now().Add(-24*60*60*1e9))
+		return n
+	}
 	// Phase A: new conversations from three made-up registrable domains
 	// until the share for new conversations is full.
 	for i := 0; i < 80; i++ {
