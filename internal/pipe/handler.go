@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/net/idna"
+
 	"github.com/AlveeeRahman/AliasZero/internal/line"
 	"github.com/AlveeeRahman/AliasZero/internal/relay"
 )
@@ -201,8 +203,11 @@ func (o *Opener) open(ctx context.Context, rcpt string, raw []byte) (*Inner, che
 	if innerHeaderFrom == "" || !strings.EqualFold(outerFrom, innerHeaderFrom) {
 		return nil, checked{}, fmt.Errorf("outer From %q does not match the From inside", outerFrom)
 	}
-	sd := domainOf(inner.From)
-	if sd != domainOf(innerHeaderFrom) {
+	// Domains are compared and looked up in their ASCII form, so the
+	// UTF-8 spelling of a domain can't get past the rules for its punycode
+	// spelling.
+	sd := asciiDomain(domainOf(inner.From))
+	if sd != asciiDomain(domainOf(innerHeaderFrom)) {
 		return nil, checked{}, errors.New("sealed sender and From header are in different domains")
 	}
 
@@ -214,11 +219,12 @@ func (o *Opener) open(ctx context.Context, rcpt string, raw []byte) (*Inner, che
 	// can't be found), and then the receiving edge's DMARC result decides.
 	var t Trust
 	known := false
+	linePeer := fromLinePeer(ctx, sd)
 	if o.Resolver != nil {
 		var lerr error
 		t, lerr = o.Resolver.Lookup(ctx, sd)
 		switch {
-		case lerr == nil && t.LineKey == nil && t.PolicyMissing:
+		case lerr == nil && t.LineKey == nil && t.PolicyMissing && !linePeer:
 			// The domain signals a policy that can't be read now. Its keys
 			// are unknown, not absent, so this is not judged as unsigned
 			// mail from a domain without keys.
@@ -226,6 +232,9 @@ func (o *Opener) open(ctx context.Context, rcpt string, raw []byte) (*Inner, che
 		case lerr == nil:
 			known = t.LineKey != nil
 		case errors.Is(lerr, ErrNotPublished):
+		case linePeer:
+			// The lookup failed, but the mail came over Line from this
+			// domain's pinned or published key, which is proof enough.
 		default:
 			return nil, checked{}, &tempError{fmt.Errorf("looking up %s: %w", sd, lerr)}
 		}
@@ -255,13 +264,13 @@ func (o *Opener) open(ctx context.Context, rcpt string, raw []byte) (*Inner, che
 	// when no other header claims its authserv-id (RFC 8601 sections 5 and
 	// 7.1), and it must say DMARC pass for this very domain. It is copied
 	// on top of the message inside, where the relay reads it.
-	if peer, ok := line.PeerOf(ctx); ok && (sd == peer || strings.HasSuffix(sd, "."+peer)) {
+	if linePeer {
 		// Handed over on Line by the peer of this very domain, on a
 		// connection checked against its pinned or published key, with
 		// a From in its domain (the Line server checks that). The peer
 		// publishes no policy key to check a signature with, so the
 		// connection is the proof.
-		h := fmt.Appendf(nil, "Authentication-Results: %s; none (AliasZero sealed mail over Line from peer %s)\r\n", o.Domain, peer)
+		h := fmt.Appendf(nil, "Authentication-Results: %s; none (AliasZero sealed mail over Line from peer %s)\r\n", o.Domain, sd)
 		return inner, checked{header: h}, nil
 	}
 	ar, ok := relay.EdgeDMARCPass(raw, o.edge(), sd)
@@ -304,4 +313,25 @@ func (s *Stats) Snapshot() map[string]int64 {
 		"opened":             s.n[statOpened].Load(),
 		"refused":            s.n[statRefused].Load(),
 	}
+}
+
+// fromLinePeer reports whether ctx says the mail came over Line from a peer
+// that proved sd, or a parent domain of it.
+func fromLinePeer(ctx context.Context, sd string) bool {
+	for _, p := range line.PeersOf(ctx) {
+		p = asciiDomain(p)
+		if sd == p || strings.HasSuffix(sd, "."+p) {
+			return true
+		}
+	}
+	return false
+}
+
+// asciiDomain is d in lower-case ASCII (A-label) form. A name that does not
+// convert is kept as it is, and then matches no published name.
+func asciiDomain(d string) string {
+	if a, err := idna.Lookup.ToASCII(d); err == nil {
+		return strings.ToLower(a)
+	}
+	return strings.ToLower(d)
 }

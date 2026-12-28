@@ -472,3 +472,84 @@ func resealInner(t *testing.T, to *SealPublic, in *Inner) []byte {
 	}
 	return raw
 }
+
+// The UTF-8 spelling of a domain that publishes a Line key is held to the
+// same rule as its punycode spelling.
+func TestIDNSenderMustSignToo(t *testing.T) {
+	now := t0
+	idnLine, bLine := lineKey(t), lineKey(t)
+	bSeal := sealKey(t, t0)
+	w := &world{txt: map[string][]string{}, policy: map[string][]byte{}, srv: map[string][]*net.SRV{}}
+	publish(w, "xn--bcher-kva.example", NewPolicy("xn--bcher-kva.example", idnLine, nil, 24*time.Hour))
+	publish(w, "b.example", NewPolicy("b.example", bLine, []*SealPublic{bSeal.Public}, 24*time.Hour))
+	out := &capture{}
+	s := &Sealer{Next: out, Resolver: w.resolver(&now), Now: func() time.Time { return now }}
+	msg := "From: Shop <info@bücher.example>\r\nTo: you@b.example\r\nSubject: hi\r\n\r\nx\r\n"
+	if err := s.Send(context.Background(), "info@bücher.example", "you@b.example", []byte(msg)); err != nil {
+		t.Fatal(err)
+	}
+	keys := Keys{Dir: t.TempDir()}
+	keys.Add(bSeal)
+	o := &Opener{Next: &capture{}, Keys: keys, Resolver: w.resolver(&now), Domain: "b.example", Now: func() time.Time { return now }}
+	raw := append([]byte("Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=xn--bcher-kva.example\r\n"), out.raw...)
+	if _, err := o.Handle(context.Background(), "x", "you@b.example", raw); err == nil {
+		t.Fatal("unsigned sealed mail from the UTF-8 spelling of a signing domain was accepted")
+	}
+}
+
+// A pin set by hand wins over DANE, so a DANE error does not hold mail to
+// a pinned peer.
+func TestPinnedPeerNotHeldByDANEError(t *testing.T) {
+	now := t0
+	lk := lineKey(t)
+	w := &world{txt: map[string][]string{}, policy: map[string][]byte{}, srv: map[string][]*net.SRV{}}
+	publish(w, "b.example", NewPolicy("b.example", lk, []*SealPublic{sealKey(t, t0).Public}, 24*time.Hour))
+	r := w.resolver(&now)
+	r.Pinned = map[string]string{"b.example": PinOfKey(lk.Public().(ed25519.PublicKey))}
+	r.DANE = &DNSSEC{Server: fakeDNS(t, true, dnsmessage.RCodeServerFailure)}
+	if tr, err := r.Lookup(context.Background(), "b.example"); err != nil || tr.Seal == nil {
+		t.Fatalf("pinned peer with a DANE error: %+v %v", tr, err)
+	}
+}
+
+// A pin with a policy that can't be fetched is looked at again after five
+// minutes, not an hour.
+func TestMissingPolicyIsTriedAgainSoon(t *testing.T) {
+	now := t0
+	lk := lineKey(t)
+	w := &world{txt: map[string][]string{}, policy: map[string][]byte{}, srv: map[string][]*net.SRV{}}
+	publish(w, "b.example", NewPolicy("b.example", lk, []*SealPublic{sealKey(t, t0).Public}, 24*time.Hour))
+	w.fetchErr = errors.New("reset")
+	r := w.resolver(&now)
+	r.Pinned = map[string]string{"b.example": PinOfKey(lk.Public().(ed25519.PublicKey))}
+	if tr, err := r.Lookup(context.Background(), "b.example"); err != nil || !tr.PolicyMissing {
+		t.Fatalf("%+v %v", tr, err)
+	}
+	w.fetchErr = nil
+	now = t0.Add(6 * time.Minute)
+	if tr, err := r.Lookup(context.Background(), "b.example"); err != nil || tr.Seal == nil {
+		t.Fatalf("six minutes later: %+v %v", tr, err)
+	}
+}
+
+// After a conflict the policy is fetched again, so a domain that changed
+// its keys with DANE first is not stuck until the old policy runs out.
+func TestConflictFetchesThePolicyAgain(t *testing.T) {
+	now := t0
+	oldKey, newKey := lineKey(t), lineKey(t)
+	w := &world{txt: map[string][]string{}, policy: map[string][]byte{}, srv: map[string][]*net.SRV{}}
+	pol := NewPolicy("b.example", oldKey, []*SealPublic{sealKey(t, t0).Public}, 24*time.Hour)
+	publish(w, "b.example", pol)
+	r := w.resolver(&now)
+	r.DANE = &DNSSEC{Server: splitDNS(t, true, true, "line.b.example.", tlsaData(t, PinOfKey(newKey.Public().(ed25519.PublicKey))))}
+	if _, err := r.Lookup(context.Background(), "b.example"); !errors.Is(err, ErrTrustConflict) {
+		t.Fatal(err)
+	}
+	// The new policy is served under the same TXT id (only the file
+	// changed so far).
+	w.policy["b.example"] = NewPolicy("b.example", newKey, []*SealPublic{sealKey(t, t0).Public}, 24*time.Hour).Marshal()
+	now = t0.Add(11 * time.Minute)
+	if tr, err := r.Lookup(context.Background(), "b.example"); err != nil || tr.Seal == nil || tr.Source != SourceDANE {
+		t.Fatalf("after the domain finished its change: %+v %v", tr, err)
+	}
+}

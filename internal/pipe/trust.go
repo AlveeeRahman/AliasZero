@@ -171,7 +171,7 @@ func hostName(d string) bool {
 // Lookup returns the Trust for domain, ErrNotPublished, or a lookup error.
 // Lookup errors are not cached, so the next message asks again.
 func (r *Resolver) Lookup(ctx context.Context, domain string) (Trust, error) {
-	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
+	domain = asciiDomain(strings.TrimSuffix(domain, "."))
 	if !hostName(domain) {
 		return Trust{}, ErrBadDomain
 	}
@@ -286,7 +286,7 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 
 	// DANE, if a Line listener is published and the zone is signed.
 	danePins, note, daneErr := r.danePins(ctx, domain)
-	if daneErr != nil && pol != nil {
+	if daneErr != nil && pol != nil && r.Pinned[domain] == "" {
 		// The domain runs the pipe and its signed zone gave a bad answer.
 		// Going on with the policy alone would skip the check of the two
 		// against each other, so the mail waits a few minutes.
@@ -311,7 +311,10 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 			r.log().Warn("pipe: DANE and the policy name different Line keys, mail to the domain waits",
 				"domain", domain, "dane_pin", danePins[0], "policy_pin", pol.LinePin())
 			// The policy stays cached, so a DNS failure after this does not
-			// leave a domain we know about without one.
+			// leave a domain we know about without one. The id is cleared so
+			// the next look fetches the policy again, in case the domain
+			// changed its keys and DANE was first.
+			e.signalID = ""
 			e.err, e.until = ErrTrustConflict, now.Add(10*time.Minute)
 			return e, nil
 		}
@@ -352,6 +355,11 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 	}
 	if t.Seal != nil && t.Seal.Expires.Before(now.Add(ttl)) {
 		ttl = t.Seal.Expires.Sub(now)
+	}
+	if t.PolicyMissing && ttl > 5*time.Minute {
+		// Try the policy again soon (RFC 8461 section 3.3: not before five
+		// minutes).
+		ttl = 5 * time.Minute
 	}
 	if pol != nil && e.stale.Before(now.Add(ttl)) {
 		// A kept policy is never used past its own max_age.

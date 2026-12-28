@@ -54,7 +54,7 @@ When a sealed message reaches your server, it is opened before the relay sees it
 In this order, first match wins:
 
 1. A pin you set by hand in `ALIASZERO_LINE_PEERS`.
-2. DANE: a TLSA record checked by a DNSSEC validating resolver on your own server (or the one in `ALIASZERO_PIPE_RESOLVER`). The SRV record that names the Line server and the TLSA record are trusted only when the resolver says it validated both. When DANE and the HTTPS policy name different keys, mail to that domain waits and is tried again, and is never sent unsealed.
+2. DANE: a TLSA record checked by a DNSSEC validating resolver on your own server (or the one in `ALIASZERO_PIPE_RESOLVER`). The SRV record that names the Line server and the TLSA record are trusted only when the resolver says it validated both. When DANE and the HTTPS policy name different keys, or the signed zone gives a bad answer, mail to that domain waits and is tried again, and is never sent unsealed. A pin you set by hand is not held up by DANE.
 3. The HTTPS policy, trusted through the TLS certificate of `aliaszero.<their domain>`, the same way MTA-STS (RFC 8461) works.
 
 The sealing key is used only when the policy names the same Line key that won above, and it is signed by that key. A policy is kept for as long as it says (one day by default). If a later fetch fails, or the TXT record can't be looked up or seems to be gone, the kept policy is used until it runs out, so someone blocking DNS or the fetch cannot quietly switch sealing off for a domain you already know.
