@@ -95,7 +95,14 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	dom := r.domainOf(rcpt)
 	if !strings.Contains(spec, "=") {
 		if alias := r.aliasByLocal(spec, dom); alias != nil {
-			return r.subjectStart(ctx, alias, rcpt, msg, raw)
+			// Here, unlike at the support address itself, mail that fails
+			// the owner checks has nowhere else to go, so it gets the
+			// stranger's permanent refusal.
+			res, err := r.subjectStart(ctx, alias, rcpt, msg, raw)
+			if errors.Is(err, errNotOwnerStart) {
+				return "", Rejected{notOwner}
+			}
+			return res, err
 		}
 	}
 	customer, as, ok := parseStart(spec, r.aliasLocals(dom))

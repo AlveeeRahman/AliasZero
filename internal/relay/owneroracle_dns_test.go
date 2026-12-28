@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -86,5 +87,21 @@ func TestOwnerRoutesDoTheSameWorkForAGuessedFrom(t *testing.T) {
 				t.Fatalf("answers differ: owner %q, stranger %q", ownerAns, strangerAns)
 			}
 		})
+	}
+}
+
+// A Subject start written to reply+new.<support>@ by anyone but a proven
+// owner is refused for good, with the stranger's answer, not deferred as a
+// temporary failure the sender would retry for days.
+func TestASubjectStartAddressRefusesStrangersForGood(t *testing.T) {
+	f := newFixture(t)
+	rcpt := "reply+new.support@example.com"
+	for _, from := range []string{"someone@stranger.example", "owner@gmail.example"} {
+		raw := []byte(subjectStartMail(from, rcpt, "dan@dan.example: Hello", from+".id"))
+		_, err := f.relay.Handle(context.Background(), envFrom, rcpt, raw)
+		var rej Rejected
+		if !errors.As(err, &rej) || rej.Reason != notOwner {
+			t.Fatalf("from %s: got %v, want the stranger refusal", from, err)
+		}
 	}
 }
