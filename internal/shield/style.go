@@ -144,6 +144,43 @@ func (s style) write() string {
 	return b.String()
 }
 
+// dropsStyle reports whether the rebuilt style of an element leaves out a
+// declaration of raw, its style attribute, or writes another colour. In a
+// signed mail that is a change: the original would bring it back.
+func dropsStyle(raw string, st style) bool {
+	if strings.TrimSpace(raw) == "" {
+		return false
+	}
+	kept := map[string]bool{}
+	for _, k := range st.kept() {
+		kept[k] = true
+	}
+	n := 0
+	for _, d := range strings.Split(raw, ";") {
+		k, v, ok := strings.Cut(d, ":")
+		k = strings.ToLower(strings.TrimSpace(k))
+		if !ok || k == "" || strings.TrimSpace(v) == "" {
+			continue
+		}
+		n++
+		if !kept[k] && !(k == "background" && kept["background-color"]) {
+			return true
+		}
+	}
+	return n > len(parseStyle(raw))
+}
+
+// kept are the properties write writes.
+func (s style) kept() []string {
+	var keys []string
+	for k := range s {
+		if f := okStyle[k]; f != nil && f(s[k]) {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
 // fields splits at spaces outside parentheses.
 func fields(v string) []string {
 	var out []string

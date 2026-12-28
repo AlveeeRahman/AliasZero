@@ -43,9 +43,11 @@ func TestR1FakeSMIME(t *testing.T) {
 	if got, _, _ := clean(t, fake); strings.Contains(got, "<script") {
 		t.Errorf("a fake S/MIME part passed: %s", got)
 	}
-	// A real one starts with a DER sequence and the CMS content type (RFC 5652).
-	real := "Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name=smime.p7m\nContent-Transfer-Encoding: base64\n\nMIAGCSqGSIb3DQEHA6CAMIACAQAxggE=\n"
-	if got, r, _ := clean(t, real); !strings.Contains(got, "MIAGCSqGSIb3DQEHA6CAMIACAQAxggE=") || len(r.Notes) != 0 {
+	// A real one is a whole CMS structure (RFC 5652). The start alone, as
+	// this test had before round 2, is not enough (see TestR2FakeSMIMEPrefix).
+	der := smimeFixture(t, "enveloped-ber.der")
+	real := "Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name=smime.p7m\nContent-Transfer-Encoding: base64\n\n" + b64lines(der)
+	if got, r, _ := clean(t, real); !strings.Contains(got, b64lines(der)[:60]) || len(r.Notes) != 0 {
 		t.Errorf("a real S/MIME mail was changed: %+v %s", r.Notes, got)
 	}
 }

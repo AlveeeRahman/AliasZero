@@ -95,6 +95,7 @@ type Report struct {
 	Links     []string
 	Files     int
 	Rebuilt   int   // files whose bytes changed when they were written again
+	Changed   int   // mail links sent to the start address and styles left out of a page
 	Room      []Doc // documents for the scan room
 }
 
@@ -318,9 +319,13 @@ func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, er
 		return c.signed(h, params, body, depth)
 	case strings.HasPrefix(mt, "multipart/"):
 		return c.multipart(mt, params, body, depth)
-	case (mt == "application/pkcs7-mime" || mt == "application/x-pkcs7-mime") && cms(h, body):
-		c.sealed = true
-		return same(h, body), nil
+	case mt == "application/pkcs7-mime" || mt == "application/x-pkcs7-mime":
+		if p, ok, err := c.smime(h, mt, body, depth); ok || err != nil {
+			return p, err
+		}
+		// Not CMS, so not encrypted mail: a file like any other, and never
+		// under a type that a mail app would try to open as S/MIME.
+		mt, params = "application/octet-stream", map[string]string{"name": params["name"]}
 	}
 
 	name := partName(h, params)
@@ -558,25 +563,41 @@ var contentFields = []string{"Content-Type", "Content-Transfer-Encoding", "Conte
 // signed passes a signed mail on untouched when there was nothing to clean,
 // so its signature still checks out. Otherwise the clean copy goes out
 // without the signature: a signature proves who wrote the mail, not that it
-// is safe, and anyone can write "multipart/signed" on an attack.
+// is safe, and anyone can write "multipart/signed" on an attack. A clean
+// copy can't keep the signature, since it no longer matches the bytes signed.
 func (c *cleaner) signed(h textproto.MIMEHeader, params map[string]string, body []byte, depth int) (*out, error) {
+	p, err := c.sealedPart(func() (*out, error) { return c.multipart("multipart/mixed", params, body, depth) })
+	if err != nil || p != nil {
+		return p, err
+	}
+	c.sealed = true
+	return same(h, body), nil
+}
+
+// sealedPart cleans the content of a signed part with run. It returns nil
+// when nothing in it needed a change, so the signed original can pass, and
+// otherwise the clean copy with a note that the signature was left out.
+func (c *cleaner) sealedPart(run func() (*out, error)) (*out, error) {
 	outer := c.rep
 	c.rep = &Report{}
-	p, err := c.multipart("multipart/mixed", params, body, depth)
+	p, err := run()
 	inner := c.rep
 	c.rep = outer
 	if err != nil {
 		return nil, err
 	}
-	// Anything rebuilt counts: pictures drawn again, loads taken out. The
-	// original bytes would bring all of it back.
-	dirty := inner.Active+inner.Sheets+inner.Hidden+inner.Invisible+inner.Remote+inner.Rebuilt > 0 || inner.Lossy()
+	// Anything rebuilt counts: pictures drawn again, loads taken out, links
+	// marked or sent to the start address, styles left out. The original
+	// bytes would bring all of it back.
+	dirty := inner.Active+inner.Sheets+inner.Hidden+inner.Invisible+inner.Remote+inner.Rebuilt+inner.Mislinked+inner.Changed > 0 || inner.Lossy()
 	c.rep.merge(inner)
 	if !dirty {
-		c.sealed = true
-		return same(h, body), nil
+		return nil, nil
 	}
 	c.rep.note(Cleaned, "message", "its digital signature no longer fits the cleaned copy, so the signature was left out")
+	if p == nil {
+		p = textPart("")
+	}
 	return p, nil
 }
 
@@ -594,6 +615,7 @@ func (r *Report) merge(o *Report) {
 	r.Links = append(r.Links, o.Links...)
 	r.Files += o.Files
 	r.Rebuilt += o.Rebuilt
+	r.Changed += o.Changed
 	r.Room = append(r.Room, o.Room...)
 }
 
@@ -674,17 +696,6 @@ func radix64(l string) bool {
 		}
 	}
 	return true
-}
-
-// cms reports whether an S/MIME part holds a CMS structure (RFC 5652
-// section 3): a DER or BER sequence that starts with the object identifier
-// of a PKCS #7 content type. Anything else is not encrypted mail.
-func cms(h textproto.MIMEHeader, body []byte) bool {
-	b, err := decode(h.Get("Content-Transfer-Encoding"), body[:min(len(body), 64)])
-	if err != nil || len(b) < 2 || b[0] != 0x30 {
-		return false
-	}
-	return bytes.Contains(b[:min(len(b), 16)], []byte("\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x07"))
 }
 
 // mail rebuilds an attached mail: the fields a reader needs, and its content

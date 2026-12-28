@@ -139,6 +139,7 @@ func (p *page) node(n *html.Node, l look, depth int) {
 	// The style sheet that gave a button its dark background is gone, so its
 	// white text goes back to the normal colour.
 	if yes, ok := faint(l.fg, l.out, 0); ok && yes {
+		p.c.rep.Changed++
 		delete(st, "color")
 		l.fg = "#000000"
 		if y, _ := faint(l.fg, l.out, 0); y {
@@ -172,6 +173,9 @@ func (p *page) node(n *html.Node, l look, depth int) {
 			p.c.rep.Active++
 			p.embedded()
 		}
+	}
+	if dropsStyle(attr(n, "style"), st) {
+		p.c.rep.Changed++
 	}
 	if s := st.write(); s != "" {
 		p.b.WriteString(` style="` + html.EscapeString(s) + `"`)
@@ -212,8 +216,12 @@ func (p *page) gone(n *html.Node, depth int) {
 	}
 	switch {
 	case n.DataAtom == atom.Style:
-		if riskyCSS(textOf(n, 200000)) {
+		css := textOf(n, 200000)
+		if riskyCSS(css) {
 			p.c.rep.Sheets++
+		}
+		if strings.TrimSpace(css) != "" {
+			p.c.rep.Changed++ // a style sheet can hide text as well as a style can
 		}
 		return
 	case n.DataAtom == atom.Script && strings.EqualFold(strings.TrimSpace(attr(n, "type")), "application/ld+json"):
@@ -311,6 +319,15 @@ func (p *page) mailto(u *url.URL) string {
 			return gone()
 		}
 	}
+	for k := range q {
+		if k != "subject" && k != "body" {
+			p.c.rep.Changed++ // cc, bcc and the like are left out
+			break
+		}
+	}
+	if addr != rcpts[0] {
+		p.c.rep.Changed++
+	}
 	out := "mailto:" + addr
 	var keep []string
 	for _, k := range []string{"subject", "body"} {
@@ -403,6 +420,9 @@ func (p *page) img(n *html.Node, st style) {
 	}
 	delete(st, "width")
 	delete(st, "height")
+	if dropsStyle(attr(n, "style"), st) {
+		p.c.rep.Changed++
+	}
 	if s := st.write(); s != "" {
 		p.b.WriteString(` style="` + html.EscapeString(s) + `"`)
 	}
