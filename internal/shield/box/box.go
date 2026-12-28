@@ -28,7 +28,7 @@ const (
 	Command = "shield-box"
 
 	timeLimit = 90 * time.Second // the cleaner itself gives up after 60
-	waitLimit = 2 * time.Minute // for the mails in front
+	waitLimit = 2 * time.Minute  // for the mails in front
 	maxHead   = 8 << 20
 	maxBody   = 200 << 20 // a 25 MB mail can grow when pictures are drawn again
 )
