@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func scanRoom(t *testing.T) string {
@@ -70,7 +71,8 @@ func TestADocumentThatJamsTheRoomRingsTheAlarm(t *testing.T) {
 	}
 }
 
-// A room that never answers costs three tries, then the owner is told.
+// A room that never answers costs three tries, with longer waits between
+// them, then the owner gets the document as it came, labelled.
 func TestDeadScanRoom(t *testing.T) {
 	f := newFixture(t)
 	f.relay.cfg.Clean = inProcess
@@ -78,11 +80,25 @@ func TestDeadScanRoom(t *testing.T) {
 	ctx := context.Background()
 	f.take(t, withFile("s1", "<p>See attached</p>", "contract.rtf", odd))
 	n := len(f.sender.out)
-	for i := 0; i < roomTries; i++ {
+	at := time.Now()
+	f.relay.now = func() time.Time { return at }
+	_, _ = f.relay.VisitScanRoom(ctx)
+	// A minute later the room is not opened again: it failed just now.
+	at = at.Add(time.Minute)
+	_, _ = f.relay.VisitScanRoom(ctx)
+	if j, _ := f.relay.store.RoomJobs(ctx); len(j) != 1 || j[0].Tries != 1 {
+		t.Fatalf("tried again at once: %+v", j)
+	}
+	for i := 1; i < roomTries; i++ {
+		at = at.Add(time.Hour)
 		_, _ = f.relay.VisitScanRoom(ctx)
 	}
 	if len(f.sender.out) != n+1 {
 		t.Fatalf("%d mails", len(f.sender.out)-n)
+	}
+	got := f.last()
+	if !strings.Contains(got, "Subject: Not checked: an attachment") || !strings.Contains(got, "NOT CHECKED contract.rtf") {
+		t.Fatal(got[:min(len(got), 1500)])
 	}
 	if j, _ := f.relay.store.RoomJobs(ctx); len(j) != 0 {
 		t.Fatal(j)

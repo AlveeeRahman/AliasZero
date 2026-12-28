@@ -8,6 +8,7 @@ Answer:   1 byte: 0 for done, then the pages from convert.py, 1 when the
 document can't be opened, 2 when it crashed or jammed the room.
 """
 import os
+import secrets
 import struct
 import subprocess
 import sys
@@ -17,9 +18,25 @@ KINDS = {"doc", "xls", "ppt", "rtf", "docx", "xlsx", "pptx", "pdf", "image"}
 MOST_IN = 26 << 20
 MOST_OUT = 400 << 20
 CMD = ["docker", "run", "--rm", "-i", "--runtime=runsc", "--network=none", "--read-only", "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=1500m", "--cap-drop=ALL",
-       "--security-opt=no-new-privileges", "--user=65534:65534", "--memory=4g", "--memory-swap=4g", "--cpus=3", "--pids-limit=200", "--log-driver=none", IMAGE]
-if os.environ.get("SCANROOM_TEST_CMD"):  # for the tests, never set on a real machine
-    CMD = os.environ["SCANROOM_TEST_CMD"].split()
+       "--security-opt=no-new-privileges", "--user=65534:65534", "--memory=4g", "--memory-swap=4g", "--cpus=3", "--pids-limit=200", "--log-driver=none"]
+TEST = os.environ.get("SCANROOM_TEST_CMD")  # for the tests, never set on a real machine
+
+
+def command(name, kind):
+    if TEST:
+        return TEST.split() + [kind]
+    return CMD + ["--name=" + name, IMAGE, kind]
+
+
+def remove(name):
+    """Stops a container that ran out of time. Killing the docker client
+    alone leaves it running."""
+    if TEST:
+        return
+    try:
+        subprocess.run(["docker", "rm", "-f", name], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+    except (subprocess.TimeoutExpired, OSError):
+        pass
 
 
 def exactly(f, n):
@@ -57,10 +74,12 @@ def main():
         if kind not in KINDS or size > MOST_IN:
             sys.exit(1)
         doc = exactly(inp, size)
+        name = "az-" + secrets.token_hex(8)
         try:
-            r = subprocess.run(CMD + [kind], input=doc, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=200)
+            r = subprocess.run(command(name, kind), input=doc, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=200)
             b, code = r.stdout, r.returncode
         except subprocess.TimeoutExpired:
+            remove(name)
             b, code = b"", 4
         except OSError:
             b, code = b"", 125

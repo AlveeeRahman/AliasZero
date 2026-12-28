@@ -241,3 +241,41 @@ func TestShapeOfAMail(t *testing.T) {
 		}
 	}
 }
+
+// Only plainly ordinary mail teaches the novelty check: mail whose sender
+// was not proven, or that needed cleaning, is not remembered.
+func TestOnlyOrdinaryMailIsLearned(t *testing.T) {
+	f := newFixture(t)
+	f.relay.cfg.Clean, f.relay.cfg.Shield = inProcess, ShieldOn
+	ctx := context.Background()
+	f.take(t, withFile("l1", "<p>Hello</p>", "a.txt", "x"))                   // sender not proven
+	f.take(t, withFile("l2", "<script>x</script><p>Hello</p>", "a.txt", "x")) // needed cleaning
+	pass := "Authentication-Results: mx.cloudflare.net; dkim=pass header.d=customer.example; dmarc=pass header.from=customer.example\r\n"
+	f.take(t, append([]byte(pass), withFile("l3", "<p>Hello</p>", "a.txt", "x")...)) // ordinary and proven
+	past, err := f.relay.store.Shapes(ctx, novelty.Window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(past) != 1 {
+		t.Fatalf("%d mails remembered, want 1", len(past))
+	}
+}
+
+// When the kept originals fill their limit, mail that needs cleaning goes
+// on as it came, with a header that says so, and nothing is lost.
+func TestFullKeepFolderForwardsTheOriginal(t *testing.T) {
+	old := keepLimit
+	keepLimit = 1
+	defer func() { keepLimit = old }()
+	f := newFixture(t)
+	f.relay.cfg.Clean, f.relay.cfg.Shield = inProcess, ShieldOn
+	f.take(t, withFile("k1", "<script>x</script>Hello", "run.bat", "echo"))
+	f.take(t, withFile("k2", "<script>y</script>Hello", "run.bat", "echo"))
+	got := f.last()
+	if !strings.Contains(got, "over the keep limit, original forwarded") || !strings.Contains(got, "<script>y</script>") {
+		t.Fatal(got)
+	}
+	if l, _ := f.relay.store.ListQuarantine(context.Background()); len(l) != 1 {
+		t.Fatalf("%d kept", len(l))
+	}
+}

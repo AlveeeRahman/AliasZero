@@ -4,6 +4,12 @@
 # The two words are the mail server's public SSH key and its address. The key
 # then opens three commands on this machine and nothing else: no shell, no
 # files, no forwarding, and only from that address.
+# When another job shares this machine, set SCANROOM_BUSY_CHECK to a command
+# that succeeds while that job runs, so the mail server leaves the machine on:
+#   sudo SCANROOM_BUSY_CHECK='pgrep -f my-other-job' bash setup.sh ...
+# The key's line in authorized_keys reads, for a key added by hand:
+#   restrict,from="10.0.0.4",command="/opt/scanroom/door" ssh-ed25519 AAAA...
+# and the door runs "sudo -n /opt/scanroom/serve.py" and nothing else.
 # It installs Docker and gVisor from their own package sources, builds the
 # room, and rebuilds it every week so its document reader stays current.
 set -euo pipefail
@@ -31,14 +37,21 @@ cat >/opt/scanroom/door <<'D'
 # The only thing the mail server's key can run.
 case "${SSH_ORIGINAL_COMMAND:-}" in
 ready) exit 0 ;;
-busy) pgrep -f render_kokoro.py >/dev/null ;; # another job is using the machine
+busy) [ -x /opt/scanroom/busy-check ] && exec /opt/scanroom/busy-check; exit 1 ;;
 scan) exec sudo -n /opt/scanroom/serve.py ;;
 *) logger -p auth.warning -t scanroom "refused a command from ${SSH_CLIENT%% *}"; exit 1 ;;
 esac
 D
 chmod 755 /opt/scanroom/door
-echo 'scanroom ALL=(root) NOPASSWD: /opt/scanroom/serve.py ""' >/etc/sudoers.d/scanroom
-chmod 440 /etc/sudoers.d/scanroom
+rm -f /opt/scanroom/busy-check
+if [ -n "${SCANROOM_BUSY_CHECK:-}" ]; then
+	printf '#!/bin/sh\n%s >/dev/null 2>&1\n' "$SCANROOM_BUSY_CHECK" >/opt/scanroom/busy-check
+	chmod 755 /opt/scanroom/busy-check
+fi
+# sudo lets the user start serve.py with no arguments, and nothing else.
+rm -f /etc/sudoers.d/scanroom
+echo 'scanroom ALL=(root) NOPASSWD: /opt/scanroom/serve.py ""' >/etc/sudoers.d/aliaszero-scanroom
+chmod 440 /etc/sudoers.d/aliaszero-scanroom
 visudo -cq
 install -d -m 755 -o root -g root /var/lib/scanroom /var/lib/scanroom/.ssh
 printf 'restrict,from="%s",command="/opt/scanroom/door" %s\n' "$from" "$key" >/var/lib/scanroom/.ssh/authorized_keys

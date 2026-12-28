@@ -24,8 +24,8 @@ vm() {
 		curl -fsS --max-time 60 -K - -X POST -H "Content-Length: 0" "https://management.azure.com$VM/$1?api-version=2024-07-01" >/dev/null
 }
 off() {
-	# Another job, such as audio rendering, may be using the machine. It
-	# switches the machine off itself.
+	# Another job may be using the machine (SCANROOM_BUSY_CHECK in setup.sh).
+	# It switches the machine off itself.
 	"${SSH[@]}" busy </dev/null 2>/dev/null && return
 	vm deallocate || echo "scanroom: the machine was not switched off" >&2
 }

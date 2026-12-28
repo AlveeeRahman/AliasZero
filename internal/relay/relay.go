@@ -256,6 +256,10 @@ type Relay struct {
 
 	notes  sync.WaitGroup // notes sent in the background (Config.BackgroundNotes)
 	noteMu sync.Mutex     // one note at a time, for the daily limit
+
+	shieldMu   sync.Mutex
+	roomWait   time.Time // no visit to the scan room before this, after it failed
+	keepWarned time.Time // when the full keep folder was last logged
 }
 
 // New makes a relay.

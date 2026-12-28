@@ -54,10 +54,12 @@ func (s *Store) Quarantine(ctx context.Context, mailID string, h Held) (string, 
 	}
 	var waiting int
 	var size int64
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(length(raw)), 0) FROM quarantine WHERE released = 0`).Scan(&waiting, &size); err != nil {
+	// Originals the mail shield keeps have a limit of their own, so a full
+	// keep folder never holds up the mail that waits for a decision.
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(length(raw)), 0) FROM quarantine WHERE released = 0 AND reason != 'shield'`).Scan(&waiting, &size); err != nil {
 		return "", false, err
 	}
-	if waiting >= QuarantineMaxMails || size+int64(len(h.Raw)) > QuarantineMaxBytes {
+	if h.Reason != "shield" && (waiting >= QuarantineMaxMails || size+int64(len(h.Raw)) > QuarantineMaxBytes) {
 		return "", false, ErrQuarantineFull
 	}
 	b := make([]byte, 6)
@@ -166,4 +168,11 @@ func (s *Store) ReleasedQuarantine(ctx context.Context) ([]string, error) {
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+// KeptBytes is how much the held mail of one reason takes up, sealed.
+func (s *Store) KeptBytes(ctx context.Context, reason string) (int64, error) {
+	var n int64
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce(sum(length(raw)), 0) FROM quarantine WHERE reason = ?`, reason).Scan(&n)
+	return n, err
 }
