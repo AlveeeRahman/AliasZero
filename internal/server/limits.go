@@ -43,16 +43,17 @@ const MaxEnvelopeAddress = 1024
 // NewHTTPServer is the HTTP server for Routes with every timeout set, so a
 // client that sends its headers or body slowly, or keeps a connection idle,
 // is cut off (net/http Server docs: ReadHeaderTimeout, ReadTimeout,
-// WriteTimeout, IdleTimeout, MaxHeaderBytes). Errors net/http logs itself,
+// WriteTimeout, IdleTimeout, MaxHeaderBytes). Serve it on Listen, which caps
+// the connections open at once. Errors net/http logs itself,
 // such as a recovered panic, go to log and never to the client.
 func NewHTTPServer(addr string, h http.Handler, log *slog.Logger) *http.Server {
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           h,
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
-		IdleTimeout:       60 * time.Second,
+		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    MaxHeaderBytes,
 	}
 	if log != nil {
