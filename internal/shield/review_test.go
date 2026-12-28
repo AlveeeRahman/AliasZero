@@ -253,7 +253,11 @@ func TestReviewH5PagesAreRebuilt(t *testing.T) {
 		if name == "b.svgz" {
 			data = []byte("\x1f\x8b\x08\x00binary")
 		}
-		if h, _, _ := one(t, name, "application/octet-stream", data); !strings.HasSuffix(strings.TrimSuffix(h.Get("Content-Disposition"), `"`), want) {
+		h, _, r := one(t, name, "application/octet-stream", data)
+		if name == "b.svgz" && len(r.Withheld()) == 1 {
+			continue // since round 2 a gzip file that can't be read is taken out (N5), which keeps no name at all
+		}
+		if !strings.HasSuffix(strings.TrimSuffix(h.Get("Content-Disposition"), `"`), want) {
 			t.Errorf("%s: %s", name, h.Get("Content-Disposition"))
 		}
 	}

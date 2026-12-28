@@ -142,13 +142,7 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 	case "ole":
 		return c.ole(name, shown, ext, raw, withhold, keep, room)
 	case "gzip", "bzip2":
-		return c.compressed(name, shown, what, raw, depth, withhold, func() (*file, error) {
-			if pdfMark(raw) {
-				return withhold("it is built to open both as a PDF and as another kind of file")
-			}
-			c.rep.note(Unchecked, shown, "this kind of archive can't be opened here, so check what is in it before you open a file from it")
-			return keep("", "application/octet-stream", raw)
-		})
+		return c.compressed(name, shown, what, raw, depth, withhold)
 	case "tar":
 		return c.tar(name, shown, raw, depth, withhold)
 	case "archive":
@@ -509,7 +503,7 @@ func sniff(b []byte) string {
 	if len(b) > 0x8006 && string(b[0x8001:0x8006]) == "CD001" {
 		return "disk"
 	}
-	if len(b) > 262 && string(b[257:262]) == "ustar" {
+	if len(b) > 262 && string(b[257:262]) == "ustar" || tarHeader(b) {
 		return "tar"
 	}
 	// A zip with something in front of it still opens as a zip.
@@ -519,6 +513,38 @@ func sniff(b []byte) string {
 		}
 	}
 	return ""
+}
+
+// tarHeader reports the header of an old tar archive, which has no ustar
+// mark but a checksum that tar programs check (POSIX.1-1988, the "chksum"
+// field: the sum of the header's bytes with the field read as spaces).
+func tarHeader(b []byte) bool {
+	if len(b) < 512 || b[0] == 0 {
+		return false
+	}
+	want, n := int64(0), 0
+	for _, c := range b[148:156] {
+		switch {
+		case c >= '0' && c <= '7':
+			want = want*8 + int64(c-'0')
+			n++
+		case c == 0 || c == ' ':
+		default:
+			return false
+		}
+	}
+	if n == 0 {
+		return false
+	}
+	var sum, signed int64
+	for i, c := range b[:512] {
+		if i >= 148 && i < 156 {
+			c = ' '
+		}
+		sum += int64(c)
+		signed += int64(int8(c))
+	}
+	return want == sum || want == signed
 }
 
 // program tells a Windows program from text that starts with MZ.

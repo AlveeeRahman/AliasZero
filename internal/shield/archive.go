@@ -125,9 +125,10 @@ func (c *cleaner) tar(name, shown string, raw []byte, depth int, withhold func(s
 // compressed reads a gzip or bzip2 file, which holds one file, often a tar
 // archive, and writes the clean copy as gzip, because Go writes no bzip2.
 //
-// One that can't be read is passed on unread with a note, as other archives
-// that can't be opened here are.
-func (c *cleaner) compressed(name, shown, what string, raw []byte, depth int, withhold func(string) (*file, error), unread func() (*file, error)) (*file, error) {
+// One that can't be read to its very end is taken out: tar and gzip still
+// unpack a file with bytes after its end or a wrong checksum, so what they
+// would find in it can't be told.
+func (c *cleaner) compressed(name, shown, what string, raw []byte, depth int, withhold func(string) (*file, error)) (*file, error) {
 	var data []byte
 	var err error
 	if what == "gzip" {
@@ -137,7 +138,7 @@ func (c *cleaner) compressed(name, shown, what string, raw []byte, depth int, wi
 	}
 	switch {
 	case err != nil && !errors.Is(err, errBomb):
-		return unread()
+		return withhold("the archive is broken, or has data after its end, so what is in it can't be told")
 	case err != nil || len(data) > maxMember || c.grow(len(data)) != nil:
 		return withhold("the archive unpacks to far more than its size, which can jam a computer")
 	}
