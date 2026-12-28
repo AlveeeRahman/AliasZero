@@ -161,7 +161,7 @@ func (p *page) node(n *html.Node, l look, depth int) {
 		}
 		if len(a.Key) > 2 && strings.HasPrefix(a.Key, "on") {
 			p.c.rep.Active++
-			p.c.rep.note(Cleaned, p.name, "it had scripts, forms or embedded content")
+			p.embedded()
 		}
 	}
 	if s := st.write(); s != "" {
@@ -211,7 +211,7 @@ func (p *page) gone(n *html.Node, depth int) {
 		return // order and flight details for the mail app, never run
 	case n.DataAtom == atom.Meta && strings.EqualFold(attr(n, "http-equiv"), "refresh"), !quiet[n.DataAtom]:
 		p.c.rep.Active++
-		p.c.rep.note(Cleaned, p.name, "it had scripts, forms or embedded content")
+		p.embedded()
 		return
 	}
 	for k := n.FirstChild; k != nil; k = k.NextSibling {
@@ -423,4 +423,14 @@ func namedSite(s string) string {
 func sameSite(said, host string) bool {
 	said, host = strings.TrimPrefix(said, "www."), strings.TrimPrefix(host, "www.")
 	return said == host || strings.HasSuffix(host, "."+said) || strings.HasSuffix(said, "."+host)
+}
+
+// embedded says that an attached page lost its scripts, forms or embedded
+// content. A browser would have run them. Mail apps never do, so in the mail
+// itself nothing is lost and nobody has to be told. Many ordinary newsletters
+// have a search box.
+func (p *page) embedded() {
+	if p.name != "message" {
+		p.c.rep.note(Cleaned, p.name, "it had scripts, forms or embedded content")
+	}
 }

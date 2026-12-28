@@ -4,7 +4,7 @@ The mail shield protects you from harmful mail, including attacks nobody has see
 
 A virus scanner looks for known attacks, so it misses new ones. The shield works the other way round. It takes every mail apart and writes a new one from the harmless parts only. Whatever is not on its list of harmless parts stays behind, known or not.
 
-You get the clean mail right away. When something was left out, AliasZero keeps the original for 30 days and the mail says how to get it.
+You get the clean mail right away. When something was left out, AliasZero keeps the original for 30 days and the mail says how to get it. Scripts, forms, trackers and invisible characters in the text of a mail are left out without a note, because mail apps do not run or show them anyway.
 
 ## What it does with each part
 
