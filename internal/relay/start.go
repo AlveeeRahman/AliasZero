@@ -321,7 +321,7 @@ func (r *Relay) startSent(ctx context.Context, key, perCustomer, customer string
 	if err != nil {
 		return false, err
 	}
-	if t, err := r.store.Thread(ctx, tok); err == nil && strings.EqualFold(t.CustomerAddr, customer) {
+	if t, err := r.store.Thread(ctx, tok); err == nil && sameAddr(t.CustomerAddr, customer) {
 		return true, nil
 	}
 	if _, _, err := r.store.Lookup(ctx, perCustomer); err == nil {
@@ -370,7 +370,7 @@ func startName(msg *Message, rcpt string) string {
 			continue
 		}
 		for _, a := range list {
-			if strings.EqualFold(a.Address, rcpt) && a.Name != "" && !strings.Contains(a.Name, "@") {
+			if sameAddr(a.Address, rcpt) && a.Name != "" && !strings.Contains(a.Name, "@") {
 				return a.Name
 			}
 		}

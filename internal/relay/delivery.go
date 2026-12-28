@@ -291,7 +291,7 @@ func (r *Relay) noteStopped(ctx context.Context, from *mail.Address, addr, reaso
 // support address when none matches (a reply address, for example).
 func (r *Relay) aliasByAddress(addr string) *mail.Address {
 	for _, a := range r.aliases() {
-		if strings.EqualFold(a.Address, addr) {
+		if sameAddr(a.Address, addr) {
 			return a
 		}
 	}

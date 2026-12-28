@@ -213,7 +213,7 @@ func (r *Relay) refusedNote(alias *mail.Address, owner string, from, customer *m
 		b.WriteString("that says it is ")
 	}
 	b.WriteString("from " + from.Address)
-	if !strings.EqualFold(from.Address, customer.Address) {
+	if !sameAddr(from.Address, customer.Address) {
 		b.WriteString(" (replies go to " + customer.Address + ")")
 	}
 	b.WriteString(" to " + alias.Address + " did not reach you. ")
@@ -261,7 +261,7 @@ func oneLine(s string) string {
 func (r *Relay) aliasForRcpt(rcpt string) *mail.Address {
 	var first *mail.Address
 	for _, a := range r.aliases() {
-		if strings.EqualFold(a.Address, rcpt) {
+		if sameAddr(a.Address, rcpt) {
 			return a
 		}
 		if first == nil && r.domainOf(a.Address) == r.domainOf(rcpt) {

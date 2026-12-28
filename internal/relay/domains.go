@@ -78,9 +78,9 @@ func (r *Relay) domains() []string {
 
 // ourDomain reports whether d is one of the relay's domains.
 func (r *Relay) ourDomain(d string) bool {
-	d = strings.ToLower(d)
+	d = domainKey(d)
 	for _, o := range r.domains() {
-		if d == o {
+		if d == domainKey(o) {
 			return true
 		}
 	}
@@ -113,7 +113,7 @@ func (r *Relay) added() []store.SupportAddress {
 
 func (r *Relay) inSettings(addr string) bool {
 	for _, a := range r.cfg.Aliases {
-		if strings.EqualFold(a.Address, addr) {
+		if sameAddr(a.Address, addr) {
 			return true
 		}
 	}

@@ -54,6 +54,9 @@ func TestWKDServesOnlyTheRelaysAddresses(t *testing.T) {
 		{"second domain, advanced", "/.well-known/openpgpkey/second.example/hu/" + pgp.Hash("help"), 200, "help@second.example"},
 		{"address not on that domain", "/.well-known/openpgpkey/second.example/hu/" + pgp.Hash("support"), 404, ""},
 		{"key error", "/.well-known/openpgpkey/hu/" + pgp.Hash("broken") + "?l=broken", 503, ""},
+		// U+017F LONG S lowers to itself in Unicode but must not stand for s.
+		{"look-alike l", "/.well-known/openpgpkey/hu/" + pgp.Hash("\u017fupport") + "?l=" + url.QueryEscape("\u017fupport"), 404, ""},
+		{"Kelvin sign l", "/.well-known/openpgpkey/hu/" + pgp.Hash("\u212aelp") + "?l=" + url.QueryEscape("\u212aelp"), 404, ""},
 		{"policy, direct", "/.well-known/openpgpkey/policy", 200, ""},
 		{"policy, advanced", "/.well-known/openpgpkey/example.com/policy", 200, ""},
 	}

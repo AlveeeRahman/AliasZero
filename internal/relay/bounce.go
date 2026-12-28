@@ -139,7 +139,7 @@ func (r *Relay) bounceTo(ctx context.Context, envFrom, spec string, msg *Message
 	}
 	if r.cfg.ServiceBounces && !deliveryReport(msg) && !fromMailSystem(envFrom, msg) {
 		for _, a := range r.aliases() {
-			if strings.EqualFold(a.Address, aliasAddress(t.Alias)) {
+			if sameAddr(a.Address, aliasAddress(t.Alias)) {
 				return r.customerMail(ctx, a, envFrom, msg, raw)
 			}
 		}

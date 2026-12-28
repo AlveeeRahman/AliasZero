@@ -460,7 +460,7 @@ func (r *Relay) Handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 }
 
 func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Result, error) {
-	rcpt = strings.ToLower(strings.TrimSpace(rcpt))
+	rcpt = lowerAddr(strings.TrimSpace(rcpt))
 	r.refresh(ctx)
 	local, domain, ok := strings.Cut(rcpt, "@")
 	if !ok || !r.ourDomain(domain) {
@@ -493,7 +493,7 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 		return r.ownerReply(ctx, token, domain, msg, raw)
 	}
 	for _, a := range r.aliases() {
-		if strings.EqualFold(a.Address, rcpt) {
+		if sameAddr(a.Address, rcpt) {
 			if r.subjectStartFor(msg) {
 				res, err := r.subjectStart(ctx, a, rcpt, msg, raw)
 				if !errors.Is(err, errNotOwnerStart) {
@@ -584,11 +584,11 @@ func (r *Relay) siteMailer(from string, msg *Message, raw []byte, customer *mail
 			return false, "repeated " + k
 		}
 	}
-	local, _, _ := strings.Cut(strings.ToLower(from), "@")
-	if p := strings.ToLower(r.cfg.ReplyPrefix); p != "" && strings.HasPrefix(local, p) {
+	local, _, _ := strings.Cut(asciiLower(from), "@")
+	if p := asciiLower(r.cfg.ReplyPrefix); p != "" && strings.HasPrefix(local, p) {
 		return false, "reply address"
 	}
-	if r.isOwner(from) || strings.EqualFold(r.cfg.ForwardTo, from) {
+	if r.isOwner(from) || sameAddr(r.cfg.ForwardTo, from) {
 		return false, "owner mailbox"
 	}
 	if dmarcFailed(msg) {
@@ -627,7 +627,7 @@ func (r *Relay) seenAt(ctx context.Context, alias *mail.Address, dedupe, plain s
 		return false, err
 	}
 	a, err := mail.ParseAddress(t.Alias)
-	return err == nil && strings.EqualFold(a.Address, alias.Address), nil
+	return err == nil && sameAddr(a.Address, alias.Address), nil
 }
 
 // customerMail forwards a customer's message to the owner. envFrom is the
@@ -675,7 +675,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	if err != nil || !plainAddress(from.Address) {
 		return "", Rejected{"no valid From address"}
 	}
-	if local, _, _ := strings.Cut(strings.ToLower(from.Address), "@"); local == "mailer-daemon" || local == "postmaster" {
+	if local, _, _ := strings.Cut(asciiLower(from.Address), "@"); local == "mailer-daemon" || local == "postmaster" {
 		r.log.Info("mail from a mailer daemon dropped", "alias", alias.Address)
 		return Dropped, nil
 	}
@@ -835,15 +835,15 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			return "", err
 		}
 		threadCustomer = t.CustomerAddr
-		if !strings.EqualFold(threadCustomer, customer.Address) {
-			others = append(others, strings.ToLower(threadCustomer))
+		if !sameAddr(threadCustomer, customer.Address) {
+			others = append(others, lowerAddr(threadCustomer))
 		}
 		kept, err := r.store.ThreadCc(ctx, token)
 		if err != nil {
 			return "", err
 		}
 		for _, a := range kept {
-			if !strings.EqualFold(a, customer.Address) {
+			if !sameAddr(a, customer.Address) {
 				others = append(others, a)
 			}
 		}
@@ -932,7 +932,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		// A key is learnt only from mail whose sender Cloudflare's DMARC
 		// check proved, and only when replies go to that same address.
-		if dmarcPassed(msg) && strings.EqualFold(from.Address, customer.Address) {
+		if dmarcPassed(msg) && sameAddr(from.Address, customer.Address) {
 			if n := r.cfg.PGP.Learn(ctx, from.Address, msg.Header); n != "" {
 				r.log.Info("customer key", "thread", redact.Token(token), "result", n)
 			}
@@ -961,7 +961,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	var created *store.Thread
 	if newThread {
 		created = &store.Thread{
-			Token: token, Alias: alias.String(), CustomerName: DisplayName(customer), CustomerAddr: strings.ToLower(customer.Address),
+			Token: token, Alias: alias.String(), CustomerName: DisplayName(customer), CustomerAddr: lowerAddr(customer.Address),
 		}
 	}
 	if held, err := r.heldAfterMaybe(ctx, "forward", dedupe); err != nil {
@@ -1027,7 +1027,7 @@ func (r *Relay) senderName(from, customer *mail.Address, msg *Message) string {
 	if !strings.EqualFold(name, from.Address) {
 		name += " (" + from.Address + ")"
 	}
-	if !strings.EqualFold(customer.Address, from.Address) {
+	if !sameAddr(customer.Address, from.Address) {
 		name += ", replies go to " + customer.Address
 	}
 	if dmarcFailed(msg) {
@@ -1286,7 +1286,7 @@ func addressedTo(msg *Message, addr string, withCc bool) bool {
 				continue
 			}
 			for _, a := range list {
-				if strings.EqualFold(a.Address, addr) {
+				if sameAddr(a.Address, addr) {
 					return true
 				}
 			}
@@ -1310,7 +1310,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	}
 	// A conversation's token is only good at its own domain, so the same
 	// token on another of our domains looks like any unknown address.
-	if !strings.EqualFold(domain, r.domainOf(alias.Address)) {
+	if domainKey(domain) != domainKey(r.domainOf(alias.Address)) {
 		return "", Rejected{"unknown or expired conversation"}
 	}
 	// Only the mailboxes of the conversation's own support address may

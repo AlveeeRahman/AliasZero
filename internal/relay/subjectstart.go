@@ -195,7 +195,7 @@ func (r *Relay) addressedTo(msg *Message, addr string) bool {
 				continue
 			}
 			for _, a := range list {
-				if strings.EqualFold(a.Address, addr) {
+				if sameAddr(a.Address, addr) {
 					return true
 				}
 			}
@@ -209,7 +209,7 @@ func (r *Relay) addressedTo(msg *Message, addr string) bool {
 // rcpt is a coded start address or anything else.
 func (r *Relay) subjectStartAlias(rcpt string) *mail.Address {
 	for _, a := range r.aliases() {
-		if strings.EqualFold(a.Address, rcpt) {
+		if sameAddr(a.Address, rcpt) {
 			return a
 		}
 	}
