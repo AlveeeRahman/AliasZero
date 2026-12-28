@@ -136,7 +136,7 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		// lost a file waits at the sender's server, which tries again, so
 		// nothing harmful passes and nothing is lost. Mail that only lost
 		// parts of its text goes on clean, without a kept original.
-		if full, err := r.keepFull(ctx); err != nil {
+		if full, err := r.keepFull(ctx, dedupe, from, raw); err != nil {
 			return nil, nil, nil, err
 		} else if full && (failed || len(rep.Withheld()) > 0 || len(rep.Room) > 0) {
 			return nil, nil, nil, ErrCleanerBusy
@@ -180,24 +180,27 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 // keepLimit is how much the kept originals may take up together.
 var keepLimit int64 = 2 << 30
 
-// keepFull reports that the kept originals take up keepLimit, and logs it
-// once an hour.
-func (r *Relay) keepFull(ctx context.Context) (bool, error) {
-	n, err := r.store.KeptBytes(ctx, reasonShield)
-	if err != nil || n < keepLimit {
+// keepFull reports that the kept originals take up keepLimit, or those of
+// this sender's domain their share of it, and logs it once an hour.
+func (r *Relay) keepFull(ctx context.Context, dedupe string, from *mail.Address, raw []byte) (bool, error) {
+	fits, err := r.store.KeepFits(ctx, originalID(dedupe), from.Address, int64(len(raw)), keepLimit)
+	if err != nil || fits {
 		return false, err
 	}
 	r.shieldMu.Lock()
 	defer r.shieldMu.Unlock()
 	if r.now().Sub(r.keepWarned) >= time.Hour {
 		r.keepWarned = r.now()
-		r.log.Warn("the mail shield's keep folder is full, mail that needs cleaning is forwarded as it came", "kept MB", n>>20)
+		r.log.Warn("the mail shield's keep folder is full, or one sender's domain used up its share. Mail that lost a file waits at the sender's server", "from", redact.Email(from.Address))
 	}
 	return true, nil
 }
 
+// originalID is the key a mail's original is kept under.
+func originalID(dedupe string) string { return dedupe + " original" }
+
 func (r *Relay) keepOriginal(ctx context.Context, alias *mail.Address, envFrom string, from *mail.Address, raw []byte, dedupe string) (string, error) {
-	key := dedupe + " original"
+	key := originalID(dedupe)
 	id, added, err := r.store.Quarantine(ctx, key, store.Held{Alias: alias.Address, EnvFrom: envFrom, Sender: from.Address, Raw: raw, Reason: reasonShield})
 	if err != nil || added {
 		return id, err

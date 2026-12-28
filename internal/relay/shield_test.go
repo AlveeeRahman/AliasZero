@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/textproto"
 	"strings"
@@ -267,12 +268,12 @@ func TestOnlyOrdinaryMailIsLearned(t *testing.T) {
 // the sender's server, and mail that only lost bits of its text goes on clean
 // without a kept original. Nothing harmful passes and nothing is lost.
 func TestFullKeepFolder(t *testing.T) {
-	old := keepLimit
-	keepLimit = 1
-	defer func() { keepLimit = old }()
 	f := newFixture(t)
 	f.relay.cfg.Clean, f.relay.cfg.Shield = inProcess, ShieldOn
 	f.take(t, withFile("k1", "Hello", "run.bat", "echo"))
+	old := keepLimit
+	keepLimit = 1
+	defer func() { keepLimit = old }()
 	if res, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", withFile("k2", "Hello", "run.bat", "echo")); !errors.Is(err, ErrCleanerBusy) {
 		t.Fatalf("got %v %v", res, err)
 	}
@@ -283,6 +284,36 @@ func TestFullKeepFolder(t *testing.T) {
 	}
 	if l, _ := f.relay.store.ListQuarantine(context.Background()); len(l) != 1 {
 		t.Fatalf("%d kept", len(l))
+	}
+}
+
+// One domain can't fill the keep folder. What it used up stays within its
+// share, and mail of another domain is still cleaned with its original kept.
+func TestOneDomainCantFillTheKeepFolder(t *testing.T) {
+	f := newFixture(t)
+	f.relay.cfg.Clean, f.relay.cfg.Shield = inProcess, ShieldOn
+	old := keepLimit
+	keepLimit = 8 * int64(len(withFile("f0", "Hello", "run.bat", "echo")))
+	defer func() { keepLimit = old }()
+	kept, waiting := 0, 0
+	for i := range 8 {
+		raw := bytes.ReplaceAll(withFile(fmt.Sprintf("f%d", i), "Hello", "run.bat", "echo"), []byte("jane@customer.example"), []byte("jane@flood.example"))
+		_, err := f.relay.Handle(t.Context(), "jane@flood.example", "support@example.com", raw)
+		switch {
+		case err == nil:
+			kept++
+		case errors.Is(err, ErrCleanerBusy):
+			waiting++
+		default:
+			t.Fatal(err)
+		}
+	}
+	if kept == 0 || kept > 4 || kept+waiting != 8 {
+		t.Fatalf("%d kept, %d waiting", kept, waiting)
+	}
+	f.take(t, withFile("other", "Hello", "run.bat", "echo"))
+	if got := f.last(); strings.Contains(got, "not kept") || strings.Contains(got, "run.bat\"") {
+		t.Fatal(got)
 	}
 }
 

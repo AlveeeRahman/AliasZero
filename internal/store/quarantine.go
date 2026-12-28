@@ -8,6 +8,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // QuarantineKeep is how long a held mail is kept before Prune deletes it.
@@ -16,13 +18,14 @@ const QuarantineKeep = 30 * 24 * time.Hour
 // The quarantine holds at most QuarantineMaxMails mails waiting for a
 // decision, taking up at most QuarantineMaxBytes, so mail that is held
 // rather than forwarded can't fill the disk. Released mail doesn't count.
+// Each sender's domain has a share of that, see fits.
 const (
 	QuarantineMaxMails = 1000
 	QuarantineMaxBytes = 1 << 30
 )
 
-// ErrQuarantineFull is returned by Quarantine when the quarantine is at its
-// cap. The relay then asks the sending server to try again later, so the
+// ErrQuarantineFull is returned by Quarantine when the quarantine, or the
+// share of the sender's domain in it, is at its cap. The relay then asks the sending server to try again later, so the
 // mail waits there and nothing is lost.
 var ErrQuarantineFull = errors.New("quarantine full")
 
@@ -52,28 +55,81 @@ func (s *Store) Quarantine(ctx context.Context, mailID string, h Held) (string, 
 	if n > 0 {
 		return "", false, nil
 	}
-	var waiting int
-	var size int64
+	domain := s.shareKey(h.Sender)
 	// Originals the mail shield keeps have a limit of their own, so a full
 	// keep folder never holds up the mail that waits for a decision.
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(length(raw)), 0) FROM quarantine WHERE released = 0 AND reason != 'shield'`).Scan(&waiting, &size); err != nil {
-		return "", false, err
-	}
-	if h.Reason != "shield" && (waiting >= QuarantineMaxMails || size+int64(len(h.Raw)) > QuarantineMaxBytes) {
-		return "", false, ErrQuarantineFull
+	if h.Reason != "shield" {
+		ok, err := s.fits(ctx, `q.released = 0 AND q.reason != 'shield'`, domain, int64(len(h.Raw)), QuarantineMaxMails, QuarantineMaxBytes)
+		if err != nil {
+			return "", false, err
+		}
+		if !ok {
+			return "", false, ErrQuarantineFull
+		}
 	}
 	b := make([]byte, 6)
 	if _, err := rand.Read(b); err != nil {
 		return "", false, err
 	}
 	id := hex.EncodeToString(b)
-	_, err := s.db.ExecContext(ctx, `INSERT INTO quarantine (id, mail_key, alias, env_from, sender, raw, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", false, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO quarantine_domains (quarantine_id, domain_key) VALUES (?, ?)`, id, domain); err != nil {
+		return "", false, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO quarantine (id, mail_key, alias, env_from, sender, raw, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, key, strings.ToLower(h.Alias),
 		s.seal.Seal(h.EnvFrom, s.quarantineAD(id, "env_from")),
 		s.seal.Seal(h.Sender, s.quarantineAD(id, "sender")),
 		s.seal.Seal(string(h.Raw), s.quarantineAD(id, "raw")),
-		h.Reason, now())
-	return id, err == nil, err
+		h.Reason, now()); err != nil {
+		return "", false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", false, err
+	}
+	return id, true, nil
+}
+
+// shareKey is a blind key for the domain a sender's address belongs to:
+// the part someone registered, so subdomains count as one.
+func (s *Store) shareKey(sender string) string {
+	d := strings.ToLower(strings.TrimSuffix(sender[strings.LastIndexByte(sender, '@')+1:], "."))
+	if r, err := publicsuffix.EffectiveTLDPlusOne(d); err == nil {
+		d = r
+	}
+	return s.Index("held-domain", d)
+}
+
+// fits reports whether one more mail fits, for everyone and for this sender's
+// domain. A domain's share is as much as is still free (dynamic thresholds,
+// Choudhury and Hahne, IEEE/ACM Trans. Networking 6(2), 1998). So one domain
+// alone gets at most half, several share the rest, and there is always room
+// left for a domain that has nothing here yet.
+func (s *Store) fits(ctx context.Context, which, domain string, size, maxMails, maxBytes int64) (bool, error) {
+	var mails, bytes, ownMails, ownBytes int64
+	err := s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(octet_length(q.raw)), 0),
+		count(CASE WHEN d.domain_key = ?1 THEN 1 END), coalesce(sum(CASE WHEN d.domain_key = ?1 THEN octet_length(q.raw) END), 0)
+		FROM quarantine q LEFT JOIN quarantine_domains d ON d.quarantine_id = q.id WHERE `+which, domain).Scan(&mails, &bytes, &ownMails, &ownBytes)
+	if err != nil {
+		return false, err
+	}
+	return ownMails < maxMails-mails && ownBytes+size <= maxBytes-bytes, nil
+}
+
+// KeepFits reports whether the original of a mail can be kept within limit
+// bytes for all of them, and within the share of its sender's domain. One
+// that is kept already always fits.
+func (s *Store) KeepFits(ctx context.Context, mailID, sender string, size, limit int64) (bool, error) {
+	if _, err := s.QuarantineID(ctx, mailID); err == nil {
+		return true, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	return s.fits(ctx, `q.reason = 'shield'`, s.shareKey(sender), size, 1<<40, limit)
 }
 
 // Quarantined loads a held mail, or ErrNotFound.
@@ -168,11 +224,4 @@ func (s *Store) ReleasedQuarantine(ctx context.Context) ([]string, error) {
 		out = append(out, id)
 	}
 	return out, rows.Err()
-}
-
-// KeptBytes is how much the held mail of one reason takes up, sealed.
-func (s *Store) KeptBytes(ctx context.Context, reason string) (int64, error) {
-	var n int64
-	err := s.db.QueryRowContext(ctx, `SELECT coalesce(sum(length(raw)), 0) FROM quarantine WHERE reason = ?`, reason).Scan(&n)
-	return n, err
 }
