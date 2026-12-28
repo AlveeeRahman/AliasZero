@@ -1,0 +1,77 @@
+package mailhost
+
+import (
+	"context"
+	"net"
+	"testing"
+)
+
+func spfFor(t *testing.T, v ...string) Check {
+	t.Helper()
+	dns := &fakeDNS{txt: map[string][]string{"example.test": v}, mx: map[string][]*net.MX{}}
+	return checkSPF(context.Background(), dns, Record{Name: "example.test", Type: "TXT", Value: "v=spf1 mx -all"})
+}
+
+// Receivers evaluate SPF terms left to right and stop at the first match
+// (RFC 7208 section 4.6.2), so an "all" that allows everyone anywhere before
+// -all lets the whole internet send. Mechanisms after the first all are
+// never tested (section 5.1), so a record with any is refused rather than
+// read as the customer may have meant it. A range that covers every address
+// allows everyone too.
+func TestSPFThatAllowsEveryoneIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		rec  string
+		ok   bool
+		warn bool // a reason is shown
+	}{
+		{"v=spf1 mx -all", true, false},
+		{"v=spf1 +mx ~all", true, false},
+		{"v=spf1 mx include:mail.example.net -all", true, false},
+		{"v=spf1 mx -all exp=explain.example.test", true, false},
+		{"v=spf1 +all mx -all", false, true},
+		{"v=spf1 all mx -all", false, true},
+		{"v=spf1 ?all mx -all", false, true},
+		{"v=spf1 mx +all", false, true},
+		{"v=spf1 mx ?all", false, true},
+		{"v=spf1 mx -all a", false, true},
+		{"v=spf1 mx -all +all", false, true},
+		{"v=spf1 ip4:0.0.0.0/0 mx -all", false, true},
+		{"v=spf1 +ip4:1.2.3.4/0 mx -all", false, true},
+		{"v=spf1 ip6:::/0 mx -all", false, true},
+		{"v=spf1 ip6:2001:db8::/0 mx -all", false, true},
+		{"v=spf1 -ip4:0.0.0.0/0 mx -all", true, false},
+		{"v=spf1 ip4:192.0.2.0/24 mx -all", true, false},
+		{"v=spf1 a -all", false, false},
+	} {
+		c := spfFor(t, tc.rec)
+		if c.OK != tc.ok || (c.Warn != "") != tc.warn {
+			t.Errorf("%q: ok=%v warn=%q, want ok=%v warn=%v", tc.rec, c.OK, c.Warn, tc.ok, tc.warn)
+		}
+	}
+	if c := spfFor(t, "v=spf1 mx -all", "v=spf1 mx ~all"); c.OK || c.Warn == "" {
+		t.Errorf("two SPF records: ok=%v warn=%q, want refused with a reason", c.OK, c.Warn)
+	}
+}
+
+// A tag given twice has no defined meaning (RFC 7489 section 6.3 gives each
+// tag one value), and receivers differ: Stalwart reads "p=reject; p=none" as
+// no policy at all. So the panel refuses such a record and says why, rather
+// than reading the first value. More than one DMARC record is refused with a
+// reason too.
+func TestDMARCWithARepeatedTagIsRefused(t *testing.T) {
+	for _, rec := range []string{
+		"v=DMARC1; p=reject; p=none",
+		"v=DMARC1; p=reject; P=reject",
+		"v=DMARC1; p=reject; rua=mailto:a@example.test; rua=mailto:b@example.test",
+	} {
+		if c := dmarcFor(t, rec); c.OK || c.Warn == "" {
+			t.Errorf("%q: ok=%v warn=%q, want refused with a reason", rec, c.OK, c.Warn)
+		}
+	}
+	if c := dmarcFor(t, "v=DMARC1; p=reject", "v=DMARC1; p=none"); c.OK || c.Warn == "" {
+		t.Errorf("two DMARC records: ok=%v warn=%q, want refused with a reason", c.OK, c.Warn)
+	}
+	if c := dmarcFor(t, "v=DMARC1; p=bogus"); c.OK || c.Warn == "" {
+		t.Errorf("unknown policy with no report address: ok=%v warn=%q, want refused with a reason", c.OK, c.Warn)
+	}
+}
