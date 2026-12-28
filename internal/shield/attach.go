@@ -524,6 +524,24 @@ func (c *cleaner) ole(name, shown, ext string, raw []byte, withhold func(string)
 		return withhold("it is a program or an unknown kind of Office file")
 	}
 	kind := oleKind(raw)
+	// The streams of a workbook and the storages of an Outlook item are read
+	// for what their names can't show. One that can't be read is not judged
+	// by them.
+	cf, err := readCFB(raw)
+	var wb struct{ macros, locked bool }
+	msg := false
+	if err == nil {
+		if kind == "xls" {
+			w := cf.stream("Workbook")
+			if w == nil {
+				w = cf.stream("Book")
+			}
+			wb.macros, wb.locked = xlm(w)
+		}
+		msg = kind == "" && cf.storage("__") || oleName(raw, "__properties_version1.0")
+	} else if kind == "xls" || oleName(raw, "__properties_version1.0") {
+		return withhold("the file is broken, or was built to confuse the program that opens it")
+	}
 	switch {
 	case oleName(raw, "_VBA_PROJECT") || oleName(raw, "VBA") || oleName(raw, "Macros"):
 		if kind != "" && room(kind) {
@@ -535,6 +553,17 @@ func (c *cleaner) ole(name, shown, ext string, raw []byte, withhold func(string)
 			return nil, nil
 		}
 		return withhold("the document has another program's file built in")
+	case kind == "xls" && wb.macros:
+		if room(kind) {
+			return nil, nil
+		}
+		return withhold("the workbook has old Excel 4 macros, which are small programs")
+	case kind == "xls" && wb.locked:
+		return withhold("the workbook has a password, so nobody could look for macros in it")
+	case msg && cf.storage("__attach_version1.0_#"):
+		return withhold("the Outlook item holds files, which can't be checked inside it")
+	case msg:
+		c.rep.note(Unchecked, shown, "an Outlook item can only be checked for files inside it")
 	case oleName(raw, "EncryptedPackage"):
 		c.rep.note(Unchecked, shown, "the document has a password, so nobody could look inside")
 	case kind != "" && c.opt.Room && len(raw) <= 25<<20 && len(c.rep.Room) < maxDocs:
