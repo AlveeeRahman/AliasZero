@@ -290,6 +290,16 @@ func (r *Relay) end(key string) {
 
 var tokenEnc = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
 
+// asciiOnly reports whether v holds only ASCII bytes.
+func asciiOnly(v string) bool {
+	for i := 0; i < len(v); i++ {
+		if v[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
 // newToken is 100 random bits in lower-case base32, because mail systems may
 // change the case of a local part.
 func newToken() string {
@@ -1469,6 +1479,10 @@ func addressedTo(msg *Message, addr string, withCc bool) bool {
 
 // ownerReply sends the owner's reply to the customer as the support address.
 func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Message, raw []byte) (Result, error) {
+	if !asciiOnly(token) {
+		// Tokens are lower-case base32, see newToken.
+		return "", Rejected{"unknown or expired conversation"}
+	}
 	t, err := r.store.Thread(ctx, token)
 	if errors.Is(err, store.ErrNotFound) {
 		return "", Rejected{"unknown or expired conversation"}

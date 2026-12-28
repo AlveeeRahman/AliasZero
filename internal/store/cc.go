@@ -6,7 +6,7 @@ import (
 )
 
 func (s *Store) ccID(token, addr string) string {
-	return s.seal.Index("cc", s.threadID(token)+" "+strings.ToLower(strings.TrimSpace(addr)))
+	return s.seal.Index("cc", s.threadID(token)+" "+lowerASCII(strings.TrimSpace(addr)))
 }
 
 // AddThreadCc keeps more people of a conversation, the ones the customer
@@ -24,7 +24,7 @@ func (s *Store) AddThreadCc(ctx context.Context, token string, addrs []string, m
 		if have >= max {
 			break
 		}
-		a = strings.ToLower(strings.TrimSpace(a))
+		a = lowerASCII(strings.TrimSpace(a))
 		if a == "" {
 			continue
 		}
