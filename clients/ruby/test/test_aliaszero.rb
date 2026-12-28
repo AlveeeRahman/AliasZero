@@ -83,6 +83,7 @@ class TestCore < Minitest::Test
     assert_equal "jane.doe@example.org: Your listing is live", AliasZero.subject_start("Jane <Jane.Doe@Example.org>", "Your listing is live")
     assert_equal "d.sample@acme-nord.de.example: Hi", AliasZero.subject_start("d.sample@acme-nord.de.example", " Hi\r\n")
     assert_equal "", AliasZero.subject_start("not an address", "x")
+    assert_equal "", AliasZero.subject_start("j@#{"a." * 150}example", "Hi")
   end
 
   def test_message_shape
