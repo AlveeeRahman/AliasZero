@@ -106,6 +106,16 @@ env = {
 }
 
 
+# The commands read a settings file, by default the one of a real install. They
+# get one of their own here, so this never touches a running AliasZero.
+with open(tmp + "/env", "w") as f:
+    f.writelines(f"{k}={v}\n" for k, v in env.items() if k.startswith("ALIASZERO_"))
+
+
+def held(program):
+    return subprocess.run([program, "held", "--env", tmp + "/env"], env=env, capture_output=True, text=True)
+
+
 class Run:
     def __init__(self, program, **more):
         self.log = open(tmp + "/log", "ab")
@@ -227,8 +237,8 @@ try:
     w = {k: through(fresh(raws[k])) for k in kinds}
     check(all(body(before[k][2]) == body(w[k][2]) for k in kinds), "watch: the same bytes again")
     check(all(header(w[k][2], "X-AliasZero-Shield").startswith("watching") for k in kinds), "watch: every mail says what the shield saw")
-    held = subprocess.run([new, "held"], env=env, capture_output=True, text=True).stdout
-    check("shield" not in held, "watch: no mail was kept back")
+    h = held(new)
+    check(h.returncode == 0 and "shield" not in h.stdout, "watch: no mail was kept back")
     all_came, took = burst()
     check(all_came, f"watch: 24 mails at once, 8 of them large, all arrive once, in {took:.1f} s (the old version took {was:.1f} s)")
     check(a.healthy(), f"watch: still healthy. The service used at most {a.memory()} MB, the old version {was_memory} MB")
@@ -238,16 +248,14 @@ try:
     o = {k: through(fresh(raws[k])) for k in kinds}
     check(all(v[0] == 200 and v[2] for v in o.values()), "on: all five arrive")
     check(b"<script" not in o["html"][2] and b"run.bat" not in body(o["program"][2]).split(b"[AliasZero]")[0] and b"echo" not in o["program"][2], "on: the script and the program are gone")
-    held = subprocess.run([new, "held"], env=env, capture_output=True, text=True).stdout
-    check(held.count("shield") >= 2, "on: the originals are kept")
+    check(held(new).stdout.count("shield") >= 2, "on: the originals are kept")
     check(a.stop(), "the new version stops cleanly")
 
     a = Run(old)
     st, _, m = through(fresh(raws["html"]))
     check(st == 200 and body(m) == body(before["html"][2]), "rollback: the old version runs on the new database and forwards mail as before")
     check("dropped" in send(raws["plain"])[1], "rollback: it still knows the earlier mails")
-    r = subprocess.run([old, "held"], env=env, capture_output=True, text=True)
-    check(r.returncode == 0, "rollback: its commands work on the new database")
+    check(held(old).returncode == 0, "rollback: its commands work on the new database")
     check(a.stop(), "rollback: it stops cleanly")
 
     a = Run(new, ALIASZERO_SHIELD="watch")
