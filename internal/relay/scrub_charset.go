@@ -312,7 +312,7 @@ func ext2231(v string) string {
 		ext   bool
 		value string
 	}
-	byKey := map[string][]piece{}
+	byKey := map[string]map[int]piece{}
 	var order []string
 	var keep []string
 	for _, p := range parts[1:] {
@@ -336,8 +336,11 @@ func ext2231(v string) string {
 		}
 		if _, seen := byKey[base]; !seen {
 			order = append(order, base)
+			byKey[base] = map[int]piece{}
 		}
-		byKey[base] = append(byKey[base], pc)
+		if _, dup := byKey[base][pc.n]; !dup {
+			byKey[base][pc.n] = pc
+		}
 	}
 	if len(order) == 0 {
 		return v
@@ -351,31 +354,24 @@ func ext2231(v string) string {
 		var raw []byte
 		cs := ""
 		for n := 0; n <= 999; n++ {
-			found := false
-			for _, pc := range pcs {
-				if pc.n != n {
-					continue
-				}
-				found = true
-				val := pc.value
-				if pc.ext {
-					if n == 0 {
-						c, rest, ok := strings.Cut(val, "'")
-						_, rest2, ok2 := strings.Cut(rest, "'")
-						if ok && ok2 {
-							cs, val = c, rest2
-						}
-					}
-					if dec, err := url.PathUnescape(val); err == nil {
-						val = dec
-					}
-				}
-				raw = append(raw, val...)
-				break
-			}
+			pc, found := pcs[n]
 			if !found {
 				break
 			}
+			val := pc.value
+			if pc.ext {
+				if n == 0 {
+					c, rest, ok := strings.Cut(val, "'")
+					_, rest2, ok2 := strings.Cut(rest, "'")
+					if ok && ok2 {
+						cs, val = c, rest2
+					}
+				}
+				if dec, err := url.PathUnescape(val); err == nil {
+					val = dec
+				}
+			}
+			raw = append(raw, val...)
 		}
 		var text []byte
 		if dec, err := decodeCharset(cs, raw); err == nil {
