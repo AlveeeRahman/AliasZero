@@ -47,13 +47,13 @@ func TestMain(m *testing.M) {
 			_, _ = os.Stdout.Write(bytes.Repeat([]byte{0xff}, 1<<20))
 			os.Exit(0)
 		case "look":
-			confine()
+			shut := confine()
 			_, file := os.ReadFile("/etc/passwd")
 			c, port := net.DialTimeout("tcp", os.Args[2], time.Second)
 			if c != nil {
 				c.Close()
 			}
-			_ = send(os.Stdout, answer{Report: &shield.Report{}, Header: textproto.MIMEHeader{
+			_ = send(os.Stdout, answer{Shut: shut, Report: &shield.Report{}, Header: textproto.MIMEHeader{
 				"File": {errText(file)}, "Port": {errText(port)}, "Env": os.Environ()}})
 			os.Exit(0)
 		}
@@ -81,7 +81,7 @@ var plain = textproto.MIMEHeader{"Content-Type": {"text/plain"}}
 
 func TestBoxAnswersLikeTheCleaner(t *testing.T) {
 	b := self(t, Command)
-	if err := b.Test(t.Context()); err != nil {
+	if _, err := b.Test(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	h := textproto.MIMEHeader{"Content-Type": {"text/html; charset=utf-8"}}
@@ -135,7 +135,7 @@ func TestAMailCanOnlyStopTheBox(t *testing.T) {
 			}
 			// The next mail gets its turn.
 			b.args = []string{Command}
-			if err := b.Test(t.Context()); err != nil {
+			if _, err := b.Test(t.Context()); err != nil {
 				t.Errorf("the next mail: %v", err)
 			}
 		})
@@ -163,16 +163,16 @@ func TestTheBoxSeesNoSecretsFilesOrNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	h, _, _, err := self(t, "look", l.Addr().String()).Clean(t.Context(), plain, nil, shield.Options{})
+	a, _, err := self(t, "look", l.Addr().String()).run(t.Context(), plain, nil, shield.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	h := a.Header
 	if env := strings.Join(h["Env"], " "); strings.Contains(env, "ALIASZERO") || strings.Contains(env, "HOME=") {
 		t.Errorf("the box was given %s", env)
 	}
-	if h.Get("File") == "open" || h.Get("Port") == "open" {
-		t.Logf("no Landlock here (or a cgo build): file %s, port %s", h.Get("File"), h.Get("Port"))
-	} else {
-		t.Logf("file: %s, port: %s", h.Get("File"), h.Get("Port"))
+	t.Logf("shut: %v, file: %s, port: %s", a.Shut, h.Get("File"), h.Get("Port"))
+	if a.Shut && (h.Get("File") == "open" || h.Get("Port") == "open") {
+		t.Error("the box says it is shut and is not")
 	}
 }

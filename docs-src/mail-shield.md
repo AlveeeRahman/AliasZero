@@ -33,7 +33,7 @@ You get the clean mail right away. When something was left out, AliasZero keeps 
 
 ## A mail that attacks the shield itself
 
-Reading a hostile mail is the riskiest job on the server, so AliasZero does it in a process of its own. That process gets one mail, no settings and no keys. On Linux 5.13 and newer it can't open files, and from Linux 6.7 it can't open network connections either. It has 30 seconds and a fixed amount of memory.
+Reading a hostile mail is the riskiest job on the server, so AliasZero does it in a process of its own. That process gets one mail, no settings and no keys. On Linux 5.13 and newer it can't open files, and from Linux 6.7 it can't open network connections either. It has 30 seconds and a fixed amount of memory. The log says at each start whether files and network are shut (`files_and_network_shut=true`). The service needs the `aliaszero.service` file of this version for that.
 
 A mail that makes it crash or hang ends that process and nothing else. AliasZero goes on with the next mail. You get a note in place of the mail that says the sender is probably hostile, and the original is kept for 30 days.
 

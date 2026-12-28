@@ -72,19 +72,31 @@ type answer struct {
 	Err    string
 	Body   int64
 	Docs   []int64
+	Shut   bool // the box can't open files or connections
 }
 
 // Clean is shield.Clean in the box.
 func (b *Box) Clean(ctx context.Context, h textproto.MIMEHeader, body []byte, opt shield.Options) (textproto.MIMEHeader, []byte, *shield.Report, error) {
+	a, out, err := b.run(ctx, h, body, opt)
+	if a.Report == nil {
+		a.Report = &shield.Report{}
+	}
+	if err != nil {
+		return nil, nil, a.Report, err
+	}
+	return a.Header, out, a.Report, nil
+}
+
+func (b *Box) run(ctx context.Context, h textproto.MIMEHeader, body []byte, opt shield.Options) (answer, []byte, error) {
 	wait := time.NewTimer(waitLimit)
 	defer wait.Stop()
 	select {
 	case b.turn <- struct{}{}:
 		defer func() { <-b.turn }()
 	case <-wait.C:
-		return nil, nil, &shield.Report{}, ErrBusy
+		return answer{}, nil, ErrBusy
 	case <-ctx.Done():
-		return nil, nil, &shield.Report{}, ErrBusy
+		return answer{}, nil, ErrBusy
 	}
 	run, cancel := context.WithTimeout(ctx, b.time)
 	defer cancel()
@@ -92,15 +104,15 @@ func (b *Box) Clean(ctx context.Context, h textproto.MIMEHeader, body []byte, op
 	cmd.Env, cmd.Dir, cmd.WaitDelay = b.env, "/", 2*time.Second
 	var in bytes.Buffer
 	if err := send(&in, question{Header: h, Opt: opt, Body: int64(len(body))}); err != nil {
-		return nil, nil, &shield.Report{}, fmt.Errorf("%w: %v", ErrNotStarted, err)
+		return answer{}, nil, fmt.Errorf("%w: %v", ErrNotStarted, err)
 	}
 	cmd.Stdin = io.MultiReader(&in, bytes.NewReader(body))
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, nil, &shield.Report{}, fmt.Errorf("%w: %v", ErrNotStarted, err)
+		return answer{}, nil, fmt.Errorf("%w: %v", ErrNotStarted, err)
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, nil, &shield.Report{}, fmt.Errorf("%w: %v", ErrNotStarted, err)
+		return answer{}, nil, fmt.Errorf("%w: %v", ErrNotStarted, err)
 	}
 	a, out, err := receive(bufio.NewReader(pipe))
 	if err != nil {
@@ -109,31 +121,32 @@ func (b *Box) Clean(ctx context.Context, h textproto.MIMEHeader, body []byte, op
 	werr := cmd.Wait()
 	switch {
 	case ctx.Err() != nil:
-		return nil, nil, &shield.Report{}, ErrBusy // the relay is shutting down
+		return answer{}, nil, ErrBusy // the relay is shutting down
 	case errors.Is(run.Err(), context.DeadlineExceeded):
-		return nil, nil, &shield.Report{}, fmt.Errorf("%w: it was still running after %s", ErrStopped, b.time)
+		return answer{}, nil, fmt.Errorf("%w: it was still running after %s", ErrStopped, b.time)
 	case err != nil || werr != nil:
-		return nil, nil, &shield.Report{}, fmt.Errorf("%w: it crashed or ran out of memory", ErrStopped)
+		return answer{}, nil, fmt.Errorf("%w: it crashed or ran out of memory", ErrStopped)
 	case a.Err != "":
-		return nil, nil, a.Report, fmt.Errorf("%w: %s", shield.ErrUnreadable, a.Err)
+		return a, nil, fmt.Errorf("%w: %s", shield.ErrUnreadable, a.Err)
 	}
-	return a.Header, out, a.Report, nil
+	return a, out, nil
 }
 
-// Test cleans a small mail, to see that the box works on this machine.
-func (b *Box) Test(ctx context.Context) error {
+// Test cleans a small mail, to see that the box works on this machine. shut
+// says whether files and network are out of its reach here.
+func (b *Box) Test(ctx context.Context) (shut bool, err error) {
 	h := textproto.MIMEHeader{"Content-Type": {"text/html; charset=utf-8"}}
-	_, out, _, err := b.Clean(ctx, h, []byte("<p>hello</p>"), shield.Options{})
+	a, out, err := b.run(ctx, h, []byte("<p>hello</p>"), shield.Options{})
 	if err == nil && !bytes.Contains(out, []byte("hello")) {
 		err = errors.New("the cleaner lost the text of a test mail")
 	}
-	return err
+	return a.Shut, err
 }
 
 // Main is the inside of the box: one mail in, one answer out. It returns the
 // exit code.
 func Main(r io.Reader, w io.Writer) int {
-	confine()
+	shut := confine()
 	in := bufio.NewReader(r)
 	var q question
 	if err := get(in, &q); err != nil || q.Body < 0 || q.Body > maxBody {
@@ -147,7 +160,7 @@ func Main(r io.Reader, w io.Writer) int {
 	if rep == nil {
 		rep = &shield.Report{}
 	}
-	a := answer{Header: h, Report: rep, Body: int64(len(out))}
+	a := answer{Header: h, Report: rep, Body: int64(len(out)), Shut: shut}
 	if err != nil {
 		a.Err, a.Body, out = err.Error(), 0, nil
 	}

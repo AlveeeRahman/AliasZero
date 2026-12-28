@@ -280,10 +280,12 @@ func main() {
 		if cfg.Shield != "off" {
 			if b, err := shieldBox(); err != nil {
 				fmt.Println("WARNING: the mail shield can't find its own program:", err)
-			} else if err := b.Test(context.Background()); err != nil {
+			} else if shut, err := b.Test(context.Background()); err != nil {
 				fmt.Println("WARNING: the mail shield does not work on this server, mail would pass unchecked:", err)
+			} else if !shut {
+				fmt.Println("mail shield test: a mail was cleaned in a process of its own. Files and network are not shut off for it here, which needs Linux 6.7 and, in the service, the unit file of this version")
 			} else {
-				fmt.Println("mail shield test: a mail was cleaned in its locked process")
+				fmt.Println("mail shield test: a mail was cleaned in a process of its own, with files and network shut off")
 			}
 		}
 		if cfg.EventsService != "" {
@@ -706,11 +708,14 @@ func cleaner(cfg config.Config, log *slog.Logger) relay.Cleaner {
 		return nil
 	}
 	b, err := shieldBox()
+	shut := false
 	if err == nil {
-		err = b.Test(context.Background())
+		shut, err = b.Test(context.Background())
 	}
 	if err != nil {
 		log.Error("the mail shield does not work on this server, mail passes unchecked", "err", err)
+	} else {
+		log.Info("mail shield", "mode", cfg.Shield, "files_and_network_shut", shut)
 	}
 	return b.Clean
 }
