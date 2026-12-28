@@ -57,14 +57,14 @@ In this order, first match wins:
 2. DANE: a TLSA record checked by a DNSSEC validating resolver on your own server (or the one in `ALIASZERO_PIPE_RESOLVER`). The SRV record that names the Line server and the TLSA record are trusted only when the resolver says it validated both. When DANE and the HTTPS policy name different keys, or the signed zone gives a bad answer, mail to that domain waits and is tried again, and is never sent unsealed. A pin you set by hand is not held up by DANE.
 3. The HTTPS policy, trusted through the TLS certificate of `aliaszero.<their domain>`, the same way MTA-STS (RFC 8461) works.
 
-The sealing key is used only when the policy names the same Line key that won above, and it is signed by that key. A policy is kept for as long as it says (one day by default). If a later fetch fails, or the TXT record can't be looked up or seems to be gone, the kept policy is used until it runs out, so someone blocking DNS or the fetch cannot quietly switch sealing off for a domain you already know.
+The sealing key is used only when the policy names the same Line key that won above, and it is signed by that key. A policy is kept for as long as it says (one day by default). If a later fetch fails, or the TXT record can't be looked up or seems to be gone, the kept policy is used until it runs out, so someone blocking DNS or the fetch cannot quietly switch sealing off for a domain you already know. Kept policies are saved on disk, so this also holds right after a restart or an upgrade.
 
 ## Settings
 
 | Setting | Values | What it does |
 |---|---|---|
 | `ALIASZERO_PIPE` | `off`, `on` (default since 2.1.0 when `ALIASZERO_LINE` is unset too) | Seals mail to servers that publish a policy, opens sealed mail sent to you, and serves your policy file. |
-| `ALIASZERO_PIPE_DIR` | absolute path, default `pipe` next to the database | Where sealing keys (`seal-*.key`, mode 600) and policy files are kept. |
+| `ALIASZERO_PIPE_DIR` | absolute path, default `pipe` next to the database | Where sealing keys (`seal-*.key`, mode 600) and policy files are kept, and the policies fetched from other domains (`known/`). |
 | `ALIASZERO_PIPE_RESOLVER` | `host:port` | A DNSSEC validating resolver for DANE, on this machine (a loopback address). Another address is refused unless `ALIASZERO_PIPE_RESOLVER_REMOTE=on` says the path to it is secured, because the resolver's "validated" flag is not protected on the network (RFC 7672 section 2.1.1). When empty, the first loopback resolver in `/etc/resolv.conf` (such as 127.0.0.1) is used if there is one. Without one, DANE is skipped and the HTTPS policy still works. |
 | `ALIASZERO_LINE_KEY` | absolute path, default `line.key` next to the database | Needed with the pipe on, even when Line itself is off, because it signs your policy and your sealed mail. |
 

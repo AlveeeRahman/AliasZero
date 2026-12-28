@@ -98,6 +98,9 @@ type Resolver struct {
 	NegativeTTL time.Duration
 	Now         func() time.Time
 	Log         *slog.Logger
+	// Keep is a folder where fetched policies are kept, so they still count
+	// after a restart. Empty keeps them in memory only.
+	Keep string
 
 	mu    sync.Mutex
 	cache map[string]entry
@@ -181,6 +184,9 @@ func (r *Resolver) Lookup(ctx context.Context, domain string) (Trust, error) {
 	r.mu.Unlock()
 	if had && now.Before(old.until) {
 		return old.trust, old.err
+	}
+	if !had {
+		old, had = r.loadKept(domain, now)
 	}
 	e, err := r.resolve(ctx, domain, old, had)
 	if err != nil {
@@ -266,11 +272,12 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 		if had && old.policy != nil && old.signalID == sigID && now.Before(old.stale) {
 			pol, e.stale = old.policy, old.stale
 		} else {
-			p, ferr := r.fetchPolicy(ctx, domain)
+			p, body, ferr := r.fetchPolicy(ctx, domain)
 			switch {
 			case ferr == nil:
 				pol = p
 				e.stale = now.Add(p.MaxAge)
+				r.saveKept(ctx, domain, sigID, body, now)
 			case had && old.policy != nil && now.Before(old.stale):
 				// RFC 8461 section 3.3 keeps using a cached policy
 				// when a new one can't be fetched, so blocking the fetch
@@ -399,25 +406,30 @@ func (r *Resolver) signal(ctx context.Context, domain string) (string, error) {
 	return "", nil
 }
 
-func (r *Resolver) fetchPolicy(ctx context.Context, domain string) (*Policy, error) {
+func (r *Resolver) fetchPolicy(ctx context.Context, domain string) (*Policy, []byte, error) {
 	fetch := r.Fetch
 	if fetch == nil {
 		fetch = FetchPolicy
 	}
 	b, err := fetch(ctx, domain)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	p, err := ParsePolicy(b)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	// The fetch went to the domain's checked ASCII form, so a policy that
-	// names that form is the domain's own.
-	if host, _ := mtasts.Host(domain); p.Domain != domain && (host == "" || !strings.EqualFold(p.Domain, host)) {
-		return nil, fmt.Errorf("pipe: policy at %s is for %s", PolicyHost(domain), p.Domain)
+	if !r.policyFor(p, domain) {
+		return nil, nil, fmt.Errorf("pipe: policy at %s is for %s", PolicyHost(domain), p.Domain)
 	}
-	return p, nil
+	return p, b, nil
+}
+
+// policyFor reports whether p names domain. The fetch went to the domain's
+// checked ASCII form, so a policy that names that form is the domain's own.
+func (r *Resolver) policyFor(p *Policy, domain string) bool {
+	host, _ := mtasts.Host(domain)
+	return p.Domain == domain || host != "" && strings.EqualFold(p.Domain, host)
 }
 
 // danePins returns the validated pins for the domain's Line listener.
