@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"mime"
 	"path"
 	"regexp"
 	"strings"
@@ -179,6 +180,7 @@ const nowhere = "http://removed.invalid/"
 func (c *cleaner) ooxml(name, shown string, ms []member, withhold func(string) (*file, error)) (*file, error) {
 	gone := map[string]bool{}
 	what := map[string]bool{}
+	types := partTypes(ms)
 	var kept []member
 	for _, m := range ms {
 		low := strings.ToLower(m.name)
@@ -217,7 +219,9 @@ func (c *cleaner) ooxml(name, shown string, ms []member, withhold func(string) (
 			} else if k == "exe" || k == "disk" {
 				return withhold("the document has a program built in")
 			}
-		case strings.HasSuffix(low, ".xml") || strings.HasSuffix(low, ".rels") || strings.HasSuffix(low, ".vml"):
+		case strings.HasSuffix(low, ".xml") || strings.HasSuffix(low, ".rels") || strings.HasSuffix(low, ".vml") || types.xml(low) || startsXML(m.data) && wellFormed(m.data):
+			// OPC lets a part have any name: its content type says what it
+			// is, so a document part named .dat is checked too.
 			if len(m.data) >= 2 && (m.data[0] == 0xff && m.data[1] == 0xfe || m.data[0] == 0xfe && m.data[1] == 0xff) || bytes.IndexByte(m.data, 0) >= 0 || oddEncoding(m.data) {
 				m.data = []byte(utf16Text(m.data))
 				if m.data == nil || bytes.IndexByte(m.data, 0) >= 0 {
@@ -261,10 +265,15 @@ func (c *cleaner) ooxml(name, shown string, ms []member, withhold func(string) (
 		c.rep.note(Cleaned, shown, "removed from the document: "+list(what))
 	}
 	ext := ending(name)
-	if p, ok := plainEnding[ext]; ok {
+	switch p, ok := plainEnding[ext]; {
+	case ok:
 		ext = p
-	} else if macroEnding[ext] {
-		return withhold("a ." + ext + " file is made to hold macros, which are small programs")
+	case ext == "xlsb":
+		// A binary workbook without macros is an ordinary workbook. Its
+		// formulas are not XML, so they can't be read here.
+		c.rep.note(Unchecked, shown, "formulas in a binary workbook can't be checked here")
+	case macroEnding[ext] && what["macros"]:
+		return withhold("a ." + ext + " file is made to run macros, which are small programs")
 	}
 	if ext == "" {
 		ext = "docx"
@@ -425,7 +434,76 @@ func (c *cleaner) odf(name, shown string, ms []member, withhold func(string) (*f
 		c.rep.Active += len(what)
 		c.rep.note(Cleaned, shown, "removed from the document: "+list(what))
 	}
-	return &file{name: safeName(name, "document", ""), mime: strings.TrimSpace(string(ms[0].data)), data: b}, nil
+	mt, end := odfType(string(ms[0].data))
+	return &file{name: safeName(name, "document", end), mime: mt, data: b}, nil
+}
+
+// odfEndings are the OpenDocument kinds and their endings (ODF 1.3 part 2,
+// appendix C). The name always gets the ending of what the file is, so it
+// never opens as something else.
+var odfEndings = map[string]string{
+	"application/vnd.oasis.opendocument.text": ".odt", "application/vnd.oasis.opendocument.text-template": ".ott",
+	"application/vnd.oasis.opendocument.spreadsheet": ".ods", "application/vnd.oasis.opendocument.spreadsheet-template": ".ots",
+	"application/vnd.oasis.opendocument.presentation": ".odp", "application/vnd.oasis.opendocument.presentation-template": ".otp",
+	"application/vnd.oasis.opendocument.graphics": ".odg", "application/vnd.oasis.opendocument.graphics-template": ".otg",
+	"application/vnd.oasis.opendocument.formula": ".odf", "application/vnd.oasis.opendocument.chart": ".odc",
+	"application/vnd.oasis.opendocument.text-master": ".odm", "application/vnd.oasis.opendocument.database": ".odb",
+}
+
+// odfType reads the mimetype member. Only a known type that reads back the
+// same is believed.
+func odfType(v string) (string, string) {
+	v = strings.TrimSpace(v)
+	if mt, params, err := mime.ParseMediaType(v); err == nil && len(params) == 0 && mt == v {
+		if end, ok := odfEndings[mt]; ok {
+			return mt, end
+		}
+	}
+	return "application/vnd.oasis.opendocument.text", ".odt"
+}
+
+// contentTypes is what [Content_Types].xml says about the parts.
+type contentTypes struct {
+	part map[string]string // lower-case name without the leading slash
+	ext  map[string]string // lower-case ending without the dot
+}
+
+func partTypes(ms []member) contentTypes {
+	t := contentTypes{part: map[string]string{}, ext: map[string]string{}}
+	for _, m := range ms {
+		if strings.ToLower(m.name) != "[content_types].xml" {
+			continue
+		}
+		for _, e := range typeRe.FindAllString(string(m.data), -1) {
+			a := attrs(e)
+			ct := strings.ToLower(a["ContentType"])
+			if p := a["PartName"]; p != "" {
+				t.part[strings.ToLower(strings.TrimPrefix(p, "/"))] = ct
+			} else if x := a["Extension"]; x != "" {
+				t.ext[strings.ToLower(x)] = ct
+			}
+		}
+	}
+	return t
+}
+
+// xml reports a part whose content type is a kind of XML.
+func (t contentTypes) xml(low string) bool {
+	ct, ok := t.part[low]
+	if !ok {
+		ct = t.ext[strings.TrimPrefix(path.Ext(low), ".")]
+	}
+	// Only the type itself: "openxmlformats" in a font's type is no XML.
+	ct, _, _ = strings.Cut(ct, ";")
+	ct = strings.TrimSpace(ct)
+	return strings.HasSuffix(ct, "+xml") || ct == "application/xml" || ct == "text/xml"
+}
+
+// startsXML reports data that begins like XML, after an optional mark.
+func startsXML(b []byte) bool {
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+	b = bytes.TrimLeft(b, " \t\r\n")
+	return len(b) > 0 && b[0] == '<' || len(b) >= 2 && (b[0] == 0xff && b[1] == 0xfe || b[0] == 0xfe && b[1] == 0xff)
 }
 
 var (
