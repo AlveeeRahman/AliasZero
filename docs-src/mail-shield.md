@@ -15,7 +15,7 @@ You get the clean mail right away. When something was left out, AliasZero keeps 
 | PNG, JPEG and GIF files | The same picture, drawn again from its pixels. |
 | WEBP, BMP and TIFF files | The same picture, drawn again from its pixels as a PNG. A TIFF with several pages is treated like a document. |
 | Word, Excel, PowerPoint and LibreOffice files | The same document without macros, built-in files and links that load something. |
-| PDF files | The same pages with scripts and automatic actions switched off. |
+| PDF files | The same pages with scripts and automatic actions switched off, also when the file is encrypted with an empty password. |
 | SVG, HTML and calendar files | The same content without code. Invitations can still be answered. A file whose name opens it as a web page is always rebuilt as one, or comes as a plain text file. |
 | Programs, scripts, shortcuts and disk images | Taken out. |
 | Old Office files and documents that can't be made safe | Documents with macros or built-in files are taken out, and with a scan room a picture copy of their pages follows in a few minutes. Old Office files without them arrive with a note, and with a scan room a picture copy follows too. |

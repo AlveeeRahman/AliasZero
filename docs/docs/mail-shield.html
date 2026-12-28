@@ -643,7 +643,7 @@
 <td><p>The same document without macros, built-in files and links that load something.</p></td>
 </tr>
 <tr class="row-odd"><td><p>PDF files</p></td>
-<td><p>The same pages with scripts and automatic actions switched off.</p></td>
+<td><p>The same pages with scripts and automatic actions switched off, also when the file is encrypted with an empty password.</p></td>
 </tr>
 <tr class="row-even"><td><p>SVG, HTML and calendar files</p></td>
 <td><p>The same content without code. Invitations can still be answered. A file whose name opens it as a web page is always rebuilt as one, or comes as a plain text file.</p></td>
@@ -702,6 +702,7 @@
 <li><p>Only pixels come back. AliasZero checks every number it reads and never opens a file the room made.</p></li>
 <li><p>The key of the AliasZero server opens three commands on that machine and no shell, and only from the AliasZero server’s address.</p></li>
 <li><p>A document that crashes or jams its reader rings an alarm: you get a warning that names the file, because ordinary documents do not do that.</p></li>
+<li><p>Every document has a time limit, and so has the whole batch of documents that wait together. When the time for the batch runs out, the room removes its container, the mail stays kept, and you get a note that names the document. It is never sent as it came.</p></li>
 <li><p>When the room can’t be reached, AliasZero tries again later and waits longer each time. After a few tries you get the document as it came, labelled “Not checked”, so nothing waits for good. A document the room did open but could not turn into pictures stays kept, and you get it with <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">release</span></code>.</p></li>
 </ul>
 <p>You need a second machine with 4 GB of memory or more. On that machine, run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">bash</span> <span class="pre">scanroom/setup.sh</span> <span class="pre">'PUBLIC-SSH-KEY'</span> <span class="pre">ADDRESS</span></code> with the public SSH key and the address of the AliasZero server. The script stops with an error if the room can reach the network. It builds the room again every week, so the document reader stays up to date. If another job shares that machine, set <code class="docutils literal notranslate"><span class="pre">SCANROOM_BUSY_CHECK</span></code> to a command that succeeds while that job runs, and AliasZero leaves the machine on for it.</p>
