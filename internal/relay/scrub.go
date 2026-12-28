@@ -381,7 +381,7 @@ func (s *scrubber) words(v string) string {
 // Content-Disposition value. The name can be split by RFC 2231 or written
 // in RFC 2047 encoded words, so it is read whole before it is matched.
 func (s *scrubber) mediaHeader(v string) string {
-	mt, params, err := mime.ParseMediaType(v)
+	mt, params, err := mime.ParseMediaType(ext2231(v))
 	if err != nil {
 		if dec := decodeWords(v); s.has([]byte(dec)) {
 			return string(s.text([]byte(dec)))
@@ -418,14 +418,11 @@ func kind(h textproto.MIMEHeader) (map[string]string, string) {
 	if ct == "" {
 		ct = "text/plain"
 	}
-	mt, params, err := mime.ParseMediaType(ct)
+	mt, params, err := mime.ParseMediaType(ext2231(ct))
 	if err != nil {
 		mt, params = "text/plain", map[string]string{}
 	}
-	name := decodeWords(params["name"])
-	if _, dp, err := mime.ParseMediaType(h.Get("Content-Disposition")); err == nil && dp["filename"] != "" {
-		name = decodeWords(dp["filename"])
-	}
+	name := partName(h, params)
 	ext := strings.ToLower(path.Ext(name))
 	smime := mt == "application/pkcs7-mime" || mt == "application/x-pkcs7-mime"
 	switch {
@@ -502,13 +499,18 @@ func (s *scrubber) part(h textproto.MIMEHeader, body []byte, depth int) ([]byte,
 		if !ok {
 			return nil, errUnreadable
 		}
-		flat := unfold(dec)
+		text, back, ok := toUTF8(params["charset"], dec)
+		if !ok {
+			return nil, errUnreadable
+		}
+		flat := unfold(text)
 		if !s.has(flat) {
 			return body, nil
 		}
-		return encode(cte, body, fold75(s.text(flat))), nil
+		return encode(cte, body, back(fold75(s.text(flat)))), nil
 	case "text":
-		return s.leaf(params, cte, body)
+		mt, _, _ := mime.ParseMediaType(ext2231(h.Get("Content-Type")))
+		return s.leaf(params, cte, body, isHTML(mt, partName(h, params)))
 	case "other":
 		// A public key saved under another type still names its owner.
 		if dec, ok := decode(cte, body); ok && bytes.Contains(dec, []byte("-----BEGIN PGP PUBLIC KEY BLOCK-----")) {
@@ -631,11 +633,13 @@ func (s *scrubber) certLeak(body []byte, boundary string) bool {
 }
 
 // leaf decodes a text part, replaces, and encodes it the same way again.
-func (s *scrubber) leaf(params map[string]string, cte string, body []byte) ([]byte, error) {
+func (s *scrubber) leaf(params map[string]string, cte string, body []byte, isHTML bool) ([]byte, error) {
 	dec, ok := decode(cte, body)
 	if !ok {
 		return nil, errUnreadable
 	}
+	// A charset nobody here can read could show the address in any bytes,
+	// so such a part is refused rather than sent on unchecked.
 	text, back, ok := toUTF8(params["charset"], dec)
 	if !ok {
 		return nil, errUnreadable
@@ -643,11 +647,15 @@ func (s *scrubber) leaf(params map[string]string, cte string, body []byte) ([]by
 	flowed := strings.EqualFold(params["format"], "flowed")
 	delsp := strings.EqualFold(params["delsp"], "yes")
 	text, unsigned := stripClearsign(text)
-	if !unsigned && !s.has(text) && !(flowed && s.has(unflow(text, delsp))) {
+	if !unsigned && !s.has(text) && !(flowed && s.has(unflow(text, delsp))) && !(isHTML && s.htmlLeak(text)) {
 		return body, nil
 	}
 	out := text
-	if s.has(out) {
+	if isHTML {
+		if out, ok = s.html(out); !ok {
+			return nil, errUnreadable
+		}
+	} else if s.has(out) {
 		out = s.text(out)
 	}
 	// format=flowed joins a line that ends in a space with the next one,
@@ -905,6 +913,8 @@ func flattenParts(h textproto.MIMEHeader, body []byte, depth int, parts *int) ([
 	}
 	if text, _, csOK := toUTF8(params["charset"], dec); csOK {
 		dec = text
+	} else if k == "text" {
+		ok = false
 	}
 	var out bytes.Buffer
 	if depth > 0 {
@@ -913,7 +923,7 @@ func flattenParts(h textproto.MIMEHeader, body []byte, depth int, parts *int) ([
 		for _, vs := range h {
 			for _, v := range vs {
 				out.WriteString(decodeWords(v) + "\n")
-				if _, p, err := mime.ParseMediaType(v); err == nil {
+				if _, p, err := mime.ParseMediaType(ext2231(v)); err == nil {
 					out.WriteString(decodeWords(p["name"]) + " " + decodeWords(p["filename"]) + "\n")
 				}
 			}
@@ -957,6 +967,13 @@ func flattenParts(h textproto.MIMEHeader, body []byte, depth int, parts *int) ([
 		}
 	default:
 		out.Write(unfold(dec))
+		if mt, _, _ := mime.ParseMediaType(ext2231(h.Get("Content-Type"))); k == "text" && isHTML(mt, partName(h, params)) {
+			// Read as a mail app shows the HTML, see htmlView.
+			out.WriteString("\n")
+			out.Write(newHTMLView(dec, false, false).text)
+			out.WriteString("\n")
+			out.Write(newHTMLView(dec, true, false).text)
+		}
 		if strings.EqualFold(params["format"], "flowed") {
 			out.WriteString("\n")
 			out.Write(unflow(dec, strings.EqualFold(params["delsp"], "yes")))
@@ -1082,4 +1099,14 @@ func utf16Text(b []byte) []byte {
 		}
 	}
 	return out
+}
+
+// partName is the file name of a part: Content-Disposition's filename, or
+// else Content-Type's name, decoded from RFC 2047 and RFC 2231.
+func partName(h textproto.MIMEHeader, ctParams map[string]string) string {
+	name := decodeWords(ctParams["name"])
+	if _, dp, err := mime.ParseMediaType(ext2231(h.Get("Content-Disposition"))); err == nil && dp["filename"] != "" {
+		name = decodeWords(dp["filename"])
+	}
+	return name
 }
