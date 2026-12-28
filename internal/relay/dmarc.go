@@ -197,7 +197,11 @@ func (r *Relay) forwardHeld(ctx context.Context, h store.Held) (Result, error) {
 		return "", ErrInFlight
 	}
 	defer r.end(key)
-	return r.customerMail(context.WithValue(ctx, releasedKey{}, true), r.aliasByAddress(h.Alias), h.EnvFrom, msg, h.Raw)
+	ctx = context.WithValue(ctx, releasedKey{}, true)
+	if h.Reason == reasonShield {
+		ctx = context.WithValue(ctx, originalKey{}, true)
+	}
+	return r.customerMail(ctx, r.aliasByAddress(h.Alias), h.EnvFrom, msg, h.Raw)
 }
 
 // dmarcPassedElsewhere reports a DMARC pass whose header.from names a domain

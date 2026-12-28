@@ -141,6 +141,13 @@ CREATE TABLE IF NOT EXISTS quarantine (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS quarantine_mail ON quarantine(mail_key);
+CREATE TABLE IF NOT EXISTS mail_shapes (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	domain_key TEXT NOT NULL,      -- blind index of the sender's domain
+	shape TEXT NOT NULL,           -- counts such as links and files, no words
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mail_shapes_domain ON mail_shapes(domain_key, id);
 CREATE TABLE IF NOT EXISTS failures (
 	id TEXT PRIMARY KEY,
 	kind TEXT NOT NULL,            -- forward, reply, start or note

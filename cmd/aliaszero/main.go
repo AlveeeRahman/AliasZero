@@ -268,6 +268,7 @@ func main() {
 				fmt.Println("Spamhaus lists: off (ALIASZERO_SPAM_SPAMHAUS)")
 			}
 		}
+		fmt.Printf("mail shield: %s (ALIASZERO_SHIELD)\n", map[string]string{"off": "off", "watch": "watching, it changes nothing", "on": "on, you get clean copies and originals are kept for 30 days"}[cfg.Shield])
 		if cfg.EventsService != "" {
 			fmt.Printf("provider delivery events: POST /events/%s with Basic auth (ALIASZERO_EVENTS_SERVICE)\n", cfg.EventsService)
 		}
@@ -685,6 +686,7 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		DomainRatePerHour: cfg.DomainRatePerHour, DMARCFailRatePerHour: cfg.DMARCFailRatePerHour,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
+		Shield: relay.ShieldMode(cfg.Shield), ShieldKeepImages: cfg.ShieldKeepImages,
 		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup, BounceAddress: delivers(base),
 		ServiceBounces: serviceBounces(cfg, base),
 		// A delivery event's note to the owner goes out after the event is

@@ -153,8 +153,13 @@ type Config struct {
 	// DMARCPolicy says what happens to customer mail whose From domain
 	// failed DMARC. Empty means DMARCLabel.
 	DMARCPolicy DMARCPolicy
-	LookupTXT   LookupTXT   // nil uses the system resolver
-	LookupCNAME LookupCNAME // nil uses the system resolver
+	// Shield rebuilds customer mail from its harmless parts before it is
+	// forwarded (internal/shield). Empty means ShieldOff. ShieldKeepImages
+	// leaves pictures that load from the internet.
+	Shield           ShieldMode
+	ShieldKeepImages bool
+	LookupTXT        LookupTXT   // nil uses the system resolver
+	LookupCNAME      LookupCNAME // nil uses the system resolver
 
 	// LeakPolicy decides what happens when the owner's reply names the
 	// owner's own address in its text. Empty means LeakRewrite.
@@ -707,6 +712,13 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// One message sent to two support addresses is two deliveries, and each
 	// address's owner gets it, so the key holds the support address too.
 	dedupe := strings.ToLower(alias.Address) + " " + plain
+	if original(ctx) {
+		// The clean copy went out under the usual key. The original the
+		// owner asked for is a delivery of its own, so the mail's plain id,
+		// which the clean copy recorded, does not make it a duplicate.
+		dedupe += " original"
+		plain = dedupe
+	}
 	if dup, err := r.seenAt(ctx, alias, dedupe, plain); err != nil {
 		return "", err
 	} else if dup {
@@ -865,6 +877,14 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		},
 	}
 	src := msg
+	var sh *shape
+	if r.cfg.PGP == nil && r.cfg.Shield != "" && r.cfg.Shield != ShieldOff {
+		h, b, s, err := r.shield(ctx, alias, envFrom, from, customer, msg, content(msg.Header), msg.Body, raw, dedupe, &out)
+		if err != nil {
+			return "", err
+		}
+		src, sh = &Message{Header: h, Body: b}, s
+	}
 	if r.cfg.PGP != nil {
 		ch, cb := content(msg.Header), msg.Body
 		opened := false
@@ -875,6 +895,10 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			if hiddenSubject(out.Subject) && o.Subject != "" {
 				out.Subject = mime.QEncoding.Encode("utf-8", o.Subject)
 			}
+		}
+		// The shield reads the mail before it is encrypted to the owner.
+		if ch, cb, sh, err = r.shield(ctx, alias, envFrom, from, customer, msg, ch, cb, raw, dedupe, &out); err != nil {
+			return "", err
 		}
 		h, b, note, err := r.cfg.PGP.ForOwner(inbox, ch, cb)
 		if err != nil {
@@ -957,6 +981,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		r.log.Error("forward sent but not marked sent", "thread", redact.Token(token), "err", redact.Err(err))
 	}
 	r.sent(ctx, eventSent)
+	r.learn(ctx, sh)
 	if unproven && r.cfg.DailySendLimit > 0 {
 		r.sent(ctx, eventSentUnproven)
 	}
