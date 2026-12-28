@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/dnslist"
 	"github.com/AlveeeRahman/AliasZero/internal/line"
 	"github.com/AlveeeRahman/AliasZero/internal/spam"
 	"github.com/AlveeeRahman/AliasZero/internal/webhook"
@@ -213,7 +214,8 @@ type Config struct {
 	// server, or a NAT). doctor checks their reverse DNS. Empty is none.
 	ExitIPs []string
 	// DANEResolver is ALIASZERO_DANE_RESOLVER: a local DNSSEC-validating
-	// resolver (host:port) used to check DANE TLSA records. Empty is off.
+	// resolver (host:port) used to check DANE TLSA records, or a comma list
+	// of up to three, asked in order when one is down. Empty is off.
 	// An address off this machine is refused unless
 	// ALIASZERO_DANE_RESOLVER_REMOTE is on.
 	DANEResolver string
@@ -265,8 +267,9 @@ type Config struct {
 	// file live. By default the pipe folder next to the database.
 	PipeDir string
 	// PipeResolver is ALIASZERO_PIPE_RESOLVER, a DNSSEC validating
-	// resolver (host:port) for DANE. Empty uses a resolver on this host
-	// from /etc/resolv.conf if there is one, and otherwise DANE is off.
+	// resolver (host:port) for DANE, or a comma list of up to three. Empty
+	// uses the resolvers on this host from /etc/resolv.conf if there are
+	// any, and otherwise DANE is off.
 	PipeResolver string
 }
 
@@ -1097,27 +1100,44 @@ func isLocalAddr(ip net.IP) error {
 // set and ALIASZERO_SEND is not relay.
 func (c Config) CanDirect() bool { return c.DKIMKey != "" && c.Send != "relay" }
 
-// checkResolver checks a DNSSEC resolver setting (host:port). Its AD bit is
-// trusted for DANE (TLSA and Line pins), and RFC 7672 section 2.1.1 and
-// RFC 4035 section 4.9.3 trust the AD bit only from a resolver reached over a
-// secure path, in practice one on this machine. Another address needs
-// NAME_REMOTE=on. Empty is fine.
+// checkResolver checks a DNSSEC resolver setting: host:port, or a comma
+// list of up to dnslist.Max of them, asked in order when one is down. Their
+// AD bit is trusted for DANE (TLSA and Line pins), and RFC 7672 section
+// 2.1.1 and RFC 4035 section 4.9.3 trust the AD bit only from a resolver
+// reached over a secure path, in practice one on this machine. Any other
+// address needs NAME_REMOTE=on. Empty is fine.
 func checkResolver(get func(string, string) string, name, v string) []error {
-	if v == "" {
+	if strings.TrimSpace(v) == "" {
 		return nil
 	}
-	h, _, err := net.SplitHostPort(v)
-	if err != nil {
-		return []error{fmt.Errorf("%s must be host:port, such as 127.0.0.1:53", name)}
+	list := dnslist.Split(v)
+	if len(list) == 0 || len(list) > dnslist.Max {
+		return []error{fmt.Errorf("%s must name one to %d resolvers, host:port separated by commas, such as 127.0.0.1:53,127.0.0.1:5353", name, dnslist.Max)}
 	}
-	if ip := net.ParseIP(h); h == "localhost" || (ip != nil && ip.IsLoopback()) {
+	seen := map[string]bool{}
+	remote := false
+	for _, r := range list {
+		h, p, err := net.SplitHostPort(r)
+		if err != nil || h == "" || p == "" {
+			return []error{fmt.Errorf("%s must be host:port, such as 127.0.0.1:53, and %q is not", name, r)}
+		}
+		if seen[strings.ToLower(r)] {
+			return []error{fmt.Errorf("%s names %s twice", name, r)}
+		}
+		seen[strings.ToLower(r)] = true
+		if ip := net.ParseIP(h); h == "localhost" || (ip != nil && ip.IsLoopback()) {
+			continue
+		}
+		remote = true
+	}
+	if !remote {
 		return nil
 	}
 	switch strings.ToLower(get(name+"_REMOTE", "off")) {
 	case "on", "true", "1", "yes":
 		return nil
 	case "off", "false", "0", "no":
-		return []error{fmt.Errorf("%s must be a resolver on this machine, such as 127.0.0.1:53, since its DNSSEC answers travel unprotected; set %s_REMOTE=on only if the path to it is secured", name, name)}
+		return []error{fmt.Errorf("%s must name resolvers on this machine, such as 127.0.0.1:53, since their DNSSEC answers travel unprotected; set %s_REMOTE=on only if the path to each is secured", name, name)}
 	default:
 		return []error{fmt.Errorf("%s_REMOTE must be on or off", name)}
 	}

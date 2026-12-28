@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/AlveeeRahman/AliasZero/internal/dnslist"
 )
 
 // DANE for Line (RFC 6698). A Line listener's key is published as
@@ -56,32 +58,36 @@ func TLSARecord(pin string) string {
 	return fmt.Sprintf("3 1 1 %X", raw)
 }
 
-// DNSSEC asks one validating resolver for TLSA records.
+// DNSSEC asks a validating resolver for TLSA records.
 type DNSSEC struct {
-	// Server is the resolver, host:port.
+	// Server is the resolver, host:port, or a comma list of up to three
+	// (internal/dnslist). The next one is asked only when the one before it
+	// gave no answer or SERVFAIL.
 	Server  string
 	Timeout time.Duration
 }
 
-// LocalValidator returns the first nameserver in /etc/resolv.conf that is on
-// this host, or "" when there is none. A remote resolver's AD bit can be
-// forged on the way, so none is chosen by default.
+// LocalValidator returns the nameservers in /etc/resolv.conf that are on
+// this host, as a comma list of at most dnslist.Max, or "" when there is
+// none. A remote resolver's AD bit can be forged on the way, so none is
+// chosen by default.
 func LocalValidator(resolvConf string) string {
 	f, err := os.Open(resolvConf)
 	if err != nil {
 		return ""
 	}
 	defer f.Close()
+	var out []string
 	sc := bufio.NewScanner(f)
-	for sc.Scan() {
+	for sc.Scan() && len(out) < dnslist.Max {
 		fs := strings.Fields(sc.Text())
 		if len(fs) >= 2 && fs[0] == "nameserver" {
 			if ip := net.ParseIP(fs[1]); ip != nil && ip.IsLoopback() {
-				return net.JoinHostPort(fs[1], "53")
+				out = append(out, net.JoinHostPort(fs[1], "53"))
 			}
 		}
 	}
-	return ""
+	return strings.Join(out, ",")
 }
 
 // ErrInsecure means the resolver answered without the AD bit: the zone is
@@ -104,20 +110,46 @@ func (d *DNSSEC) Pins(ctx context.Context, name string) ([]string, error) {
 }
 
 // ask sends q to the resolver over UDP, and again over TCP when the UDP
-// answer was cut short.
+// answer was cut short. With more than one resolver the next is asked when
+// one gives no answer or SERVFAIL, each with its own timeout.
 func (d *DNSSEC) ask(ctx context.Context, q []byte) ([]byte, error) {
+	servers := dnslist.Split(d.Server)
+	if len(servers) == 0 {
+		return nil, errors.New("pipe: no DNSSEC resolver")
+	}
+	var ans []byte
+	var err error
+	for _, srv := range servers {
+		ans, err = d.askOne(ctx, srv, q)
+		var rc dnsmessage.RCode
+		if err == nil {
+			if h, herr := peekHeader(ans); herr == nil {
+				rc = h.RCode
+			}
+		}
+		if !dnslist.TryNext(rc, err) {
+			return ans, nil
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return ans, err
+}
+
+func (d *DNSSEC) askOne(ctx context.Context, server string, q []byte) ([]byte, error) {
 	timeout := d.Timeout
 	if timeout == 0 {
 		timeout = 5 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	ans, err := exchange(ctx, "udp", d.Server, q)
+	ans, err := exchange(ctx, "udp", server, q)
 	if err != nil {
 		return nil, err
 	}
 	if h, err := peekHeader(ans); err == nil && h.Truncated {
-		return exchange(ctx, "tcp", d.Server, q)
+		return exchange(ctx, "tcp", server, q)
 	}
 	return ans, nil
 }

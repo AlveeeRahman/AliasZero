@@ -498,7 +498,9 @@ func pipeDoctor(cfg config.Config, say func(level, msg string, a ...any), lookup
 		}
 		say("ok", "owner pipe: %s publishes its TXT record, policy served from https://%s%s", d, pipe.PolicyHost(d), pipe.PolicyPath)
 	}
-	if pipeResolver(cfg, nil).DANE == nil {
+	if d, ok := pipeResolver(cfg, nil).DANE.(*pipe.DNSSEC); !ok || d == nil {
 		say("ok", "owner pipe: no DNSSEC validating resolver on this host, so DANE is not checked; HTTPS policies still work")
+	} else {
+		resolverDoctor("ALIASZERO_PIPE_RESOLVER", d.Server, "mail to and from domains that run the pipe", say)
 	}
 }

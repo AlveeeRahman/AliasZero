@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/AlveeeRahman/AliasZero/internal/dnslist"
 )
 
 // DANE checks a receiving server's certificate against its TLSA records
@@ -43,7 +45,7 @@ import (
 // Not done: checking that the MX host's own address records are validated,
 // and trust anchors that the server leaves out of its chain.
 type DANE struct {
-	Resolver string        // host:port of a local validating resolver
+	Resolver string        // host:port of a local validating resolver, or a comma list of up to three
 	Timeout  time.Duration // per query, zero means 5 seconds
 }
 
@@ -124,7 +126,30 @@ func (d *DANE) Lookup(ctx context.Context, host string) ([]TLSA, bool, error) {
 	return out, ad, nil
 }
 
+// query asks the resolvers in Resolver in order. The next one is asked only
+// when one gives no answer or SERVFAIL (internal/dnslist), so a zone whose
+// DNSSEC is really broken still fails, at the last resolver.
 func (d *DANE) query(ctx context.Context, name string, typ dnsmessage.Type) ([]dnsmessage.Resource, bool, dnsmessage.RCode, error) {
+	servers := dnslist.Split(d.Resolver)
+	if len(servers) == 0 {
+		return nil, false, 0, errors.New("directsend: no DNSSEC resolver")
+	}
+	var (
+		ans []dnsmessage.Resource
+		ad  bool
+		rc  dnsmessage.RCode
+		err error
+	)
+	for _, srv := range servers {
+		ans, ad, rc, err = d.queryOne(ctx, srv, name, typ)
+		if !dnslist.TryNext(rc, err) || ctx.Err() != nil {
+			break
+		}
+	}
+	return ans, ad, rc, err
+}
+
+func (d *DANE) queryOne(ctx context.Context, server, name string, typ dnsmessage.Type) ([]dnsmessage.Resource, bool, dnsmessage.RCode, error) {
 	q, id, err := buildQuery(name, typ)
 	if err != nil {
 		return nil, false, 0, err
@@ -135,15 +160,15 @@ func (d *DANE) query(ctx context.Context, name string, typ dnsmessage.Type) ([]d
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	resp, err := exchange(ctx, "udp", d.Resolver, q)
+	resp, err := exchange(ctx, "udp", server, q)
 	if err == nil {
 		var h dnsmessage.Header
 		if h, err = peekHeader(resp); err == nil && h.Truncated {
-			resp, err = exchange(ctx, "tcp", d.Resolver, q)
+			resp, err = exchange(ctx, "tcp", server, q)
 		}
 	}
 	if err != nil {
-		return nil, false, 0, fmt.Errorf("directsend: DNS query to %s: %w", d.Resolver, err)
+		return nil, false, 0, fmt.Errorf("directsend: DNS query to %s: %w", server, err)
 	}
 	var p dnsmessage.Parser
 	h, err := p.Start(resp)

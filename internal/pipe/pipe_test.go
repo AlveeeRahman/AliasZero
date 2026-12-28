@@ -284,6 +284,11 @@ func TestLocalValidator(t *testing.T) {
 	if got := LocalValidator(f); got != "" {
 		t.Fatalf("a remote resolver was chosen: %q", got)
 	}
+	// Every local one is kept, at most three, in order.
+	os.WriteFile(f, []byte("nameserver 127.0.0.1\nnameserver 9.9.9.9\nnameserver ::1\nnameserver 127.0.0.2\nnameserver 127.0.0.3\n"), 0o644)
+	if got := LocalValidator(f); got != "127.0.0.1:53,[::1]:53,127.0.0.2:53" {
+		t.Fatalf("local list: %q", got)
+	}
 }
 
 // world is a fake DNS and HTTPS for the Resolver.
