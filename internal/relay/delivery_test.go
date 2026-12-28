@@ -70,6 +70,9 @@ func TestBouncesAndReadReceiptsAreDroppedWithoutAForward(t *testing.T) {
 	refuse("mailer-daemon From", envFrom, []byte(strings.Replace(plain, "Jane Doe <jane@customer.example>", "<MAILER-DAEMON@customer.example>", 1)))
 	refuse("postmaster From", envFrom, []byte(strings.Replace(plain, "Jane Doe <jane@customer.example>", "<postmaster@customer.example>", 1)))
 	refuse("quoted postmaster From", envFrom, []byte(strings.Replace(plain, "Jane Doe <jane@customer.example>", `<"Postmaster"@customer.example>`, 1)))
+	// A loop from our own domain is still dropped quietly, null sender or
+	// not: a refusal would only make one more mail.
+	check("null-sender loop from our domain", "<>", []byte(strings.Replace(plain, "Jane Doe <jane@customer.example>", "<support@example.com>", 1)))
 	// A report from a null sender that names no conversation is still
 	// dropped: there is nobody to tell.
 	check("null-sender report", "<>", []byte(providerBounce(4)))

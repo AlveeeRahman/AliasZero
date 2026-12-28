@@ -724,14 +724,6 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		r.log.Info("delivery or read report dropped", "alias", alias.Address)
 		return Dropped, nil
 	}
-	// Mail from the null sender that is no report can't be forwarded with a
-	// sender of its own (RFC 5321 section 4.5.5 forbids answering it), and
-	// dropping it would lose it without a word. It is refused during the
-	// session, so the sending server, not the relay, tells whoever sent it.
-	if e := strings.TrimSpace(envFrom); e == "" || e == "<>" {
-		r.log.Info("mail with an empty envelope sender refused", "alias", alias.Address)
-		return "", Rejected{"mail from the null sender is accepted only as a delivery report"}
-	}
 	if err := r.aliasDisabled(ctx, alias); err != nil {
 		return "", err
 	}
@@ -751,13 +743,6 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	from, err := mail.ParseAddress(msg.Header.Get("From"))
 	if err != nil || !plainAddress(from.Address) {
 		return "", Rejected{"no valid From address"}
-	}
-	// The same for a mailer daemon's mail that is no report: forwarding it
-	// could loop with the daemon's own answers, so it is refused in the
-	// session instead of dropped.
-	if local, _, _ := strings.Cut(asciiLower(from.Address), "@"); local == "mailer-daemon" || local == "postmaster" {
-		r.log.Info("mail from a mailer daemon refused", "alias", alias.Address)
-		return "", Rejected{"mail from a mailer daemon is accepted only as a delivery report"}
 	}
 	// Answers go to Reply-To when the customer set one. A Reply-To that
 	// names an owner mailbox, or reads like one, is ignored, as for Cc: the
@@ -788,6 +773,22 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			return Dropped, nil
 		}
 		r.log.Info("site form mail forwarded", "from", redact.Email(from.Address))
+	}
+	// Mail from the null sender that is no report can't be forwarded with a
+	// sender of its own (RFC 5321 section 4.5.5 forbids answering it), and
+	// dropping it would lose it without a word. It is refused during the
+	// session, so the sending server, not the relay, tells whoever sent it.
+	// A loop from our own domain was dropped quietly above: refusing it
+	// would only make one more mail.
+	if e := strings.TrimSpace(envFrom); e == "" || e == "<>" {
+		r.log.Info("mail with an empty envelope sender refused", "alias", alias.Address)
+		return "", Rejected{"mail from the null sender is accepted only as a delivery report"}
+	}
+	// The same for a mailer daemon's mail that is no report: forwarding it
+	// could loop with the daemon's own answers.
+	if local, _, _ := strings.Cut(asciiLower(from.Address), "@"); local == "mailer-daemon" || local == "postmaster" {
+		r.log.Info("mail from a mailer daemon refused", "alias", alias.Address)
+		return "", Rejected{"mail from a mailer daemon is accepted only as a delivery report"}
 	}
 	// RFC 5322 section 3.6 allows exactly one From. With two, the edge may
 	// check one and a reader see the other, so the domain the limits and
