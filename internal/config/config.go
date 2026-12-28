@@ -70,6 +70,14 @@ type Config struct {
 	// DMARCAction is what happens to customer mail whose From domain failed
 	// DMARC, from ALIASZERO_DMARC_ACTION: label, hold or reject.
 	DMARCAction string
+	// Shield, from ALIASZERO_SHIELD, is off (default), watch or on.
+	// ShieldKeepImages comes from ALIASZERO_SHIELD_IMAGES: block (default)
+	// or keep. See internal/shield.
+	Shield           string
+	ShieldKeepImages bool
+	// ScanRoomCmd, from ALIASZERO_SCANROOM_CMD, leads to the scan machine
+	// that turns documents into pictures. See scanroom/.
+	ScanRoomCmd string
 	// MetricsToken turns on GET /metrics for requests that send it as a
 	// bearer token, from ALIASZERO_METRICS_TOKEN. Empty turns it off.
 	MetricsToken string
@@ -701,6 +709,23 @@ func Load(getenv func(string) string) (Config, error) {
 	c.DMARCAction = strings.ToLower(get("ALIASZERO_DMARC_ACTION", "label"))
 	if c.DMARCAction != "label" && c.DMARCAction != "hold" && c.DMARCAction != "reject" {
 		errs = append(errs, errors.New("ALIASZERO_DMARC_ACTION must be label, hold or reject"))
+	}
+	c.Shield = strings.ToLower(get("ALIASZERO_SHIELD", "off"))
+	if c.Shield != "off" && c.Shield != "watch" && c.Shield != "on" {
+		errs = append(errs, errors.New("ALIASZERO_SHIELD must be off, watch or on"))
+	}
+	switch v := strings.ToLower(get("ALIASZERO_SHIELD_IMAGES", "block")); v {
+	case "keep":
+		c.ShieldKeepImages = true
+	case "block":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SHIELD_IMAGES must be block or keep"))
+	}
+	if c.ScanRoomCmd = get("ALIASZERO_SCANROOM_CMD", ""); c.ScanRoomCmd != "" && !strings.HasPrefix(c.ScanRoomCmd, "/") {
+		errs = append(errs, errors.New("ALIASZERO_SCANROOM_CMD must start with the full path of a program"))
+	}
+	if c.ScanRoomCmd != "" && c.Shield != "on" {
+		errs = append(errs, errors.New("ALIASZERO_SCANROOM_CMD needs ALIASZERO_SHIELD=on"))
 	}
 	c.MetricsToken = get("ALIASZERO_METRICS_TOKEN", "")
 	if c.MetricsToken != "" && (len(c.MetricsToken) < 32 || strings.ContainsAny(c.MetricsToken, " \t\r\n")) {

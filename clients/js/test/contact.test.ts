@@ -95,3 +95,14 @@ describe("subjectStart", () => {
     expect(subjectStart("", "Hi")).toBe("");
   });
 });
+
+describe("an address longer than mail allows", () => {
+  it("is refused at once, however it is built", () => {
+    const slow = "!@!." + "!.".repeat(100_000) + "@";
+    const start = performance.now();
+    expect(startAddress("reply+", "example.com", slow)).toBe("");
+    expect(subjectStart(slow, "Hi")).toBe("");
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(startAddress("reply+", "example.com", "j@" + "a.".repeat(150) + "example")).toBe("");
+  });
+});

@@ -90,7 +90,7 @@ def start_address(prefix: str, support_domain: str, customer: str, as_local: str
     i = addr.rfind("<")
     if i >= 0 and addr.endswith(">"):
         addr = addr[i + 1 : -1]
-    if not _EMAIL.match(addr) or "@" in prefix + support_domain or " " in prefix + support_domain or not support_domain:
+    if len(addr) > LIMITS["email"] or not _EMAIL.match(addr) or "@" in prefix + support_domain or " " in prefix + support_domain or not support_domain:
         return ""
     local, _, dom = addr.partition("@")
     as_local = as_local.strip().lower()
@@ -111,6 +111,6 @@ def subject_start(customer: str, subject: str) -> str:
     i = addr.rfind("<")
     if i >= 0 and addr.endswith(">"):
         addr = addr[i + 1 : -1]
-    if not _EMAIL.match(addr):
+    if len(addr) > LIMITS["email"] or not _EMAIL.match(addr):
         return ""
     return f"{addr}: {clean_line(subject)}"

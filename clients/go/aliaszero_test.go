@@ -370,6 +370,7 @@ func TestStartAddressAsNamesTheSupportAddress(t *testing.T) {
 
 func TestSubjectStartMatchesTheOtherClients(t *testing.T) {
 	cases := map[[2]string]string{
+		{"j@" + strings.Repeat("a.", 150) + "example", "Hi"}:    "", // longer than mail allows
 		{"Jane <Jane.Doe@Example.org>", "Your listing is live"}: "jane.doe@example.org: Your listing is live",
 		{"d.sample@acme-nord.de.example", " Hi\r\n"}:            "d.sample@acme-nord.de.example: Hi",
 		{"not an address", "Hi"}:                                "",

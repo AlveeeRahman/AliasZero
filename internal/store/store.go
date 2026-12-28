@@ -141,6 +141,25 @@ CREATE TABLE IF NOT EXISTS quarantine (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS quarantine_mail ON quarantine(mail_key);
+CREATE TABLE IF NOT EXISTS quarantine_domains (
+	quarantine_id TEXT PRIMARY KEY,
+	domain_key TEXT NOT NULL       -- blind index of the sender's domain, for its fair share
+);
+CREATE TABLE IF NOT EXISTS mail_shapes (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	domain_key TEXT NOT NULL,      -- blind index of the sender's domain
+	shape TEXT NOT NULL,           -- counts such as links and files, no words
+	created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mail_alarm (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	level REAL NOT NULL            -- how strange a mail must be to be labelled
+);
+CREATE TABLE IF NOT EXISTS room_jobs (
+	quarantine_id TEXT PRIMARY KEY, -- the kept original with documents for the scan room
+	tries INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS mail_shapes_domain ON mail_shapes(domain_key, id);
 CREATE TABLE IF NOT EXISTS failures (
 	id TEXT PRIMARY KEY,
 	kind TEXT NOT NULL,            -- forward, reply, start or note
@@ -960,6 +979,7 @@ func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	_, _ = s.db.ExecContext(ctx, `UPDATE held_starts SET raw = '' WHERE raw != '' AND expires_at < ?`, time.Now().UTC().Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM held_starts WHERE created_at < ?`, time.Now().UTC().Add(-30*24*time.Hour).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM quarantine WHERE created_at < ?`, time.Now().UTC().Add(-QuarantineKeep).Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM quarantine_domains WHERE quarantine_id NOT IN (SELECT id FROM quarantine)`)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM failures WHERE created_at < ?`, time.Now().UTC().Add(-FailureKeep).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM sending WHERE created_at < ?`, time.Now().UTC().Add(-SendingKeep).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM bounce_failures WHERE last_at < ?`, time.Now().UTC().Add(-BounceFailureKeep).Format(stamp))

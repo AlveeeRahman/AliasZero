@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"errors"
 	"net/mail"
 
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
@@ -59,6 +60,10 @@ func (r *Relay) aliasPaused(ctx context.Context, alias *mail.Address, envFrom st
 		Alias: alias.Address, EnvFrom: envFrom, Sender: from.Address, Raw: raw, Reason: store.AliasPaused,
 	})
 	if err != nil {
+		if errors.Is(err, store.ErrQuarantineFull) {
+			r.log.Warn("quarantine full, sender asked to try again later", "alias", alias.Address)
+			return "", ErrBusy
+		}
 		return "", err
 	}
 	if !added {

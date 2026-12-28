@@ -1,0 +1,74 @@
+# Mail shield
+
+The mail shield protects you from harmful mail, including attacks nobody has seen yet. It is off by default.
+
+A virus scanner looks for known attacks, so it misses new ones. The shield works the other way round. It takes every mail apart and writes a new one from the harmless parts only. Whatever is not on its list of harmless parts stays behind, known or not.
+
+You get the clean mail right away. When something was left out, AliasZero keeps the original for 30 days and the mail says how to get it. Scripts, forms, trackers and invisible characters in the text of a mail are left out without a note, because mail apps do not run or show them anyway.
+
+## What it does with each part
+
+| Part of the mail | What you get |
+| --- | --- |
+| The text | The same text without scripts, forms, hidden words and invisible characters. A link whose text names another site shows where it goes. |
+| Pictures from the internet | Left out, because they tell the sender that you opened the mail. `ALIASZERO_SHIELD_IMAGES=keep` keeps all but the tiny ones. |
+| PNG, JPEG and GIF files | The same picture, drawn again from its pixels. |
+| WEBP, BMP and TIFF files | The same picture, drawn again from its pixels as a PNG. A TIFF with several pages is treated like a document. |
+| Word, Excel, PowerPoint and LibreOffice files | The same document without macros, built-in files and links that load something. |
+| PDF files | The same pages with scripts and automatic actions switched off, also when the file is encrypted with an empty password. |
+| SVG, HTML and calendar files | The same content without code. Invitations can still be answered. A file whose name opens it as a web page is always rebuilt as one, or comes as a plain text file. |
+| Programs, scripts, shortcuts and disk images | Taken out. |
+| Old Office files and documents that can't be made safe | Documents with macros or built-in files are taken out, and with a scan room a picture copy of their pages follows in a few minutes. Old Office files without them arrive with a note, and with a scan room a picture copy follows too. |
+| Archives with a password, RAR and 7z | Passed on with a note, because nobody can look inside. |
+| Encrypted mail | Passed on as it came. Only you can read it. |
+| Signed mail | Passed on as it came when nothing had to change. When anything was cleaned or drawn again, you get the clean copy without the signature, because anyone can label a mail as signed. |
+| A part that can't be read | Taken out with a note. The rest of the mail arrives as usual. |
+
+## Turn it on
+
+1. Set `ALIASZERO_SHIELD=watch` and restart AliasZero. Nothing changes in your mail. The `X-AliasZero-Shield` header of each mail says what the shield would have done.
+2. After a week, look at a few headers. Then set `ALIASZERO_SHIELD=on`.
+
+`aliaszero held` lists the kept originals, and `aliaszero release ID` sends you one as it came. If your sending service refuses that file type, as Amazon SES does with programs, the original stays kept.
+
+The kept originals have a space of their own, shared fairly between the domains of the senders. When it is full, or a domain has used up its share, a mail that lost a file waits at the sender's server, which tries again later. A mail that only lost parts of its text arrives clean, with "over the keep limit, original not kept" in the `X-AliasZero-Shield` header. The log says so at most once an hour. Nothing harmful passes and nothing is lost.
+
+`sudo aliaszero check` cleans a small test mail and says whether the shield works on your server.
+
+## A mail that attacks the shield itself
+
+Reading a hostile mail is the riskiest job on the server, so AliasZero does it in a process of its own. That process gets one mail, no settings and no keys. On Linux 5.13 and newer it can't open files, and from Linux 6.7 it can't open network connections either. It has a time limit and a fixed amount of memory. The log says at each start whether files and network are shut (`files_and_network_shut=true`). The service needs the `aliaszero.service` file of this version for that.
+
+A mail that makes it crash or hang ends that process and nothing else. AliasZero goes on with the next mail. You get a note in place of the mail that says the sender is probably hostile, and the original is kept for 30 days.
+
+If the shield can't run on your server at all, mail still arrives as it came, with "not checked" in the `X-AliasZero-Shield` header and an error in the log.
+
+## Mail that looks suspicious
+
+The shield also counts a few signs that attacks have more often than ordinary mail: links that name one site and open another, hidden text, invisible characters, a sender domain that did not vouch for the mail or looks made up, answers that go to another domain, words about money and passwords, and a company name on an address that is not the company's. When a mail has at least two of them and scores among the rarest of ordinary mail, it gets a note at the top that names them. This check never holds or removes a mail.
+
+It works from the first mail on, because AliasZero brings counts from a set of public ordinary mails. Each mail you get takes the place of one of them, so it learns what is ordinary for you. It remembers counts, never words or addresses. It learns only from mail whose sender's domain vouched for it, that needed no cleaning and got no label, and only a few mails a day. All mail of one sender together counts as one mail. That makes it hard to teach it that attacks are normal, though not impossible, and the label is only a hint: the cleaning does not depend on it.
+
+## The scan room
+
+Some documents can't be rebuilt by AliasZero itself. The scan room opens them on another machine and sends back pictures of the pages. AliasZero builds a new PDF from the pictures and mails it to you beside the original mail.
+
+The room is locked:
+
+- Every document gets a container of its own, inside [gVisor](https://gvisor.dev/), that is thrown away afterwards.
+- The container has no network, no password or key, and no file it can write to outside its own memory.
+- Only pixels come back. AliasZero checks every number it reads and never opens a file the room made.
+- The key of the AliasZero server opens three commands on that machine and no shell, and only from the AliasZero server's address.
+- A document that crashes or jams its reader rings an alarm: you get a warning that names the file, because ordinary documents do not do that.
+- Every document has a time limit, and so has the whole batch of documents that wait together. When the time for the batch runs out, the room removes its container, the mail stays kept, and you get a note that names the document. It is never sent as it came.
+- When the room can't be reached, AliasZero tries again later and waits longer each time. After a few tries you get the document as it came, labelled "Not checked", so nothing waits for good. A document the room did open but could not turn into pictures stays kept, and you get it with `aliaszero release`.
+
+You need a second machine with 4 GB of memory or more. On that machine, run `sudo bash scanroom/setup.sh 'PUBLIC-SSH-KEY' ADDRESS` with the public SSH key and the address of the AliasZero server. The script stops with an error if the room can reach the network. It builds the room again every week, so the document reader stays up to date. If another job shares that machine, set `SCANROOM_BUSY_CHECK` to a command that succeeds while that job runs, and AliasZero leaves the machine on for it.
+
+On the AliasZero server, set `ALIASZERO_SCANROOM_CMD` to the full path of a program that leads to `serve.py` on that machine, for example a script with one `ssh` line. `scanroom/on-demand-azure.sh` is such a program for an Azure machine that is off until a document needs it.
+
+## What it can't do
+
+- It can't judge what a mail asks you to do. A polite mail with a false invoice is still a polite mail.
+- PDF files keep their fonts and pictures, so an attack on a PDF reader's font code could pass.
+- It can't look inside encrypted mail or files with a password.

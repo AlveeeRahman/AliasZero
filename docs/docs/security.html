@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=378b5664"></script>
+    <script src="_static/documentation_options.js?v=53448620"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -56,7 +56,7 @@
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
     <link rel="next" title="Encryption" href="encryption.html" />
-    <link rel="prev" title="Troubleshooting" href="troubleshooting.html" />
+    <link rel="prev" title="Mail shield" href="mail-shield.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
@@ -230,6 +230,13 @@
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
     Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="mail-shield.html">
+    Mail shield
   </a>
 </li>
 
@@ -443,6 +450,13 @@
 </li>
 
 
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="mail-shield.html">
+    Mail shield
+  </a>
+</li>
+
+
 <li class="nav-item current active">
   <a class="nav-link nav-internal" href="#" aria-current="page">
     Security
@@ -537,6 +551,7 @@
 <li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
 <li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mail-shield.html">Mail shield</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
@@ -681,7 +696,7 @@
 <p>In <code class="docutils literal notranslate"><span class="pre">internal/seal</span></code>, <code class="docutils literal notranslate"><span class="pre">internal/store</span></code> and <code class="docutils literal notranslate"><span class="pre">internal/redact</span></code>:</p>
 <ul class="simple">
 <li><p>Customer addresses, names and reply tokens are sealed in SQLite with AES-256-GCM, using keys made with HKDF, and found again by a blind index.</p></li>
-<li><p>No message bodies or subjects are stored. The one exception is a start mail held for your confirmation. It stays sealed. It is deleted when it is sent, or at the next daily clean-up after its 24 hour hold ends.</p></li>
+<li><p>Message bodies and subjects are stored only for mail that is held or waiting, and always sealed: a start mail held for your confirmation (until it is sent, or the next daily clean-up after its 24 hour hold ends), a customer’s mail held for your decision and an original the <a class="reference internal" href="mail-shield.html"><span class="std std-doc">mail shield</span></a> kept (30 days), and mail in the queue when AliasZero delivers it itself (until it is delivered or given up).</p></li>
 <li><p>Logs mask addresses and tokens.</p></li>
 </ul>
 </section>
@@ -829,7 +844,7 @@
 <td><p>In place, warns only</p></td>
 </tr>
 <tr class="row-even"><td><p>T1566.001, T1566.002 Phishing: Attachment, Link</p></td>
-<td><p>Forwards labelled, not filtered</p></td>
+<td><p>Forwards labelled, not filtered. With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SHIELD=on</span></code>, forwards a copy rebuilt from its harmless parts</p></td>
 <td><p>D3-EF</p></td>
 <td><p>Partly, spam filtering is Cloudflare’s</p></td>
 </tr>
@@ -997,12 +1012,12 @@
                   
 <div class="prev-next-area">
     <a class="left-prev"
-       href="troubleshooting.html"
+       href="mail-shield.html"
        title="previous page">
       <i class="fa-solid fa-angle-left"></i>
       <div class="prev-next-info">
         <p class="prev-next-subtitle">previous</p>
-        <p class="prev-next-title">Troubleshooting</p>
+        <p class="prev-next-title">Mail shield</p>
       </div>
     </a>
     <a class="right-next"

@@ -63,6 +63,7 @@ import (
 	"github.com/AlveeeRahman/AliasZero/internal/safenet"
 	"github.com/AlveeeRahman/AliasZero/internal/seal"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
+	"github.com/AlveeeRahman/AliasZero/internal/shield/box"
 	"github.com/AlveeeRahman/AliasZero/internal/smtpout"
 	"github.com/AlveeeRahman/AliasZero/internal/spam"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
@@ -84,6 +85,8 @@ const usage = `usage: aliaszero COMMAND
                                          test a domain
   mta-sts [--mode testing|enforce]       print the MTA-STS and TLS reporting
                                          records and policy for your domain
+  dmarc FILE-OR-FOLDER ...               explain the DMARC reports in these files
+                                         and say when a stricter rule is safe
   dkim-key FILE                          make the DKIM key for direct delivery
                                          and print its DNS record
   check                                  show what the settings will do
@@ -173,6 +176,11 @@ func main() {
 		if err := mtaSTS(os.Args[2:], os.Stdout, netLookup{net.DefaultResolver}, time.Now()); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
+		}
+	case "dmarc":
+		if err := dmarcCmd(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
 		}
 	case "threads", "revoke", "reopen", "revoke-customer", "suppressed", "unsuppress", "held", "release", "drop", "failures", "queue",
 		"addresses", "domains", "pause", "disable", "enable", "block", "unblock", "blocks":
@@ -268,6 +276,18 @@ func main() {
 				fmt.Println("Spamhaus lists: off (ALIASZERO_SPAM_SPAMHAUS)")
 			}
 		}
+		fmt.Printf("mail shield: %s (ALIASZERO_SHIELD)\n", map[string]string{"off": "off", "watch": "watching, it changes nothing", "on": "on, you get clean copies and originals are kept for 30 days"}[cfg.Shield])
+		if cfg.Shield != "off" {
+			if b, err := shieldBox(); err != nil {
+				fmt.Println("WARNING: the mail shield can't find its own program:", err)
+			} else if shut, err := b.Test(context.Background()); err != nil {
+				fmt.Println("WARNING: the mail shield does not work on this server, mail would pass unchecked:", err)
+			} else if !shut {
+				fmt.Println("mail shield test: a mail was cleaned in a process of its own. Files and network are not shut off for it here, which needs Linux 6.7 and, in the service, the unit file of this version")
+			} else {
+				fmt.Println("mail shield test: a mail was cleaned in a process of its own, with files and network shut off")
+			}
+		}
 		if cfg.EventsService != "" {
 			fmt.Printf("provider delivery events: POST /events/%s with Basic auth (ALIASZERO_EVENTS_SERVICE)\n", cfg.EventsService)
 		}
@@ -337,6 +357,8 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+	case box.Command: // started by serve for each mail, see internal/shield/box
+		os.Exit(box.Main(os.Stdin, os.Stdout))
 	case "serve":
 		if err := serve(log); err != nil {
 			log.Error("aliaszero stopped", "err", err)
@@ -622,6 +644,27 @@ func serve(log *slog.Logger) error {
 		}
 	}()
 
+	// Documents the shield could not rebuild come back from the scan room as
+	// pictures, in a mail of their own.
+	if cfg.ScanRoomCmd != "" {
+		go func() {
+			t := time.NewTicker(time.Minute)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+				if n, err := rl.VisitScanRoom(ctx); err != nil {
+					log.Error("scan room", "err", err)
+				} else if n > 0 {
+					log.Info("safe copies sent", "mails", n)
+				}
+			}
+		}()
+	}
+
 	stopMailhost := startMailhost(ctx, os.Getenv, cfg.DBPath, log)
 
 	errc := make(chan error, 1)
@@ -657,6 +700,38 @@ func relayInboxes(in []config.Inbox) []relay.Inbox {
 // smtpRelay is the outgoing SMTP account (ALIASZERO_SEND=relay). Each
 // connection's TLS version and key exchange go to the debug log, and a
 // classical key exchange to the warning log once.
+// cleaner returns the mail shield's box, which runs this same program again
+// for each mail. A box that does not work here is said at the start, and mail
+// still arrives.
+func cleaner(cfg config.Config, log *slog.Logger) relay.Cleaner {
+	if cfg.Shield == "off" || cfg.Shield == "" {
+		return nil
+	}
+	b, err := shieldBox()
+	shut := false
+	if err == nil {
+		shut, err = b.Test(context.Background())
+	}
+	if err != nil {
+		log.Error("the mail shield does not work on this server, mail passes unchecked", "err", err)
+	} else {
+		log.Info("mail shield", "mode", cfg.Shield, "files_and_network_shut", shut)
+	}
+	return b.Clean
+}
+
+func shieldBox() (*box.Box, error) {
+	// /proc/self/exe stays this very program while an update replaces the
+	// file it came from.
+	exe := "/proc/self/exe"
+	if _, err := os.Stat(exe); err != nil {
+		if exe, err = os.Executable(); err != nil {
+			return box.New(exe), err
+		}
+	}
+	return box.New(exe, box.Command), nil
+}
+
 // wireMail builds the mail path that serve runs around base, the sender that
 // hands mail to the SMTP relay or delivers it directly. Outgoing mail to a
 // domain whose sealing key is trusted through DNS (internal encryption, part
@@ -685,6 +760,7 @@ func wireMail(cfg config.Config, st *store.Store, enc relay.Encryption, pr *pipe
 		DomainRatePerHour: cfg.DomainRatePerHour, DMARCFailRatePerHour: cfg.DMARCFailRatePerHour,
 		PlainSender: !cfg.SenderNotice, PGP: enc, EncryptedReplies: cfg.EncryptedReplies,
 		Spam: spamChecker(cfg), SpamPolicy: relay.SpamPolicy(cfg.SpamAction), SpamSenderIP: cfg.SpamSenderIP, DMARCPolicy: relay.DMARCPolicy(cfg.DMARCAction),
+		Shield: relay.ShieldMode(cfg.Shield), ShieldKeepImages: cfg.ShieldKeepImages, Clean: cleaner(cfg, log), ScanRoom: cfg.ScanRoomCmd,
 		ReplyCc: cfg.ReplyCc, LookupTXT: ownerDKIMLookup, BounceAddress: delivers(base),
 		ServiceBounces: serviceBounces(cfg, base),
 		// A delivery event's note to the owner goes out after the event is

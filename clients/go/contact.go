@@ -120,7 +120,7 @@ func StartAddress(prefix, supportDomain, customer string) string {
 	if i := strings.LastIndexByte(addr, '<'); i >= 0 && strings.HasSuffix(addr, ">") {
 		addr = addr[i+1 : len(addr)-1]
 	}
-	if !emailRe.MatchString(addr) || strings.ContainsAny(prefix+supportDomain, "@ ") || supportDomain == "" {
+	if len(addr) > Limits.Email || !emailRe.MatchString(addr) || strings.ContainsAny(prefix+supportDomain, "@ ") || supportDomain == "" {
 		return ""
 	}
 	local, dom, _ := strings.Cut(addr, "@")
@@ -155,7 +155,7 @@ func SubjectStart(customer, subject string) string {
 	if i := strings.LastIndexByte(addr, '<'); i >= 0 && strings.HasSuffix(addr, ">") {
 		addr = addr[i+1 : len(addr)-1]
 	}
-	if !emailRe.MatchString(addr) {
+	if len(addr) > Limits.Email || !emailRe.MatchString(addr) {
 		return ""
 	}
 	return addr + ": " + CleanLine(subject)

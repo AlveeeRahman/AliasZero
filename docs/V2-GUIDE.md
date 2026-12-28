@@ -1,6 +1,6 @@
 # AliasZero version 2: how it works and how to use it
 
-This guide is for the person who runs AliasZero for their own domain. It covers what version 2 adds, how mail moves through it, what is encrypted at each step, and what you do day to day. Version 2 first shipped as 2.0 (tag `v2.0`). The current release is 2.2.2 (tag `v2.2.2`).
+This guide is for the person who runs AliasZero for their own domain. It covers what version 2 adds, how mail moves through it, what is encrypted at each step, and what you do day to day. Version 2 first shipped as 2.0 (tag `v2.0`). The current release is 2.2.3 (tag `v2.2.3`).
 
 How far each feature has been tested is kept in one place, the feature register ([V2-FEATURES.md](V2-FEATURES.md)). This guide says how a feature works. The register says what proves it.
 
@@ -278,7 +278,7 @@ ML-KEM is NIST's post-quantum key exchange (FIPS 203). Go's TLS has no ML-DSA si
 
 | Data | How it is kept |
 | --- | --- |
-| Message bodies and subjects | Not stored. Each mail is handled in memory. Mail that waits for you (a paused address, a DMARC hold, an Outlook start waiting for your confirmation) is sealed. Held mail is deleted when it goes out, when you drop it, or after 30 days |
+| Message bodies and subjects | Not stored. Each mail is handled in memory. Mail that waits for you (a paused address, a DMARC hold, an Outlook start waiting for your confirmation, an original the mail shield kept) is sealed. Held mail is deleted when it goes out, when you drop it, or after 30 days |
 | Reply tokens, customer names and addresses | AES-256-GCM, each value bound to its row and column |
 | Message ids, stopped addresses and blocks | Sealed, found by an HMAC blind index |
 | The database key ring | An encrypted systemd credential, tied to the TPM2 chip when the machine has one |

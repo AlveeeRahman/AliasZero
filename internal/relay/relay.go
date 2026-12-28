@@ -153,6 +153,16 @@ type Config struct {
 	// DMARCPolicy says what happens to customer mail whose From domain
 	// failed DMARC. Empty means DMARCLabel.
 	DMARCPolicy DMARCPolicy
+	// Shield rebuilds customer mail from its harmless parts before it is
+	// forwarded (internal/shield). Empty means ShieldOff. ShieldKeepImages
+	// leaves pictures that load from the internet.
+	Shield           ShieldMode
+	ShieldKeepImages bool
+	// Clean does the shield's work. It is needed when Shield is not off.
+	Clean Cleaner
+	// ScanRoom is the command that leads to the scan machine. Empty means
+	// there is none.
+	ScanRoom    string
 	LookupTXT   LookupTXT   // nil uses the system resolver
 	LookupCNAME LookupCNAME // nil uses the system resolver
 
@@ -246,6 +256,10 @@ type Relay struct {
 
 	notes  sync.WaitGroup // notes sent in the background (Config.BackgroundNotes)
 	noteMu sync.Mutex     // one note at a time, for the daily limit
+
+	shieldMu   sync.Mutex
+	roomWait   time.Time // no visit to the scan room before this, after it failed
+	keepWarned time.Time // when the full keep folder was last logged
 }
 
 // New makes a relay.
@@ -707,6 +721,13 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// One message sent to two support addresses is two deliveries, and each
 	// address's owner gets it, so the key holds the support address too.
 	dedupe := strings.ToLower(alias.Address) + " " + plain
+	if original(ctx) {
+		// The clean copy went out under the usual key. The original the
+		// owner asked for is a delivery of its own, so the mail's plain id,
+		// which the clean copy recorded, does not make it a duplicate.
+		dedupe += " original"
+		plain = dedupe
+	}
 	if dup, err := r.seenAt(ctx, alias, dedupe, plain); err != nil {
 		return "", err
 	} else if dup {
@@ -715,21 +736,12 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		r.log.Info("duplicate delivery ignored", "alias", alias.Address)
 		return Dropped, nil
 	}
-	if res, err := r.aliasPaused(ctx, alias, envFrom, from, raw, dedupe); res != "" || err != nil {
-		return res, err
-	}
-	if res, err := r.dmarcPolicy(ctx, alias, envFrom, from, msg, raw, dedupe); res != "" || err != nil {
-		return res, err
-	}
-	if msgID == "" || shortID(msgID) == "" {
-		// Gmail asks for a valid Message-ID on every message, and Build
-		// leaves out one too long to write, so a fresh one stands in.
-		msgID = NewMessageID(r.domainOf(alias.Address))
-	}
-	// The hourly limit is temporary, and only forwarded messages count, so
-	// retries of one message during an outage never use it up.
+	// The hourly limits are temporary, and only forwarded or held messages
+	// count, so retries of one message during an outage never use them up.
 	// The count goes by the From address: a Reply-To is the sender's own
-	// choice and costs nothing to change on every message.
+	// choice and costs nothing to change on every message. They come before
+	// the holds, so a sender can't fill the quarantine faster than it could
+	// get mail forwarded.
 	customerKey := r.store.CustomerKey(from.Address)
 	if r.cfg.RatePerHour > 0 {
 		n, err := r.store.CountEvents(ctx, eventInbound, customerKey, r.now().Add(-time.Hour))
@@ -744,6 +756,19 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	domainKey, unproven := r.senderKey(msg, envFrom, from.Address)
 	if err := r.underDomainLimit(ctx, domainKey, unproven); err != nil {
 		return "", err
+	}
+	if res, err := r.aliasPaused(ctx, alias, envFrom, from, raw, dedupe); res != "" || err != nil {
+		r.countHeld(ctx, res, customerKey, domainKey, unproven)
+		return res, err
+	}
+	if res, err := r.dmarcPolicy(ctx, alias, envFrom, from, msg, raw, dedupe); res != "" || err != nil {
+		r.countHeld(ctx, res, customerKey, domainKey, unproven)
+		return res, err
+	}
+	if msgID == "" || shortID(msgID) == "" {
+		// Gmail asks for a valid Message-ID on every message, and Build
+		// leaves out one too long to write, so a fresh one stands in.
+		msgID = NewMessageID(r.domainOf(alias.Address))
 	}
 	sentKind := eventSent
 	if unproven {
@@ -865,6 +890,14 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		},
 	}
 	src := msg
+	var sh *shape
+	if r.cfg.PGP == nil && r.cfg.Shield != "" && r.cfg.Shield != ShieldOff {
+		h, b, s, err := r.shield(ctx, alias, envFrom, from, customer, msg, content(msg.Header), msg.Body, raw, dedupe, &out)
+		if err != nil {
+			return "", err
+		}
+		src, sh = &Message{Header: h, Body: b}, s
+	}
 	if r.cfg.PGP != nil {
 		ch, cb := content(msg.Header), msg.Body
 		opened := false
@@ -875,6 +908,10 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			if hiddenSubject(out.Subject) && o.Subject != "" {
 				out.Subject = mime.QEncoding.Encode("utf-8", o.Subject)
 			}
+		}
+		// The shield reads the mail before it is encrypted to the owner.
+		if ch, cb, sh, err = r.shield(ctx, alias, envFrom, from, customer, msg, ch, cb, raw, dedupe, &out); err != nil {
+			return "", err
 		}
 		h, b, note, err := r.cfg.PGP.ForOwner(inbox, ch, cb)
 		if err != nil {
@@ -957,6 +994,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		r.log.Error("forward sent but not marked sent", "thread", redact.Token(token), "err", redact.Err(err))
 	}
 	r.sent(ctx, eventSent)
+	r.learn(ctx, sh)
 	if unproven && r.cfg.DailySendLimit > 0 {
 		r.sent(ctx, eventSentUnproven)
 	}
@@ -1758,7 +1796,7 @@ func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr string) 
 	top, topBody, _ := unwrapSigned(msg.Header, msg.Body)
 	body, err := s.Scrub(top, topBody)
 	if errors.Is(err, errSignedLeak) || errors.Is(err, errSignedCert) || errors.Is(err, errPGPSigned) ||
-		errors.Is(err, errUncheckable) || errors.Is(err, errRightsProtected) || errors.Is(err, errUnreadable) ||
+		errors.Is(err, errUncheckable) || errors.Is(err, errFileNamesOwner) || errors.Is(err, errRightsProtected) || errors.Is(err, errUnreadable) ||
 		errors.Is(err, errTooManyParts) {
 		return nil, nil, Rejected{err.Error()}
 	}
@@ -1943,6 +1981,20 @@ func (r *Relay) underDomainLimit(ctx context.Context, key string, unproven bool)
 		}
 	}
 	return check(eventDomain, key, r.cfg.DomainRatePerHour, "all")
+}
+
+// countHeld counts a held mail against the sender's hourly limits, as a
+// forward would be, so holding never lets a sender send more.
+func (r *Relay) countHeld(ctx context.Context, res Result, customerKey, domainKey string, unproven bool) {
+	if res != Held {
+		return
+	}
+	if r.cfg.RatePerHour > 0 {
+		if err := r.store.AddEvent(ctx, eventInbound, customerKey); err != nil {
+			r.log.Error("count customer message", "err", redact.Err(err))
+		}
+	}
+	r.countDomain(ctx, domainKey, unproven)
 }
 
 func (r *Relay) countDomain(ctx context.Context, key string, unproven bool) {

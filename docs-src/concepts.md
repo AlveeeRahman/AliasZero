@@ -108,7 +108,7 @@ One SQLite file, `/var/lib/aliaszero/aliaszero.db`, and its key next to it:
 - Customer PGP keys, when WKD lookup is on.
 - Held start mails: the sealed owner, customer and start address of each held mail, kept 30 days. The mail itself is removed sooner, as the next paragraph says.
 
-No message bodies or subjects are stored. The one exception is a start mail held for your confirmation. It is kept sealed until it is sent or its 24 hour hold ends, and then deleted. An expired hold is deleted at the next daily clean-up.
+Message bodies and subjects are stored only for mail that is held or waiting, and always sealed: a start mail held for your confirmation (until it is sent, or the next daily clean-up after its 24 hour hold ends), a customer's mail held for your decision and an original the [mail shield](mail-shield.md) kept (30 days), and mail in the queue when AliasZero delivers it itself (until it is delivered or given up).
 
 Quiet conversations are deleted once a day after `ALIASZERO_KEEP_DAYS`, 180 days by default. The record that a reply or start was sent is kept 30 days, even when the conversation goes sooner, so an old copy can't be sent twice.
 

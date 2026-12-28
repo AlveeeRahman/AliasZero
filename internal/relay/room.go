@@ -1,0 +1,264 @@
+package relay
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"mime"
+	"net/mail"
+	"net/textproto"
+	"strings"
+	"time"
+
+	"github.com/AlveeeRahman/AliasZero/internal/redact"
+	"github.com/AlveeeRahman/AliasZero/internal/scanroom"
+	"github.com/AlveeeRahman/AliasZero/internal/shield"
+	"github.com/AlveeeRahman/AliasZero/internal/store"
+)
+
+// roomTries is how often a mail goes to the scan room before the owner is
+// told that no copy could be made.
+const roomTries = 3
+
+// VisitScanRoom opens the scan room when documents wait for it, and sends the
+// owner a mail with pictures of their pages. It returns how many mails were
+// dealt with. The original stays kept either way.
+func (r *Relay) VisitScanRoom(ctx context.Context) (int, error) {
+	if r.cfg.ScanRoom == "" {
+		return 0, nil
+	}
+	jobs, err := r.store.RoomJobs(ctx)
+	if err != nil || len(jobs) == 0 {
+		return 0, err
+	}
+	r.shieldMu.Lock()
+	wait := r.roomWait
+	r.shieldMu.Unlock()
+	if r.now().Before(wait) {
+		return 0, nil // the room failed a short while ago
+	}
+	r.refresh(ctx)
+	room, err := scanroom.Open(ctx, r.cfg.ScanRoom)
+	if err != nil {
+		return r.roomDown(ctx, jobs, err)
+	}
+	defer func() {
+		if err := room.Close(); err != nil {
+			r.log.Warn("scan room ended with an error", "err", redact.Err(err))
+		}
+	}()
+	done := 0
+	for _, j := range jobs {
+		if err := r.store.RoomJobTried(ctx, j.ID); err != nil {
+			return done, err
+		}
+		h, err := r.store.Quarantined(ctx, j.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return done, err
+		}
+		res, err := r.copies(ctx, room, h.Raw)
+		if err != nil && j.Tries+1 < roomTries {
+			r.backOff(j.Tries + 1)
+			return done, err // the room is gone, the next pass opens it again
+		}
+		if err := r.sendCopies(ctx, h, res); err != nil {
+			return done, err
+		}
+		if err := r.store.RoomJobDone(ctx, j.ID); err != nil {
+			return done, err
+		}
+		done++
+		if err != nil || len(res.late) > 0 {
+			break // what still waits is read on the next visit
+		}
+	}
+	r.shieldMu.Lock()
+	r.roomWait = time.Time{}
+	r.shieldMu.Unlock()
+	return done, nil
+}
+
+// backOff waits 2^tries minutes before the next visit, so a room that can't
+// be reached is not started again every minute.
+func (r *Relay) backOff(tries int) {
+	r.shieldMu.Lock()
+	defer r.shieldMu.Unlock()
+	r.roomWait = r.now().Add(time.Minute << min(tries, 10))
+}
+
+// roomDown counts a try for every waiting mail when the room can't be
+// reached. On the last try the owner gets the documents as they came,
+// labelled as not checked, so nothing waits for good.
+func (r *Relay) roomDown(ctx context.Context, jobs []store.RoomJob, cause error) (int, error) {
+	done, least := 0, roomTries
+	for _, j := range jobs {
+		if err := r.store.RoomJobTried(ctx, j.ID); err != nil {
+			return done, err
+		}
+		if j.Tries+1 < roomTries {
+			least = min(least, j.Tries+1)
+			continue
+		}
+		h, err := r.store.Quarantined(ctx, j.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return done, err
+		}
+		if err := r.sendCopies(ctx, h, roomResult{gone: r.roomDocs(ctx, h.Raw)}); err != nil {
+			return done, err
+		}
+		if err := r.store.RoomJobDone(ctx, j.ID); err != nil {
+			return done, err
+		}
+		done++
+	}
+	r.backOff(least)
+	return done, cause
+}
+
+// roomDocs are the documents of a kept mail that wait for the room.
+func (r *Relay) roomDocs(ctx context.Context, raw []byte) []shield.Doc {
+	msg, err := Parse(raw)
+	if err != nil {
+		return nil
+	}
+	_, _, rep, err := r.cfg.Clean(ctx, content(msg.Header), msg.Body, shield.Options{Room: true})
+	if err != nil {
+		return nil
+	}
+	return rep.Room
+}
+
+type safeCopy struct {
+	name string
+	pdf  []byte
+}
+
+// roomResult is what became of the documents of one kept mail.
+type roomResult struct {
+	ok     []safeCopy
+	lost   []string     // could not be turned into pictures
+	jammed []string     // crashed or jammed their reader
+	late   []string     // not finished when the time for the whole batch ran out
+	gone   []shield.Doc // never tried, because the room could not be reached
+}
+
+// copies turns the documents of a kept mail into safe copies. An error means
+// the room went away.
+func (r *Relay) copies(ctx context.Context, room *scanroom.Room, raw []byte) (res roomResult, err error) {
+	docs := r.roomDocs(ctx, raw)
+	for i, d := range docs {
+		p, err := room.PDF(d.Kind, d.Data)
+		switch {
+		case errors.Is(err, scanroom.ErrFailed):
+			res.lost = append(res.lost, d.Name)
+		case errors.Is(err, scanroom.ErrLate):
+			// Held with a note, never sent as it came: this document, or one
+			// before it, may have been made to use up the time.
+			r.log.Warn("the scan room ran out of time, documents stay held", "documents", len(docs)-i)
+			for _, d := range docs[i:] {
+				res.late = append(res.late, d.Name)
+			}
+			return res, nil
+		case errors.Is(err, scanroom.ErrJammed):
+			r.log.Error("ALARM: a document crashed or jammed its reader in the scan room", "kind", d.Kind)
+			r.sent(ctx, eventRoomAlarm)
+			res.jammed = append(res.jammed, d.Name)
+		case err != nil:
+			// The room went away while it read this document, which may be
+			// what broke it, so this one never comes as it was.
+			res.lost, res.gone = append(res.lost, d.Name), docs[i+1:]
+			return res, err
+		default:
+			res.ok = append(res.ok, safeCopy{d.Name, p})
+		}
+	}
+	return res, nil
+}
+
+// sendCopies mails the owner the safe copies of a kept mail. The documents
+// the room never looked at because it could not be reached come as they were,
+// labelled. A document the room did look at and could not turn, that jammed
+// it or that used up its time never comes as it was.
+func (r *Relay) sendCopies(ctx context.Context, h store.Held, res roomResult) error {
+	alias := r.aliasByAddress(h.Alias)
+	owner := r.groupFor(alias.Address).forwardTo
+	if owner == "" || len(res.ok)+len(res.lost)+len(res.gone)+len(res.jammed)+len(res.late) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	b.WriteString("[AliasZero] This belongs to the mail from " + h.Sender + " to " + alias.Address + ".\r\n\r\n")
+	subject := "Safe copy of an attachment"
+	if len(res.ok) == 0 {
+		subject = "No safe copy of an attachment"
+	}
+	if len(res.ok) > 0 {
+		b.WriteString("The attached PDF holds pictures of the pages, so nothing in it can run.\r\n")
+	}
+	for _, n := range res.lost {
+		b.WriteString("No safe copy could be made of " + n + ".\r\n")
+	}
+	for _, n := range res.late {
+		b.WriteString("Held: there was no time left to make a safe copy of " + n + ". Documents that take very long can be a trick, so open the original only if you trust the sender.\r\n")
+	}
+	for _, d := range res.gone {
+		subject = "Not checked: an attachment"
+		b.WriteString("Not checked: " + d.Name + " is attached as it came, because the scan room could not be reached. Open it only if you trust the sender.\r\n")
+	}
+	for _, n := range res.jammed {
+		subject = "Warning about an attachment"
+		b.WriteString("WARNING: " + n + " crashed or jammed the program that opened it in the scan room. Ordinary documents do not do that, so don't open the original.\r\n")
+	}
+	b.WriteString("The original is kept for 30 days. To get it, run: aliaszero release " + h.ID + "\r\n")
+
+	const bound = "az_safe_copy_7f3b91d2c5"
+	var body bytes.Buffer
+	body.WriteString("--" + bound + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + lines64([]byte(b.String())))
+	for _, c := range res.ok {
+		n := map[string]string{"filename": c.name + " (safe copy).pdf"}
+		body.WriteString("\r\n--" + bound + "\r\nContent-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: " +
+			mime.FormatMediaType("attachment", n) + "\r\n\r\n" + lines64(c.pdf))
+	}
+	for _, d := range res.gone {
+		n := map[string]string{"filename": "NOT CHECKED " + d.Name}
+		body.WriteString("\r\n--" + bound + "\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: " +
+			mime.FormatMediaType("attachment", n) + "\r\n\r\n" + lines64(d.Data))
+	}
+	body.WriteString("\r\n--" + bound + "--\r\n")
+	head := textproto.MIMEHeader{}
+	head.Set("Mime-Version", "1.0")
+	head.Set("Content-Type", `multipart/mixed; boundary="`+bound+`"`)
+	out := Outgoing{
+		From: &mail.Address{Name: aliasName(alias), Address: alias.Address}, To: &mail.Address{Address: owner},
+		Subject: subject, Date: r.now(), MessageID: NewMessageID(r.domainOf(alias.Address)),
+		Extra: [][2]string{{"Auto-Submitted", "auto-generated"}},
+	}
+	// The forward names the customer's id last in References, so the mail app
+	// puts this beside it.
+	if msg, err := Parse(h.Raw); err == nil {
+		if id := firstID(msg.Header.Get("Message-Id")); id != "" && shortID(id) != "" {
+			out.InReplyTo, out.References = id, []string{id}
+		}
+	}
+	if err := r.send.Send(ctx, alias.Address, owner, out.Build(&Message{Header: head, Body: body.Bytes()})); err != nil {
+		r.failed(ctx, FailedNote, owner, err)
+		return err
+	}
+	return nil
+}
+
+func lines64(b []byte) string {
+	s := base64.StdEncoding.EncodeToString(b)
+	var o strings.Builder
+	for len(s) > 76 {
+		o.WriteString(s[:76] + "\r\n")
+		s = s[76:]
+	}
+	return o.String() + s
+}

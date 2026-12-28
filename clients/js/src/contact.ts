@@ -94,7 +94,7 @@ export function startAddress(prefix: string, supportDomain: string, customer: st
   let addr = cleanLine(customer).toLowerCase();
   const i = addr.lastIndexOf("<");
   if (i >= 0 && addr.endsWith(">")) addr = addr.slice(i + 1, -1);
-  if (!START_EMAIL.test(addr) || /[@ ]/.test(prefix + supportDomain) || !supportDomain) return "";
+  if (addr.length > LIMITS.email || !START_EMAIL.test(addr) || /[@ ]/.test(prefix + supportDomain) || !supportDomain) return "";
   const at = addr.indexOf("@");
   const chosen = as.trim().toLowerCase();
   if (/[@=<>\s"]/.test(chosen)) return "";
@@ -112,6 +112,6 @@ export function subjectStart(customer: string, subject: string): string {
   let addr = cleanLine(customer).toLowerCase();
   const i = addr.lastIndexOf("<");
   if (i >= 0 && addr.endsWith(">")) addr = addr.slice(i + 1, -1);
-  if (!START_EMAIL.test(addr)) return "";
+  if (addr.length > LIMITS.email || !START_EMAIL.test(addr)) return "";
   return `${addr}: ${cleanLine(subject)}`;
 }

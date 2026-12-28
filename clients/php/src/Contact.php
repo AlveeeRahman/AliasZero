@@ -159,7 +159,7 @@ final class Contact
         if ($i !== false && str_ends_with($addr, '>')) {
             $addr = substr($addr, $i + 1, -1);
         }
-        return preg_match(self::EMAIL_RE, $addr) ? $addr : '';
+        return strlen($addr) <= self::LIMITS['email'] && preg_match(self::EMAIL_RE, $addr) ? $addr : '';
     }
 
     /**

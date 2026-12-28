@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=378b5664"></script>
+    <script src="_static/documentation_options.js?v=53448620"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -228,6 +228,13 @@
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
     Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="mail-shield.html">
+    Mail shield
   </a>
 </li>
 
@@ -442,6 +449,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="mail-shield.html">
+    Mail shield
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="security.html">
     Security
   </a>
@@ -535,6 +549,7 @@
 <li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
 <li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mail-shield.html">Mail shield</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
@@ -710,7 +725,7 @@ Subject: jane@customer.example: Your listing is live
 <li><p>Customer PGP keys, when WKD lookup is on.</p></li>
 <li><p>Held start mails: the sealed owner, customer and start address of each held mail, kept 30 days. The mail itself is removed sooner, as the next paragraph says.</p></li>
 </ul>
-<p>No message bodies or subjects are stored. The one exception is a start mail held for your confirmation. It is kept sealed until it is sent or its 24 hour hold ends, and then deleted. An expired hold is deleted at the next daily clean-up.</p>
+<p>Message bodies and subjects are stored only for mail that is held or waiting, and always sealed: a start mail held for your confirmation (until it is sent, or the next daily clean-up after its 24 hour hold ends), a customer’s mail held for your decision and an original the <a class="reference internal" href="mail-shield.html"><span class="std std-doc">mail shield</span></a> kept (30 days), and mail in the queue when AliasZero delivers it itself (until it is delivered or given up).</p>
 <p>Quiet conversations are deleted once a day after <code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code>, 180 days by default. The record that a reply or start was sent is kept 30 days, even when the conversation goes sooner, so an old copy can’t be sent twice.</p>
 <p>Logs mask customer and owner addresses and tokens. The support address is shown as it is. <code class="docutils literal notranslate"><span class="pre">journalctl</span> <span class="pre">-u</span> <span class="pre">aliaszero</span></code> shows at least one line per message with its outcome, such as <code class="docutils literal notranslate"><span class="pre">forwarded</span></code>, <code class="docutils literal notranslate"><span class="pre">replied</span></code> or <code class="docutils literal notranslate"><span class="pre">started</span></code>.</p>
 </section>

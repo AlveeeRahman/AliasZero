@@ -69,7 +69,7 @@ module AliasZero
     addr = clean_line(customer).downcase
     i = addr.rindex("<")
     addr = addr[(i + 1)...-1] if i && addr.end_with?(">")
-    EMAIL_RE.match?(addr) ? addr : ""
+    addr.length <= LIMITS[:email] && EMAIL_RE.match?(addr) ? addr : ""
   end
 
   # The address the owner writes to, from the personal mailbox, to start a

@@ -39,6 +39,22 @@ ALIASZERO_SMTP_PASSWORD=<the SMTP password>
 
 Put your own Region in the host name. Keep `ALIASZERO_DAILY_SEND_LIMIT` below the daily quota your SES account shows, with some room, because SES counts every person on a reply and every note to you.
 
+**Limit what the key can do.** The SMTP user that SES makes may send as any address you verified in the account. If its password ever leaks, a policy keeps the damage small. In the IAM console, open the user, and replace its policy with this one, with your own domain:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": "ses:SendRawEmail",
+    "Resource": "*",
+    "Condition": {"StringLike": {"ses:FromAddress": "*@example.com"}}
+  }]
+}
+```
+
+The key can then send mail from your domain and do nothing else in your AWS account. With more than one domain, give a list: `["*@example.com", "*@second.example"]`. If the server has a fixed public address, add `"IpAddress": {"aws:SourceIp": "203.0.113.5/32"}` to the condition, and the key is worth nothing anywhere else. Send yourself a test mail right after the change. Amazon explains the condition keys on [its page on user access](https://docs.aws.amazon.com/ses/latest/dg/control-user-access.html).
+
 **Write first with a Subject start.** This works through SES as everywhere. Write to your support address from your own mailbox and put the person's address and a colon in front of the Subject:
 
 ```text

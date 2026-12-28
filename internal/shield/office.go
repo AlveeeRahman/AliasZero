@@ -1,0 +1,611 @@
+package shield
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"io"
+	"mime"
+	"path"
+	"regexp"
+	"strings"
+)
+
+const (
+	maxMembers = 2000     // files in one archive
+	maxMember  = 48 << 20 // one unpacked file
+)
+
+type member struct {
+	name string
+	data []byte
+}
+
+var errBomb = errors.New("too large")
+
+// zip rebuilds an archive. An Office document is rebuilt as a document, any
+// other archive member by member with the same rules as an attachment.
+func (c *cleaner) zip(name, shown string, raw []byte, depth int, withhold func(string) (*file, error)) (*file, error) {
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		return withhold("the archive is broken, so what is in it can't be told")
+	}
+	if len(zr.File) > maxMembers {
+		return withhold("the archive holds too many files to check")
+	}
+	seen := map[string]bool{}
+	var ms []member
+	locked := false
+	total := 0
+	for _, f := range zr.File {
+		n := strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(f.Name, "\\", "/")), "/")
+		if strings.HasSuffix(f.Name, "/") || n == "" {
+			continue
+		}
+		// Two files under one name, or a name that climbs out of the folder:
+		// programs disagree on which one they open.
+		if seen[strings.ToLower(n)] || strings.Contains("/"+strings.ReplaceAll(f.Name, "\\", "/")+"/", "/../") {
+			return withhold("the archive was built so that different programs see different files in it")
+		}
+		seen[strings.ToLower(n)] = true
+		if f.Flags&1 != 0 {
+			locked = true
+			if e := ending(n); runs[e] || macroEnding[e] {
+				return withhold("the archive has a password and holds a ." + e + " file, which runs as a program")
+			}
+			continue
+		}
+		data, err := unpack(f)
+		if err != nil {
+			return withhold("the archive could not be unpacked safely")
+		}
+		if total += len(data); total > maxMember*3/2 {
+			return withhold("the archive unpacks to far more than its size, which can jam a computer")
+		}
+		if err := c.grow(len(data)); err != nil {
+			return withhold("the archive unpacks to far more than its size, which can jam a computer")
+		}
+		ms = append(ms, member{n, data})
+	}
+	if locked {
+		c.rep.note(Unchecked, shown, "the archive has a password, so nobody could look inside")
+		return &file{name: safeName(name, "attachment", ".zip"), mime: "application/zip", data: raw}, nil
+	}
+	if seen["[content_types].xml"] {
+		return c.ooxml(name, shown, ms, withhold)
+	}
+	if len(ms) > 0 && ms[0].name == "mimetype" && bytes.HasPrefix(ms[0].data, []byte("application/vnd.oasis.opendocument")) {
+		return c.odf(name, shown, ms, withhold)
+	}
+	if seen["androidmanifest.xml"] || seen["meta-inf/manifest.mf"] {
+		return withhold("it is an app or a Java program")
+	}
+	var clean []member
+	before := len(c.rep.Notes)
+	for _, m := range ms {
+		if c.parts++; c.parts > maxParts || depth >= maxDepth {
+			return withhold("the archive holds too many files to check")
+		}
+		f, err := c.rebuild(path.Base(m.name), "application/octet-stream", "", m.data, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		if f != nil {
+			clean = append(clean, member{path.Join(path.Dir(m.name), or(f.name, "file")), f.data})
+		}
+	}
+	if len(clean) == 0 && len(ms) > 0 {
+		c.rep.Notes = c.rep.Notes[:before]
+		return withhold("every file in the archive runs as a program or could not be checked")
+	}
+	b, err := pack(clean)
+	if err != nil {
+		return nil, err
+	}
+	return &file{name: safeName(name, "attachment", ".zip"), mime: "application/zip", data: b}, nil
+}
+
+func unpack(f *zip.File) ([]byte, error) {
+	if f.UncompressedSize64 > maxMember {
+		return nil, errBomb
+	}
+	r, err := f.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	b, err := io.ReadAll(io.LimitReader(r, maxMember+1))
+	if err == nil && len(b) > maxMember {
+		err = errBomb
+	}
+	return b, err
+}
+
+func pack(ms []member) ([]byte, error) {
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for _, m := range ms {
+		h := &zip.FileHeader{Name: m.name, Method: zip.Deflate}
+		if m.name == "mimetype" {
+			h.Method = zip.Store
+		}
+		f, err := w.CreateHeader(h)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := f.Write(m.data); err != nil {
+			return nil, err
+		}
+	}
+	err := w.Close()
+	return b.Bytes(), err
+}
+
+// Endings of documents with macros, and what the document is without them.
+var macroEnding = map[string]bool{"docm": true, "dotm": true, "xlsm": true, "xltm": true, "xlsb": true, "xlam": true, "pptm": true, "potm": true, "ppsm": true, "ppam": true, "sldm": true}
+
+var plainEnding = map[string]string{"docm": "docx", "dotm": "dotx", "xlsm": "xlsx", "xltm": "xltx", "pptm": "pptx", "potm": "potx", "ppsm": "ppsx"}
+
+var plainMain = strings.NewReplacer(
+	"application/vnd.ms-word.document.macroEnabled.main+xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+	"application/vnd.ms-word.template.macroEnabledTemplate.main+xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
+	"application/vnd.ms-excel.sheet.macroEnabled.main+xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+	"application/vnd.ms-excel.template.macroEnabled.main+xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml",
+	"application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml", "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+	"application/vnd.ms-powerpoint.template.macroEnabled.main+xml", "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml",
+	"application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml", "application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml",
+)
+
+var (
+	doctypeRe = regexp.MustCompile(`(?i)<!(DOCTYPE|ENTITY)`)
+	relRe     = regexp.MustCompile(`(?s)<(?:\w+:)?Relationship\b(?:[^>"']|"[^"]*"|'[^']*')*>`)
+	typeRe    = regexp.MustCompile(`(?s)<(?:\w+:)?(?:Override|Default)\b(?:[^>"']|"[^"]*"|'[^']*')*>`)
+	xattrRe   = regexp.MustCompile(`(?s)([\w:]+)\s*=\s*("[^"]*"|'[^']*')`)
+	instrRe   = regexp.MustCompile(`(?s)(<(?:\w+:)?instrText\b(?:[^>"']|"[^"]*"|'[^']*')*>)(.*?)(</(?:\w+:)?instrText>)`)
+	simpleRe  = regexp.MustCompile(`(?s)(\binstr\s*=\s*)("[^"]*"|'[^']*')`)
+	formulaRe = regexp.MustCompile(`(?s)(<(?:\w+:)?f\b(?:[^>"']|"[^"]*"|'[^']*')*>)(.*?)(</(?:\w+:)?f>)`)
+	ddeAttrRe = regexp.MustCompile(`(ddeService|ddeTopic|progId)\s*=\s*("[^"]*"|'[^']*')`)
+	fieldRe   = regexp.MustCompile(`(?i)\b(DDEAUTO|DDE|INCLUDETEXT|INCLUDEPICTURE|IMPORT|LINK|MACROBUTTON|GOTOBUTTON|DATABASE)\b`)
+	callRe    = regexp.MustCompile(`(?i)\b(CALL|EXEC|REGISTER|WEBSERVICE|FILTERXML|RTD|IMAGE)\s*\(|\w+\|'?[^!<]{0,200}'?!`)
+)
+
+// nowhere replaces an outside address. RFC 2606 reserves .invalid, so it
+// never leads to a computer, and the document still opens because the
+// relationship is still there.
+const nowhere = "http://removed.invalid/"
+
+// ooxml rebuilds a .docx, .xlsx or .pptx without macros, controls, outside
+// templates and fields that start programs or load files.
+func (c *cleaner) ooxml(name, shown string, ms []member, withhold func(string) (*file, error)) (*file, error) {
+	gone := map[string]bool{}
+	what := map[string]bool{}
+	types := partTypes(ms)
+	if macroSheets(ms, types) {
+		return withhold("the workbook has old Excel 4 macros, which are small programs")
+	}
+	var kept []member
+	for _, m := range ms {
+		low := strings.ToLower(m.name)
+		base := path.Base(low)
+		switch ct := types.of(low); {
+		case strings.Contains(ct, "vbaproject"):
+			gone[low] = true
+			what["macros"] = true
+			continue
+		case strings.HasPrefix(base, "vbaproject") || base == "vbadata.xml" || strings.Contains(low, "customui/"):
+			gone[low] = true
+			what["macros"] = true
+			continue
+		case strings.Contains(low, "/macrosheets/") || strings.Contains(low, "/dialogsheets/"):
+			return withhold("the workbook has old Excel 4 macros, which are small programs")
+		case strings.Contains(low, "/activex/"):
+			if strings.HasSuffix(low, ".bin") {
+				m.data = nil
+				what["controls"] = true
+			}
+		case strings.Contains(low, "/embeddings/"):
+			inner, err := c.embedded(base, m.data)
+			if err != nil {
+				return nil, err
+			}
+			if inner == nil {
+				what["built-in files"] = true
+			}
+			m.data = inner
+		case strings.Contains(low, "/media/"):
+			if k := sniff(m.data); k == "png" || k == "jpeg" || k == "gif" {
+				p, err := picture(k, m.data)
+				switch {
+				case err != nil:
+					m.data = blank
+					what["broken pictures"] = true
+				case p != nil:
+					m.data = p
+				}
+			} else if k == "exe" || k == "disk" {
+				return withhold("the document has a program built in")
+			}
+		case strings.HasSuffix(low, ".xml") || strings.HasSuffix(low, ".rels") || strings.HasSuffix(low, ".vml") || types.xml(low) || startsXML(m.data) && wellFormed(m.data):
+			// OPC lets a part have any name: its content type says what it
+			// is, so a document part named .dat is checked too.
+			if len(m.data) >= 2 && (m.data[0] == 0xff && m.data[1] == 0xfe || m.data[0] == 0xfe && m.data[1] == 0xff) || bytes.IndexByte(m.data, 0) >= 0 || oddEncoding(m.data) {
+				m.data = []byte(utf16Text(m.data))
+				if m.data == nil || bytes.IndexByte(m.data, 0) >= 0 {
+					return withhold("the document hides part of its text from checks")
+				}
+			}
+			if doctypeRe.Match(m.data) || !wellFormed(m.data) {
+				return withhold("the document is broken, or was built to confuse the program that opens it")
+			}
+			m.data = c.officeXML(low, m.data, what)
+		default:
+			if k := sniff(m.data); k == "exe" || k == "disk" {
+				return withhold("the document has a program built in")
+			}
+		}
+		kept = append(kept, m)
+	}
+	for i, m := range kept {
+		low := strings.ToLower(m.name)
+		switch {
+		case strings.HasSuffix(low, ".rels"):
+			kept[i].data = rels(m.name, m.data, gone, what)
+		case low == "[content_types].xml":
+			s := plainMain.Replace(string(m.data))
+			s = typeRe.ReplaceAllStringFunc(s, func(t string) string {
+				a := attrs(t)
+				if gone[strings.ToLower(strings.TrimPrefix(a["PartName"], "/"))] || strings.Contains(strings.ToLower(a["ContentType"]), "vbaproject") {
+					return ""
+				}
+				return t
+			})
+			kept[i].data = []byte(s)
+		}
+	}
+	b, err := pack(kept)
+	if err != nil {
+		return nil, err
+	}
+	if len(what) > 0 {
+		c.rep.Active += len(what)
+		c.rep.note(Cleaned, shown, "removed from the document: "+list(what))
+	}
+	ext := ending(name)
+	switch p, ok := plainEnding[ext]; {
+	case ok:
+		ext = p
+	case ext == "xlsb":
+		// A binary workbook without macros is an ordinary workbook. Its
+		// formulas are not XML, so they can't be read here.
+		c.rep.note(Unchecked, shown, "formulas in a binary workbook can't be checked here")
+	case macroEnding[ext] && what["macros"]:
+		return withhold("a ." + ext + " file is made to run macros, which are small programs")
+	}
+	if ext == "" {
+		ext = "docx"
+	}
+	return &file{name: safeName(name, "document", "."+ext), mime: "application/octet-stream", data: b}, nil
+}
+
+// blank is a 1 by 1 picture that stands in for a broken one.
+var blank = []byte("GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
+
+// embedded cleans a workbook behind a chart. Any other built-in file, which
+// opens with one click past the usual warnings, is emptied.
+func (c *cleaner) embedded(base string, data []byte) ([]byte, error) {
+	if sniff(data) != "zip" || c.parts > maxParts {
+		return nil, nil
+	}
+	c.parts += 10
+	f, err := c.zip(base, base, data, maxDepth, func(string) (*file, error) { return nil, nil })
+	if err != nil || f == nil {
+		return nil, err
+	}
+	return f.data, nil
+}
+
+func (c *cleaner) officeXML(low string, b []byte, what map[string]bool) []byte {
+	s := string(b)
+	// Fields can be cut into pieces, so they are judged joined together.
+	if ps := instrRe.FindAllStringSubmatch(s, -1); len(ps) > 0 {
+		var tight, spaced strings.Builder
+		for _, p := range ps {
+			v := unesc(p[2])
+			tight.WriteString(v)
+			spaced.WriteString(" " + v)
+		}
+		if badField(tight.String()) || badField(spaced.String()) {
+			what["fields that load or start something"] = true
+			s = instrRe.ReplaceAllString(s, "$1$3")
+		}
+	}
+	s = simpleRe.ReplaceAllStringFunc(s, func(m string) string {
+		p := simpleRe.FindStringSubmatch(m)
+		if badField(unesc(p[2][1 : len(p[2])-1])) {
+			what["fields that load or start something"] = true
+			return p[1] + `""`
+		}
+		return m
+	})
+	if strings.HasPrefix(low, "xl/") {
+		s = formulaRe.ReplaceAllStringFunc(s, func(m string) string {
+			p := formulaRe.FindStringSubmatch(m)
+			if callRe.MatchString(unesc(p[2])) {
+				what["formulas that load or start something"] = true
+				return ""
+			}
+			return m
+		})
+		if strings.HasPrefix(low, "xl/externallinks/") && ddeAttrRe.MatchString(s) {
+			what["links to other programs"] = true
+			s = ddeAttrRe.ReplaceAllString(s, `$1="removed"`)
+		}
+	}
+	return []byte(s)
+}
+
+// badField leaves alone what nearly every document has, such as page numbers
+// and tables of contents. LINK and INCLUDEPICTURE count only with a target.
+func badField(s string) bool {
+	for _, m := range fieldRe.FindAllStringSubmatchIndex(s, -1) {
+		w := strings.ToUpper(s[m[2]:m[3]])
+		rest := strings.TrimSpace(s[m[3]:])
+		if (w == "LINK" || w == "IMPORT" || w == "DATABASE" || w == "GOTOBUTTON") && strings.TrimSpace(s[:m[2]]) != "" {
+			continue // a word in some other field, not the field's own name
+		}
+		if rest != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func rels(name string, b []byte, gone, what map[string]bool) []byte {
+	dir := path.Dir(path.Dir(name))
+	return []byte(relRe.ReplaceAllStringFunc(string(b), func(r string) string {
+		a := attrs(r)
+		t := a["Target"]
+		kind := strings.ToLower(path.Base(a["Type"]))
+		full := strings.ToLower(strings.TrimPrefix(path.Clean(path.Join("/", dir, t)), "/"))
+		if strings.HasPrefix(t, "/") {
+			full = strings.ToLower(strings.TrimPrefix(path.Clean(t), "/"))
+		}
+		if gone[full] || kind == "vbaproject" || kind == "wordvbadata" {
+			return ""
+		}
+		if !strings.EqualFold(a["TargetMode"], "External") && !strings.Contains(t, "://") && !strings.HasPrefix(t, `\\`) {
+			return r
+		}
+		low := strings.ToLower(strings.TrimSpace(t))
+		if kind == "hyperlink" && (strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "mailto:") || strings.HasPrefix(low, "#")) {
+			return r
+		}
+		if low == nowhere {
+			return r
+		}
+		what["links that load files from elsewhere"] = true
+		return xattrRe.ReplaceAllStringFunc(r, func(m string) string {
+			if k, _, _ := strings.Cut(m, "="); strings.TrimSpace(k) == "Target" {
+				return `Target="` + nowhere + `"`
+			}
+			return m
+		})
+	}))
+}
+
+// odf rebuilds a LibreOffice document without its macros.
+func (c *cleaner) odf(name, shown string, ms []member, withhold func(string) (*file, error)) (*file, error) {
+	what := map[string]bool{}
+	var kept []member
+	for _, m := range ms {
+		low := strings.ToLower(m.name)
+		if strings.HasPrefix(low, "basic/") || strings.HasPrefix(low, "scripts/") || strings.HasPrefix(low, "dialogs/") {
+			what["macros"] = true
+			continue
+		}
+		if strings.HasSuffix(low, ".xml") && (doctypeRe.Match(m.data) || !wellFormed(m.data)) {
+			return withhold("the document is broken, or was built to confuse the program that opens it")
+		}
+		if k := sniff(m.data); k == "exe" || k == "disk" || k == "ole" && strings.HasPrefix(low, "object") {
+			return withhold("the document has another program's file built in")
+		}
+		if low == "content.xml" || low == "styles.xml" || low == "settings.xml" {
+			s := odfScript.ReplaceAllString(string(m.data), "")
+			s = odfLink.ReplaceAllStringFunc(s, func(l string) string {
+				p := odfLink.FindStringSubmatch(l)
+				v := strings.ToLower(p[2][1 : len(p[2])-1])
+				if strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") || strings.HasPrefix(v, "mailto:") || !strings.Contains(v, ":") && !strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "..") {
+					return l
+				}
+				what["links that start something"] = true
+				return p[1] + `"` + nowhere + `"`
+			})
+			if len(s) != len(m.data) {
+				what["automatic actions"] = true
+			}
+			m.data = []byte(s)
+		}
+		kept = append(kept, m)
+	}
+	for i, m := range kept {
+		if m.name == "META-INF/manifest.xml" {
+			kept[i].data = manifestRe.ReplaceAll(m.data, nil)
+		}
+	}
+	b, err := pack(kept)
+	if err != nil {
+		return nil, err
+	}
+	if len(what) > 0 {
+		c.rep.Active += len(what)
+		c.rep.note(Cleaned, shown, "removed from the document: "+list(what))
+	}
+	mt, end := odfType(string(ms[0].data))
+	return &file{name: safeName(name, "document", end), mime: mt, data: b}, nil
+}
+
+// odfEndings are the OpenDocument kinds and their endings (ODF 1.3 part 2,
+// appendix C). The name always gets the ending of what the file is, so it
+// never opens as something else.
+var odfEndings = map[string]string{
+	"application/vnd.oasis.opendocument.text": ".odt", "application/vnd.oasis.opendocument.text-template": ".ott",
+	"application/vnd.oasis.opendocument.spreadsheet": ".ods", "application/vnd.oasis.opendocument.spreadsheet-template": ".ots",
+	"application/vnd.oasis.opendocument.presentation": ".odp", "application/vnd.oasis.opendocument.presentation-template": ".otp",
+	"application/vnd.oasis.opendocument.graphics": ".odg", "application/vnd.oasis.opendocument.graphics-template": ".otg",
+	"application/vnd.oasis.opendocument.formula": ".odf", "application/vnd.oasis.opendocument.chart": ".odc",
+	"application/vnd.oasis.opendocument.text-master": ".odm", "application/vnd.oasis.opendocument.database": ".odb",
+}
+
+// odfType reads the mimetype member. Only a known type that reads back the
+// same is believed.
+func odfType(v string) (string, string) {
+	v = strings.TrimSpace(v)
+	if mt, params, err := mime.ParseMediaType(v); err == nil && len(params) == 0 && mt == v {
+		if end, ok := odfEndings[mt]; ok {
+			return mt, end
+		}
+	}
+	return "application/vnd.oasis.opendocument.text", ".odt"
+}
+
+// contentTypes is what [Content_Types].xml says about the parts.
+type contentTypes struct {
+	part map[string]string // lower-case name without the leading slash
+	ext  map[string]string // lower-case ending without the dot
+}
+
+func partTypes(ms []member) contentTypes {
+	t := contentTypes{part: map[string]string{}, ext: map[string]string{}}
+	for _, m := range ms {
+		if strings.ToLower(m.name) != "[content_types].xml" {
+			continue
+		}
+		for _, e := range typeRe.FindAllString(string(m.data), -1) {
+			a := attrs(e)
+			ct := strings.ToLower(a["ContentType"])
+			if p := a["PartName"]; p != "" {
+				t.part[strings.ToLower(strings.TrimPrefix(p, "/"))] = ct
+			} else if x := a["Extension"]; x != "" {
+				t.ext[strings.ToLower(x)] = ct
+			}
+		}
+	}
+	return t
+}
+
+// of is the content type of a part.
+func (t contentTypes) of(low string) string {
+	if ct, ok := t.part[low]; ok {
+		return ct
+	}
+	return t.ext[strings.TrimPrefix(path.Ext(low), ".")]
+}
+
+// macroSheets finds Excel 4 macro sheets and dialog sheets by their content
+// type or their relationship, whatever the part is called.
+func macroSheets(ms []member, t contentTypes) bool {
+	for _, m := range ms {
+		low := strings.ToLower(m.name)
+		if ct := t.of(low); strings.Contains(ct, "macrosheet") || strings.Contains(ct, "dialogsheet") {
+			return true
+		}
+		if !strings.HasSuffix(low, ".rels") {
+			continue
+		}
+		for _, r := range relRe.FindAllString(string(m.data), -1) {
+			switch strings.ToLower(path.Base(attrs(r)["Type"])) {
+			case "xlmacrosheet", "xlintlmacrosheet", "macrosheet", "dialogsheet", "xldialogsheet":
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// xml reports a part whose content type is a kind of XML.
+func (t contentTypes) xml(low string) bool {
+	ct := t.of(low)
+	// Only the type itself: "openxmlformats" in a font's type is no XML.
+	ct, _, _ = strings.Cut(ct, ";")
+	ct = strings.TrimSpace(ct)
+	return strings.HasSuffix(ct, "+xml") || ct == "application/xml" || ct == "text/xml"
+}
+
+// startsXML reports data that begins like XML, after an optional mark.
+func startsXML(b []byte) bool {
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+	b = bytes.TrimLeft(b, " \t\r\n")
+	return len(b) > 0 && b[0] == '<' || len(b) >= 2 && (b[0] == 0xff && b[1] == 0xfe || b[0] == 0xfe && b[1] == 0xff)
+}
+
+var (
+	odfScript  = regexp.MustCompile(`(?s)<script:event-listener\b[^>]*/>|<office:scripts>.*?</office:scripts>`)
+	odfLink    = regexp.MustCompile(`(?s)(xlink:href\s*=\s*)("[^"]*"|'[^']*')`)
+	manifestRe = regexp.MustCompile(`(?s)<manifest:file-entry\b[^>]*manifest:full-path="(?:Basic|Scripts|Dialogs)/[^"]*"[^>]*/>`)
+)
+
+func attrs(t string) map[string]string {
+	m := map[string]string{}
+	for _, a := range xattrRe.FindAllStringSubmatch(t, -1) {
+		m[a[1]] = unesc(a[2][1 : len(a[2])-1])
+	}
+	return m
+}
+
+func unesc(s string) string {
+	if !strings.Contains(s, "&") {
+		return s
+	}
+	var o struct {
+		S string `xml:",chardata"`
+	}
+	if err := xml.Unmarshal([]byte("<a>"+s+"</a>"), &o); err != nil {
+		return s
+	}
+	return o.S
+}
+
+func wellFormed(b []byte) bool {
+	d := xml.NewDecoder(bytes.NewReader(b))
+	d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
+	for {
+		if _, err := d.RawToken(); err == io.EOF {
+			return true
+		} else if err != nil {
+			return false
+		}
+	}
+}
+
+// oddEncoding reports an XML file that names an encoding in which the checks
+// below would read something else than the document's program does.
+func oddEncoding(b []byte) bool {
+	h := strings.ToLower(string(b[:min(len(b), 200)]))
+	i := strings.Index(h, "encoding=")
+	if i < 0 || !strings.Contains(h[:i], "<?xml") {
+		return false
+	}
+	e := strings.Trim(h[i+9:min(len(h), i+30)], `"'`)
+	return !strings.HasPrefix(e, "utf-8") && !strings.HasPrefix(e, "us-ascii") && !strings.HasPrefix(e, "iso-8859-1") && !strings.HasPrefix(e, "windows-1252")
+}
+
+// utf16Text reads UTF-16 with a mark. Other encodings come back as nil.
+func utf16Text(b []byte) []byte {
+	if len(b) < 2 || !(b[0] == 0xff && b[1] == 0xfe || b[0] == 0xfe && b[1] == 0xff) {
+		return nil
+	}
+	s := toUTF8(b, "utf-16", false)
+	s = strings.TrimPrefix(s, "\uFEFF")
+	return []byte(regexp.MustCompile(`(?i)encoding\s*=\s*["']utf-16["']`).ReplaceAllString(s, `encoding="UTF-8"`))
+}
+
+func list(m map[string]bool) string {
+	var ks []string
+	for _, k := range []string{"macros", "controls", "built-in files", "broken pictures", "fields that load or start something", "formulas that load or start something", "links to other programs", "links that load files from elsewhere", "links that start something", "automatic actions"} {
+		if m[k] {
+			ks = append(ks, k)
+		}
+	}
+	return strings.Join(ks, ", ")
+}

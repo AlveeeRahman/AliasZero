@@ -25,7 +25,7 @@
 {"@type":"FAQPage","mainEntity":[
 {"@type":"Question","name":"Why not just use Gmail's Send as?","acceptedAnswer":{"@type":"Answer","text":"Google's help page says Gmail stops supporting it for outside addresses from January 2027, and it only ever worked in Gmail. AliasZero works from any mail app, because it relies on the DKIM signature every major provider already adds."}},
 {"@type":"Question","name":"Can someone who knows the reply address write as me?","acceptedAnswer":{"@type":"Answer","text":"No. A reply address only lets a message out when it comes from one of your mailboxes with that mailbox's own valid DKIM signature."}},
-{"@type":"Question","name":"Where does my customers' data go?","acceptedAnswer":{"@type":"Answer","text":"Into one SQLite file on your own server, with addresses and names sealed. No message bodies or subjects are stored."}}
+{"@type":"Question","name":"Where does my customers' data go?","acceptedAnswer":{"@type":"Answer","text":"Into one SQLite file on your own server, with addresses and names sealed. Message bodies and subjects are not stored, except mail that is held or waiting, which is sealed."}}
 ]}
 ]}
 </script>
@@ -189,7 +189,7 @@ aliaszero failures                 list the last sends the receiving server did 
   <details><summary>Does my address leak somewhere anyway?</summary><p>Not through the headers. The outgoing message is rebuilt, and every header that could name you is dropped. Not through the quoted text either, because your owner addresses are replaced with the support address by default. What you type yourself, like your name or a phone number in your signature, goes out as written.</p></details>
   <details><summary>What happens when my server is down?</summary><p>By default the Worker tells the sender's server to try again later, for customer mail and your replies alike. The mail arrives late, but always through the relay, so no copy ever reaches you without a reply address. One setting makes the Worker bounce the mail instead.</p></details>
   <details><summary>My website is written in Go. Can it use AliasZero?</summary><p>Yes. <code>clients/go</code> is its own Go module with no dependencies outside the standard library. Its <code>ContactHandler</code> gives you a ready endpoint for a contact form.</p></details>
-  <details><summary>Where does my customers' data go?</summary><p>Into one SQLite file on your own server, with addresses and names sealed. No message bodies or subjects are stored, and conversations are deleted after 180 days without activity.</p></details>
+  <details><summary>Where does my customers' data go?</summary><p>Into one SQLite file on your own server, with addresses and names sealed. Message bodies and subjects are not stored, except mail that is held or waiting, which is sealed. Conversations are deleted after 180 days without activity.</p></details>
 </section>
 
 <section id="tribute">
