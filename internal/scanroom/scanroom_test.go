@@ -6,7 +6,11 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func answer(pages ...[2]int) []byte {
@@ -29,7 +33,7 @@ func TestPDF(t *testing.T) {
 	if _, err := pdf(bytes.NewReader([]byte{2})); !errors.Is(err, ErrJammed) {
 		t.Fatal(err)
 	}
-	for _, bad := range [][]byte{nil, {3}, {0, 0, 0}, {0, 0, 61}, {0, 0, 1, 0, 0, 0, 5}, {0, 0, 1, 255, 255, 0, 1}, answer([2]int{5, 5})[:20]} {
+	for _, bad := range [][]byte{nil, {4}, {0, 0, 0}, {0, 0, 61}, {0, 0, 1, 0, 0, 0, 5}, {0, 0, 1, 255, 255, 0, 1}, answer([2]int{5, 5})[:20]} {
 		if _, err := pdf(bytes.NewReader(bad)); err == nil || errors.Is(err, ErrFailed) {
 			t.Errorf("%v accepted: %v", bad, err)
 		}
@@ -102,4 +106,82 @@ func FuzzAnswer(f *testing.F) {
 			_, _ = pdf(bytes.NewReader(b))
 		}
 	})
+}
+
+// A batch that takes too long ends with ErrLate, from the room's own clock
+// and from ours, also when a child of the command still holds the pipes.
+func TestBatchTime(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("needs python3")
+	}
+	late := func(t *testing.T, command string) {
+		start := time.Now()
+		r, err := Open(context.Background(), command)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.PDF("pdf", []byte("x")); !errors.Is(err, ErrLate) {
+			t.Fatalf("got %v", err)
+		}
+		_ = r.Close()
+		if d := time.Since(start); d > 10*time.Second {
+			t.Fatalf("it took %v", d)
+		}
+	}
+	t.Run("room", func(t *testing.T) {
+		t.Setenv("SCANROOM_TEST_CMD", py+" -Ic __import__('time').sleep(30)")
+		t.Setenv("SCANROOM_TEST_BATCH", "1")
+		late(t, py+" -I ../../scanroom/serve.py")
+	})
+	t.Run("ours", func(t *testing.T) {
+		old := batchFor
+		batchFor = 500 * time.Millisecond
+		defer func() { batchFor = old }()
+		f := filepath.Join(t.TempDir(), "room.sh")
+		if err := os.WriteFile(f, []byte("#!/bin/sh\nsleep 30\nexit 0\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		late(t, f)
+	})
+}
+
+// When the time is up or it is told to stop, serve.py removes its container.
+func TestNoContainerIsLeftBehind(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("needs python3")
+	}
+	for _, how := range []string{"time", "signal"} {
+		dir := t.TempDir()
+		log := filepath.Join(dir, "log")
+		docker := "#!/bin/sh\necho \"$*\" >>" + log + "\n[ \"$1\" = rm ] || exec sleep 30\n"
+		if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(py, "-I", "../../scanroom/serve.py")
+		cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin"}
+		if how == "time" {
+			cmd.Env = append(cmd.Env, "SCANROOM_TEST_BATCH=1")
+		}
+		cmd.Stdin = bytes.NewReader(append([]byte{3}, "pdf\x00\x00\x00\x01x"...))
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if how == "signal" {
+			for i := 0; i < 100; i++ {
+				if b, _ := os.ReadFile(log); len(b) > 0 {
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+		}
+		_ = cmd.Wait()
+		b, _ := os.ReadFile(log)
+		name := regexp.MustCompile(`--name=(az-\w+)`).FindSubmatch(b)
+		if name == nil || !bytes.Contains(b, append([]byte("rm -f "), name[1]...)) {
+			t.Errorf("%s: %s", how, b)
+		}
+	}
 }

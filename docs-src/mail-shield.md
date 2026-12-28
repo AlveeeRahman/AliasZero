@@ -62,6 +62,7 @@ The room is locked:
 - Only pixels come back. AliasZero checks every number it reads and never opens a file the room made.
 - The key of the AliasZero server opens three commands on that machine and no shell, and only from the AliasZero server's address.
 - A document that crashes or jams its reader rings an alarm: you get a warning that names the file, because ordinary documents do not do that.
+- Every document has a time limit, and so has the whole batch of documents that wait together. When the time for the batch runs out, the room removes its container, the mail stays kept, and you get a note that names the document. It is never sent as it came.
 - When the room can't be reached, AliasZero tries again later and waits longer each time. After a few tries you get the document as it came, labelled "Not checked", so nothing waits for good. A document the room did open but could not turn into pictures stays kept, and you get it with `aliaszero release`.
 
 You need a second machine with 4 GB of memory or more. On that machine, run `sudo bash scanroom/setup.sh 'PUBLIC-SSH-KEY' ADDRESS` with the public SSH key and the address of the AliasZero server. The script stops with an error if the room can reach the network. It builds the room again every week, so the document reader stays up to date. If another job shares that machine, set `SCANROOM_BUSY_CHECK` to a command that succeeds while that job runs, and AliasZero leaves the machine on for it.

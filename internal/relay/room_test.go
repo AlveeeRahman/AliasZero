@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"encoding/base64"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -68,6 +69,38 @@ func TestADocumentThatJamsTheRoomRingsTheAlarm(t *testing.T) {
 	}
 	if got := f.last(); !strings.Contains(got, "Subject: Warning about an attachment") {
 		t.Fatal(got)
+	}
+}
+
+// When the time for a batch runs out, the document stays held with a note. It
+// is never sent as it came, and it is not tried again and again.
+func TestADocumentThatUsesUpTheTimeIsHeld(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("needs python3")
+	}
+	dir, _ := filepath.Abs("../../scanroom")
+	t.Setenv("SCANROOM_TEST_CMD", py+" -Ic __import__('time').sleep(30)")
+	t.Setenv("SCANROOM_TEST_BATCH", "1")
+	f := newFixture(t)
+	f.relay.cfg.Clean = inProcess
+	f.relay.cfg.Shield, f.relay.cfg.ScanRoom = ShieldOn, py+" -I "+dir+"/serve.py"
+	f.take(t, withFile("s1", "<p>See attached</p>", "contract.rtf", odd))
+	if done, err := f.relay.VisitScanRoom(t.Context()); done != 1 || err != nil {
+		t.Fatal(done, err)
+	}
+	note := f.last()
+	part := note[strings.Index(note, "base64\r\n\r\n")+10:]
+	text, _ := base64.StdEncoding.DecodeString(strings.ReplaceAll(part[:strings.Index(part, "\r\n--")], "\r\n", ""))
+	body := string(text)
+	if !strings.Contains(body, "Held: there was no time left") || !strings.Contains(body, "aliaszero release ") || strings.Contains(note, "NOT CHECKED") {
+		t.Fatal(body)
+	}
+	if j, _ := f.relay.store.RoomJobs(t.Context()); len(j) != 0 {
+		t.Fatal("it would be tried again", j)
+	}
+	if l, _ := f.relay.store.ListQuarantine(t.Context()); len(l) != 1 {
+		t.Fatal("the original is gone")
 	}
 }
 
