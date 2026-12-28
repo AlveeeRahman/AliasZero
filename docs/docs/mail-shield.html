@@ -677,7 +677,7 @@
 <li><p>After a week, look at a few headers. Then set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SHIELD=on</span></code>.</p></li>
 </ol>
 <p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">held</span></code> lists the kept originals, and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">release</span> <span class="pre">ID</span></code> sends you one as it came. If your sending service refuses that file type, as Amazon SES does with programs, the original stays kept.</p>
-<p>The kept originals have a space of their own. When it is full, mail that needs cleaning arrives as it came, with “over the keep limit, original forwarded” in the <code class="docutils literal notranslate"><span class="pre">X-AliasZero-Shield</span></code> header, and the log says so once an hour. Nothing is lost.</p>
+<p>The kept originals have a space of their own, shared fairly between the domains of the senders. When it is full, or a domain has used up its share, a mail that lost a file waits at the sender’s server, which tries again later. A mail that only lost parts of its text arrives clean, with “over the keep limit, original not kept” in the <code class="docutils literal notranslate"><span class="pre">X-AliasZero-Shield</span></code> header. The log says so at most once an hour. Nothing harmful passes and nothing is lost.</p>
 <p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">check</span></code> cleans a small test mail and says whether the shield works on your server.</p>
 </section>
 <section id="a-mail-that-attacks-the-shield-itself">

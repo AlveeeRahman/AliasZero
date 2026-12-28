@@ -31,7 +31,7 @@ You get the clean mail right away. When something was left out, AliasZero keeps 
 
 `aliaszero held` lists the kept originals, and `aliaszero release ID` sends you one as it came. If your sending service refuses that file type, as Amazon SES does with programs, the original stays kept.
 
-The kept originals have a space of their own. When it is full, mail that needs cleaning arrives as it came, with "over the keep limit, original forwarded" in the `X-AliasZero-Shield` header, and the log says so once an hour. Nothing is lost.
+The kept originals have a space of their own, shared fairly between the domains of the senders. When it is full, or a domain has used up its share, a mail that lost a file waits at the sender's server, which tries again later. A mail that only lost parts of its text arrives clean, with "over the keep limit, original not kept" in the `X-AliasZero-Shield` header. The log says so at most once an hour. Nothing harmful passes and nothing is lost.
 
 `sudo aliaszero check` cleans a small test mail and says whether the shield works on your server.
 
