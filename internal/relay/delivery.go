@@ -245,8 +245,9 @@ func (r *Relay) note(ctx context.Context, from *mail.Address, addr, reason strin
 }
 
 // startNote counts a note about to go out in the background, unless
-// WaitNotes was called. Every r.notes.Add goes through it or runs under
-// r.ownerMu, so no Add from zero can race Wait (sync.WaitGroup).
+// WaitNotes was called. Every r.notes.Add goes through it or, in
+// NoteOwner, runs under r.ownerMu with the same check, so no Add from zero
+// can race Wait (sync.WaitGroup).
 func (r *Relay) startNote() bool {
 	r.ownerMu.Lock()
 	defer r.ownerMu.Unlock()

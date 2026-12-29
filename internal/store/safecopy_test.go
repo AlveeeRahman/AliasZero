@@ -208,3 +208,26 @@ func TestSafeTablesGetTheirNewColumns(t *testing.T) {
 		t.Fatalf("claim: %q %v", st, err)
 	}
 }
+
+// Opening the database takes no write lock when there is nothing to fix,
+// so a command can open it while a long write runs.
+func TestOpenTakesNoWriteLock(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "s.db")
+	s := open(t, path)
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.ExecContext(ctx, `ROLLBACK`)
+	start := time.Now()
+	s2 := open(t, path)
+	s2.Close()
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("open waited %v for the write lock", d)
+	}
+}
