@@ -150,10 +150,11 @@ type fakeBackend struct {
 	domains   map[string]string
 	mailboxes map[string]int64
 	zone      string
-	sendLimit int   // the last limit asked for
-	limitErr  error // what EnsureSendLimit returns
-	checked   bool  // EnsureMailChecks was called
-	checksErr error // what EnsureMailChecks returns
+	sendLimit int      // the last limit asked for
+	limitErr  error    // what EnsureSendLimit returns
+	checked   bool     // EnsureMailChecks was called
+	checksErr error    // what EnsureMailChecks returns
+	locked    []string // the domains LockUserScripts was last given
 }
 
 func (f *fakeBackend) EnsureMailChecks(context.Context) ([]Setting, error) {
@@ -162,6 +163,11 @@ func (f *fakeBackend) EnsureMailChecks(context.Context) ([]Setting, error) {
 	}
 	f.checked = true
 	return []Setting{{Name: "a check", OK: true}}, nil
+}
+
+func (f *fakeBackend) LockUserScripts(_ context.Context, ids []string) ([]string, error) {
+	f.locked = append([]string(nil), ids...)
+	return nil, nil
 }
 
 func (f *fakeBackend) EnsureSendLimit(_ context.Context, perHour int) error {

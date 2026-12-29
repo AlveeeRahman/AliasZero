@@ -71,6 +71,14 @@ func startMailhost(ctx context.Context, getenv func(string) string, relayDB stri
 		return none
 	}
 	panel := &mailhost.Panel{Store: st, Backend: backend, Resolver: net.DefaultResolver, Log: log, SendsPerHour: mc.SendsPerHour, PublicURL: mc.PublicURL}
+	// Mailboxes made before new ones lost their script rights get the same
+	// rule, now and once a day after (mailboxes made by hand in Stalwart).
+	lockScripts := func(ctx context.Context) {
+		if _, err := panel.LockScripts(ctx); err != nil {
+			log.Warn("mail hosting: could not check the filter scripts of hosted mailboxes, trying again later", "err", err)
+		}
+	}
+	go lockScripts(ctx)
 	srv := &http.Server{
 		Addr: mc.Listen, Handler: panel.Handler(),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second,
@@ -89,6 +97,7 @@ func startMailhost(ctx context.Context, getenv func(string) string, relayDB stri
 	go func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
+		locked := time.Now()
 		for {
 			select {
 			case <-recheckCtx.Done():
@@ -96,6 +105,10 @@ func startMailhost(ctx context.Context, getenv func(string) string, relayDB stri
 			case <-t.C:
 				if _, err := panel.Recheck(recheckCtx); err != nil && recheckCtx.Err() == nil {
 					log.Error("mail hosting: daily DNS check", "err", err)
+				}
+				if time.Since(locked) >= mailhost.RecheckEvery {
+					locked = time.Now()
+					lockScripts(recheckCtx)
 				}
 			}
 		}
@@ -118,6 +131,25 @@ func mailhostSummary(getenv func(string) string, relayDB string) string {
 	}
 	return fmt.Sprintf("mail hosting: on with Stalwart at %s, customer panel on %s (public address %s), limits for each new customer: domains %d, mailboxes %d, MB per mailbox %d, recipients each mailbox may send to an hour %d",
 		mc.StalwartURL, mc.Listen, mc.PublicURL, mc.MaxDomains, mc.MaxMailboxes, mc.QuotaMB, mc.SendsPerHour)
+}
+
+// becomeDBOwner switches a command run as root to the user that owns the
+// mail hosting database (or the relay's, before it exists), so the file
+// stays the service's.
+func becomeDBOwner(mailhostDB, relayDB string) error {
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	owned := mailhostDB
+	if _, err := os.Stat(owned); err != nil {
+		owned = relayDB
+	}
+	if uid, gid, ok := fileOwner(owned); ok && uid != 0 {
+		if err := dropTo(uid, gid); err != nil {
+			return fmt.Errorf("become the database owner: %w", err)
+		}
+	}
+	return nil
 }
 
 // mailhostCmd runs aliaszero mailhost ...
@@ -174,22 +206,37 @@ func mailhostCmd(args []string, out io.Writer) error {
 			missing++
 			fmt.Fprintf(out, "NOT in place: %s. %s\n", st.Name, st.Note)
 		}
+		// Mailboxes made before new ones lost their script rights: the
+		// domains come from the panel's database, when there is one.
+		if _, err := os.Stat(mc.DBPath); err == nil {
+			if err := becomeDBOwner(mc.DBPath, cfg.DBPath); err != nil {
+				return err
+			}
+			st, err := mailhost.OpenStore(mc.DBPath)
+			if err != nil {
+				return err
+			}
+			ids, err := st.BackendDomainIDs(ctx)
+			st.Close()
+			if err != nil {
+				return err
+			}
+			changes, err := b.LockUserScripts(ctx, ids)
+			for _, c := range changes {
+				fmt.Fprintf(out, "changed: %s\n", c)
+			}
+			if err != nil {
+				return fmt.Errorf("filter scripts of hosted mailboxes not checked: %w", err)
+			}
+			fmt.Fprintln(out, "in place: no hosted mailbox can save filter scripts of its own, and none runs one that could send as another customer")
+		}
 		if missing > 0 {
 			return fmt.Errorf("%d check(s) against forged mail are not in place on Stalwart, see above", missing)
 		}
 		return nil
 	}
-	if os.Geteuid() == 0 {
-		// Run as the service user, so the database file stays the service's.
-		owned := mc.DBPath
-		if _, err := os.Stat(owned); err != nil {
-			owned = cfg.DBPath
-		}
-		if uid, gid, ok := fileOwner(owned); ok && uid != 0 {
-			if err := dropTo(uid, gid); err != nil {
-				return fmt.Errorf("become the database owner: %w", err)
-			}
-		}
+	if err := becomeDBOwner(mc.DBPath, cfg.DBPath); err != nil {
+		return err
 	}
 	st, err := mailhost.OpenStore(mc.DBPath)
 	if err != nil {
