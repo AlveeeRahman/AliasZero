@@ -385,8 +385,14 @@ func safeResend(ctx context.Context, cfg config.Config, st *store.Store, k *safe
 		return rowErr
 	}
 	listed := rowErr == nil
-	if (c.MaybeSent || (listed && row.MaybeSent)) && !force {
-		return errors.New("a send of this mail may have arrived, since the answer to it was lost. Check with the person first, then add --force to send it again")
+	// forced says which check --force passed, so one --force given for
+	// one reason does not pass another without a word.
+	forced := func(why string) { fmt.Fprintf(out, "--force: %s, sending it anyway\n", why) }
+	if c.MaybeSent || (listed && row.MaybeSent) {
+		if !force {
+			return errors.New("a send of this mail may have arrived, since the answer to it was lost. Check with the person first, then add --force to send it again")
+		}
+		forced("a send of this mail may have arrived")
 	}
 	if c.Kind == safecopy.KindReply || c.Kind == safecopy.KindStart {
 		// The relay takes the owner's own mail only for MaxReplyAge after
@@ -421,26 +427,36 @@ func safeResend(ctx context.Context, cfg config.Config, st *store.Store, k *safe
 		// only while its row says it was not put back before. The row is
 		// marked first, so two runs at once can't both put it back, and the
 		// copy is removed only once the queue has the mail.
-		if !listed && !force {
-			return fmt.Errorf("safe copy %s is no longer listed here, so it may have been sent again already. Check with the person first, then add --force", c.ID)
+		if !listed {
+			if !force {
+				return fmt.Errorf("safe copy %s is no longer listed here, so it may have been sent again already. Check with the person first, then add --force", c.ID)
+			}
+			forced("the copy is no longer listed here")
 		}
 		if listed {
 			took, err := st.TakeSafeResend(ctx, c.ID)
 			if err != nil {
 				return err
 			}
-			if !took && !force {
-				return fmt.Errorf("safe copy %s was put back in the queue before. Check with the person first, then add --force", c.ID)
+			if !took {
+				if !force {
+					return fmt.Errorf("safe copy %s was put back in the queue before. Check with the person first, then add --force", c.ID)
+				}
+				forced("the copy was put back in the queue before")
 			}
 		}
 		// The queue does not check the list of stopped addresses, so it is
 		// checked here, as the relay checks it before a reply.
-		if sup, err := st.Suppressed(ctx, c.Rcpt); err == nil && !force {
+		sup, err := st.Suppressed(ctx, c.Rcpt)
+		switch {
+		case err == nil && !force:
 			if listed {
 				st.GiveBackSafeResend(ctx, c.ID)
 			}
 			return fmt.Errorf("the address of safe copy %s gets no more mail since %s (%s, see aliaszero suppressed). Add --force to send it anyway", c.ID, sup.At.Local().Format("2006-01-02"), sup.Reason)
-		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		case err == nil:
+			forced(fmt.Sprintf("the address gets no more mail since %s (%s)", sup.At.Local().Format("2006-01-02"), sup.Reason))
+		case !errors.Is(err, store.ErrNotFound):
 			if listed {
 				st.GiveBackSafeResend(ctx, c.ID)
 			}
@@ -502,7 +518,10 @@ func safeSay(out io.Writer, c safecopy.Copy, eml, resend string) {
 		c.ID, c.Kind, c.Reason, c.Created.Local().Format("2006-01-02 15:04"), oneLine(c.EnvFrom), oneLine(c.Rcpt), oneLine(c.Detail), eml)
 	if resend != "" {
 		fmt.Fprintf(out, "To send it again without bringing your recovery key to the server, copy %s there and run: sudo aliaszero safe resend %s\n", resend, filepath.Base(resend))
+		fmt.Fprintf(out, "%s and %s hold the mail in the clear. Delete both when you are done, here and on the server\n", eml, resend)
+		return
 	}
+	fmt.Fprintf(out, "%s holds the mail in the clear. Delete it when you are done\n", eml)
 }
 
 // oneLine keeps a value from a copy on one line of the terminal, without

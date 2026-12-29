@@ -384,13 +384,15 @@ func addMessageColumns(ctx context.Context, db queryExecer) error {
 // first test builds of 2.2.3 made their tables without. A released
 // database has neither table before 2.2.3, so it gets them whole.
 func addSafeColumns(ctx context.Context, db queryExecer) error {
-	for _, c := range []struct{ table, col, def string }{
-		{"pipe_seen", "domain_key", "TEXT NOT NULL DEFAULT ''"},
-		{"safe_copies", "maybe_sent", "INTEGER NOT NULL DEFAULT 0"},
-		{"safe_copies", "content_key", "TEXT NOT NULL DEFAULT ''"},
-		{"safe_copies", "resent", "INTEGER NOT NULL DEFAULT 0"},
-		{"safe_copies", "here", "INTEGER NOT NULL DEFAULT 1"},
-		{"safe_copies", "sender_key", "TEXT NOT NULL DEFAULT ''"},
+	for _, c := range []struct{ table, col, def, then string }{
+		{"pipe_seen", "domain_key", "TEXT NOT NULL DEFAULT ''", ""},
+		{"safe_copies", "maybe_sent", "INTEGER NOT NULL DEFAULT 0", ""},
+		{"safe_copies", "content_key", "TEXT NOT NULL DEFAULT ''", ""},
+		{"safe_copies", "resent", "INTEGER NOT NULL DEFAULT 0", ""},
+		// An earlier build marked a copy posted away by size 0. A sealed
+		// file is never empty, so size 0 means it is not here.
+		{"safe_copies", "here", "INTEGER NOT NULL DEFAULT 1", `UPDATE safe_copies SET here = 0 WHERE size = 0`},
+		{"safe_copies", "sender_key", "TEXT NOT NULL DEFAULT ''", ""},
 	} {
 		var n int
 		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('`+c.table+`') WHERE name = ?`, c.col).Scan(&n); err != nil {
@@ -399,6 +401,11 @@ func addSafeColumns(ctx context.Context, db queryExecer) error {
 		if n == 0 {
 			if _, err := db.ExecContext(ctx, `ALTER TABLE `+c.table+` ADD COLUMN `+c.col+` `+c.def); err != nil {
 				return fmt.Errorf("add %s.%s: %w", c.table, c.col, err)
+			}
+			if c.then != "" {
+				if _, err := db.ExecContext(ctx, c.then); err != nil {
+					return fmt.Errorf("fill %s.%s: %w", c.table, c.col, err)
+				}
 			}
 		}
 	}

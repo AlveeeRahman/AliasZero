@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/safecopy"
 )
@@ -207,4 +208,36 @@ func TestNoteOwnerOncePerKind(t *testing.T) {
 			t.Fatalf("note %s -> %s", m.from, m.rcpt)
 		}
 	}
+}
+
+// After WaitNotes no owner note starts, so shutting down can't race a new
+// send.
+func TestNoNoteOwnerAfterWaitNotes(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.relay.WaitNotes(ctx)
+	f.relay.NoteOwner(ctx, "safe-full", "A copy could not be kept", "counts only")
+	f.relay.WaitNotes(ctx)
+	if len(f.sender.out) != 0 {
+		t.Fatalf("%d notes after shutdown", len(f.sender.out))
+	}
+}
+
+// A note to the owner does not wait while another note holds the bounce
+// note lock for its whole send.
+func TestNoteOwnerDoesNotWaitForABounceNote(t *testing.T) {
+	f := newFixture(t)
+	f.relay.noteMu.Lock()
+	done := make(chan struct{})
+	go func() {
+		f.relay.NoteOwner(context.Background(), "safe-full", "A copy could not be kept", "counts only")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("NoteOwner waited for the bounce note lock")
+	}
+	f.relay.noteMu.Unlock()
+	f.relay.WaitNotes(context.Background())
 }

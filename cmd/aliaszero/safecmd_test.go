@@ -181,12 +181,13 @@ func TestSafeCopyCommands(t *testing.T) {
 	if _, err := safe("resend", "--recovery-key", recKey, queued); err == nil || !strings.Contains(err.Error(), "no more mail") {
 		t.Fatalf("resend to a stopped address: %v", err)
 	}
+	// --force sends it, and says which check it passed.
+	if out, err = safe("resend", "--force", "--recovery-key", recKey, queued); err != nil || !strings.Contains(out, "delivery queue") || !strings.Contains(out, "--force: the address gets no more mail") {
+		t.Fatalf("queued: %v %s", err, out)
+	}
 	sst, _, _ = openStoreRing(cfg, quiet)
 	sst.Unsuppress(ctx, "jane@customer.example")
 	sst.Close()
-	if out, err = safe("resend", "--recovery-key", recKey, queued); err != nil || !strings.Contains(out, "delivery queue") {
-		t.Fatalf("queued: %v %s", err, out)
-	}
 	if _, err := safe("resend", "--recovery-key", recKey, qfile); err == nil || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("a queued copy sent again twice from its file: %v", err)
 	}

@@ -132,7 +132,11 @@ func (r *Relay) NoteOwner(ctx context.Context, kind, subject, text string) {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
-	r.noteMu.Lock()
+	r.ownerMu.Lock()
+	if r.notesShut {
+		r.ownerMu.Unlock()
+		return
+	}
 	n, err := r.store.CountEvents(ctx, eventNoteOwner, kind, r.now().Add(-24*time.Hour))
 	if err == nil && n == 0 {
 		err = r.store.AddEvent(ctx, eventNoteOwner, kind)
@@ -140,11 +144,12 @@ func (r *Relay) NoteOwner(ctx context.Context, kind, subject, text string) {
 			r.log.Error("count owner note", "err", redact.Err(err))
 		}
 	}
-	r.noteMu.Unlock()
 	if err != nil || n > 0 {
+		r.ownerMu.Unlock()
 		return
 	}
 	r.notes.Add(1)
+	r.ownerMu.Unlock()
 	go func() {
 		defer r.notes.Done()
 		nctx, cancel := context.WithTimeout(ctx, noteTime)

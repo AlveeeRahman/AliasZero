@@ -247,6 +247,12 @@ const noteTime = 3 * time.Minute
 // WaitNotes waits until the notes sent in the background are out or ctx
 // ends. The service calls it before it closes the database.
 func (r *Relay) WaitNotes(ctx context.Context) {
+	// NoteOwner is called from goroutines the HTTP server's shutdown does
+	// not stop, so it adds to r.notes only before this point (sync.WaitGroup
+	// needs an Add from zero to happen before Wait).
+	r.ownerMu.Lock()
+	r.notesShut = true
+	r.ownerMu.Unlock()
 	done := make(chan struct{})
 	go func() {
 		r.notes.Wait()

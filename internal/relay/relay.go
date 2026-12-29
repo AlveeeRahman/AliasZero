@@ -261,6 +261,12 @@ type Relay struct {
 	notes  sync.WaitGroup // notes sent in the background (Config.BackgroundNotes)
 	noteMu sync.Mutex     // one note at a time, for the daily limit
 
+	// ownerMu guards the daily count of NoteOwner notes and notesShut. It
+	// is not noteMu, which is held for a whole send, so a caller of
+	// NoteOwner never waits for another note to go out.
+	ownerMu   sync.Mutex
+	notesShut bool // WaitNotes was called, so NoteOwner starts no more sends
+
 	shieldMu   sync.Mutex
 	roomWait   time.Time // no visit to the scan room before this, after it failed
 	keepWarned time.Time // when the full keep folder was last logged

@@ -102,7 +102,7 @@ type Copy struct {
 type Index interface {
 	SafeCopyFor(ctx context.Context, key string) (store.SafeCopy, error)
 	SafeCopyByID(ctx context.Context, id string) (store.SafeCopy, error)
-	SafeFits(ctx context.Context, other string, size, maxBytes int64) (bool, error)
+	SafeFits(ctx context.Context, other string, size, maxBytes int64) (store.SafeRoom, error)
 	AddSafeCopy(ctx context.Context, key, other string, c store.SafeCopy) error
 	TouchSafeCopy(ctx context.Context, id, reason string, maybeSent bool) error
 	SafeCopyIDs(ctx context.Context, ids []string) (map[string]bool, error)
@@ -232,14 +232,14 @@ func (k *Keeper) Save(ctx context.Context, c Copy, key string) (string, error) {
 	if err := k.dirs(); err != nil {
 		return "", err
 	}
-	if ok, err := k.Index.SafeFits(ctx, other(c), size, k.maxBytes()); err != nil {
+	if room, err := k.Index.SafeFits(ctx, other(c), size, k.maxBytes()); err != nil {
 		return "", err
-	} else if !ok {
-		k.full(ctx)
+	} else if room != store.SafeRoomOK {
+		k.full(ctx, room)
 		return "", ErrFull
 	}
 	if free, ok := k.free(); ok && free < uint64(size)+MinFree {
-		k.full(ctx)
+		k.full(ctx, store.SafeRoomFull)
 		return "", ErrFull
 	}
 	if err := k.write(c.ID, file); err != nil {
@@ -265,12 +265,15 @@ func (k *Keeper) Save(ctx context.Context, c Copy, key string) (string, error) {
 }
 
 // full tells the owner that a copy could not be kept.
-func (k *Keeper) full(ctx context.Context) {
-	k.log().Error("safe copy: not kept, the safe copy folder or the disk is full. Nothing was deleted to make room")
+func (k *Keeper) full(ctx context.Context, room store.SafeRoom) {
+	kind, why := "safe-full", "the safe copy folder is at its size limit (ALIASZERO_SAFE_MAX_MB) or the disk is nearly full"
+	if room == store.SafeRoomSender || room == store.SafeRoomDomain {
+		kind, why = "safe-share", "the mail's sender, or the sender's domain, already has its share of the safe copy folder, so that one sender can't fill it"
+	}
+	k.log().Error("safe copy: not kept, " + why + ". Nothing was deleted to make room")
 	if k.Notify != nil {
-		k.Notify(ctx, "safe-full", "A copy of undelivered mail could not be kept",
-			"AliasZero could not keep a safe copy of a mail that was not delivered, because the safe copy folder "+
-				"is at its size limit (ALIASZERO_SAFE_MAX_MB) or the disk is nearly full. Nothing was deleted to make room. "+
+		k.Notify(ctx, kind, "A copy of undelivered mail could not be kept",
+			"AliasZero could not keep a safe copy of a mail that was not delivered, because "+why+". Nothing was deleted to make room. "+
 				"The mail itself is handled as without safe copy: its sender gets a bounce or tries again.\n\n"+
 				"Run aliaszero safe list to see the copies kept so far, and aliaszero safe drop for those you no longer need.\n\n"+
 				"You get this note at most once a day.\n")

@@ -50,7 +50,7 @@ func resolverDoctor(setting, list, what string, named bool, say func(level, msg 
 	}
 	if len(servers) == 1 && named {
 		say("note", "%s names one resolver, so when it is down %s waits. A second validating resolver on this machine, such as a second Unbound on 127.0.0.1@5353, listed as %s,127.0.0.1:5353, keeps it going", setting, what, strings.TrimSpace(servers[0]))
-	} else {
+	} else if named {
 		say("ok", "%s: %d resolvers, asked in this order when one is down", setting, len(servers))
 	}
 }

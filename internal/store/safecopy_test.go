@@ -110,18 +110,23 @@ func TestSafeFitsSharesTheFolder(t *testing.T) {
 		}
 		return id
 	}
-	fits := func(other string, size int64) bool {
+	room := func(other string, size int64) SafeRoom {
 		t.Helper()
-		ok, err := s.SafeFits(ctx, other, size, max)
+		r, err := s.SafeFits(ctx, other, size, max)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ok
+		return r
+	}
+	fits := func(other string, size int64) bool { t.Helper(); return room(other, size) == SafeRoomOK }
+	// An address's first copy may be large, as long as the folder has room.
+	if !fits("big@one.example", 5000) {
+		t.Fatal("a first large copy does not fit")
 	}
 	add("a@spam.example", 900)
-	// One address holds at most a tenth of the folder.
-	if fits("A@spam.example", 200) {
-		t.Fatal("one address past its tenth")
+	// After that one address holds at most a tenth of the folder.
+	if r := room("A@spam.example", 200); r != SafeRoomSender {
+		t.Fatalf("one address past its tenth: %v", r)
 	}
 	// A domain gets at most what is still free, subdomains included.
 	for _, a := range []string{"b@spam.example", "c@mail.spam.example", "d@spam.example", "e@spam.example", "f@spam.example"} {
@@ -130,11 +135,14 @@ func TestSafeFitsSharesTheFolder(t *testing.T) {
 		}
 		add(a, 900)
 	}
-	if fits("g@spam.example", 900) {
-		t.Fatal("spam.example past its share")
+	if r := room("g@spam.example", 900); r != SafeRoomDomain {
+		t.Fatalf("spam.example past its share: %v", r)
 	}
 	if !fits("x@other.example", 900) {
 		t.Fatal("another domain still fits")
+	}
+	if r := room("x@other.example", 4700); r != SafeRoomFull {
+		t.Fatalf("past the limit: %v", r)
 	}
 }
 
@@ -152,10 +160,10 @@ func TestSafePostedCopiesStillCount(t *testing.T) {
 	if _, b, _, _ := s.SafeTotals(ctx); b != 0 {
 		t.Fatalf("bytes here %d", b)
 	}
-	if ok, _ := s.SafeFits(ctx, "a@x.example", max/10-SafePostedSize, max); !ok {
+	if r, _ := s.SafeFits(ctx, "a@x.example", max/10-SafePostedSize, max); r != SafeRoomOK {
 		t.Fatal("the posted copy counts more than SafePostedSize")
 	}
-	if ok, _ := s.SafeFits(ctx, "a@x.example", max/10-SafePostedSize+1, max); ok {
+	if r, _ := s.SafeFits(ctx, "a@x.example", max/10-SafePostedSize+1, max); r != SafeRoomSender {
 		t.Fatal("the posted copy counts nothing")
 	}
 	if c, _ := s.SafeCopyByID(ctx, id); c.Here {
@@ -178,8 +186,14 @@ func TestSafeTablesGetTheirNewColumns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO safe_copies (id, mail_key, domain_key, kind, reason, size, created_at, updated_at) VALUES ('0123456789abcdef', 'old', '', 'forward', 'waiting', 0, '', '')`); err != nil {
+		t.Fatal(err)
+	}
 	s.Close()
 	s = open(t, path)
+	if c, err := s.SafeCopyByID(ctx, "0123456789abcdef"); err != nil || c.Here {
+		t.Fatalf("an old posted copy is still here: %+v %v", c, err)
+	}
 	id, _ := NewSafeID()
 	if err := s.AddSafeCopy(ctx, "k", "a@x.example", SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: 10, MaybeSent: true}); err != nil {
 		t.Fatal(err)

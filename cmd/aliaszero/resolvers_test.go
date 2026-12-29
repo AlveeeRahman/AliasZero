@@ -44,7 +44,7 @@ func TestResolverDoctor(t *testing.T) {
 	// install.
 	lines = nil
 	resolverDoctor("ALIASZERO_PIPE_RESOLVER", "127.0.0.1:5353", "pipe mail", false, say)
-	if out := strings.Join(lines, "\n"); !strings.HasPrefix(out, "WARN ALIASZERO_PIPE_RESOLVER is not set") || strings.Contains(out, "FAIL") || strings.Contains(out, "note") {
+	if out := strings.Join(lines, "\n"); !strings.HasPrefix(out, "WARN ALIASZERO_PIPE_RESOLVER is not set") || strings.Contains(out, "FAIL") || strings.Contains(out, "note") || strings.Contains(out, "resolvers, asked") {
 		t.Errorf("default resolver:\n%s", out)
 	}
 }

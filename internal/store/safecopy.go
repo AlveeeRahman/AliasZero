@@ -92,20 +92,38 @@ func (s *Store) SafeCopyByID(ctx context.Context, id string) (SafeCopy, error) {
 // toward the size limit, so the rows stay bounded too.
 const SafePostedSize = 8 << 10
 
+// SafeRoom says whether a new copy fits, and if not, which limit stops it.
+type SafeRoom int
+
+const (
+	SafeRoomOK     SafeRoom = iota
+	SafeRoomFull            // all copies together are at maxBytes
+	SafeRoomDomain          // the other side's domain used its share
+	SafeRoomSender          // the other side's address used its share
+)
+
 // SafeFits reports whether a new copy of size bytes fits under maxBytes for
 // all copies together, within the share of the other side's domain and
 // within the share of its address. A domain's share is as much as is still
-// free, as in the quarantine (fits), and one address may hold at most a
-// tenth of maxBytes, so one sender can't fill the folder.
-func (s *Store) SafeFits(ctx context.Context, other string, size, maxBytes int64) (bool, error) {
+// free, as in the quarantine (fits). An address with no copy yet may have
+// one of any size that fits, and after that at most a tenth of maxBytes,
+// so one sender can't fill the folder and one large mail is still kept.
+func (s *Store) SafeFits(ctx context.Context, other string, size, maxBytes int64) (SafeRoom, error) {
 	var bytes, own, addr int64
 	err := s.db.QueryRowContext(ctx, `SELECT coalesce(sum(w), 0), coalesce(sum(CASE WHEN domain_key = ?1 THEN w END), 0), coalesce(sum(CASE WHEN sender_key = ?2 THEN w END), 0)
 		FROM (SELECT domain_key, sender_key, CASE WHEN here = 1 THEN size ELSE ?3 END AS w FROM safe_copies)`,
 		s.shareKey(other), s.safeSender(other), SafePostedSize).Scan(&bytes, &own, &addr)
-	if err != nil {
-		return false, err
+	switch {
+	case err != nil:
+		return SafeRoomFull, err
+	case bytes+size > maxBytes:
+		return SafeRoomFull, nil
+	case own+size > maxBytes-bytes:
+		return SafeRoomDomain, nil
+	case addr > 0 && addr+size > maxBytes/10:
+		return SafeRoomSender, nil
 	}
-	return own+size <= maxBytes-bytes && addr+size <= maxBytes/10, nil
+	return SafeRoomOK, nil
 }
 
 func (s *Store) safeSender(addr string) string {
