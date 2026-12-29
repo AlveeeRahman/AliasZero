@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A script can send mail that looks as if another customer sent it when it
@@ -33,6 +34,10 @@ func TestSieveRiskFindsScriptsThatCanSendAsAnother(t *testing.T) {
 		if (want == "") != (got == "") || !strings.Contains(got, want) {
 			t.Errorf("%q: risk %q, want %q", script, got, want)
 		}
+	}
+	start := time.Now()
+	if got := sieveRisk(strings.Repeat("vacation ", maxScriptRead/9)); got != "" || time.Since(start) > 2*time.Second {
+		t.Errorf("a script of many bare vacation words: %q in %v", got, time.Since(start))
 	}
 	if got := sieveRisk(commentedOut("require \"vacation\";\r\nvacation :from \"a@b\" \"x\";\n\x00 */ text:\n")); got != "" {
 		t.Errorf("a commented-out script still reads as a risk: %q", got)

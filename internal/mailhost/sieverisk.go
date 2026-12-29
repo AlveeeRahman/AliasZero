@@ -38,8 +38,11 @@ func sieveRisk(script string) (risk string) {
 				risk = "it changes header lines (" + t.text + ")"
 			}
 		case "vacation":
+			// The command's arguments run to its ";". A new identifier
+			// can't come before it, so stopping there too keeps a script
+			// of many bare "vacation" words linear.
 			for _, a := range toks[i+1:] {
-				if a.kind == tokPunct && (a.text == ";" || a.text == "{" || a.text == "}") {
+				if a.kind == tokIdent || (a.kind == tokPunct && (a.text == ";" || a.text == "{" || a.text == "}")) {
 					break
 				}
 				if a.kind == tokTag && a.text == ":from" && risk == "" {

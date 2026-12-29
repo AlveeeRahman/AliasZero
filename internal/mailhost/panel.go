@@ -713,14 +713,14 @@ func LogSettings(log *slog.Logger, settings []Setting) {
 // SPF or DMARC record is wrong, with the reason the last check gave when
 // the panel still has it.
 func (p *Panel) authRefusal(d Domain, bad []string) string {
-	what := "SPF or DMARC record"
+	what := "SPF or DMARC record lets"
 	switch len(bad) {
 	case 1:
-		what = bad[0] + " record"
+		what = bad[0] + " record lets"
 	case 2:
-		what = "SPF and DMARC records"
+		what = "SPF and DMARC records let"
 	}
-	msg := "New mailboxes can't be made on " + d.Name + " while its " + what + " lets mail forged with the domain through."
+	msg := "New mailboxes can't be made on " + d.Name + " while its " + what + " mail forged with the domain through."
 	p.mu.Lock()
 	res := p.results[d.ID]
 	p.mu.Unlock()
@@ -728,7 +728,7 @@ func (p *Panel) authRefusal(d Domain, bad []string) string {
 		if c.Warn != "" {
 			msg += " " + c.Warn
 		} else {
-			msg += " The " + c.Name + " record is missing."
+			msg += " The record at " + c.Name + " is missing or doesn't match the one shown below."
 		}
 	}
 	return msg + " Fix it as shown below, then press Check DNS."
