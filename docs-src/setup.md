@@ -399,13 +399,44 @@ curl -H "Authorization: Bearer $ALIASZERO_METRICS_TOKEN" http://127.0.0.1:8090/m
 
 It shows counts only: what the relay did in the last 24 hours by kind, held mail and stopped addresses. No address or subject. Without the token `/metrics` doesn't exist.
 
-## Update
+## Optional: a DNSSEC-validating resolver
 
-Pull the new code and run the installer again. It keeps `/etc/aliaszero/env` and the database, and only rebuilds:
+Internal encryption and DANE checks trust DNS answers only from a resolver on this machine that checks DNSSEC. Many servers' default resolver doesn't. Unbound does once it's installed:
 
 ```bash
-cd AliasZero && git pull && sudo ./deploy/install.sh
+sudo apt-get install -y unbound bind9-dnsutils
+printf 'server:\n  interface: 127.0.0.1\n  port: 53\n' | sudo tee /etc/unbound/unbound.conf.d/aliaszero.conf
+sudo systemctl restart unbound
+dig @127.0.0.1 isc.org +dnssec | grep flags
 ```
+
+The flags line should show `ad`. Then add these two lines to `/etc/aliaszero/env`:
+
+```
+ALIASZERO_PIPE_RESOLVER=127.0.0.1:53
+ALIASZERO_DANE_RESOLVER=127.0.0.1:53
+```
+
+```bash
+sudo systemctl restart aliaszero
+sudo aliaszero doctor
+```
+
+If something else already uses port 53 on 127.0.0.1, use another port such as 5335 in all three places.
+
+## Update
+
+The installer keeps `/etc/aliaszero/env` and the database, and only rebuilds. Fetch the release you want, check it out, then run the installer pinned to that commit:
+
+```bash
+cd AliasZero
+git fetch --force --tags origin
+git checkout --detach v2.2.3
+sudo ALIASZERO_COMMIT="$(git rev-parse HEAD)" ./deploy/install.sh
+sudo aliaszero doctor
+```
+
+Use the tag of the release you want, or a full commit id. A checkout that follows `main` can run `git pull --ff-only` in place of the two git commands. If `doctor` says a resolver answers without checking DNSSEC, set up the resolver in "Optional: a DNSSEC-validating resolver" above.
 
 ## Roll back
 
