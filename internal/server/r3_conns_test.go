@@ -211,3 +211,32 @@ func TestR3KeepAliveConnectionsAgeOut(t *testing.T) {
 		t.Error("a keep-alive connection was kept past its age")
 	}
 }
+
+// r2-surface 5: the server takes the timestamp the clients take, 1 to 20
+// ASCII digits, so a signed "+1800000000" is refused here as in every
+// client.
+func TestR3TheTimestampIsASCIIDigitsOnly(t *testing.T) {
+	secret := []byte(strings.Repeat("k", 32))
+	s := &Server{Secret: secret, Relay: &fakeRelay{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	now := time.Now().Unix()
+	body := "From: jane@customer.example\r\n\r\nhi\r\n"
+	for _, c := range []struct {
+		ts   string
+		want int
+	}{
+		{fmt.Sprint(now), http.StatusOK},
+		{"+" + fmt.Sprint(now), http.StatusBadRequest},
+		{"0" + fmt.Sprint(now), http.StatusOK},
+	} {
+		req := httptest.NewRequest("POST", "/inbound", strings.NewReader(body))
+		req.Header.Set("X-AliasZero-Timestamp", c.ts)
+		req.Header.Set("X-AliasZero-From", "jane@customer.example")
+		req.Header.Set("X-AliasZero-To", "support@example.com")
+		req.Header.Set("X-AliasZero-Signature", Sign(secret, c.ts, "jane@customer.example", "support@example.com", []byte(body)))
+		w := httptest.NewRecorder()
+		s.Routes().ServeHTTP(w, req)
+		if w.Code != c.want {
+			t.Errorf("timestamp %q: got %d, want %d", c.ts, w.Code, c.want)
+		}
+	}
+}

@@ -38,7 +38,11 @@ def verify_signature(
     not ASCII, gives False, never an exception."""
     if not isinstance(timestamp, str) or not isinstance(signature, str):
         return False
-    if not (timestamp.isascii() and timestamp.isdigit()) or not envelope_to or not signature.isascii():
+    # 1 to 20 ASCII digits and lower-case hex of the right length, as every
+    # client and the server check them.
+    if not (timestamp.isascii() and timestamp.isdigit() and len(timestamp) <= 20) or not envelope_to:
+        return False
+    if len(signature) != 64 or any(c not in "0123456789abcdef" for c in signature):
         return False
     current = int(time.time() if now is None else now)
     if abs(current - int(timestamp)) > max_skew:

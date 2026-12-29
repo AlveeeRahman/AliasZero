@@ -317,8 +317,10 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		now = s.Now
 	}
 	ts, from, to := r.Header.Get("X-AliasZero-Timestamp"), r.Header.Get("X-AliasZero-From"), r.Header.Get("X-AliasZero-To")
+	// 1 to 20 ASCII digits, as every client checks it. strconv.ParseInt alone
+	// would also take a sign.
 	sec, err := strconv.ParseInt(ts, 10, 64)
-	if err != nil || to == "" || len(ts) > 20 {
+	if err != nil || to == "" || len(ts) > 20 || strings.TrimLeft(ts, "0123456789") != "" {
 		s.failed(w, r, http.StatusBadRequest, map[string]string{"error": "missing headers"})
 		return
 	}

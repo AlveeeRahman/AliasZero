@@ -91,9 +91,13 @@ module AliasZero
       return { status: "ignored", message_id: "" } unless c.website.to_s.empty?
 
       errs = c.errors
+      to = to.to_s.empty? ? @support_address.to_s : to.to_s
+      # The relay takes mail from its own domain for its own, so a visitor
+      # who types an address there would never be heard. This message wins
+      # over the others for the email field, also for "x@support.domain."
+      d = AliasZero.domain_of(c.email)
+      errs = errs.merge("email" => OWN_ADDRESS_ERROR) if !to.empty? && !d.empty? && d == AliasZero.domain_of(to)
       raise ValidationError, errs unless errs.empty?
-
-      to = to.to_s.empty? ? @support_address : to
       raise ArgumentError, "aliaszero: no support address" if to.empty?
 
       m = Message.from_contact(c, to: to, default_subject: default_subject, date: Time.at(@clock.call))
