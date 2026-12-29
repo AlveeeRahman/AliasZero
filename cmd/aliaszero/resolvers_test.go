@@ -26,7 +26,7 @@ func TestResolverDoctor(t *testing.T) {
 	out := strings.Join(lines, "\n")
 	for _, want := range []string{
 		"ok ALIASZERO_PIPE_RESOLVER: 127.0.0.1:53 checks DNSSEC",
-		"WARN ALIASZERO_PIPE_RESOLVER: 127.0.0.1:5353 answers without checking DNSSEC",
+		"FAIL ALIASZERO_PIPE_RESOLVER: 127.0.0.1:5353 answers without checking DNSSEC",
 		"WARN ALIASZERO_PIPE_RESOLVER: 127.0.0.1:5300 did not answer",
 		"ok ALIASZERO_PIPE_RESOLVER: 3 resolvers",
 	} {

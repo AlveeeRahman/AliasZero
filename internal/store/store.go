@@ -246,7 +246,8 @@ CREATE TABLE IF NOT EXISTS pipe_seen (
 	key TEXT PRIMARY KEY,          -- blind index of the opened sealed mail's id
 	state TEXT NOT NULL,           -- taken or done
 	until TEXT NOT NULL,           -- after this the mail is too old to open anyway
-	taken_at TEXT NOT NULL
+	taken_at TEXT NOT NULL,
+	domain_key TEXT NOT NULL DEFAULT '' -- blind index of the sender's domain, for its share
 );
 CREATE INDEX IF NOT EXISTS pipe_seen_until ON pipe_seen(until);
 CREATE TABLE IF NOT EXISTS safe_copies (
@@ -257,6 +258,9 @@ CREATE TABLE IF NOT EXISTS safe_copies (
 	reason TEXT NOT NULL,          -- refused, waiting or given-up
 	size INTEGER NOT NULL,         -- bytes of the sealed file on this server
 	tries INTEGER NOT NULL DEFAULT 1,
+	maybe_sent INTEGER NOT NULL DEFAULT 0, -- a send of it may have arrived, set once and never cleared
+	content_key TEXT NOT NULL DEFAULT '',  -- blind index of the sealed mail's content, to check a resend file
+	resent INTEGER NOT NULL DEFAULT 0,     -- a queued copy was put back in the queue
 	post TEXT NOT NULL DEFAULT '', -- '', pending, posted or stopped
 	post_tries INTEGER NOT NULL DEFAULT 0,
 	post_next TEXT NOT NULL DEFAULT '',

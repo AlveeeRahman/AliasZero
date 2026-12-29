@@ -130,7 +130,8 @@ const usage = `usage: aliaszero COMMAND
                                          dropped the relay key, off by default)
   key COMMAND                            move, rotate and recover the database key
                                          (aliaszero key for the list)
-  safe [list|open|resend|drop|secret]    sealed copies of mail that could not
+  safe list | open | resend | repost | drop | secret
+                                         sealed copies of mail that could not
                                          be delivered (ALIASZERO_SAFE_COPY)
   backup                                 write one sealed, signed backup now
   restore --recovery-key F --signer F BACKUP FOLDER
@@ -536,10 +537,6 @@ func serve(log *slog.Logger) error {
 		log.Error("safe copy is set but can't run, so no copies are kept", "err", err)
 		safe = nil
 	}
-	if safe != nil {
-		go safe.Run(ctx)
-		log.Info("safe copy on", "mode", cfg.SafeCopy, "dir", cfg.SafeDir, "days", cfg.SafeDays)
-	}
 
 	enc, rk, err := pgpPolicy(ctx, cfg, st)
 	if err != nil {
@@ -582,7 +579,7 @@ func serve(log *slog.Logger) error {
 			Log: func(msg string, args ...any) { log.Warn(msg, args...) },
 		}
 		if safe != nil {
-			oq.GaveUp = safeGaveUp(safe, log)
+			oq.GaveUp = safeGaveUp(safe, st, log)
 		}
 		go oq.Run(ctx)
 		smtp = oq
@@ -596,6 +593,13 @@ func serve(log *slog.Logger) error {
 		return err
 	}
 	inbound, rl, lr := wm.inbound, wm.relay, wm.line
+	if safe != nil {
+		// The keeper tells the owner through the relay, so it starts once
+		// the relay is there.
+		safe.Notify = rl.NoteOwner
+		go safe.Run(ctx)
+		log.Info("safe copy on", "mode", cfg.SafeCopy, "dir", cfg.SafeDir, "days", cfg.SafeDays)
+	}
 	pr.maintain(ctx, cfg, log)
 	lineErr := lr.start(ctx, cfg, inbound, pr.lineAccept(), log)
 

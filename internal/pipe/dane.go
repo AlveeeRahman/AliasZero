@@ -67,27 +67,27 @@ type DNSSEC struct {
 	Timeout time.Duration
 }
 
-// LocalValidator returns the nameservers in /etc/resolv.conf that are on
-// this host, as a comma list of at most dnslist.Max, or "" when there is
-// none. A remote resolver's AD bit can be forged on the way, so none is
-// chosen by default.
+// LocalValidator returns the first nameserver in /etc/resolv.conf that is
+// on this host, or "". A remote resolver's AD bit can be forged on the way,
+// so none is chosen by default. Only one is taken: a second local
+// nameserver, such as a stub that does not validate, is used only when the
+// owner names it in ALIASZERO_PIPE_RESOLVER.
 func LocalValidator(resolvConf string) string {
 	f, err := os.Open(resolvConf)
 	if err != nil {
 		return ""
 	}
 	defer f.Close()
-	var out []string
 	sc := bufio.NewScanner(f)
-	for sc.Scan() && len(out) < dnslist.Max {
+	for sc.Scan() {
 		fs := strings.Fields(sc.Text())
 		if len(fs) >= 2 && fs[0] == "nameserver" {
 			if ip := net.ParseIP(fs[1]); ip != nil && ip.IsLoopback() {
-				out = append(out, net.JoinHostPort(fs[1], "53"))
+				return net.JoinHostPort(fs[1], "53")
 			}
 		}
 	}
-	return strings.Join(out, ",")
+	return ""
 }
 
 // ErrInsecure means the resolver answered without the AD bit: the zone is
@@ -117,22 +117,31 @@ func (d *DNSSEC) ask(ctx context.Context, q []byte) ([]byte, error) {
 	if len(servers) == 0 {
 		return nil, errors.New("pipe: no DNSSEC resolver")
 	}
-	var ans []byte
+	var ans, servfail []byte
 	var err error
 	for _, srv := range servers {
 		ans, err = d.askOne(ctx, srv, q)
-		var rc dnsmessage.RCode
+		var h dnsmessage.Header
 		if err == nil {
-			if h, herr := peekHeader(ans); herr == nil {
-				rc = h.RCode
+			if ph, herr := peekHeader(ans); herr == nil {
+				h = ph
 			}
 		}
-		if !dnslist.TryNext(rc, err) {
+		if !dnslist.TryNext(h.RCode, err) {
+			if dnslist.Overruled(servfail != nil, h.AuthenticData) {
+				return servfail, nil
+			}
 			return ans, nil
+		}
+		if err == nil && servfail == nil {
+			servfail = ans
 		}
 		if ctx.Err() != nil {
 			break
 		}
+	}
+	if err != nil && servfail != nil {
+		return servfail, nil
 	}
 	return ans, err
 }

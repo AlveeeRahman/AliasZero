@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/AlveeeRahman/AliasZero/internal/safecopy"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
@@ -80,6 +82,16 @@ func TestSafeCopyCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A later try of this one may have arrived: only its row says so.
+	later, _ := k.Save(ctx, safecopy.Copy{Kind: safecopy.KindForward, Stage: safecopy.StageReceived, Reason: safecopy.ReasonWaiting,
+		EnvFrom: "x@customer.example", Rcpt: "support@example.com", Raw: []byte(raw)}, "later")
+	k.Save(ctx, safecopy.Copy{Kind: safecopy.KindForward, Stage: safecopy.StageReceived, Reason: safecopy.ReasonWaiting,
+		EnvFrom: "x@customer.example", Rcpt: "support@example.com", Raw: []byte(raw), MaybeSent: true}, "later")
+	// The owner's own reply from more than a week ago.
+	k.Now = func() time.Time { return time.Now().Add(-8 * 24 * time.Hour) }
+	oldReply, _ := k.Save(ctx, safecopy.Copy{Kind: safecopy.KindReply, Stage: safecopy.StageReceived, Reason: safecopy.ReasonRefused,
+		EnvFrom: "owner@mail.example", Rcpt: "reply+abc@example.com", Raw: []byte(raw)}, "old reply")
+	k.Now = nil
 	st.Close()
 
 	safe := func(args ...string) (string, error) {
@@ -135,9 +147,20 @@ func TestSafeCopyCommands(t *testing.T) {
 	if len(got) != 1 || string(got[0]) != raw {
 		t.Fatalf("inbound got %d", len(got))
 	}
-	// Sent: the copy is removed.
+	// The resend file from the owner's own computer needs no recovery key
+	// here, and a changed one is refused.
+	resendFile := filepath.Join(off, "local.resend")
+	rb, err := os.ReadFile(resendFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(off, "bad.resend")
+	os.WriteFile(bad, bytes.Replace(rb, []byte(`"rcpt": "support@example.com"`), []byte(`"rcpt": "other@example.com"`), 1), 0o600)
+	if _, err := safe("resend", bad); err == nil || !strings.Contains(err.Error(), "does not hold") {
+		t.Fatalf("a changed resend file: %v", err)
+	}
 	answer = "forwarded"
-	if out, err = safe("resend", "--recovery-key", recKey, fwd); err != nil || !strings.Contains(out, "removed") {
+	if out, err = safe("resend", resendFile); err != nil || !strings.Contains(out, "removed") {
 		t.Fatalf("forwarded: %v %s", err, out)
 	}
 	if _, err := os.Stat(filepath.Join(cfg.SafeDir, "new", fwd+safecopy.Ext)); !os.IsNotExist(err) {
@@ -153,6 +176,17 @@ func TestSafeCopyCommands(t *testing.T) {
 	if _, err := safe("resend", "--recovery-key", recKey, qfile); err == nil || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("a queued copy sent again twice from its file: %v", err)
 	}
+	if _, err := safe("resend", "--recovery-key", recKey, later); err == nil || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("a copy whose row says a later send may have arrived: %v", err)
+	}
+	if _, err := safe("resend", "--recovery-key", recKey, oldReply); err == nil || !strings.Contains(err.Error(), "mail app") {
+		t.Fatalf("a reply older than a week: %v", err)
+	}
+	for _, id := range []string{later, oldReply} {
+		if _, err := safe("drop", id); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if out, err = safe("drop", maybe); err != nil {
 		t.Fatal(err)
 	}
@@ -161,6 +195,14 @@ func TestSafeCopyCommands(t *testing.T) {
 	}
 	if _, err := safe("drop", maybe); err == nil {
 		t.Fatal("dropped a copy twice")
+	}
+	gone := filepath.Join(cfg.SafeDir, "endpoint-gone")
+	os.WriteFile(gone, []byte("x\n"), 0o600)
+	if out, err := safe("repost"); err != nil || !strings.Contains(out, "on again") {
+		t.Fatalf("repost: %v %s", err, out)
+	}
+	if _, err := os.Stat(gone); !os.IsNotExist(err) {
+		t.Fatal("repost left the 410 mark")
 	}
 	if out, err := safe("secret"); err != nil || !strings.HasPrefix(out, "whsec_") {
 		t.Fatalf("secret: %v %s", err, out)
@@ -174,5 +216,69 @@ func TestSafeCopyCommands(t *testing.T) {
 	defer st.Close()
 	if n, _, err := st.QueueStats(ctx); err != nil || n != 1 {
 		t.Fatalf("queue after resend: %d %v", n, err)
+	}
+}
+
+// As root with a database that belongs to the service user, the command
+// reads the recovery key and makes the output file before it switches to
+// that user, so the key can stay where only root reads it. The switch is
+// for good, so the test runs again in a child process.
+func TestSafeOpenAsTheDatabaseOwner(t *testing.T) {
+	needRoot(t)
+	if os.Getenv("AZTEST_SAFE_CHILD") == "" {
+		off, err := os.MkdirTemp("", "aztest-safe-off-") // root only
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.RemoveAll(off)
+		base, err := os.MkdirTemp("/tmp", "aztest-safe-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.RemoveAll(base)
+		os.Chmod(base, 0o755)
+		cmd := exec.Command(os.Args[0], "-test.run=^TestSafeOpenAsTheDatabaseOwner$", "-test.count=1")
+		cmd.Env = append(os.Environ(), "AZTEST_SAFE_CHILD="+off, "AZTEST_SAFE_BASE="+base)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("child: %v\n%s", err, out)
+		}
+		if b, err := os.ReadFile(filepath.Join(off, "out.eml")); err != nil || string(b) != "Subject: hi\r\n\r\nhello\r\n" {
+			t.Fatalf("opened %q %v", b, err)
+		}
+		return
+	}
+	off := os.Getenv("AZTEST_SAFE_CHILD")
+	withCreds(t)
+	const nobody = 65534
+	base := os.Getenv("AZTEST_SAFE_BASE")
+	dir := filepath.Join(base, "lib")
+	os.Mkdir(dir, 0o750)
+	recKey := filepath.Join(off, "recovery.key")
+	if err := key(t, io.Discard, "recovery-new", "--out", recKey); err != nil {
+		t.Fatal(err)
+	}
+	makeDB(t, dir)
+	env := writeEnv(t, off, "ALIASZERO_DB_PATH="+filepath.Join(dir, "aliaszero.db"), "ALIASZERO_RECOVERY_PUBLIC_KEY="+recKey+".pub", "ALIASZERO_SAFE_COPY=dir")
+	if err := key(t, io.Discard, "migrate", "--env", env); err != nil {
+		t.Fatal(err)
+	}
+	cfg := mustCfg(t, env)
+	st, f, err := openStoreRing(cfg, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, _ := safeKeeper(cfg, st, f, quiet)
+	id, err := k.Save(context.Background(), safecopy.Copy{Kind: safecopy.KindForward, Stage: safecopy.StageReceived, Reason: safecopy.ReasonRefused,
+		EnvFrom: "a@customer.example", Rcpt: "support@example.com", Raw: []byte("Subject: hi\r\n\r\nhello\r\n")}, "k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	filepath.Walk(base, func(p string, _ os.FileInfo, _ error) error { return os.Chown(p, nobody, nobody) })
+	if err := safeCmd([]string{"open", "--env", env, "--recovery-key", recKey, "--out", filepath.Join(off, "out.eml"), id}, io.Discard, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() != nobody {
+		t.Fatalf("the command did not switch to the database owner: euid %d", os.Geteuid())
 	}
 }

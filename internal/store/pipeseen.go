@@ -19,7 +19,8 @@ const (
 
 // SealedMax caps the rows of the list. At the cap no row that is still
 // needed is removed, since that would let its mail be opened a second time.
-// New sealed mail waits instead, see ErrSealedListFull.
+// New sealed mail waits instead, see ErrSealedListFull. Each sender domain
+// may hold at most as many rows as are still free.
 const SealedMax = 200000
 
 // SealedTakeover is how long a taken row may stand before another handling
@@ -42,8 +43,10 @@ func (s *Store) sealedKey(id [32]byte) string {
 // SealedTaken when another handling of it is under way. until is the time
 // after which the mail is too old to open anyway, so its row is no longer
 // needed. The row lives in the database, so a restart does not empty the
-// list.
-func (s *Store) ClaimSealed(ctx context.Context, id [32]byte, until, now time.Time) (string, error) {
+// list. sender is the sealed mail's From address: a sender's domain may
+// hold at most as many rows as are still free, as in the quarantine, so
+// one domain can't fill the list for everyone else.
+func (s *Store) ClaimSealed(ctx context.Context, id [32]byte, sender string, until, now time.Time) (string, error) {
 	key := s.sealedKey(id)
 	nowS := now.UTC().Format(stamp)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -75,23 +78,28 @@ func (s *Store) ClaimSealed(ctx context.Context, id [32]byte, until, now time.Ti
 	case !errors.Is(err, sql.ErrNoRows):
 		return "", err
 	}
-	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pipe_seen`).Scan(&n); err != nil {
+	domain := s.shareKey(sender)
+	fits := func() (bool, error) {
+		var n, own int
+		err := tx.QueryRowContext(ctx, `SELECT count(*), count(CASE WHEN domain_key = ? THEN 1 END) FROM pipe_seen`, domain).Scan(&n, &own)
+		return own < SealedMax-n, err
+	}
+	ok, err := fits()
+	if err != nil {
 		return "", err
 	}
-	if n >= SealedMax {
+	if !ok {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM pipe_seen WHERE until <= ?`, nowS); err != nil {
 			return "", err
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pipe_seen`).Scan(&n); err != nil {
+		if ok, err = fits(); err != nil {
 			return "", err
-		}
-		if n >= SealedMax {
+		} else if !ok {
 			return "", ErrSealedListFull
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO pipe_seen (key, state, until, taken_at) VALUES (?, ?, ?, ?)`,
-		key, SealedTaken, until.UTC().Format(stamp), nowS); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO pipe_seen (key, state, until, taken_at, domain_key) VALUES (?, ?, ?, ?, ?)`,
+		key, SealedTaken, until.UTC().Format(stamp), nowS, domain); err != nil {
 		return "", err
 	}
 	return "", tx.Commit()

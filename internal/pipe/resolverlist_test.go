@@ -40,6 +40,17 @@ func TestSecondResolverKeepsThePipeGoing(t *testing.T) {
 	if _, err := d.Pins(ctx, name); !errors.Is(err, ErrInsecure) {
 		t.Fatalf("unvalidated first answer: %v", err)
 	}
+	// A validating resolver gives SERVFAIL for a forged answer. A later
+	// resolver that answers without validating can't turn that into "no
+	// DANE": the SERVFAIL stands, so the mail waits.
+	d = &DNSSEC{Server: fakeDNS(t, true, dnsmessage.RCodeServerFailure) + "," + fakeDNS(t, false, dnsmessage.RCodeNameError), Timeout: time.Second}
+	if _, err := d.Pins(ctx, name); err == nil || errors.Is(err, ErrInsecure) {
+		t.Fatalf("SERVFAIL, then an answer without AD: %v", err)
+	}
+	d = &DNSSEC{Server: fakeDNS(t, true, dnsmessage.RCodeServerFailure) + "," + deadDNS(t), Timeout: time.Second}
+	if _, err := d.Pins(ctx, name); err == nil || errors.Is(err, ErrInsecure) {
+		t.Fatalf("SERVFAIL, then no answer: %v", err)
+	}
 	// Every one down: an error, so mail to a policy domain waits.
 	d = &DNSSEC{Server: deadDNS(t) + "," + deadDNS(t), Timeout: time.Second}
 	if _, err := d.Pins(ctx, name); err == nil {

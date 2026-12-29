@@ -111,3 +111,78 @@ func TestNoSafeCopyOfMailRefusedOnPurpose(t *testing.T) {
 		t.Fatalf("copies of refused mail: %+v", safe.saved)
 	}
 }
+
+// Another mail that reuses the Message-ID, from another sender, does not
+// remove the copy of the first one.
+func TestAReusedMessageIDDoesNotRemoveACopy(t *testing.T) {
+	f := newFixture(t)
+	safe := &fakeSafe{}
+	f.relay.cfg.Safe = safe
+	ctx := context.Background()
+	f.sender.err = fmt.Errorf("smtp data: %w", &textproto.Error{Code: 552, Msg: "5.3.4 message too big"})
+	if _, err := f.relay.Handle(ctx, envFrom, "support@example.com", []byte(crlf(customerMail))); err == nil {
+		t.Fatal("want a refusal")
+	}
+	f.sender.err = nil
+	other := strings.Replace(customerMail, "Jane Doe <jane@customer.example>", "Mallory <mallory@other.example>", 1)
+	if res, err := f.relay.Handle(ctx, "bounces@other.example", "support@example.com", []byte(crlf(other))); err != nil || res != Forwarded {
+		t.Fatalf("other mail: %v %v", res, err)
+	}
+	if len(safe.saved) != 1 || len(safe.delivered) != 1 || safe.delivered[0] == safe.keys[0] {
+		t.Fatalf("saved %v delivered %v", safe.keys, safe.delivered)
+	}
+}
+
+// A forward the owner's provider refuses as spam or by policy (5.7.x) gets
+// no copy: the sender has the bounce and the owner a note.
+func TestNoSafeCopyOfAForwardRefusedAsSpam(t *testing.T) {
+	f := newFixture(t)
+	safe := &fakeSafe{}
+	f.relay.cfg.Safe = safe
+	f.sender.err = fmt.Errorf("smtp data: %w", &textproto.Error{Code: 550, Msg: "5.7.1 message looks like spam"})
+	if _, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(crlf(customerMail))); !errors.As(err, new(Rejected)) {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+	if len(safe.saved) != 0 {
+		t.Fatalf("copy of a spam refusal: %+v", safe.saved)
+	}
+}
+
+// A confirmed held start that fails keeps the held mail itself, under its
+// own key, not the owner's answer to the confirmation note. Once it goes
+// out, that copy is removed.
+func TestSafeCopyOfAConfirmedStartKeepsTheHeldMail(t *testing.T) {
+	p, f := outlook(t)
+	safe := &fakeSafe{}
+	f.relay.cfg.Safe = safe
+	ctx := context.Background()
+	start := StartAddress("reply+", "example.com", "dan@dan.example")
+	startMail := signNoTime(t, f, p.mail(ownerStartMail(start)), p.keys)
+	if _, err := f.relay.Handle(ctx, envFrom, start, startMail); err != nil {
+		t.Fatal(err)
+	}
+	ok := confirmAddrIn(t, notes(f, p.owner)[0])
+	yes := signNoTime(t, f, p.mail(confirmMail(ok, "<confirm9@mail.example>")), p.keys)
+	f.sender.err = errors.New("smtp dial: connection refused")
+	if _, err := f.relay.Handle(ctx, envFrom, ok, yes); err == nil {
+		t.Fatal("want a temporary error")
+	}
+	if len(safe.saved) != 1 {
+		t.Fatalf("%d copies", len(safe.saved))
+	}
+	c := safe.saved[0]
+	if c.Kind != FailedStart || c.Rcpt != start || string(c.Raw) != string(startMail) || !strings.HasPrefix(safe.keys[0], "held ") {
+		t.Fatalf("copy kind %s rcpt %s key %q holds the start: %v", c.Kind, c.Rcpt, safe.keys[0], string(c.Raw) == string(startMail))
+	}
+	f.sender.err = nil
+	if res, err := f.relay.Handle(ctx, envFrom, ok, yes); err != nil || res != Replied {
+		t.Fatalf("retry: %v %v", res, err)
+	}
+	found := false
+	for _, k := range safe.delivered {
+		found = found || k == safe.keys[0]
+	}
+	if !found {
+		t.Fatalf("the held mail's copy was not removed: %v", safe.delivered)
+	}
+}

@@ -13,19 +13,24 @@
 // fsynced too, since fsync(2) says the rename is only on disk after that.
 // The database holds one index row per copy, without any address.
 //
-// One copy is kept per mail. A retry of the same mail updates it, and once
-// a retry gets through, the copy is removed.
+// One copy is kept per mail, and a copy is never written again: a retry of
+// the same mail only counts it in its row, and once a retry gets through,
+// the copy is removed.
 package safecopy
 
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -99,7 +104,9 @@ type Index interface {
 	SafeCopyByID(ctx context.Context, id string) (store.SafeCopy, error)
 	SafeFits(ctx context.Context, other string, size, maxBytes int64) (bool, error)
 	AddSafeCopy(ctx context.Context, key, other string, c store.SafeCopy) error
-	TouchSafeCopy(ctx context.Context, id, reason string, size int64) error
+	TouchSafeCopy(ctx context.Context, id, reason string, maybeSent bool) error
+	SafeCopyIDs(ctx context.Context, ids []string) (map[string]bool, error)
+	SafeCountSince(ctx context.Context, t time.Time) (int, error)
 	SafeCopiesBefore(ctx context.Context, t time.Time, limit int) ([]store.SafeCopy, error)
 	DueSafePosts(ctx context.Context, t time.Time, limit int) ([]store.SafeCopy, error)
 	SetSafePost(ctx context.Context, id, state string, tries int, next time.Time) error
@@ -127,6 +134,10 @@ type Keeper struct {
 	// Free reports the bytes free on the disk that holds dir. Nil uses the
 	// system's answer, where there is one.
 	Free func(dir string) (uint64, bool)
+	// Notify, if set, sends the owner a short note. kind names the note, so
+	// the sender can send each kind at most once a day. Notes hold counts
+	// only, never an address.
+	Notify func(ctx context.Context, kind, subject, text string)
 
 	kick chan struct{}
 	once sync.Once
@@ -192,27 +203,11 @@ func (k *Keeper) Save(ctx context.Context, c Copy, key string) (string, error) {
 	old, err := k.Index.SafeCopyFor(ctx, key)
 	switch {
 	case err == nil:
-		if old.Reason == c.Reason {
-			return old.ID, k.Index.TouchSafeCopy(ctx, old.ID, old.Reason, old.Size)
-		}
-		c.ID, c.Created = old.ID, old.Created
-		file, err := k.seal(c)
-		if err != nil {
-			return "", err
-		}
-		if err := k.write(c.ID, file); err != nil {
-			return "", err
-		}
-		if err := k.Index.TouchSafeCopy(ctx, c.ID, c.Reason, int64(len(file))); err != nil {
-			return "", err
-		}
-		if k.Post != nil {
-			// The endpoint gets the copy with its new reason too.
-			k.Index.SetSafePost(ctx, c.ID, store.SafePostPending, 0, k.now())
-		}
-		k.log().Warn("safe copy kept again with a new reason", "id", c.ID, "kind", c.Kind, "reason", c.Reason)
-		k.queuePost(ctx, c.ID)
-		return c.ID, nil
+		// A copy is never written again, so what it holds stays what was
+		// kept and every post of it has one body under one id. The row
+		// counts the try, keeps the reason it gives now, and once a send
+		// may have arrived, says so for good.
+		return old.ID, k.Index.TouchSafeCopy(ctx, old.ID, c.Reason, c.MaybeSent)
 	case !errors.Is(err, store.ErrNotFound):
 		return "", err
 	}
@@ -231,15 +226,17 @@ func (k *Keeper) Save(ctx context.Context, c Copy, key string) (string, error) {
 	if ok, err := k.Index.SafeFits(ctx, other(c), size, k.maxBytes()); err != nil {
 		return "", err
 	} else if !ok {
+		k.full(ctx)
 		return "", ErrFull
 	}
 	if free, ok := k.free(); ok && free < uint64(size)+MinFree {
+		k.full(ctx)
 		return "", ErrFull
 	}
 	if err := k.write(c.ID, file); err != nil {
 		return "", err
 	}
-	row := store.SafeCopy{ID: c.ID, Kind: c.Kind, Reason: c.Reason, Size: size, Created: c.Created}
+	row := store.SafeCopy{ID: c.ID, Kind: c.Kind, Reason: c.Reason, Size: size, Created: c.Created, MaybeSent: c.MaybeSent, Content: Hash(c)}
 	if k.Post != nil {
 		row.Post, row.PostNext = store.SafePostPending, k.now()
 	}
@@ -256,6 +253,33 @@ func (k *Keeper) Save(ctx context.Context, c Copy, key string) (string, error) {
 	k.log().Warn("safe copy kept: the mail was not delivered, a sealed copy is on this server", "id", c.ID, "kind", c.Kind, "reason", c.Reason)
 	k.queuePost(ctx, c.ID)
 	return c.ID, nil
+}
+
+// full tells the owner that a copy could not be kept.
+func (k *Keeper) full(ctx context.Context) {
+	k.log().Error("safe copy: not kept, the safe copy folder or the disk is full. Nothing was deleted to make room")
+	if k.Notify != nil {
+		k.Notify(ctx, "safe-full", "A copy of undelivered mail could not be kept",
+			"AliasZero could not keep a safe copy of a mail that was not delivered, because the safe copy folder "+
+				"is at its size limit (ALIASZERO_SAFE_MAX_MB) or the disk is nearly full. Nothing was deleted to make room. "+
+				"The mail itself is handled as without safe copy: its sender gets a bounce or tries again.\n\n"+
+				"Run aliaszero safe list to see the copies kept so far, and aliaszero safe drop for those you no longer need.\n\n"+
+				"You get this note at most once a day.\n")
+	}
+}
+
+// Hash is the hex SHA-256 of what a resend of c sends: its id, kind,
+// stage, envelope and mail. The index keeps only a blind index of it, so the
+// server can check a resend file without being able to read the copy.
+func Hash(c Copy) string {
+	h := sha256.New()
+	for _, f := range [][]byte{[]byte(c.ID), []byte(c.Kind), []byte(c.Stage), []byte(c.EnvFrom), []byte(c.Rcpt), c.Raw} {
+		var n [8]byte
+		binary.BigEndian.PutUint64(n[:], uint64(len(f)))
+		h.Write(n[:])
+		h.Write(f)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (k *Keeper) queuePost(_ context.Context, _ string) {
@@ -287,39 +311,49 @@ func (k *Keeper) Drop(ctx context.Context, id string) error {
 	if _, err := k.Index.SafeCopyByID(ctx, id); err != nil {
 		return err
 	}
-	k.drop(ctx, id)
-	return nil
+	return k.drop(ctx, id)
 }
 
-func (k *Keeper) drop(ctx context.Context, id string) {
+func (k *Keeper) drop(ctx context.Context, id string) error {
 	if err := os.Remove(k.Path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		k.log().Error("safe copy: remove a file", "id", id, "err", err)
-		return
+		return err
 	}
 	syncDir(filepath.Join(k.Dir, "new"))
 	if err := k.Index.DropSafeCopy(ctx, id); err != nil {
 		k.log().Error("safe copy: remove a row", "id", id, "err", err)
+		return err
 	}
+	return nil
 }
 
-// Prune removes copies older than the keep time, and files left in tmp/
-// by a write that stopped more than 36 hours ago, as maildir(5) says.
+// Prune removes copies older than the keep time, files in new/ that have no
+// row and are older than that too (left by a crash between the write and
+// the row), and files left in tmp/ by a write that stopped more than 36
+// hours ago, as maildir(5) says.
 func (k *Keeper) Prune(ctx context.Context) int {
 	n := 0
+	cut := k.now().Add(-k.keep())
 	for {
-		old, err := k.Index.SafeCopiesBefore(ctx, k.now().Add(-k.keep()), 200)
+		old, err := k.Index.SafeCopiesBefore(ctx, cut, 200)
 		if err != nil {
 			k.log().Error("safe copy: cleanup", "err", err)
 			break
 		}
+		removed := 0
 		for _, c := range old {
-			k.drop(ctx, c.ID)
-			n++
+			if k.drop(ctx, c.ID) == nil {
+				removed++
+			}
 		}
-		if len(old) < 200 {
+		n += removed
+		// A pass that could not remove every copy stops, so a file that
+		// can't be removed does not hold the cleanup in a loop.
+		if len(old) < 200 || removed < len(old) {
 			break
 		}
 	}
+	n += k.pruneOrphans(ctx, cut)
 	ents, _ := os.ReadDir(filepath.Join(k.Dir, "tmp"))
 	for _, e := range ents {
 		if fi, err := e.Info(); err == nil && k.now().Sub(fi.ModTime()) > 36*time.Hour {
@@ -328,6 +362,43 @@ func (k *Keeper) Prune(ctx context.Context) int {
 	}
 	if n > 0 {
 		k.log().Info("safe copies past their keep time removed", "count", n)
+	}
+	return n
+}
+
+// pruneOrphans removes copy files older than cut that have no row. Files
+// whose names are not copy names are left alone.
+func (k *Keeper) pruneOrphans(ctx context.Context, cut time.Time) int {
+	dir := filepath.Join(k.Dir, "new")
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	var ids []string
+	for _, e := range ents {
+		id, ok := strings.CutSuffix(e.Name(), Ext)
+		if !ok || !validID.MatchString(id) || !e.Type().IsRegular() {
+			continue
+		}
+		if fi, err := e.Info(); err == nil && fi.ModTime().Before(cut) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return 0
+	}
+	have, err := k.Index.SafeCopyIDs(ctx, ids)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, id := range ids {
+		if !have[id] && os.Remove(k.Path(id)) == nil {
+			n++
+		}
+	}
+	if n > 0 {
+		syncDir(dir)
 	}
 	return n
 }
@@ -344,6 +415,7 @@ func (k *Keeper) Run(ctx context.Context) {
 		}
 		if k.now().Sub(last) >= time.Hour {
 			k.Prune(ctx)
+			k.summary(ctx)
 			last = k.now()
 		}
 		select {
@@ -355,17 +427,39 @@ func (k *Keeper) Run(ctx context.Context) {
 	}
 }
 
+// summary tells the owner, at most once a day, how many copies were kept
+// in the last 24 hours.
+func (k *Keeper) summary(ctx context.Context) {
+	if k.Notify == nil {
+		return
+	}
+	n, err := k.Index.SafeCountSince(ctx, k.now().Add(-24*time.Hour))
+	if err != nil || n == 0 {
+		return
+	}
+	k.Notify(ctx, "safe-summary", fmt.Sprintf("%d mail(s) were not delivered, sealed copies are kept", n),
+		fmt.Sprintf("In the last 24 hours AliasZero kept %d sealed safe copies of mail it could not deliver. "+
+			"Run aliaszero safe list on the server to see them, aliaszero safe open with your recovery key to read one, "+
+			"and aliaszero safe resend to send one again.\n\nYou get this note at most once a day.\n", n))
+}
+
 // PostDue posts every copy whose post is due and returns how many the
-// endpoint took.
+// endpoint took. After three failures in a row it stops until the next
+// round, so an endpoint that is down does not hold the keeper for long.
+// After a 410 Gone answer nothing more is posted to that URL until the owner
+// runs aliaszero safe repost or sets another URL.
 func (k *Keeper) PostDue(ctx context.Context) int {
+	if k.Post == nil || EndpointGone(k.Dir, k.Post.URL) {
+		return 0
+	}
 	due, err := k.Index.DueSafePosts(ctx, k.now(), 50)
 	if err != nil {
 		k.log().Error("safe copy: list posts", "err", err)
 		return 0
 	}
-	n := 0
+	n, failed := 0, 0
 	for _, c := range due {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || failed >= 3 {
 			break
 		}
 		file, err := os.ReadFile(k.Path(c.ID))
@@ -378,6 +472,7 @@ func (k *Keeper) PostDue(ctx context.Context) int {
 		switch res {
 		case PostTaken:
 			n++
+			failed = 0
 			k.Index.SetSafePost(ctx, c.ID, store.SafePostDone, c.PostTry+1, time.Time{})
 			if k.PostOnly {
 				if err := os.Remove(k.Path(c.ID)); err == nil {
@@ -387,9 +482,21 @@ func (k *Keeper) PostDue(ctx context.Context) int {
 			}
 			k.log().Info("safe copy posted to your endpoint", "id", c.ID)
 		case PostGone:
-			k.Index.SetSafePost(ctx, c.ID, store.SafePostStopped, c.PostTry+1, time.Time{})
-			k.log().Error("safe copy: your endpoint answered 410 Gone, so copies are no longer posted to it. The copy stays on this server", "id", c.ID)
+			// The copy stays pending, so it is posted once the endpoint is
+			// turned on again.
+			if err := markGone(k.Dir, k.Post.URL); err != nil {
+				k.log().Error("safe copy: record the 410 answer", "err", err)
+			}
+			k.log().Error("safe copy: your endpoint answered 410 Gone, so no more copies are posted to it. They stay on this server. aliaszero safe repost turns posts on again", "id", c.ID)
+			if k.Notify != nil {
+				k.Notify(ctx, "safe-gone", "Safe copies are no longer posted to your endpoint",
+					"Your endpoint for safe copies (ALIASZERO_SAFE_URL) answered 410 Gone, which asks AliasZero to stop "+
+						"posting to it. The copies stay on the server. Once the endpoint works again, run aliaszero safe repost "+
+						"on the server, or set another ALIASZERO_SAFE_URL.\n\nYou get this note at most once a day.\n")
+			}
+			return n
 		default:
+			failed++
 			next, ok := RetryAfter(c.PostTry + 1)
 			if !ok {
 				k.Index.SetSafePost(ctx, c.ID, store.SafePostStopped, c.PostTry+1, time.Time{})
@@ -401,6 +508,38 @@ func (k *Keeper) PostDue(ctx context.Context) int {
 		}
 	}
 	return n
+}
+
+// goneFile records a 410 Gone answer from the endpoint, with the URL's hash,
+// so a new URL is posted to again.
+const goneFile = "endpoint-gone"
+
+func urlTag(u string) string {
+	sum := sha256.Sum256([]byte(u))
+	return hex.EncodeToString(sum[:])
+}
+
+// EndpointGone reports whether the endpoint at url answered 410 Gone and
+// posts to it are stopped.
+func EndpointGone(dir, url string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, goneFile))
+	return err == nil && strings.TrimSpace(string(b)) == urlTag(url)
+}
+
+func markGone(dir, url string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, goneFile), []byte(urlTag(url)+"\n"), 0o600)
+}
+
+// ClearGone turns posts on again after a 410 Gone answer.
+func ClearGone(dir string) error {
+	err := os.Remove(filepath.Join(dir, goneFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 func (k *Keeper) free() (uint64, bool) {
@@ -430,10 +569,21 @@ func (k *Keeper) seal(c Copy) ([]byte, error) {
 // write stores a file the maildir way.
 func (k *Keeper) write(id string, file []byte) error {
 	tmpDir, newDir := filepath.Join(k.Dir, "tmp"), filepath.Join(k.Dir, "new")
+	made := false
 	for _, d := range []string{k.Dir, tmpDir, newDir} {
+		if _, err := os.Stat(d); err == nil {
+			continue
+		}
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return err
 		}
+		made = true
+	}
+	if made {
+		// A new folder's own entry is on disk only once its parent is
+		// fsynced (fsync(2)).
+		syncDir(filepath.Dir(k.Dir))
+		syncDir(k.Dir)
 	}
 	tmp := filepath.Join(tmpDir, fmt.Sprintf("%s.%d", id, k.now().UnixNano()))
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -521,8 +671,41 @@ func Open(file []byte, id string, key *pqc.RecipientKey, signer *pqc.VerifyKey) 
 	if err := json.Unmarshal(payload, &c); err != nil {
 		return c, fmt.Errorf("safe copy: %w", err)
 	}
+	if err := c.Check(); err != nil {
+		return c, err
+	}
 	if id != "" && !strings.EqualFold(c.ID, id) {
 		return c, fmt.Errorf("safe copy: the file is named %s but holds copy %s", id, c.ID)
 	}
 	return c, nil
+}
+
+// validID is the form of a copy's id: 16 lower case hex characters.
+var validID = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// ValidID reports whether id has the form of a copy's id.
+func ValidID(id string) bool { return validID.MatchString(id) }
+
+// Check refuses a copy whose id, kind, stage or reason is not one this
+// version writes, so a crafted file can't name a path or an unknown kind.
+func (c Copy) Check() error {
+	known := func(v string, ok ...string) bool {
+		for _, o := range ok {
+			if v == o {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case !validID.MatchString(c.ID):
+		return errors.New("safe copy: the id inside is not a copy id")
+	case !known(c.Kind, KindForward, KindReply, KindStart, KindQueued):
+		return fmt.Errorf("safe copy: unknown kind %q", c.Kind)
+	case !known(c.Stage, StageReceived, StageBuilt):
+		return fmt.Errorf("safe copy: unknown stage %q", c.Stage)
+	case !known(c.Reason, ReasonRefused, ReasonWaiting, ReasonGivenUp):
+		return fmt.Errorf("safe copy: unknown reason %q", c.Reason)
+	}
+	return nil
 }

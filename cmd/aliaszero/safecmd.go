@@ -15,10 +15,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode"
 
 	"github.com/AlveeeRahman/AliasZero/internal/config"
 	"github.com/AlveeeRahman/AliasZero/internal/keystore"
@@ -84,7 +86,7 @@ func safeClient(cfg config.Config) *http.Client {
 
 // safeGaveUp keeps a safe copy of a customer's mail the delivery queue
 // removes, given up or refused for good.
-func safeGaveUp(k *safecopy.Keeper, log *slog.Logger) func(context.Context, store.Queued, error) {
+func safeGaveUp(k *safecopy.Keeper, st *store.Store, log *slog.Logger) func(context.Context, store.Queued, error) {
 	return func(ctx context.Context, q store.Queued, err error) {
 		reason := safecopy.ReasonGivenUp
 		if outqueue.Permanent(err) {
@@ -97,29 +99,49 @@ func safeGaveUp(k *safecopy.Keeper, log *slog.Logger) func(context.Context, stor
 		}
 		id, serr := k.Save(ctx, c, "queued "+q.ID)
 		if serr != nil {
+			st.AddEvent(ctx, "safe-not-kept", "")
 			log.Error("no safe copy kept of a queued mail that was given up", "id", q.ID, "err", redact.Err(serr))
 			return
 		}
+		st.AddEvent(ctx, "safe-kept", "")
 		log.Info("safe copy of a queued mail that was given up", "queue_id", q.ID, "id", id)
 	}
 }
 
 const safeUsage = `usage: aliaszero safe COMMAND
   list                                    list the safe copies
-  open --recovery-key FILE [--signer FILE] [--out FILE] ID | COPY-FILE
-                                          check and open a copy with your offline
-                                          recovery key and write it as a .eml
-                                          file. With a copy file and --signer it
-                                          runs on your own computer
-  resend --recovery-key FILE [--signer FILE] [--force] ID | COPY-FILE
-                                          send a copy again: a mail as received
+  open --recovery-key FILE ID             check and open a copy on this server and
+                                          write it as ID.eml (--out FILE)
+  open --recovery-key FILE --signer FILE COPY-FILE
+                                          the same on your own computer, for a copy
+                                          file. Also writes ID.resend
+  resend --recovery-key FILE ID | COPY-FILE
+  resend RESEND-FILE                      send a copy again: a mail as received
                                           goes through the running service, a
-                                          queued mail goes back in the queue
+                                          queued mail goes back in the queue. A
+                                          .resend file needs no recovery key here
+  repost                                  post to your endpoint again, after a 410
+                                          answer or when every retry failed
   drop ID                                 delete a copy
   secret                                  make a secret for ALIASZERO_SAFE_SECRET
-Each one but secret and open of a file takes --env FILE (default
-/etc/aliaszero/env). --signer is the public key from aliaszero key
-show-signer, needed for copies signed before the signing key changed.`
+Each takes --env FILE (default /etc/aliaszero/env), but secret and open of a
+file. --signer is the key from aliaszero key show-signer, for copies made
+before the signing key changed. --force sends a mail whose last send may have
+arrived.`
+
+// resendFile is what safe open writes next to the .eml on the owner's own
+// computer: the opened copy, so safe resend on the server needs no recovery
+// key there. The server checks it against the blind index of the copy's
+// content, so only a copy it kept can be sent this way, unchanged.
+type resendFile struct {
+	Format string `json:"aliaszero_safe_resend"`
+	safecopy.Copy
+}
+
+const resendFormat = "1"
+
+// resendExt is the extension of a resend file.
+const resendExt = ".resend"
 
 func safeCmd(args []string, out io.Writer, log *slog.Logger) error {
 	sub := "list"
@@ -153,10 +175,71 @@ func safeCmd(args []string, out io.Writer, log *slog.Logger) error {
 		}
 		pos, args = append(pos, args[0]), args[1:]
 	}
-	if sub == "open" && len(pos) == 1 && copyFile(pos[0]) {
-		// On the owner's own computer: no settings and no database.
-		return safeOpenFile(pos[0], *recKey, *signerPath, *outFile, out)
+	switch sub {
+	case "list", "repost":
+		if len(pos) != 0 {
+			return errors.New(safeUsage)
+		}
+	case "drop", "open", "resend":
+		if len(pos) != 1 {
+			return errors.New(safeUsage)
+		}
+	default:
+		return errors.New(safeUsage)
 	}
+
+	// Everything named on the command line is read, and the output file is
+	// made, before the database is opened: opening it can switch from root
+	// to the database's owner, who must not be able to read your keys.
+	var rk *pqc.RecipientKey
+	var verify *pqc.VerifyKey
+	var err error
+	if *recKey != "" {
+		if rk, err = readRecipientKey(*recKey); err != nil {
+			return err
+		}
+	}
+	if verify, err = readSigner(*signerPath); err != nil {
+		return err
+	}
+	var given []byte
+	arg := ""
+	if len(pos) == 1 {
+		arg = pos[0]
+	}
+	if (sub == "open" || sub == "resend") && givenFile(arg) {
+		if given, err = os.ReadFile(arg); err != nil {
+			return err
+		}
+	}
+	if sub == "open" && given != nil {
+		// On your own computer: no settings and no database.
+		return safeOpenFile(arg, given, rk, verify, *outFile, out)
+	}
+	var outF *os.File
+	if sub == "open" {
+		id := strings.ToLower(strings.TrimSpace(arg))
+		if !safecopy.ValidID(id) {
+			return fmt.Errorf("%q is not a safe copy id or a copy file, see aliaszero safe list", arg)
+		}
+		if rk == nil {
+			return errors.New(safeUsage)
+		}
+		p := *outFile
+		if p == "" {
+			p = id + ".eml"
+		}
+		if outF, err = os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
+			return err
+		}
+		defer func() {
+			if outF != nil {
+				outF.Close()
+				os.Remove(p)
+			}
+		}()
+	}
+
 	cfg, err := loadConfig(*env)
 	if err != nil {
 		return err
@@ -170,15 +253,19 @@ func safeCmd(args []string, out io.Writer, log *slog.Logger) error {
 	k := &safecopy.Keeper{Dir: cfg.SafeDir, Index: st, Log: log}
 	switch sub {
 	case "list":
-		if len(pos) != 0 {
-			return errors.New(safeUsage)
-		}
 		return safeList(ctx, st, out)
-	case "drop":
-		if len(pos) != 1 {
-			return errors.New(safeUsage)
+	case "repost":
+		if err := safecopy.ClearGone(cfg.SafeDir); err != nil {
+			return err
 		}
-		id := strings.ToLower(strings.TrimSpace(pos[0]))
+		n, err := st.RepostSafeCopies(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "posts to your endpoint are on again, %d stopped copies are posted again within a minute\n", n)
+		return nil
+	case "drop":
+		id := strings.ToLower(strings.TrimSpace(arg))
 		if err := k.Drop(ctx, id); errors.Is(err, store.ErrNotFound) {
 			return fmt.Errorf("no safe copy %s, see aliaszero safe list", id)
 		} else if err != nil {
@@ -186,66 +273,116 @@ func safeCmd(args []string, out io.Writer, log *slog.Logger) error {
 		}
 		fmt.Fprintf(out, "deleted safe copy %s\n", id)
 		return nil
-	case "open", "resend":
-	default:
-		return errors.New(safeUsage)
 	}
-	if len(pos) != 1 || *recKey == "" {
-		return errors.New(safeUsage)
+
+	c, err := safeLoad(ctx, st, f, k, arg, given, rk, verify)
+	if err != nil {
+		return err
 	}
-	var file []byte
-	id := ""
-	if copyFile(pos[0]) {
-		// A copy brought back from your endpoint.
-		if file, err = os.ReadFile(pos[0]); err != nil {
+	if sub == "open" {
+		if _, err := outF.Write(c.Raw); err != nil {
 			return err
 		}
-	} else {
-		id = strings.ToLower(strings.TrimSpace(pos[0]))
-		if _, err := st.SafeCopyByID(ctx, id); errors.Is(err, store.ErrNotFound) {
-			return fmt.Errorf("no safe copy %s, see aliaszero safe list", id)
-		} else if err != nil {
+		if err := outF.Close(); err != nil {
 			return err
 		}
-		file, err = os.ReadFile(k.Path(id))
-		if errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("the file of safe copy %s is not on this server. With ALIASZERO_SAFE_COPY=post it went to your endpoint: copy %s%s here and pass its path in place of the id", id, id, safecopy.Ext)
+		name := outF.Name()
+		outF = nil
+		safeSay(out, c, name, "")
+		return nil
+	}
+	return safeResend(ctx, cfg, st, k, c, *force, out)
+}
+
+// givenFile reports whether arg names a file rather than an id.
+func givenFile(arg string) bool {
+	if arg == "" || safecopy.ValidID(strings.ToLower(arg)) {
+		return false
+	}
+	fi, err := os.Stat(arg)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+// safeLoad gets the copy that open or resend works on: by id from this
+// server's folder, from a copy file, or from a resend file. Copies are
+// checked against the server's signing key, resend files against the blind
+// index of the content this server kept.
+func safeLoad(ctx context.Context, st *store.Store, f keystore.Found, k *safecopy.Keeper, arg string, given []byte, rk *pqc.RecipientKey, verify *pqc.VerifyKey) (safecopy.Copy, error) {
+	var c safecopy.Copy
+	if given != nil && !bytes.HasPrefix(given, []byte("aliaszero safe copy")) {
+		var r resendFile
+		if err := json.Unmarshal(given, &r); err != nil || r.Format != resendFormat {
+			return c, fmt.Errorf("%s is neither a safe copy nor a resend file from aliaszero safe open", arg)
+		}
+		c = r.Copy
+		if err := c.Check(); err != nil {
+			return c, err
+		}
+		ok, err := st.SafeContentIs(ctx, c.ID, safecopy.Hash(c))
+		if errors.Is(err, store.ErrNotFound) {
+			return c, fmt.Errorf("safe copy %s is no longer listed here, so a resend file for it can't be checked. Open the copy file with your recovery key instead", c.ID)
 		}
 		if err != nil {
-			return err
+			return c, err
 		}
+		if !ok {
+			return c, fmt.Errorf("%s does not hold safe copy %s as this server kept it", arg, c.ID)
+		}
+		return c, nil
 	}
-	rk, err := readRecipientKey(*recKey)
-	if err != nil {
-		return err
+	if rk == nil {
+		return c, errors.New("this needs --recovery-key, or a .resend file made by aliaszero safe open on your own computer")
 	}
-	verify, err := readSigner(*signerPath)
-	if err != nil {
-		return err
+	id := ""
+	file := given
+	if file == nil {
+		id = strings.ToLower(strings.TrimSpace(arg))
+		if !safecopy.ValidID(id) {
+			return c, fmt.Errorf("%q is not a safe copy id or a file, see aliaszero safe list", arg)
+		}
+		if _, err := st.SafeCopyByID(ctx, id); errors.Is(err, store.ErrNotFound) {
+			return c, fmt.Errorf("no safe copy %s, see aliaszero safe list", id)
+		} else if err != nil {
+			return c, err
+		}
+		var err error
+		file, err = os.ReadFile(k.Path(id))
+		if errors.Is(err, os.ErrNotExist) {
+			return c, fmt.Errorf("the file of safe copy %s is not on this server. With ALIASZERO_SAFE_COPY=post it went to your endpoint: open %s%s there with aliaszero safe open, then copy %s%s here", id, id, safecopy.Ext, id, resendExt)
+		}
+		if err != nil {
+			return c, err
+		}
 	}
 	if verify == nil {
 		if len(f.Ring.Signing) == 0 {
-			return errors.New("the key ring has no signing key, so the copy's signature can't be checked. Pass --signer")
+			return c, errors.New("the key ring has no signing key, so the copy's signature can't be checked. Pass --signer")
 		}
 		sk, err := pqc.SigningKeyFromSeed(f.Ring.Signing)
 		if err != nil {
-			return err
+			return c, err
 		}
 		verify = sk.Public()
 	}
 	c, err := safecopy.Open(file, id, rk, verify)
-	if err != nil {
-		if errors.Is(err, pqc.ErrBadSignature) && *signerPath == "" {
-			return fmt.Errorf("%w. A copy made before the signing key changed needs the old key: --signer old-signer.pub", err)
-		}
-		return err
+	if errors.Is(err, pqc.ErrBadSignature) {
+		return c, fmt.Errorf("%w. A copy made before the signing key changed needs the old key: --signer old-signer.pub", err)
 	}
-	id = c.ID
-	if sub == "open" {
-		return safeWriteOpened(c, *outFile, out)
+	return c, err
+}
+
+// safeResend sends a copy again.
+func safeResend(ctx context.Context, cfg config.Config, st *store.Store, k *safecopy.Keeper, c safecopy.Copy, force bool, out io.Writer) error {
+	row, rowErr := st.SafeCopyByID(ctx, c.ID)
+	if rowErr != nil && !errors.Is(rowErr, store.ErrNotFound) {
+		return rowErr
 	}
-	if c.MaybeSent && !*force {
-		return errors.New("the last send of this mail may have arrived, since the answer to it was lost. Check with the person first, then add --force to send it again")
+	listed := rowErr == nil
+	if (c.MaybeSent || (listed && row.MaybeSent)) && !force {
+		return errors.New("a send of this mail may have arrived, since the answer to it was lost. Check with the person first, then add --force to send it again")
+	}
+	if (c.Kind == safecopy.KindReply || c.Kind == safecopy.KindStart) && time.Since(c.Created) > relay.MaxReplyAge-time.Hour {
+		return fmt.Errorf("safe copy %s is your own mail from %s, and the relay takes your own mail only for %d days after you wrote it. Open it with aliaszero safe open and send it again from your mail app", c.ID, c.Created.Local().Format("2006-01-02"), int(relay.MaxReplyAge.Hours()/24))
 	}
 	switch c.Stage {
 	case safecopy.StageReceived:
@@ -255,7 +392,7 @@ func safeCmd(args []string, out io.Writer, log *slog.Logger) error {
 		}
 		// The service removes the copy itself when it keeps copies. This
 		// covers one where safe copy was turned off since.
-		if err := k.Drop(ctx, id); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err := k.Drop(ctx, c.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 		return nil
@@ -263,61 +400,54 @@ func safeCmd(args []string, out io.Writer, log *slog.Logger) error {
 		if !cfg.CanDirect() {
 			return errors.New("this copy came from the delivery queue, which only runs when the service sends mail itself (ALIASZERO_SEND=direct or exit)")
 		}
-		// The queue has no duplicate check, so a queued mail is sent again
-		// only while its row says it was not sent again before.
-		if _, err := st.SafeCopyByID(ctx, id); errors.Is(err, store.ErrNotFound) && !*force {
-			return fmt.Errorf("safe copy %s is no longer listed here, so it may have been sent again already. Check with the person first, then add --force", id)
-		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
+		// The queue has no duplicate check, so a queued mail is put back
+		// only while its row says it was not put back before. The row is
+		// marked first, so two runs at once can't both put it back, and the
+		// copy is removed only once the queue has the mail.
+		if !listed && !force {
+			return fmt.Errorf("safe copy %s is no longer listed here, so it may have been sent again already. Check with the person first, then add --force", c.ID)
+		}
+		if listed {
+			took, err := st.TakeSafeResend(ctx, c.ID)
+			if err != nil {
+				return err
+			}
+			if !took && !force {
+				return fmt.Errorf("safe copy %s was put back in the queue before. Check with the person first, then add --force", c.ID)
+			}
 		}
 		qid, err := st.Enqueue(ctx, c.EnvFrom, c.Rcpt, c.Raw, "sent again by aliaszero safe resend", time.Now())
 		if err != nil {
-			return err
+			if listed {
+				st.GiveBackSafeResend(ctx, c.ID)
+			}
+			return fmt.Errorf("the mail could not be put back in the queue, the copy stays: %w", err)
 		}
-		if err := k.Drop(ctx, id); err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
+		if err := k.Drop(ctx, c.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+			log := fmt.Sprintf("the mail is back in the queue as %s, but the copy could not be removed (%v). Drop it with aliaszero safe drop %s", qid, err, c.ID)
+			return errors.New(log)
 		}
-		fmt.Fprintf(out, "safe copy %s is back in the delivery queue as %s, the service sends it within a minute (aliaszero queue shows it)\n", id, qid)
+		fmt.Fprintf(out, "safe copy %s is back in the delivery queue as %s and the copy is removed. The queue sends it as it was built, within a minute (aliaszero queue shows it)\n", c.ID, qid)
 		return nil
 	}
-	return fmt.Errorf("safe copy %s has an unknown stage %q", id, c.Stage)
-}
-
-// copyFile reports whether arg names a copy file rather than an id.
-func copyFile(arg string) bool {
-	if !strings.HasSuffix(arg, safecopy.Ext) && !strings.ContainsRune(arg, os.PathSeparator) {
-		return false
-	}
-	fi, err := os.Stat(arg)
-	return err == nil && fi.Mode().IsRegular()
+	return fmt.Errorf("safe copy %s has an unknown stage %q", c.ID, c.Stage)
 }
 
 // safeOpenFile opens a copy file on the owner's own computer. The signature
-// is always checked, so it needs the server's public signing key.
-func safeOpenFile(path, recKey, signerPath, outFile string, out io.Writer) error {
-	if recKey == "" || signerPath == "" {
+// is always checked, so it needs the server's public signing key. It writes
+// the mail as ID.eml and the resend file as ID.resend.
+func safeOpenFile(path string, file []byte, rk *pqc.RecipientKey, verify *pqc.VerifyKey, outFile string, out io.Writer) error {
+	if rk == nil || verify == nil {
 		return errors.New("usage: aliaszero safe open --recovery-key FILE --signer FILE [--out FILE] COPY-FILE (--signer is the key from aliaszero key show-signer)")
-	}
-	file, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	rk, err := readRecipientKey(recKey)
-	if err != nil {
-		return err
-	}
-	verify, err := readSigner(signerPath)
-	if err != nil {
-		return err
 	}
 	c, err := safecopy.Open(file, "", rk, verify)
 	if err != nil {
 		return err
 	}
-	return safeWriteOpened(c, outFile, out)
-}
-
-func safeWriteOpened(c safecopy.Copy, outFile string, out io.Writer) error {
+	// A file named for a copy must hold that copy.
+	if base, ok := strings.CutSuffix(filepath.Base(path), safecopy.Ext); ok && safecopy.ValidID(base) && base != c.ID {
+		return fmt.Errorf("the file is named %s but holds copy %s", base, c.ID)
+	}
 	p := outFile
 	if p == "" {
 		p = c.ID + ".eml"
@@ -325,16 +455,31 @@ func safeWriteOpened(c safecopy.Copy, outFile string, out io.Writer) error {
 	if err := writeNew(p, c.Raw, 0o600); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "safe copy %s: a %s, %s, kept %s\n  envelope from: %s\n  to: %s\n  last answer: %s\nwrote the mail to %s\n",
-		c.ID, c.Kind, c.Reason, c.Created.Local().Format("2006-01-02 15:04"), oneLine(c.EnvFrom), oneLine(c.Rcpt), oneLine(c.Detail), p)
+	rf, err := json.MarshalIndent(resendFile{Format: resendFormat, Copy: c}, "", " ")
+	if err != nil {
+		return err
+	}
+	rp := strings.TrimSuffix(p, ".eml") + resendExt
+	if err := writeNew(rp, rf, 0o600); err != nil {
+		return err
+	}
+	safeSay(out, c, p, rp)
 	return nil
 }
 
+func safeSay(out io.Writer, c safecopy.Copy, eml, resend string) {
+	fmt.Fprintf(out, "safe copy %s: a %s, %s when kept on %s\n  envelope from: %s\n  to: %s\n  answer then: %s\nwrote the mail to %s\n",
+		c.ID, c.Kind, c.Reason, c.Created.Local().Format("2006-01-02 15:04"), oneLine(c.EnvFrom), oneLine(c.Rcpt), oneLine(c.Detail), eml)
+	if resend != "" {
+		fmt.Fprintf(out, "To send it again without bringing your recovery key to the server, copy %s there and run: sudo aliaszero safe resend %s\n", resend, filepath.Base(resend))
+	}
+}
+
 // oneLine keeps a value from a copy on one line of the terminal, without
-// control characters.
+// control or format characters, such as one that turns text backwards.
 func oneLine(v string) string {
 	return strings.Map(func(r rune) rune {
-		if r < ' ' || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+		if !unicode.IsGraphic(r) {
 			return ' '
 		}
 		return r
@@ -445,6 +590,9 @@ func safeDoctor(cfg config.Config, st *store.Store, say func(level, msg string, 
 		where = "in " + cfg.SafeDir + " and posted to " + hostOf(cfg.SafeURL)
 	}
 	say("ok", "safe copy: on, mail that can't be delivered is sealed to your recovery key and kept %d days %s", cfg.SafeDays, where)
+	if (cfg.SafeCopy == "post" || cfg.SafeCopy == "both") && safecopy.EndpointGone(cfg.SafeDir, cfg.SafeURL) {
+		say("FAIL", "safe copy: %s answered 410 Gone, so no copies are posted to it. They stay on this server. Run aliaszero safe repost once it works again", hostOf(cfg.SafeURL))
+	}
 	if st == nil {
 		return
 	}
@@ -466,7 +614,7 @@ func safeDoctor(cfg config.Config, st *store.Store, say func(level, msg string, 
 			}
 		}
 		if k > 0 {
-			say("WARN", "safe copy: %d copies were not taken by your endpoint and are no longer posted. They stay on this server", k)
+			say("WARN", "safe copy: %d copies were not taken by your endpoint after every retry. They stay on this server, and aliaszero safe repost posts them again", k)
 		}
 	}
 }

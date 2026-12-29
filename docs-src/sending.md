@@ -490,7 +490,7 @@ While the resolver is down, mail to a domain that needs the DANE check waits. To
 ALIASZERO_DANE_RESOLVER=127.0.0.1:53,127.0.0.1:5353
 ```
 
-A second Unbound can listen on another port with `interface: 127.0.0.1@5353` in its own configuration file, with its own `auto-trust-anchor-file` so it validates. The next resolver is asked only when one gives no answer or SERVFAIL. An answer without the "validated" flag is final, so every resolver in the list must validate. `aliaszero doctor` checks each one.
+A second Unbound can listen on another port with `interface: 127.0.0.1@5353` in its own configuration file, with its own `auto-trust-anchor-file` so it validates. The next resolver is asked only when one gives no answer or SERVFAIL. An answer without the "validated" flag is final, so every resolver in the list must validate. A validating resolver answers SERVFAIL for a forged answer, so once one does, a later answer counts only when it is validated, and otherwise the mail waits. `aliaszero doctor` checks each one and fails on one that does not validate.
 
 AliasZero then asks it for the MX and TLSA records with the DNSSEC bit set. Where the answer is validated and has usable records (DANE-EE or DANE-TA), that host's certificate must match them, and an MTA-STS policy never overrides a failed DANE check (RFC 8461 section 2). The domain's MTA-STS policy is still read: an MX host without TLSA records must pass its CA-checked certificate rule, and under `enforce` only the hosts the policy lists are tried, the way Stalwart's own delivery does it. A failed DNSSEC check is a temporary failure, so that mail waits in the queue.
 

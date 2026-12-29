@@ -13,9 +13,11 @@ Most mail that can't be delivered right away is not lost anyway. When your mail 
 | Your first mail to a customer (Subject start) | The same. | Through the relay, with every check again. |
 | A mail in the delivery queue (own server or exit server) | The queue gave up on it, or the customer's server refused it for good. | Back into the delivery queue. |
 
-A copy is kept once per mail. When the sending server tries the same mail again, the copy is counted, and when a later try gets through, the copy is removed by itself.
+A copy is kept once per mail and is never written again. When the sending server tries the same mail again, the try is counted, and when a later try gets through, the copy is removed by itself. A mail that only shares its Message-ID with another one, from another sender, removes nothing.
 
-Safe copy never keeps mail that AliasZero refused on purpose: spam, a blocked sender, mail that failed DMARC, an unknown address or a mail loop. So nobody can fill the folder by sending junk. Mail held for your review is already kept, see `aliaszero held`.
+Safe copy never keeps mail that AliasZero refused on purpose: spam, a blocked sender, mail that failed DMARC, an unknown address or a mail loop. It also keeps no customer mail that your mail provider refused as spam or for its content, with a code that starts with 5.7. The sender got a bounce and you get a note with the sender and the Subject, so you can ask for it again. Mail held for your review is already kept, see `aliaszero held`.
+
+When you confirm a held start (an Outlook mail to a start address) and it can't be sent, the copy holds your held mail, so you can send it again even after the hold ends.
 
 Some mail never reaches AliasZero, so there is nothing to keep. When your server is down, or when the daily send limit is reached, the mail waits at the sending server, which tries again.
 
@@ -49,7 +51,9 @@ To also send each copy to your own website or server, see [Send copies to your o
 | `ALIASZERO_SAFE_SECRET` | empty | The secret that signs each post, `whsec_` and base64. `aliaszero safe secret` makes one. |
 | `ALIASZERO_SAFE_URL_PRIVATE` | `off` | `on` lets the URL lead to a private or local address, for a server you reach over a private network. |
 
-When the folder is full, or the disk is nearly full, a new copy is not kept and the log says so. Nothing is deleted to make room. One sender's domain can use at most the space that is still free, so one sender can't fill the folder for everyone else.
+When the folder is full, or the disk is nearly full, a new copy is not kept, the log says so and you get a note. Nothing is deleted to make room, and the mail itself is handled as without safe copy. A flood of mail that keeps being refused can fill the folder, but never the disk or the database. One sender's domain can use at most the space that is still free, so one domain can't take it all.
+
+You get a note at most once a day when copies were kept, when a copy could not be kept, and when your endpoint stopped taking copies. The notes hold counts only. `/metrics` shows the number of copies and the space they take.
 
 ## Commands
 
@@ -57,14 +61,16 @@ When the folder is full, or the disk is nearly full, a new copy is not kept and 
 | --- | --- |
 | `sudo aliaszero safe list` | Lists the copies: id, kind, reason, tries, size, when it was kept and whether your endpoint took it. |
 | `sudo aliaszero safe open --recovery-key recovery.key ID` | Checks the copy's signature, opens it and writes the mail as `ID.eml`, which any mail app opens. `--out FILE` picks the file name. |
-| `aliaszero safe open --recovery-key recovery.key --signer signer.pub FILE` | The same on your own computer, for a copy file you copied there or took from your endpoint. `signer.pub` comes from `sudo aliaszero key show-signer`. |
-| `sudo aliaszero safe resend --recovery-key recovery.key ID` | Sends the copy again and removes it once it went out. A copy file in place of the id works too. |
+| `aliaszero safe open --recovery-key recovery.key --signer signer.pub FILE` | The same on your own computer, for a copy file you copied there or took from your endpoint. It also writes `ID.resend`. `signer.pub` comes from `sudo aliaszero key show-signer`. |
+| `sudo aliaszero safe resend ID.resend` | Sends the copy again, with the file that `safe open` wrote on your own computer, so your recovery key never comes to the server. The server checks that the file holds the copy it kept, unchanged. |
+| `sudo aliaszero safe resend --recovery-key recovery.key ID` | The same with the recovery key on the server. A copy file in place of the id works too. |
+| `sudo aliaszero safe repost` | Posts to your endpoint again, after it answered `410 Gone` or did not take copies after every retry. |
 | `sudo aliaszero safe drop ID` | Deletes a copy. |
 | `aliaszero safe secret` | Prints a new secret for `ALIASZERO_SAFE_SECRET`. |
 
-`open` and `resend` read your recovery key, so bring it to the server only for that, and remove it after. A copy made before you changed the signing key needs the old public key: add `--signer old-signer.pub`.
+The recovery key opens every backup too, so keep it on your own computer and use `ID.resend` to send a copy again. If you do bring it to the server for `open` or `resend`, keep it where only root can read it and remove it after. A copy made before you changed the signing key needs the old public key: add `--signer old-signer.pub`.
 
-A mail that is sent again goes through the relay's checks once more. When a later try of the same mail was already delivered, the relay does not send it twice, and the copy stays for you to check and drop. A mail whose last send may have arrived, because the answer to it was lost, needs `--force`. Check with the person first.
+A mail as received is sent again through the relay's checks once more. When a later try of the same mail was already delivered, the relay does not send it twice, and the copy stays for you to check and drop. Your own reply or start mail goes through only within 7 days of when you wrote it, as any mail from your mailbox, so after that `resend` asks you to open it and send it again from your mail app. A mail from the delivery queue goes back into the queue as it was built, and its copy is removed once the queue has it. A mail whose last send may have arrived, because the answer to it was lost, needs `--force`. Check with the person first.
 
 ## Send copies to your own endpoint
 
@@ -84,10 +90,10 @@ Your endpoint should:
 
 1. Check the signature with a constant time compare. The header can hold more than one signature, separated by spaces, and one match is enough.
 2. Refuse a timestamp more than 5 minutes from now.
-3. Save the body as `ID.azcopy`, where the id is the `webhook-id`. Saving the same id again changes nothing, so a repeat does no harm.
+3. Save the body as `ID.azcopy`, where the id is the `webhook-id`. A copy is never written again, so every post with the same id carries the same body, and a repeat does no harm.
 4. Answer with a 2xx code quickly. Keep the files out of the web root.
 
-Any other answer, or no answer, is tried again after 5 seconds, 5 minutes, 30 minutes, 2 hours, 5 hours, 10 hours, 14 hours, 20 hours and 24 hours. After that the copy stays on the server and `aliaszero doctor` warns. A `410 Gone` answer stops posts of that copy at once. With `post`, a copy leaves this server only after the endpoint took it.
+Any other answer, or no answer within 30 seconds, is tried again after 5 seconds, 5 minutes, 30 minutes, 2 hours, 5 hours, 10 hours, 14 hours, 20 hours and 24 hours. After that the copy stays on the server and `aliaszero doctor` warns. A `410 Gone` answer stops every post to that URL, as Standard Webhooks asks: the copies stay on the server, you get a note, and `aliaszero safe repost` or a new URL turns posts on again. With `post`, a copy leaves this server only after the endpoint took it.
 
 The URL must lead to a public address unless `ALIASZERO_SAFE_URL_PRIVATE=on`, and redirects are not followed.
 
@@ -135,4 +141,4 @@ add_action('rest_api_init', function () {
 });
 ```
 
-Set `ALIASZERO_SAFE_URL` to that address and `ALIASZERO_SAFE_SECRET` to the same secret. To read a copy, take its file to your own computer and run `aliaszero safe open --recovery-key recovery.key --signer signer.pub ID.azcopy`.
+Set `ALIASZERO_SAFE_URL` to that address and `ALIASZERO_SAFE_SECRET` to the same secret. To read a copy, take its file to your own computer and run `aliaszero safe open --recovery-key recovery.key --signer signer.pub ID.azcopy`. To send it again, copy the `ID.resend` file that writes to the server and run `sudo aliaszero safe resend ID.resend`.

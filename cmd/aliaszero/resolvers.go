@@ -40,7 +40,7 @@ func resolverDoctor(setting, list, what string, say func(level, msg string, a ..
 		case err != nil:
 			say("WARN", "%s: %s did not answer a DNSSEC check (%v). While it is down the next resolver in the list is asked, and with none left %s waits", setting, srv, err, what)
 		case !ad:
-			say("WARN", "%s: %s answers without checking DNSSEC (no AD bit for the signed root zone), so %s through it never counts. Use a validating resolver such as Unbound", setting, srv, what)
+			say("FAIL", "%s: %s answers without checking DNSSEC (no AD bit for the signed root zone). A DANE check through it never counts, and when a resolver before it is down, mail goes without one. Use a validating resolver such as Unbound, or take it out of the list", setting, srv)
 		default:
 			say("ok", "%s: %s checks DNSSEC", setting, srv)
 		}

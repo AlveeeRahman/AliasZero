@@ -94,7 +94,8 @@ func Verify(secret []byte, id, ts, header string, body []byte) bool {
 // Send posts one copy.
 func (p *Poster) Send(ctx context.Context, id string, file []byte, now time.Time) PostResult {
 	ts := strconv.FormatInt(now.Unix(), 10)
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	// Standard Webhooks asks endpoints to answer within 15 to 30 seconds.
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.URL, bytes.NewReader(file))
 	if err != nil {

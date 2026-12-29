@@ -225,11 +225,25 @@ func (c *Checker) query(ctx context.Context, name string, t dnsmessage.Type) (An
 	// The next resolver is asked only when one gives no answer or an error
 	// answer such as SERVFAIL (UDPQuery returns those as errors).
 	var a Answer
-	var err error
+	var err, servfail error
 	for _, srv := range servers {
-		if a, err = UDPQuery(ctx, srv, name, t); err == nil || ctx.Err() != nil {
+		a, err = UDPQuery(ctx, srv, name, t)
+		if err == nil {
+			if dnslist.Overruled(servfail != nil, a.AD) {
+				return Answer{}, servfail
+			}
+			return a, nil
+		}
+		var rc rcodeError
+		if errors.As(err, &rc) && rc.rc == dnsmessage.RCodeServerFailure && servfail == nil {
+			servfail = err
+		}
+		if ctx.Err() != nil {
 			break
 		}
+	}
+	if servfail != nil {
+		return Answer{}, servfail
 	}
 	return a, err
 }
@@ -318,6 +332,11 @@ func UDPQuery(ctx context.Context, server, name string, t dnsmessage.Type) (Answ
 	}
 }
 
+// rcodeError is an answer with an error code, such as SERVFAIL.
+type rcodeError struct{ rc dnsmessage.RCode }
+
+func (e rcodeError) Error() string { return fmt.Sprintf("DNS answer %v", e.rc) }
+
 // parseReply reads one reply. done is false for a reply to another query,
 // which is skipped.
 func parseReply(b []byte, id uint16, qn dnsmessage.Name, t dnsmessage.Type) (Answer, bool, error) {
@@ -338,7 +357,7 @@ func parseReply(b []byte, id uint16, qn dnsmessage.Name, t dnsmessage.Type) (Ans
 	case dnsmessage.RCodeNameError:
 		return Answer{AD: h.AuthenticData}, true, nil
 	default:
-		return Answer{}, true, fmt.Errorf("DNS answer %v", h.RCode)
+		return Answer{}, true, rcodeError{h.RCode}
 	}
 	if err := p.SkipAllQuestions(); err != nil {
 		return Answer{}, true, err

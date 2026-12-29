@@ -47,6 +47,25 @@ func TestDANEAsksTheNextResolver(t *testing.T) {
 	if _, ad, err := d.Lookup(ctx, "mx.example.org"); err != nil || ad {
 		t.Fatalf("an answer without AD must be final: %v %v", ad, err)
 	}
+	// A forged answer gets SERVFAIL from a validating resolver, and a
+	// resolver that does not validate can't overrule it.
+	d = &DANE{Resolver: servfail + "," + plain, Timeout: time.Second}
+	if _, _, err := d.Lookup(ctx, "mx.example.org"); err == nil {
+		t.Fatal("SERVFAIL, then an answer without AD, must stay a failure")
+	}
+	if _, err := d.SecureMX(ctx, "example.org"); err == nil {
+		t.Fatal("SecureMX: SERVFAIL, then an answer without AD, must stay a failure")
+	}
+	d = &DANE{Resolver: servfail + "," + deadResolver(t), Timeout: time.Second}
+	if _, _, err := d.Lookup(ctx, "mx.example.org"); err == nil {
+		t.Fatal("SERVFAIL, then no answer, must stay a failure")
+	}
+	// Down, then an answer without AD: an unsigned zone, which a working
+	// validating resolver also answers that way.
+	d = &DANE{Resolver: deadResolver(t) + "," + plain, Timeout: time.Second}
+	if _, ad, err := d.Lookup(ctx, "mx.example.org"); err != nil || ad {
+		t.Fatalf("down, then unsigned: %v %v", ad, err)
+	}
 	d = &DANE{Resolver: deadResolver(t) + "," + deadResolver(t), Timeout: time.Second}
 	if _, _, err := d.Lookup(ctx, "mx.example.org"); err == nil {
 		t.Fatal("every resolver down must be an error")

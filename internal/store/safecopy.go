@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -13,11 +14,19 @@ import (
 // no address and no subject: those are only inside the sealed file, which
 // the server itself can't open.
 type SafeCopy struct {
-	ID       string
-	Kind     string // forward, reply, start or queued
-	Reason   string // refused, waiting or given-up
-	Size     int64  // bytes of the sealed file
-	Tries    int    // failed sends seen for this mail
+	ID     string
+	Kind   string // forward, reply, start or queued
+	Reason string // refused, waiting or given-up
+	Size   int64  // bytes of the sealed file
+	Tries  int    // failed sends seen for this mail
+	// MaybeSent: a send of the mail may have arrived, since its answer was
+	// lost. Once set it stays set, so a resend asks for --force.
+	MaybeSent bool
+	// Content is the hex SHA-256 of what the copy holds (safecopy.Hash).
+	// Only its blind index is kept, so the server can check that a resend
+	// file is this copy without being able to read it. It is set when the
+	// row is added and never read back.
+	Content  string
 	Post     string // "", pending, posted or stopped
 	PostTry  int
 	PostNext time.Time
@@ -43,12 +52,12 @@ func NewSafeID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-const safeCols = `id, kind, reason, size, tries, post, post_tries, post_next, created_at, updated_at`
+const safeCols = `id, kind, reason, size, tries, maybe_sent, post, post_tries, post_next, created_at, updated_at`
 
 func scanSafe(sc interface{ Scan(...any) error }) (SafeCopy, error) {
 	var c SafeCopy
 	var next, created, updated string
-	if err := sc.Scan(&c.ID, &c.Kind, &c.Reason, &c.Size, &c.Tries, &c.Post, &c.PostTry, &next, &created, &updated); err != nil {
+	if err := sc.Scan(&c.ID, &c.Kind, &c.Reason, &c.Size, &c.Tries, &c.MaybeSent, &c.Post, &c.PostTry, &next, &created, &updated); err != nil {
 		return c, err
 	}
 	if next != "" {
@@ -105,8 +114,12 @@ func (s *Store) AddSafeCopy(ctx context.Context, key, other string, c SafeCopy) 
 	if !c.PostNext.IsZero() {
 		next = c.PostNext.UTC().Format(stamp)
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO safe_copies (id, mail_key, domain_key, kind, reason, size, tries, post, post_tries, post_next, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, 1, ?, 0, ?, ?, ?)`, c.ID, s.safeKey(key), s.shareKey(other), c.Kind, c.Reason, c.Size, c.Post, next, created, t)
+	content := ""
+	if c.Content != "" {
+		content = s.seal.Index("safe-content", c.Content)
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO safe_copies (id, mail_key, domain_key, kind, reason, size, tries, maybe_sent, content_key, post, post_tries, post_next, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0, ?, ?, ?)`, c.ID, s.safeKey(key), s.shareKey(other), c.Kind, c.Reason, c.Size, c.MaybeSent, content, c.Post, next, created, t)
 	if err != nil {
 		return err
 	}
@@ -117,11 +130,49 @@ func (s *Store) AddSafeCopy(ctx context.Context, key, other string, c SafeCopy) 
 }
 
 // TouchSafeCopy counts one more failed send of the mail a copy keeps, with
-// the reason it gives now and the size of the file when it was written
-// again.
-func (s *Store) TouchSafeCopy(ctx context.Context, id, reason string, size int64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE safe_copies SET reason = ?, size = ?, tries = tries + 1, updated_at = ? WHERE id = ?`, reason, size, now(), id)
+// the reason it gives now. maybeSent, once true, stays true.
+func (s *Store) TouchSafeCopy(ctx context.Context, id, reason string, maybeSent bool) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE safe_copies SET reason = ?, maybe_sent = max(maybe_sent, ?), tries = tries + 1, updated_at = ? WHERE id = ?`, reason, maybeSent, now(), id)
 	return err
+}
+
+// SafeContentIs reports whether content (hex SHA-256, see SafeCopy.Content)
+// is what the copy with this id holds.
+func (s *Store) SafeContentIs(ctx context.Context, id, content string) (bool, error) {
+	var k string
+	err := s.db.QueryRowContext(ctx, `SELECT content_key FROM safe_copies WHERE id = ?`, id).Scan(&k)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	return k != "" && hmac.Equal([]byte(k), []byte(s.seal.Index("safe-content", content))), nil
+}
+
+// RepostSafeCopies sets every copy whose post stopped back to pending, due
+// now, with a fresh schedule. It returns how many.
+func (s *Store) RepostSafeCopies(ctx context.Context) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE safe_copies SET post = ?, post_tries = 0, post_next = ? WHERE post = ? AND size > 0`, SafePostPending, now(), SafePostStopped)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// SafeCopyIDs reports which of ids have a row.
+func (s *Store) SafeCopyIDs(ctx context.Context, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, id := range ids {
+		var x string
+		err := s.db.QueryRowContext(ctx, `SELECT id FROM safe_copies WHERE id = ?`, id).Scan(&x)
+		if err == nil {
+			out[id] = true
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // SafeCopies lists the safe copies, newest first.
@@ -189,4 +240,29 @@ func (s *Store) SafeTotals(ctx context.Context) (n int, bytes int64, oldest time
 		oldest = parseTime(o.String)
 	}
 	return n, bytes, oldest, err
+}
+
+// SafeCountSince counts the copies made since t.
+func (s *Store) SafeCountSince(ctx context.Context, t time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM safe_copies WHERE created_at >= ?`, t.UTC().Format(stamp)).Scan(&n)
+	return n, err
+}
+
+// TakeSafeResend marks a copy as being put back in the delivery queue and
+// reports whether this call marked it, so two runs at once can't both put
+// it back. GiveBackSafeResend undoes the mark when that failed.
+func (s *Store) TakeSafeResend(ctx context.Context, id string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE safe_copies SET resent = 1 WHERE id = ? AND resent = 0`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// GiveBackSafeResend clears the mark TakeSafeResend set.
+func (s *Store) GiveBackSafeResend(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE safe_copies SET resent = 0 WHERE id = ?`, id)
+	return err
 }

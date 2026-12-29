@@ -104,7 +104,7 @@ func (o *Opener) Handle(ctx context.Context, from, rcpt string, raw []byte) (rel
 		seen = sha256.Sum256(signedMessage(inner.From, inner.Rcpt, inner.Sent, inner.Raw))
 	}
 	until := inner.Sent.Add(MaxAge + time.Hour)
-	state, err := o.replay().ClaimSealed(ctx, seen, until, now)
+	state, err := o.replay().ClaimSealed(ctx, seen, inner.From, until, now)
 	switch {
 	case errors.Is(err, store.ErrSealedListFull):
 		o.log().Warn("pipe: the list of opened sealed mail is full, sealed message waits", "rcpt_domain", domainOf(rcpt))
@@ -134,6 +134,16 @@ func (o *Opener) Handle(ctx context.Context, from, rcpt string, raw []byte) (rel
 	// The claim is settled even when the request was cancelled, so it never
 	// stands in the way of a retry longer than SealedTakeover.
 	sctx := context.WithoutCancel(ctx)
+	if err == nil && res != relay.Forwarded && res != relay.Replied && res != relay.Held {
+		// Dropped: a loop, a blocked sender, a report or a duplicate. A copy
+		// of it is dropped again the same way, and the relay's own checks
+		// stop a repeat of a report, so no row is kept. Otherwise mail that
+		// is dropped without counting against any limit could fill the list.
+		if rerr := o.replay().ReleaseSealed(sctx, seen); rerr != nil {
+			o.log().Error("pipe: claim on a dropped sealed message not released", "rcpt_domain", domainOf(rcpt), "err", rerr)
+		}
+		return res, nil
+	}
 	if err == nil {
 		// Marked done only once the message was taken, so a retry after a
 		// temporary failure still goes through.
@@ -165,7 +175,7 @@ func (e *tempError) Error() string { return e.err.Error() }
 // ReplayList is the list of sealed mail already opened. *store.Store keeps
 // it in the database, so a restart does not empty it.
 type ReplayList interface {
-	ClaimSealed(ctx context.Context, id [32]byte, until, now time.Time) (string, error)
+	ClaimSealed(ctx context.Context, id [32]byte, sender string, until, now time.Time) (string, error)
 	FinishSealed(ctx context.Context, id [32]byte) error
 	ReleaseSealed(ctx context.Context, id [32]byte) error
 }
@@ -190,7 +200,7 @@ type memEntry struct {
 	until, taken time.Time
 }
 
-func (c *memReplay) ClaimSealed(_ context.Context, id [32]byte, until, now time.Time) (string, error) {
+func (c *memReplay) ClaimSealed(_ context.Context, id [32]byte, _ string, until, now time.Time) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.m == nil {

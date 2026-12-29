@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -135,16 +136,25 @@ func TestOneCopyPerMail(t *testing.T) {
 	if row.Tries != 2 {
 		t.Fatalf("tries %d", row.Tries)
 	}
-	// Then it is refused for good: the copy is written again with the reason.
+	// Then it is refused for good, and its answer was lost: the copy itself
+	// stays as it was kept, and the row has the new reason and the mark.
+	before, _ := os.ReadFile(r.k.Path(a))
 	c := forward()
-	c.Reason = ReasonRefused
+	c.Reason, c.MaybeSent = ReasonRefused, true
 	if b, err = r.k.Save(ctx, c, "key one"); err != nil || b != a {
 		t.Fatalf("new reason: %q %v", b, err)
 	}
-	file, _ := os.ReadFile(r.k.Path(a))
-	got, err := Open(file, a, r.rec, r.signer.Public())
-	if err != nil || got.Reason != ReasonRefused {
-		t.Fatalf("rewritten copy: %+v %v", got, err)
+	after, _ := os.ReadFile(r.k.Path(a))
+	if !bytes.Equal(before, after) {
+		t.Fatal("a kept copy was written again")
+	}
+	row, _ = r.st.SafeCopyByID(ctx, a)
+	if row.Reason != ReasonRefused || !row.MaybeSent || row.Tries != 3 {
+		t.Fatalf("row after a new reason: %+v", row)
+	}
+	r.k.Save(ctx, forward(), "key one")
+	if row, _ = r.st.SafeCopyByID(ctx, a); !row.MaybeSent {
+		t.Fatal("the maybe-sent mark was cleared")
 	}
 	if n, _, _, _ := r.st.SafeTotals(ctx); n != 1 {
 		t.Fatalf("%d copies of one mail", n)
@@ -400,13 +410,143 @@ func TestGoneStopsPosting(t *testing.T) {
 	defer srv.Close()
 	r.k.Post = &Poster{URL: srv.URL, Secret: key, Client: srv.Client()}
 	r.k.PostOnly = true
+	var notes []string
+	r.k.Notify = func(_ context.Context, kind, _, _ string) { notes = append(notes, kind) }
 	id, _ := r.k.Save(ctx, forward(), "k")
-	r.k.PostDue(ctx)
-	if row, _ := r.st.SafeCopyByID(ctx, id); row.Post != store.SafePostStopped {
-		t.Fatalf("after 410: %q", row.Post)
+	second, _ := r.k.Save(ctx, forward(), "k2")
+	if n := r.k.PostDue(ctx); n != 0 {
+		t.Fatalf("taken %d", n)
 	}
-	if _, err := os.Stat(r.k.Path(id)); err != nil {
-		t.Fatal("the copy left this server after a 410")
+	// The whole endpoint is off now, not only that copy.
+	if !EndpointGone(r.k.Dir, srv.URL) {
+		t.Fatal("410 not recorded")
+	}
+	for _, x := range []string{id, second} {
+		if row, _ := r.st.SafeCopyByID(ctx, x); row.Post != store.SafePostPending {
+			t.Fatalf("after 410: %q", row.Post)
+		}
+		if _, err := os.Stat(r.k.Path(x)); err != nil {
+			t.Fatal("a copy left this server after a 410")
+		}
+	}
+	r.clock = r.clock.Add(time.Hour)
+	if n := r.k.PostDue(ctx); n != 0 {
+		t.Fatal("posted after a 410")
+	}
+	if len(notes) != 1 || notes[0] != "safe-gone" {
+		t.Fatalf("notes %v", notes)
+	}
+	// A new URL is posted to again, and so is the old one once cleared.
+	if EndpointGone(r.k.Dir, srv.URL+"/new") {
+		t.Fatal("another URL counts as gone")
+	}
+	if err := ClearGone(r.k.Dir); err != nil || EndpointGone(r.k.Dir, srv.URL) {
+		t.Fatalf("clear: %v", err)
+	}
+}
+
+// An endpoint that is down costs three tries a round, not one per copy.
+func TestPostStopsAfterThreeFailuresInARow(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	_, key := secret(t)
+	ep := &endpoint{status: http.StatusBadGateway, key: key}
+	srv := httptest.NewTLSServer(ep)
+	defer srv.Close()
+	r.k.Post = &Poster{URL: srv.URL, Secret: key, Client: srv.Client()}
+	for i := 0; i < 6; i++ {
+		r.k.Save(ctx, forward(), fmt.Sprint("k", i))
+	}
+	r.k.PostDue(ctx)
+	if len(ep.got) != 3 {
+		t.Fatalf("%d posts in one round", len(ep.got))
+	}
+}
+
+// A copy file with no row, older than the keep time, is left by a crash
+// between the write and the row, and the cleanup removes it.
+func TestPruneRemovesFilesWithoutARow(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.k.Keep = 24 * time.Hour
+	kept, _ := r.k.Save(ctx, forward(), "k")
+	orphan := filepath.Join(r.k.Dir, "new", "00000000000000aa"+Ext)
+	other := filepath.Join(r.k.Dir, "new", "README")
+	os.WriteFile(orphan, []byte("x"), 0o600)
+	os.WriteFile(other, []byte("x"), 0o600)
+	old := r.clock.Add(-48 * time.Hour)
+	os.Chtimes(orphan, old, old)
+	os.Chtimes(other, old, old)
+	os.Chtimes(r.k.Path(kept), old, old) // its row is young
+	r.k.Prune(ctx)
+	if _, err := os.Stat(orphan); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("orphan kept")
+	}
+	for _, p := range []string{other, r.k.Path(kept)} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("%s removed", p)
+		}
+	}
+}
+
+type failDrop struct{ *store.Store }
+
+func (failDrop) DropSafeCopy(context.Context, string) error { return errors.New("disk is read-only") }
+
+// A copy that can't be removed does not hold the cleanup in a loop.
+func TestPruneStopsWhenACopyCanNotBeRemoved(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.k.Keep = time.Hour
+	for i := 0; i < 201; i++ {
+		r.k.Save(ctx, forward(), fmt.Sprint("k", i))
+	}
+	r.clock = r.clock.Add(2 * time.Hour)
+	r.k.Index = failDrop{r.st}
+	done := make(chan int, 1)
+	go func() { done <- r.k.Prune(ctx) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("prune did not stop")
+	}
+}
+
+// A crafted copy can't name a path or an unknown kind.
+func TestOpenRefusesACraftedCopy(t *testing.T) {
+	r := newRig(t)
+	for _, c := range []Copy{
+		{ID: "../../x", Kind: KindForward, Stage: StageReceived, Reason: ReasonWaiting},
+		{ID: "0123456789abcdef", Kind: "other", Stage: StageReceived, Reason: ReasonWaiting},
+		{ID: "0123456789abcdef", Kind: KindForward, Stage: "x", Reason: ReasonWaiting},
+		{ID: "0123456789abcdef", Kind: KindForward, Stage: StageReceived, Reason: "x"},
+	} {
+		file, err := r.k.seal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Open(file, "", r.rec, r.signer.Public()); err == nil {
+			t.Errorf("opened %+v", c)
+		}
+	}
+}
+
+func TestNotesWhenFullAndDaily(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	var notes []string
+	r.k.Notify = func(_ context.Context, kind, subject, text string) {
+		if strings.Contains(subject+text, "customer@example.com") {
+			t.Error("a note names an address")
+		}
+		notes = append(notes, kind)
+	}
+	r.k.Save(ctx, forward(), "a")
+	r.k.summary(ctx)
+	r.k.Free = func(string) (uint64, bool) { return 0, true }
+	r.k.Save(ctx, forward(), "b")
+	if len(notes) != 2 || notes[0] != "safe-summary" || notes[1] != "safe-full" {
+		t.Fatalf("notes %v", notes)
 	}
 }
 

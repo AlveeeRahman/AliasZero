@@ -128,7 +128,9 @@ func (d *DANE) Lookup(ctx context.Context, host string) ([]TLSA, bool, error) {
 
 // query asks the resolvers in Resolver in order. The next one is asked only
 // when one gives no answer or SERVFAIL (internal/dnslist), so a zone whose
-// DNSSEC is really broken still fails, at the last resolver.
+// DNSSEC is really broken still fails, at the last resolver. Once one gave
+// SERVFAIL, a later answer without the AD bit, or no answer, is SERVFAIL
+// too.
 func (d *DANE) query(ctx context.Context, name string, typ dnsmessage.Type) ([]dnsmessage.Resource, bool, dnsmessage.RCode, error) {
 	servers := dnslist.Split(d.Resolver)
 	if len(servers) == 0 {
@@ -140,11 +142,22 @@ func (d *DANE) query(ctx context.Context, name string, typ dnsmessage.Type) ([]d
 		rc  dnsmessage.RCode
 		err error
 	)
+	sawServfail := false
 	for _, srv := range servers {
 		ans, ad, rc, err = d.queryOne(ctx, srv, name, typ)
-		if !dnslist.TryNext(rc, err) || ctx.Err() != nil {
+		if !dnslist.TryNext(rc, err) {
+			if dnslist.Overruled(sawServfail, ad) {
+				return nil, false, dnsmessage.RCodeServerFailure, nil
+			}
 			break
 		}
+		sawServfail = sawServfail || (err == nil && rc == dnsmessage.RCodeServerFailure)
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if err != nil && sawServfail {
+		return nil, false, dnsmessage.RCodeServerFailure, nil
 	}
 	return ans, ad, rc, err
 }

@@ -487,7 +487,7 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 	// The safe copy is kept or removed while the key is still held, so a
 	// retry of the same mail can't slip in between.
 	res, err := r.route(ctx, from, rcpt, local, domain, msg, raw)
-	r.keepSafe(ctx, from, rcpt, raw, key, res, err)
+	r.keepSafe(ctx, from, rcpt, raw, safeKey(key, from, msg), res, err)
 	return res, err
 }
 

@@ -111,19 +111,48 @@ func TestMemoryListKeepsTheSameRules(t *testing.T) {
 	ctx := context.Background()
 	id := [32]byte{1}
 	until := t0.Add(time.Hour)
-	if st, _ := m.ClaimSealed(ctx, id, until, t0); st != "" {
+	if st, _ := m.ClaimSealed(ctx, id, "a@sender.example", until, t0); st != "" {
 		t.Fatal("first claim")
 	}
-	if st, _ := m.ClaimSealed(ctx, id, until, t0); st != store.SealedTaken {
+	if st, _ := m.ClaimSealed(ctx, id, "a@sender.example", until, t0); st != store.SealedTaken {
 		t.Fatal("taken")
 	}
 	m.ReleaseSealed(ctx, id)
-	if st, _ := m.ClaimSealed(ctx, id, until, t0); st != "" {
+	if st, _ := m.ClaimSealed(ctx, id, "a@sender.example", until, t0); st != "" {
 		t.Fatal("after release")
 	}
 	m.FinishSealed(ctx, id)
 	m.ReleaseSealed(ctx, id)
-	if st, _ := m.ClaimSealed(ctx, id, until, t0); st != store.SealedDone {
+	if st, _ := m.ClaimSealed(ctx, id, "a@sender.example", until, t0); st != store.SealedDone {
 		t.Fatal("done kept")
+	}
+}
+
+type dropAll struct{ n int }
+
+func (d *dropAll) Handle(context.Context, string, string, []byte) (relay.Result, error) {
+	d.n++
+	return relay.Dropped, nil
+}
+
+// Sealed mail the relay drops (a loop, a blocked sender, a report) keeps no
+// row, so mail that counts against no limit can't fill the list. A copy of
+// it is dropped again by the relay.
+func TestDroppedSealedMailKeepsNoRow(t *testing.T) {
+	now := t0
+	s, out, o, _ := openerPair(t, &now)
+	st := replayStore(t, filepath.Join(t.TempDir(), "r.db"))
+	defer st.Close()
+	o.Replay = st
+	d := &dropAll{}
+	o.Next = d
+	s.Send(context.Background(), "sam@a.example", "you@b.example", []byte(innerMsg))
+	for i := 0; i < 2; i++ {
+		if res, err := o.Handle(context.Background(), "x", "you@b.example", out.raw); err != nil || res != relay.Dropped {
+			t.Fatalf("try %d: %v %v", i, res, err)
+		}
+	}
+	if n, _ := st.SealedCount(context.Background()); n != 0 || d.n != 2 {
+		t.Fatalf("rows %d, relay saw %d", n, d.n)
 	}
 }

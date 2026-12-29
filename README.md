@@ -553,7 +553,8 @@ Remove the Caddy block and delete the Worker in the Cloudflare dashboard.
                                          dropped the relay key, off by default)
   key COMMAND                            move, rotate and recover the database key
                                          (aliaszero key for the list)
-  safe [list|open|resend|drop|secret]    sealed copies of mail that could not
+  safe list | open | resend | repost | drop | secret
+                                         sealed copies of mail that could not
                                          be delivered (ALIASZERO_SAFE_COPY)
   backup                                 write one sealed, signed backup now
   restore --recovery-key F --signer F BACKUP FOLDER

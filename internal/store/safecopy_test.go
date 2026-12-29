@@ -17,7 +17,7 @@ func TestSafeCopyIndex(t *testing.T) {
 	if err != nil || len(id) != 16 {
 		t.Fatalf("id %q %v", id, err)
 	}
-	row := SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: 5000, Created: made, Post: SafePostPending, PostNext: made}
+	row := SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: 5000, Created: made, Post: SafePostPending, PostNext: made, Content: "abc"}
 	if err := s.AddSafeCopy(ctx, "mail one", "a@example.com", row); err != nil {
 		t.Fatal(err)
 	}
@@ -34,11 +34,16 @@ func TestSafeCopyIndex(t *testing.T) {
 	if _, err := s.SafeCopyFor(ctx, "mail two"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown mail: %v", err)
 	}
-	if err := s.TouchSafeCopy(ctx, id, "refused", 5100); err != nil {
+	if err := s.TouchSafeCopy(ctx, id, "refused", true); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.SafeCopyByID(ctx, id); got.Tries != 2 || got.Reason != "refused" || got.Size != 5100 {
+	if got, _ := s.SafeCopyByID(ctx, id); got.Tries != 2 || got.Reason != "refused" || got.Size != 5000 || !got.MaybeSent {
 		t.Fatalf("after touch: %+v", got)
+	}
+	// A send that may have arrived stays marked.
+	s.TouchSafeCopy(ctx, id, "refused", false)
+	if got, _ := s.SafeCopyByID(ctx, id); !got.MaybeSent || got.Tries != 3 {
+		t.Fatalf("maybe sent cleared: %+v", got)
 	}
 	// The row ages with the copy's own time.
 	if old, _ := s.SafeCopiesBefore(ctx, made.Add(time.Hour), 10); len(old) != 1 {
@@ -57,8 +62,17 @@ func TestSafeCopyIndex(t *testing.T) {
 		t.Fatalf("due after posted: %d", len(due))
 	}
 	n, b, oldest, err := s.SafeTotals(ctx)
-	if err != nil || n != 1 || b != 5100 || !oldest.Equal(made) {
+	if err != nil || n != 1 || b != 5000 || !oldest.Equal(made) {
 		t.Fatalf("totals %d %d %v %v", n, b, oldest, err)
+	}
+	if ok, err := s.SafeContentIs(ctx, id, "abc"); err != nil || !ok {
+		t.Fatalf("content: %v %v", ok, err)
+	}
+	if ok, _ := s.SafeContentIs(ctx, id, "abd"); ok {
+		t.Fatal("other content matched")
+	}
+	if n, _ := s.SafeCountSince(ctx, made); n != 1 {
+		t.Fatalf("since: %d", n)
 	}
 	if err := s.SafeLocalGone(ctx, id); err != nil {
 		t.Fatal(err)

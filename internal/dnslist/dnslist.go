@@ -7,7 +7,9 @@
 // 2.1.1), and the config package refuses any other address unless the owner
 // sets NAME_REMOTE=on. A resolver is asked only when the one before it gave
 // no answer or SERVFAIL. An answer without the AD bit is never asked again
-// of another resolver to get a different result.
+// of another resolver to get a different result, and once one resolver gave
+// SERVFAIL, a later answer counts only when it carries the AD bit
+// (Overruled).
 package dnslist
 
 import (
@@ -40,3 +42,11 @@ func Split(v string) []string {
 func TryNext(rcode dnsmessage.RCode, err error) bool {
 	return err != nil || rcode == dnsmessage.RCodeServerFailure
 }
+
+// Overruled reports whether an answer from a later resolver must not stand,
+// because an earlier one gave SERVFAIL and this answer has no AD bit. A
+// validating resolver gives SERVFAIL for an answer that fails validation,
+// such as a forged one. A resolver that answers without validating must not
+// turn that into an unsigned answer, which would let the forgery decide
+// that a domain has no DANE. The caller then returns the SERVFAIL.
+func Overruled(sawServfail, ad bool) bool { return sawServfail && !ad }

@@ -9,8 +9,13 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-// answerSOA answers every question with an empty NOERROR reply, AD set.
+// answerSOA answers every question with an empty reply with this rcode,
+// AD set.
 func answerSOA(t *testing.T, rcode dnsmessage.RCode) string {
+	return answerWith(t, rcode, true)
+}
+
+func answerWith(t *testing.T, rcode dnsmessage.RCode, ad bool) string {
 	t.Helper()
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -33,7 +38,7 @@ func answerSOA(t *testing.T, rcode dnsmessage.RCode) string {
 			if err != nil {
 				continue
 			}
-			b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: h.ID, Response: true, AuthenticData: true, RCode: rcode})
+			b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: h.ID, Response: true, AuthenticData: ad, RCode: rcode})
 			b.StartQuestions()
 			b.Question(q)
 			if out, err := b.Finish(); err == nil {
@@ -57,5 +62,20 @@ func TestCheckerAsksTheNextResolver(t *testing.T) {
 	a, err := c.query(ctx, "example.org", dnsmessage.TypeMX)
 	if err != nil || !a.AD {
 		t.Fatalf("third resolver: %+v %v", a, err)
+	}
+}
+
+// SERVFAIL from a validating resolver, then an answer without AD from one
+// that does not validate: the SERVFAIL stands.
+func TestCheckerKeepsAServfail(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c := &Checker{Server: answerSOA(t, dnsmessage.RCodeServerFailure) + "," + answerWith(t, dnsmessage.RCodeSuccess, false)}
+	if a, err := c.query(ctx, "example.org", dnsmessage.TypeMX); err == nil {
+		t.Fatalf("SERVFAIL overruled by an answer without AD: %+v", a)
+	}
+	c = &Checker{Server: answerSOA(t, dnsmessage.RCodeServerFailure) + "," + answerWith(t, dnsmessage.RCodeSuccess, true)}
+	if a, err := c.query(ctx, "example.org", dnsmessage.TypeMX); err != nil || !a.AD {
+		t.Fatalf("SERVFAIL, then a validated answer: %+v %v", a, err)
 	}
 }
