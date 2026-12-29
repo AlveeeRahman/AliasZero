@@ -206,7 +206,7 @@ func mailhostCmd(args []string, out io.Writer) error {
 			missing++
 			fmt.Fprintf(out, "NOT in place: %s. %s\n", st.Name, st.Note)
 		}
-		// Mailboxes made before new ones lost their script rights: the
+		// Mailboxes made before new ones lost their script and sharing rights: the
 		// domains come from the panel's database, when there is one.
 		if _, err := os.Stat(mc.DBPath); err == nil {
 			if err := becomeDBOwner(mc.DBPath, cfg.DBPath); err != nil {
@@ -226,9 +226,9 @@ func mailhostCmd(args []string, out io.Writer) error {
 				fmt.Fprintf(out, "changed: %s\n", c)
 			}
 			if err != nil {
-				return fmt.Errorf("filter scripts of hosted mailboxes not checked: %w", err)
+				return fmt.Errorf("filter scripts and shares of hosted mailboxes not checked: %w", err)
 			}
-			fmt.Fprintln(out, "in place: no hosted mailbox can save filter scripts of its own, and none runs one that could send as another customer")
+			fmt.Fprintln(out, "in place: no hosted mailbox can save filter scripts of its own or share folders, none runs a script that could send as another customer, and none shares with another domain")
 		}
 		if missing > 0 {
 			return fmt.Errorf("%d check(s) against forged mail are not in place on Stalwart, see above", missing)

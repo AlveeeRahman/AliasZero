@@ -39,9 +39,10 @@ type Backend interface {
 	// EnsureMailChecks turns on the server's checks against forged mail
 	// and reports each one, with what to change where one was left alone.
 	EnsureMailChecks(ctx context.Context) ([]Setting, error)
-	// LockUserScripts takes the rights to save filter scripts from every
-	// mailbox on the given mail server domains, turns off active scripts
-	// that could send as another customer, and reports each change.
+	// LockUserScripts takes the rights to save filter scripts and to
+	// share folders from every mailbox on the given mail server domains,
+	// turns off active scripts that could send as another customer, takes
+	// back shares with accounts on other domains, and reports each change.
 	LockUserScripts(ctx context.Context, domainIDs []string) ([]string, error)
 }
 
@@ -254,7 +255,7 @@ func (s *Stalwart) CreateMailbox(ctx context.Context, local, domainID, password 
 		obj["quotas"] = map[string]any{"maxDiskQuota": quotaBytes}
 	}
 	off := map[string]any{}
-	for _, p := range noUserScripts {
+	for _, p := range hostedRightsOff() {
 		off[p] = true
 	}
 	// Merge keeps every other right the mailbox gets from Stalwart's roles.
@@ -270,6 +271,30 @@ func (s *Stalwart) CreateMailbox(ctx context.Context, local, domainID, password 
 // (JMAP VacationResponse) still works: Stalwart runs it without a user
 // script.
 var noUserScripts = []string{"jmapSieveScriptCreate", "jmapSieveScriptUpdate", "sievePutScript", "sieveSetActive"}
+
+// noSharing are the Stalwart rights that let a mailbox share a folder,
+// calendar, address book or file with another account. Stalwart lets any
+// account share with any other on the server, whatever their domains, so a
+// customer could put a folder of mail that shows another customer's own
+// domain in From into that customer's mail app ("Shared Folders"), and
+// that mail never passes the SMTP checks. The answer to IMAP SETACL also
+// told whether an address exists. imapAclSet covers SETACL and DELETEACL
+// (RFC 4314), the dav*Acl rights the WebDAV ACL method (RFC 3744).
+// Stalwart 1.4 has no right for the JMAP shareWith property alone: it is
+// accepted on every Mailbox, Calendar, AddressBook and FileNode create and
+// update, so those JMAP rights are off too. Mail apps make and rename
+// folders, calendars and address books over IMAP, CalDAV and CardDAV,
+// which keep working, and reading the rights (GETACL, MYRIGHTS) stays.
+var noSharing = []string{
+	"imapAclSet", "davCalAcl", "davCardAcl", "davFileAcl",
+	"jmapMailboxCreate", "jmapMailboxUpdate", "jmapCalendarCreate", "jmapCalendarUpdate",
+	"jmapAddressBookCreate", "jmapAddressBookUpdate", "jmapFileNodeCreate", "jmapFileNodeUpdate",
+}
+
+// hostedRightsOff is every Stalwart right a hosted mailbox doesn't get.
+func hostedRightsOff() []string {
+	return append(append([]string{}, noUserScripts...), noSharing...)
+}
 
 // sendLimitName is the description of the Stalwart throttle that AliasZero
 // owns. EnsureSendLimit finds it by this name (or sendLimitOldName, from

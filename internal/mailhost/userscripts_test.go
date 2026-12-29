@@ -156,3 +156,88 @@ func TestTheScriptSweepCoversEveryDomainThePanelAdded(t *testing.T) {
 		t.Fatalf("swept %v, want the panel's domain", f.be.locked)
 	}
 }
+
+// Mailboxes made before the panel turned off their sharing rights keep
+// them, and shares they made keep working: a1@d2mail.test put a folder of
+// mail From support@f2co.test into support@f2co.test's mail app. The sweep
+// turns the sharing rights off on every mailbox of the given domains, the
+// way new mailboxes get them, and takes back every share a hosted mailbox
+// made with an account on another domain (or one Stalwart no longer
+// knows): folders, calendars, address books and files. A share with a
+// mailbox on the same domain is the same customer's and stays. Accounts on
+// domains the panel didn't add are not touched. Running it again changes
+// nothing.
+func TestOldMailboxesLoseSharingRightsAndSharesWithOtherCustomers(t *testing.T) {
+	read := map[string]any{"mayReadItems": true}
+	f := &fakeJMAP{objs: map[string]map[string]map[string]any{
+		"x:Account": {
+			"a1": {"@type": "User", "domainId": "d1", "emailAddress": "a1@d2mail.test", "permissions": map[string]any{"@type": "Inherit"}},
+			"a2": {"@type": "User", "domainId": "d1", "emailAddress": "a2@d2mail.test",
+				"permissions": map[string]any{"@type": "Merge", "enabledPermissions": map[string]any{"imapAclSet": true}, "disabledPermissions": map[string]any{}}},
+			"v1": {"@type": "User", "domainId": "d2", "emailAddress": "support@f2co.test", "permissions": map[string]any{"@type": "Inherit"}},
+			"o1": {"@type": "User", "domainId": "d9", "emailAddress": "op@operator.test", "permissions": map[string]any{"@type": "Inherit"}},
+		},
+		"Mailbox@a1": {
+			"m1": {"name": "Inbox", "shareWith": nil},
+			"m2": {"name": "Invoice from f2co", "shareWith": map[string]any{"v1": read, "a2": read}},
+			"m3": {"name": "Gone", "shareWith": map[string]any{"zz9": read}},
+		},
+		"Calendar@a1":    {"c1": {"name": "Team", "shareWith": map[string]any{"o1": map[string]any{"mayReadFreeBusy": true}}}},
+		"AddressBook@a2": {"b1": {"name": "People", "shareWith": map[string]any{"a1": map[string]any{"mayRead": true}}}},
+		"FileNode@a2":    {"n1": {"name": "notes.txt", "shareWith": map[string]any{"v1": map[string]any{"mayRead": true}}}},
+		"Mailbox@o1":     {"m1": {"name": "Operator folder", "shareWith": map[string]any{"v1": read}}},
+	}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	s := &Stalwart{URL: srv.URL, Secret: "k"}
+	changes, err := s.LockUserScripts(context.Background(), []string{"d1", "d2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a1", "a2", "v1"} {
+		perm := f.objs["x:Account"][id]["permissions"].(map[string]any)
+		off, _ := perm["disabledPermissions"].(map[string]any)
+		on, _ := perm["enabledPermissions"].(map[string]any)
+		for _, p := range []string{"imapAclSet", "davCalAcl", "jmapMailboxUpdate", "jmapCalendarCreate", "jmapFileNodeUpdate"} {
+			if off[p] != true || on[p] == true {
+				t.Errorf("%s: %s still allowed: %v", id, p, perm)
+			}
+		}
+	}
+	share := func(obj, id string) map[string]any {
+		m, _ := f.objs[obj][id]["shareWith"].(map[string]any)
+		return m
+	}
+	if m := share("Mailbox@a1", "m2"); m["v1"] != nil || m["a2"] == nil {
+		t.Errorf("folder shared with another customer: %v (want only a2, same domain)", m)
+	}
+	if m := share("Mailbox@a1", "m3"); len(m) != 0 {
+		t.Errorf("share with an account Stalwart doesn't know kept: %v", m)
+	}
+	if m := share("Calendar@a1", "c1"); len(m) != 0 {
+		t.Errorf("calendar share kept: %v", m)
+	}
+	if m := share("AddressBook@a2", "b1"); m["a1"] == nil {
+		t.Errorf("address book share on the same domain removed: %v", m)
+	}
+	if m := share("FileNode@a2", "n1"); len(m) != 0 {
+		t.Errorf("file share kept: %v", m)
+	}
+	if m := share("Mailbox@o1", "m1"); m["v1"] == nil {
+		t.Errorf("a share of an account on a domain the panel didn't add was changed: %v", m)
+	}
+	if p := f.objs["x:Account"]["o1"]["permissions"].(map[string]any); p["@type"] != "Inherit" || len(p) != 1 {
+		t.Errorf("o1 touched: %v", p)
+	}
+	all := strings.Join(changes, "\n")
+	for _, want := range []string{"a1@d2mail.test", `"Invoice from f2co"`, "support@f2co.test", `"Team"`, `"notes.txt"`, `"Gone"`} {
+		if !strings.Contains(all, want) {
+			t.Errorf("changes don't name %q:\n%s", want, all)
+		}
+	}
+	w := f.writes()
+	again, err := s.LockUserScripts(context.Background(), []string{"d1", "d2"})
+	if err != nil || len(again) != 0 || f.writes() != w {
+		t.Fatalf("second run changed %v (%v), writes %d -> %d", again, err, w, f.writes())
+	}
+}
