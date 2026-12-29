@@ -136,3 +136,52 @@ func (f *failVerifyDNS) LookupTXT(_ context.Context, n string) ([]string, error)
 	}
 	return f.fakeDNS.LookupTXT(context.Background(), n)
 }
+
+// The release driven end to end on a fake clock, a day per check: the
+// domain stays proven through OwnerMissLimit-1 missed checks and is
+// released on the next, and at no point does AliasZero touch the mail
+// server. Stalwart delivers by its own list of domains and accounts, and
+// the Backend has no call that removes or turns off either, so mail to the
+// released domain keeps reaching the earlier account's mailboxes, and they
+// can still sign in and send, for as long as the domain's MX points at this
+// server. The operator is told, and decides: move the mailboxes to the new
+// owner or remove them in Stalwart, then run `aliaszero mailhost release`.
+func TestMailToAReleasedDomainStillReachesTheOldMailboxes(t *testing.T) {
+	f := newPanel(t)
+	var logs bytes.Buffer
+	f.p.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	base := readyDomain(t, f)
+	ctx := context.Background()
+	pw := url.Values{"local": {"jane"}, "password": {"a-long-password"}, "password2": {"a-long-password"}}
+	if code, _ := f.post(base+"/domains/example.test/mailboxes", pw); code != 200 {
+		t.Fatalf("mailbox: %d", code)
+	}
+	serverDomain := f.be.domains["example.test"]
+	serverBoxes := len(f.be.mailboxes)
+	start := f.clock
+	delete(f.dns.txt, VerifyName("example.test"))
+
+	for day := 1; day <= OwnerMissLimit; day++ {
+		recheckDays(t, f, 1)
+		d, _ := f.store.Domain(ctx, 1, "example.test")
+		if released := d.ProvenAt.IsZero(); released != (day == OwnerMissLimit) {
+			t.Fatalf("day %d: released=%v", day, released)
+		}
+		if f.be.domains["example.test"] != serverDomain || len(f.be.mailboxes) != serverBoxes {
+			t.Fatalf("day %d: the mail server's domain or mailboxes changed: %v %v", day, f.be.domains, f.be.mailboxes)
+		}
+	}
+	if days := f.clock.Sub(start).Hours() / 24; days < float64(OwnerMissLimit) {
+		t.Fatalf("released after %.1f days", days)
+	}
+	d, _ := f.store.Domain(ctx, 1, "example.test")
+	if d.BackendID != serverDomain {
+		t.Fatalf("the released domain lost its link to the mail server's domain: %q", d.BackendID)
+	}
+	if mb, _ := f.store.Mailboxes(ctx, d.ID); len(mb) != 1 {
+		t.Fatal("the earlier mailbox is gone from AliasZero's records")
+	}
+	if !strings.Contains(logs.String(), "its mailboxes are still on the mail server") {
+		t.Fatalf("operator not told the mailboxes still take mail:\n%s", logs.String())
+	}
+}

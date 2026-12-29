@@ -3,12 +3,13 @@ package mailhost
 import (
 	"context"
 	"net"
+	"strings"
 	"testing"
 )
 
 func spfFor(t *testing.T, v ...string) Check {
 	t.Helper()
-	dns := &fakeDNS{txt: map[string][]string{"example.test": v}, mx: map[string][]*net.MX{}}
+	dns := &fakeDNS{txt: map[string][]string{"example.test": v, "mail.example.net": {"v=spf1 ip4:198.51.100.0/24 -all"}}, mx: map[string][]*net.MX{}}
 	return checkSPF(context.Background(), dns, Record{Name: "example.test", Type: "TXT", Value: "v=spf1 mx -all"})
 }
 
@@ -98,6 +99,33 @@ func TestValidDomainRefusesFakeALabels(t *testing.T) {
 	} {
 		if got := ValidDomain(name); got != want {
 			t.Errorf("ValidDomain(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// p=reject with sp=none or np=none passed with no note, and receivers
+// honour sp= and np= (RFC 9989 sections 4.7 and 4.8), so mail forged From
+// any subdomain, or from a subdomain that doesn't exist, was delivered. A
+// subdomain policy weaker than p= now gets a note, the way p=none does,
+// and the check still passes, as it does for p=none.
+func TestDMARCWithAWeakerSubdomainPolicyGetsANote(t *testing.T) {
+	for _, tc := range []struct {
+		rec  string
+		warn string // part of the note, "" for none
+	}{
+		{"v=DMARC1; p=reject", ""},
+		{"v=DMARC1; p=reject; sp=reject; np=reject", ""},
+		{"v=DMARC1; p=quarantine; sp=reject", ""},
+		{"v=DMARC1; p=reject; sp=none", "sp=none"},
+		{"v=DMARC1; p=reject; SP=None", "sp=none"},
+		{"v=DMARC1; p=reject; sp=quarantine", "sp=quarantine"},
+		{"v=DMARC1; p=reject; np=none", "np=none"},
+		{"v=DMARC1; p=quarantine; np=none", "np=none"},
+		{"v=DMARC1; p=reject; sp=quarantine; np=reject", "sp=quarantine"},
+	} {
+		c := dmarcFor(t, tc.rec)
+		if !c.OK || (tc.warn == "") != (c.Warn == "") || !strings.Contains(c.Warn, tc.warn) {
+			t.Errorf("%q: ok=%v warn=%q, want ok with a note containing %q", tc.rec, c.OK, c.Warn, tc.warn)
 		}
 	}
 }

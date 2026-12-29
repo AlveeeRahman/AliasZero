@@ -33,8 +33,8 @@ type Backend interface {
 	// storage quota in bytes, and returns its id.
 	CreateMailbox(ctx context.Context, local, domainID, password string, quotaBytes int64) (string, error)
 	// EnsureSendLimit makes the server refuse a mailbox's mail once it has
-	// sent perHour messages in the past hour, and hold back mail its filter
-	// rules send past the same limit. Each mailbox counts on its own.
+	// sent to perHour recipients in the past hour, and hold back mail its
+	// filter rules send past the same limit. Each mailbox counts on its own.
 	EnsureSendLimit(ctx context.Context, perHour int) error
 	// EnsureMailChecks turns on the server's checks against forged mail
 	// and reports each one, with what to change where one was left alone.
@@ -52,6 +52,11 @@ type Stalwart struct {
 	User   string
 	Secret string
 	HTTP   *http.Client
+	// RelayLogin is the login the relay sends with when its SMTP settings
+	// point at this server (ALIASZERO_SMTP_USERNAME). That mailbox's From
+	// check skips the display name test, because the relay's forwards name
+	// the customer there.
+	RelayLogin string
 }
 
 // CheckURL refuses a Stalwart address that would send the admin secret in
@@ -238,14 +243,20 @@ func (s *Stalwart) CreateMailbox(ctx context.Context, local, domainID, password 
 }
 
 // sendLimitName is the description of the Stalwart throttle that AliasZero
-// owns. EnsureSendLimit finds it by this name and leaves every other
-// throttle alone.
-const sendLimitName = "AliasZero: messages each mailbox may send per hour"
+// owns. EnsureSendLimit finds it by this name (or sendLimitOldName, from
+// before it counted recipients) and leaves every other throttle alone.
+const (
+	sendLimitName    = "AliasZero: recipients each mailbox may send to per hour"
+	sendLimitOldName = "AliasZero: messages each mailbox may send per hour"
+)
 
 // sendLimitMatch makes the throttle count signed-in sessions only. Without
 // it the key would be the empty name for every server that delivers mail
-// from outside, and all incoming mail would share one count.
-const sendLimitMatch = "!is_empty(authenticated_as)"
+// from outside, and all incoming mail would share one count. Naming rcpt in
+// it makes Stalwart check the throttle at each RCPT TO instead of once at
+// MAIL FROM, so it counts recipients: one message to a hundred addresses
+// uses a hundred.
+const sendLimitMatch = "!is_empty(authenticated_as) && !is_empty(rcpt)"
 
 type throttle struct {
 	ID          string          `json:"id"`
@@ -263,12 +274,12 @@ type throttle struct {
 }
 
 // EnsureSendLimit implements Backend with Stalwart's own throttles. The
-// first (an MtaInboundThrottle) is keyed on the signed-in account. Stalwart
-// checks a throttle with that key once per message, at MAIL FROM
-// (crates/common/src/config/smtp/queue.rs parse_inbound puts it in the
-// sender list, crates/smtp/src/core/throttle.rs is_allowed checks it), and
-// mail sent over JMAP goes through the same local SMTP session
-// (crates/jmap/src/submission/set.rs). Mail a mailbox's Sieve script sends
+// first (an MtaInboundThrottle) is keyed on the signed-in account, and its
+// condition names rcpt, so Stalwart checks it at each RCPT TO and answers
+// 452 past the limit (crates/common/src/config/smtp/queue.rs parse_inbound
+// sorts throttles by the variables they use, crates/smtp/src/core/throttle.rs
+// is_allowed checks them). Mail sent over JMAP goes through the same local
+// SMTP session (crates/jmap/src/submission/set.rs). Mail a mailbox's Sieve script sends
 // (redirect, notify, vacation) is queued by Stalwart with no signed-in
 // session, so two MtaOutboundThrottles count it as it leaves the queue (see
 // sendLimits); mail over such a limit waits in the queue for the next hour.

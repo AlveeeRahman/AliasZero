@@ -29,7 +29,7 @@ func TestStalwartLiveMailChecks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(got) != 3 {
+		if len(got) != 4 {
 			t.Fatalf("run %d: %+v", run, got)
 		}
 		for _, st := range got {
