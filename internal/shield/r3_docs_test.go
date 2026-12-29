@@ -178,3 +178,25 @@ func fileExists(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.Size() > 0
 }
+
+// The ODF rewrite never breaks a well-formed part, and pages compare to
+// themselves.
+func FuzzODFXML(f *testing.F) {
+	f.Add([]byte(`<o:a xmlns:o="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:x="http://www.w3.org/1999/xlink"><o:scripts><b/></o:scripts><c x:href="file:///x"/></o:a>`))
+	f.Add([]byte(`<a xmlns="urn:oasis:names:tc:opendocument:xmlns:script:1.0"><event-listener/></a>`))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if !wellFormed(b) {
+			return
+		}
+		c := &cleaner{rep: &Report{}, opt: Options{Start: start}}
+		out, err := c.odfXML(b, map[string]bool{})
+		if err == nil && !wellFormed(out) {
+			t.Fatalf("%q -> %q", b, out)
+		}
+		if s := string(b); !samePage(s, s) && len(s) < 4096 {
+			if _, ok := pageTokens(s); ok {
+				t.Fatalf("a page differs from itself: %q", s)
+			}
+		}
+	})
+}

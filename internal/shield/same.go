@@ -170,6 +170,8 @@ func pageAttrs(n *html.Node) []string {
 				continue
 			case n.DataAtom == atom.Html && (a.Key == "lang" || a.Key == "dir" || strings.HasPrefix(a.Key, "xmlns")):
 				continue
+			case n.DataAtom == atom.Body && a.Key == "bgcolor" && white(v):
+				continue // the page is white already
 			case quietAttr[a.Key] && len(v) <= 200 && !orderRe.MatchString(strings.NewReplacer("-", " ", "_", " ").Replace(v)):
 				// Without a style sheet, which is a change of its own, these
 				// show nothing; an AI reads them, so they must give no orders.
@@ -193,6 +195,12 @@ func pageAttrs(n *html.Node) []string {
 	return out
 }
 
+// white reports the colour of a page that has none set.
+func white(v string) bool {
+	c, ok := rgb(colour(v))
+	return ok && c == [4]float64{255, 255, 255, 1}
+}
+
 // quietAttr are attributes the cleaner leaves out that change nothing a
 // reader sees: names for style sheets, the role a screen reader announces,
 // where a link opens.
@@ -212,7 +220,7 @@ func pageStyle(s string, body bool) string {
 			}
 			continue
 		}
-		if body && (strings.HasPrefix(k, "margin") || strings.HasPrefix(k, "padding")) {
+		if body && (strings.HasPrefix(k, "margin") || strings.HasPrefix(k, "padding") || (k == "background-color" || k == "background") && white(v)) {
 			continue
 		}
 		if k == "background" && len(fields(v)) == 1 && colour(v) != "" {

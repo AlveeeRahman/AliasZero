@@ -180,7 +180,7 @@ func TestR3SignedNewsletterStays(t *testing.T) {
 		`<p style="font-size:11px;color:#999999">You get this because you signed up. <a href="https://news.example/unsubscribe?u=123" style="color:#999999">Unsubscribe</a>. Example Ltd.</p>` +
 		`<p style="font-size:10px;color:#bbbbbb">Sent with care.</p></td></tr></table></body></html>`
 	shipped := `<!DOCTYPE html><html lang="en" xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>` +
-		`<body style="margin:0;padding:0"><table role="presentation" class="wrapper" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:20px">` +
+		`<body bgcolor="#FFFFFF" style="margin:0;padding:0;background-color:white"><table role="presentation" class="wrapper" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:20px">` +
 		`<p style="font-family:Helvetica,Arial,sans-serif;font-size:15px;color:#333333">Your order 1234 has shipped. <a href="https://shop.example/track/1234" target="_blank">Track it</a></p></td></tr></table></body></html>`
 	for _, p := range []string{page, shipped} {
 		got, r, err := clean(t, clearSigned("Content-Type: text/html; charset=utf-8\n\n"+p))
