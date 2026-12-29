@@ -205,6 +205,21 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		f, err := keep(".ics", "text/calendar", []byte(crlf(s)))
 		f.charset = "utf-8"
 		return f, err
+	case isText && (ext == "vcf" || ext == "vcard" || mt == "text/vcard" || mt == "text/x-vcard" || mt == "text/directory" || strings.HasPrefix(head, "begin:vcard")):
+		if len(raw) > maxText {
+			return tooLong()
+		}
+		text = c.text(text)
+		s, active := vcard(text)
+		if active > 0 {
+			c.rep.Active += active
+			c.rep.note(Cleaned, shown, "pictures, sounds and other things the contact card loads from the internet were removed")
+		} else {
+			s = text
+		}
+		f, err := keep(".vcf", "text/vcard", []byte(s))
+		f.charset = "utf-8"
+		return f, err
 	case ext == "svg" || isText && (mt == "image/svg+xml" || strings.Contains(head, "<svg")) && !strings.Contains(head, "<html"):
 		if len(raw) > maxText {
 			return tooLong()

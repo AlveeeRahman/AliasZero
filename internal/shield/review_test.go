@@ -432,6 +432,8 @@ func FuzzReviewPieces(f *testing.F) {
 		_ = frames(b)
 		_ = sniff(b)
 		_, _ = rtfFields(b)
+		_, _ = vcard(string(b))
+		_ = dataSources(b, map[string]bool{})
 		_, _ = (&cleaner{rep: &Report{}, opt: Options{Start: startReply}}).rtf(b, map[string]bool{})
 		_ = oleName(b, "WordDocument")
 		_ = oneTIFFPage(b)

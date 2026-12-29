@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -406,3 +407,69 @@ func (c *cleaner) calAddresses(l, name string) (string, int, bool) {
 	}
 	return b.String() + ":" + v, active, true
 }
+
+// vcard leaves out of a contact card what a contacts app loads from the
+// internet when the card is imported: a picture, logo, sound or key given
+// as a web address (RFC 6350 sections 6.2.4, 6.6.3, 6.7.5 and 6.8.1, and
+// VALUE=uri in RFC 2426), and the address it would refresh itself from
+// (SOURCE) or read free and busy times from (FBURL). One given in the card
+// itself, as data, stays. It returns how many it left out.
+func vcard(s string) (string, int) {
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\n ", ""), "\n\t", "") // RFC 6350 section 3.2
+	var b strings.Builder
+	active := 0
+	for _, l := range strings.Split(s, "\n") {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		// The name and parameters end at the first ":" outside quotes. vCard
+		// 2.1 allows parameters without a name, such as PHOTO;JPEG, so the
+		// parameters are read as text.
+		head, value := l, ""
+		for i, q := 0, false; i < len(l); i++ {
+			if l[i] == '"' {
+				q = !q
+			} else if l[i] == ':' && !q {
+				head, value = l[:i], l[i+1:]
+				break
+			}
+		}
+		up := strings.ToUpper(head)
+		name := up
+		if i := strings.IndexByte(name, ';'); i >= 0 {
+			name = name[:i]
+		}
+		if i := strings.LastIndexByte(name, '.'); i >= 0 {
+			name = name[i+1:] // a group name, such as item1.PHOTO
+		}
+		remote := false
+		switch strings.TrimSpace(name) {
+		case "SOURCE", "FBURL":
+			remote = true
+		case "PHOTO", "LOGO", "SOUND", "KEY":
+			v := strings.ToLower(urlPrep(value))
+			byRef := strings.Contains(strings.ReplaceAll(up, " ", ""), "VALUE=UR") // uri, or url in vCard 2.1
+			if scheme := uriScheme.FindString(v); scheme != "" && scheme != "data:" || byRef && !strings.HasPrefix(v, "data:") {
+				remote = true
+			}
+		}
+		if remote {
+			active++
+			continue
+		}
+		for len(l) > 74 { // fold again
+			cut := 74
+			for cut > 0 && l[cut]&0xC0 == 0x80 {
+				cut--
+			}
+			b.WriteString(l[:cut] + "\r\n ")
+			l = l[cut:]
+		}
+		b.WriteString(l + "\r\n")
+	}
+	return b.String(), active
+}
+
+// uriScheme is the scheme at the start of a URI (RFC 3986 section 3.1).
+var uriScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*:`)
