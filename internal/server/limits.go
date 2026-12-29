@@ -173,20 +173,74 @@ func (b *trackedBody) Read(p []byte) (int, error) {
 // closed, so the place is free again at once.
 const MaxRequestsPerClient = 32
 
+// Clients behind a trusted proxy can be many, each with its own /64, so
+// they are also held as a whole and by network, as connlimit.go holds
+// direct clients:
+//
+//   - MaxProxiedRequests is the most requests all of them may have under
+//     way at once, well below the places the listener keeps for the proxy
+//     (MaxConns + localReserve), so the proxy's own requests, such as the
+//     health check, and its idle connections always find one.
+//   - perNetwork(MaxRequestsPerClient) is the most from one IPv4 /24 or
+//     IPv6 /48.
+//   - proxiedReserve more are kept for clients whose signed post passed in
+//     the last verifiedFor: the Worker. A signature covers the body's hash,
+//     so it can't be checked before the body is in, and anyone can send
+//     the signature header. A client that has never sent a post that
+//     verified can't use the reserve however many addresses it has. One
+//     that shares the Worker's very address shares its limit, as before.
+const (
+	MaxProxiedRequests = MaxConns / 2
+	proxiedReserve     = 64
+	verifiedFor        = time.Hour
+	maxVerified        = 1024 // clients remembered as verified
+)
+
+// slot is what one request under way holds of the limits for clients
+// behind the proxy.
+type slot int
+
+const (
+	noSlot slot = iota
+	poolSlot
+	reserveSlot
+)
+
 // perClient holds a client of the limits to MaxRequestsPerClient requests
-// under way. This host and a proxy that names no client are not held.
+// under way, and clients behind a trusted proxy to the limits above. This
+// host and a proxy that names no client are not held.
 func (s *Server) perClient(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key, limited := s.source(r)
+		key, addr, proxied, limited := s.client(r)
 		if !limited {
 			h.ServeHTTP(w, r)
 			return
 		}
+		netKey := ""
+		if proxied {
+			netKey = network(addr)
+		}
+		signed := r.Method == http.MethodPost && r.URL.Path == "/inbound" && r.Header.Get("X-AliasZero-Signature") != ""
 		s.mu.Lock()
 		if s.inFlight == nil {
 			s.inFlight = map[string]int{}
+			s.proxiedNets = map[string]int{}
 		}
+		took := noSlot
 		over := s.inFlight[key] >= MaxRequestsPerClient
+		if !over && proxied {
+			switch {
+			case s.proxiedNets[netKey] < perNetwork(MaxRequestsPerClient) && s.proxiedPool < MaxProxiedRequests:
+				took = poolSlot
+				s.proxiedPool++
+				s.proxiedNets[netKey]++
+			case signed && s.proxiedHeld < proxiedReserve && s.verifiedLocked(key):
+				took = reserveSlot
+				s.proxiedHeld++
+			default:
+				over = true
+			}
+		}
 		if !over {
 			s.inFlight[key]++
 		}
@@ -200,10 +254,51 @@ func (s *Server) perClient(h http.Handler) http.Handler {
 			if s.inFlight[key]--; s.inFlight[key] <= 0 {
 				delete(s.inFlight, key)
 			}
+			switch took {
+			case poolSlot:
+				s.proxiedPool--
+				if s.proxiedNets[netKey]--; s.proxiedNets[netKey] <= 0 {
+					delete(s.proxiedNets, netKey)
+				}
+			case reserveSlot:
+				s.proxiedHeld--
+			}
 			s.mu.Unlock()
 		}()
 		h.ServeHTTP(w, r)
 	})
+}
+
+// verified notes that a post from r's client passed its signature check.
+func (s *Server) verified(r *http.Request) {
+	key, _, proxied, limited := s.client(r)
+	if !limited || !proxied {
+		return
+	}
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.verifiedAt == nil {
+		s.verifiedAt = map[string]time.Time{}
+	}
+	if _, ok := s.verifiedAt[key]; !ok && len(s.verifiedAt) >= maxVerified {
+		for k, at := range s.verifiedAt {
+			if now.Sub(at) > verifiedFor {
+				delete(s.verifiedAt, k)
+			}
+		}
+		if len(s.verifiedAt) >= maxVerified {
+			return
+		}
+	}
+	s.verifiedAt[key] = now
+}
+
+// verifiedLocked reports whether key's signed post passed in the last
+// verifiedFor, under mu.
+func (s *Server) verifiedLocked(key string) bool {
+	at, ok := s.verifiedAt[key]
+	return ok && time.Since(at) <= verifiedFor
 }
 
 func (s *Server) initLimits() {
@@ -228,9 +323,16 @@ func (s *Server) initLimits() {
 // own words, so the request is limited under the proxy's own key rather
 // than not at all.
 func (s *Server) source(r *http.Request) (string, bool) {
+	key, _, _, limited := s.client(r)
+	return key, limited
+}
+
+// client is source with the client's address, and whether a trusted proxy
+// named it.
+func (s *Server) client(r *http.Request) (key string, addr netip.Addr, proxied, limited bool) {
 	a, ok := remoteAddr(r.RemoteAddr)
 	if !ok {
-		return "", false
+		return "", netip.Addr{}, false, false
 	}
 	if s.trusted(a) {
 		proxy := a
@@ -241,19 +343,19 @@ func (s *Server) source(r *http.Request) (string, bool) {
 		for i := len(list) - 1; i >= 0; i-- {
 			p, ok := remoteAddr(strings.TrimSpace(list[i]))
 			if !ok || p.Zone() != "" {
-				return ratelimit.Key(proxy), true
+				return ratelimit.Key(proxy), proxy, true, true
 			}
 			if !s.trusted(p) {
-				return ratelimit.Key(p), true
+				return ratelimit.Key(p), p, true, true
 			}
 		}
 		// The proxy named no client but itself and other trusted proxies.
-		return "", false
+		return "", netip.Addr{}, false, false
 	}
 	if a.IsLoopback() {
-		return "", false
+		return "", netip.Addr{}, false, false
 	}
-	return ratelimit.Key(a), true
+	return ratelimit.Key(a), a, false, true
 }
 
 func remoteAddr(v string) (netip.Addr, bool) {

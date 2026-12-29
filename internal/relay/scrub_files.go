@@ -19,8 +19,9 @@ import (
 // which one. A file is read as far as a simple reader can show its text: the
 // bytes as they are (PDF Info and XMP, older Office files, also as UTF-16),
 // every file inside a zip archive (Office, OpenDocument, a zipped log), a
-// gzip file, and the text a PDF's pages print, also from compressed
-// (FlateDecode) content streams.
+// gzip file, a PNG's text chunks, and the text a PDF's pages print, also
+// from compressed (FlateDecode) content streams and through a CID font's
+// ToUnicode CMap (scrub_encoded.go).
 
 // fileLeak is errFileNamesOwner with the name of the file.
 type fileLeak struct{ name string }
@@ -152,6 +153,12 @@ func (s *scrubber) fileLeaks(b []byte, name string, depth int, budget *int) bool
 		}
 		data := s.readLimited(zr, maxFileEntry, budget)
 		return s.fileLeaks(data, strings.TrimSuffix(name, ".gz"), depth+1, budget)
+	case bytes.HasPrefix(b, []byte("\x89PNG\r\n\x1a\n")):
+		for _, t := range s.pngTexts(b, budget) {
+			if s.fileLeaks(t, "", depth+1, budget) {
+				return true
+			}
+		}
 	case bytes.Contains(b[:min(len(b), 1024)], []byte("%PDF-")):
 		for _, t := range s.pdfTexts(b, budget) {
 			if s.textHas(t) || s.re.Match(utf16Text(t)) {
@@ -185,6 +192,8 @@ func (s *scrubber) pdfTexts(b []byte, budget *int) [][]byte {
 	var out [][]byte
 	nl, joined := pdfStrings(b)
 	out = append(out, nl, joined)
+	var maps []*cmap
+	var shown [][][]byte // the strings of each stream, for the CMaps
 	n := 0
 	for i := 0; i < len(b) && n < maxPDFStreams && *budget > 0; {
 		j := bytes.Index(b[i:], []byte("stream"))
@@ -222,9 +231,16 @@ func (s *scrubber) pdfTexts(b []byte, budget *int) [][]byte {
 		}
 		snl, sj := pdfStrings(data)
 		out = append(out, data, snl, sj)
+		if bytes.Contains(data, []byte("begincmap")) && len(maps) < maxCMaps {
+			if m := parseCMap(data); m != nil {
+				maps = append(maps, m)
+			}
+		} else if strs := pdfStringList(data); len(strs) > 0 {
+			shown = append(shown, strs)
+		}
 		i = end
 	}
-	return out
+	return append(out, s.cidTexts(maps, shown, budget)...)
 }
 
 // inflate undoes FlateDecode: zlib (ISO 32000-1, 7.4.4), or raw deflate as
@@ -241,33 +257,12 @@ func (s *scrubber) inflate(z []byte, budget *int) []byte {
 // pdfStrings decodes the literal and hex strings in PDF bytes (ISO 32000-1,
 // 7.3.4): one per line, and run together.
 func pdfStrings(b []byte) (nl, joined []byte) {
-	add := func(str []byte) {
+	for _, str := range pdfStringList(b) {
 		if len(str) >= 2 && str[0] == 0xFE && str[1] == 0xFF {
 			str = utf16BE(str[2:])
 		}
 		nl = append(append(nl, str...), '\n')
 		joined = append(joined, str...)
-	}
-	for i := 0; i < len(b); i++ {
-		switch b[i] {
-		case '(':
-			str, next := pdfLiteral(b, i+1)
-			add(str)
-			i = next - 1
-		case '<':
-			if i+1 < len(b) && b[i+1] == '<' {
-				i++
-				continue
-			}
-			end := bytes.IndexByte(b[i+1:], '>')
-			if end < 0 {
-				return nl, joined
-			}
-			if str, ok := pdfHex(b[i+1 : i+1+end]); ok {
-				add(str)
-			}
-			i += end + 1
-		}
 	}
 	return nl, joined
 }

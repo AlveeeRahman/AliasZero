@@ -109,8 +109,14 @@ type Server struct {
 	seen  map[string]time.Time
 	using map[string]bool // signatures of requests with no answer yet
 	held  int64           // bytes of unverified bodies in memory, under mu
-	// inFlight counts the requests under way by client, under mu.
-	inFlight map[string]int
+	// inFlight counts the requests under way by client, under mu. The
+	// others count those of clients behind a trusted proxy (limits.go):
+	// proxiedPool in all, proxiedNets by network, proxiedHeld in the
+	// reserve, and verifiedAt is when a client's signed post last passed.
+	inFlight                 map[string]int
+	proxiedNets              map[string]int
+	proxiedPool, proxiedHeld int
+	verifiedAt               map[string]time.Time
 }
 
 func (s *Server) init() {
@@ -365,6 +371,7 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		s.failed(w, r, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
 		return
 	}
+	s.verified(r)
 	fresh, busy := s.firstUse(got, now())
 	if busy {
 		w.Header().Set("Retry-After", "60")
