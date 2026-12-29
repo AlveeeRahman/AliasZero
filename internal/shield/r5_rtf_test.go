@@ -12,17 +12,17 @@ import (
 func TestR5RTFFieldsThatAct(t *testing.T) {
 	pad := strings.Repeat(`{\b0}`, 20)
 	for name, in := range map[string]string{
-		"dde-pad.rtf":   `{\rtf1\ansi{\field\flddirty{\*\fldinst ` + pad + ` DDEAUTO c:\\windows\\system32\\cmd.exe "/k calc"}{\fldrslt Total}}}`,
-		"dde-split.rtf": `{\rtf1\ansi{\field{\*\fldinst {D}{DE}{AUTO c:\\windows\\system32\\cmd.exe "/k calc"}}{\fldrslt Total}}}`,
-		"dde-nl.rtf":    "{\\rtf1\\ansi{\\field\n{\\*\\fldinst\n DDE\r\nAUTO c:\\\\windows\\\\system32\\\\cmd.exe \"/k calc\"}{\\fldrslt Total}}}",
-		"dde-hex.rtf":   `{\rtf1\ansi{\field{\*\fldinst \'44\'44EAUTO c:\\windows\\system32\\cmd.exe "/k calc"}{\fldrslt Total}}}`,
-		"dde-u.rtf":     `{\rtf1\ansi{\field{\*\fldinst \uc1\u68?\u68?EAUTO c:\\windows\\system32\\cmd.exe}{\fldrslt Total}}}`,
+		"dde-pad.rtf":    `{\rtf1\ansi{\field\flddirty{\*\fldinst ` + pad + ` DDEAUTO c:\\windows\\system32\\cmd.exe "/k calc"}{\fldrslt Total}}}`,
+		"dde-split.rtf":  `{\rtf1\ansi{\field{\*\fldinst {D}{DE}{AUTO c:\\windows\\system32\\cmd.exe "/k calc"}}{\fldrslt Total}}}`,
+		"dde-nl.rtf":     "{\\rtf1\\ansi{\\field\n{\\*\\fldinst\n DDE\r\nAUTO c:\\\\windows\\\\system32\\\\cmd.exe \"/k calc\"}{\\fldrslt Total}}}",
+		"dde-hex.rtf":    `{\rtf1\ansi{\field{\*\fldinst \'44\'44EAUTO c:\\windows\\system32\\cmd.exe "/k calc"}{\fldrslt Total}}}`,
+		"dde-u.rtf":      `{\rtf1\ansi{\field{\*\fldinst \uc1\u68?\u68?EAUTO c:\\windows\\system32\\cmd.exe}{\fldrslt Total}}}`,
 		"dde-nostar.rtf": `{\rtf1\ansi{\field{\fldinst DDE c:\\windows\\system32\\cmd.exe x}{\fldrslt Total}}}`,
 		"dde-nested.rtf": `{\rtf1\ansi{\field{\*\fldinst {\field{\*\fldinst QUOTE "DDEAUTO"}{\fldrslt DDEAUTO}} c:\\windows\\system32\\cmd.exe}{\fldrslt Total}}}`,
-		"incpic.rtf":    `{\rtf1\ansi{\field{\*\fldinst INCLUDEPICTURE "http://track.evil.test/p.png" \\d}{\fldrslt Total}}}`,
-		"inctext.rtf":   `{\rtf1\ansi{\field{\*\fldinst INCLUDETEXT "\\\\\\\\evil.test\\\\share\\\\x.docx"}{\fldrslt Total}}}`,
-		"mailto2.rtf":   `{\rtf1\ansi Pay here: {\field{\*\fldinst HYPERLINK "mailto:a@evil.test,b@evil.test"}{\fldrslt Total}}}`,
-		"letter.doc":    `{\rtf1\ansi{\field{\*\fldinst DDEAUTO c:\\windows\\system32\\cmd.exe "/k calc"}{\fldrslt Total}}}`,
+		"incpic.rtf":     `{\rtf1\ansi{\field{\*\fldinst INCLUDEPICTURE "http://track.evil.test/p.png" \\d}{\fldrslt Total}}}`,
+		"inctext.rtf":    `{\rtf1\ansi{\field{\*\fldinst INCLUDETEXT "\\\\\\\\evil.test\\\\share\\\\x.docx"}{\fldrslt Total}}}`,
+		"mailto2.rtf":    `{\rtf1\ansi Pay here: {\field{\*\fldinst HYPERLINK "mailto:a@evil.test,b@evil.test"}{\fldrslt Total}}}`,
+		"letter.doc":     `{\rtf1\ansi{\field{\*\fldinst DDEAUTO c:\\windows\\system32\\cmd.exe "/k calc"}{\fldrslt Total}}}`,
 	} {
 		got, r := oneStart(t, name, "application/rtf", []byte(in))
 		s := string(got)
