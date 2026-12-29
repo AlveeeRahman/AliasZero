@@ -293,6 +293,8 @@ AliasZero talks about two kinds of encryption. **External encryption** is done b
 6. **Line, QUIC without head-of-line blocking.** On one TCP connection a lost packet holds up every message behind it until it is sent again. That is head-of-line blocking, the problem in [Kwon et al., 2026](https://doi.org/10.1109/SMARTGRIDCOMM69338.2026.11801632). Line gives each message its own QUIC stream, with TLS 1.3 and X25519MLKEM768 required, so a lost packet holds up only its own message. In a lab, a small message behind four 1 MiB messages arrived in 37 ms over Line and in about 1.8 s over one TCP connection. At 2% packet loss it took 63 ms over Line and 9.8 s over TCP CUBIC (1.8 s over TCP BBR), again against one TCP connection. Since 2.1.0 Line sends by default to any AliasZero server that publishes its records, and the handshake to a 2.1.0 server is signed with ML-DSA-65.
 7. **Sealed storage.** Addresses, names and tokens are sealed in SQLite with AES-256-GCM. Backups are sealed to an offline key with ML-KEM-1024 and P-384 and signed with ML-DSA-87.
 
+Parts A and B work only when both the sender's and the receiver's side run AliasZero. Mail to and from everyone else takes the normal mail path, protected by steps 1 to 3.
+
 [Version 2 on the docs site](https://alveeerahman.github.io/AliasZero/docs/version-2.html) explains A, B and Line with the theory behind each. [docs/ENCRYPTION.md](docs/ENCRYPTION.md) has the full hop table, and [docs/V2-OWNER-PIPE.md](docs/V2-OWNER-PIPE.md) has the setup for A and B.
 
 ## Security and the maths
@@ -458,7 +460,7 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_SEND` | `auto` (default) delivers mail itself when `ALIASZERO_DKIM_KEY` is set and port 25 answers, and otherwise uses the SMTP relay. `relay` sends through `ALIASZERO_SMTP_HOST`, `_PORT`, `_USERNAME` and `_PASSWORD`, such as Resend, as in 1.x. `direct` has AliasZero deliver mail itself on port 25, STARTTLS always required. |
 | `ALIASZERO_DKIM_KEY` | With `direct`, the key that signs outgoing mail. `aliaszero dkim-key` makes it. |
 | `ALIASZERO_DKIM_KEY_NEXT`, `ALIASZERO_DKIM_SELECTOR_NEXT` | Optional. During a DKIM key rotation, the new key and its selector. Mail is signed with both keys until you switch. |
-| `ALIASZERO_EHLO_NAME`, `ALIASZERO_EXIT_IP`, `ALIASZERO_SOCKS5`, `ALIASZERO_DANE_RESOLVER` | Optional. The EHLO name, the IPs mail leaves from when they differ from its address (doctor checks their reverse DNS), a SOCKS5 proxy on an exit server for port 25, and a validating resolver for DANE. |
+| `ALIASZERO_EHLO_NAME`, `ALIASZERO_EXIT_IP`, `ALIASZERO_SOCKS5`, `ALIASZERO_DANE_RESOLVER` | Optional. The EHLO name, the IPs mail leaves from when they differ from its address (doctor checks their reverse DNS), a SOCKS5 proxy on an exit server for port 25, and up to three validating resolvers for DANE, asked in order. |
 | `ALIASZERO_KEEP_DAYS` | How long a quiet conversation is kept. Default `180`. |
 | `ALIASZERO_LEAK_POLICY` | Your address in reply text: `rewrite` (default), `block` or `off`. |
 | `ALIASZERO_OWNER_NAMES` | Extra names your mail apps put in quote lines, separated by `,`. The name in your reply's From is always covered. |
@@ -477,6 +479,7 @@ Every setting is an environment variable in `/etc/aliaszero/env`. `deploy/env.ex
 | `ALIASZERO_PGP_REPLY_FALLBACK` | Version 2. When the customer has no key: `plain` (default) sends it plain, `refuse` refuses it. |
 | `ALIASZERO_RECOVERY_PUBLIC_KEY` | Version 2. Your offline recovery key's public half. Turns on backups and the recovery copy of the key. |
 | `ALIASZERO_BACKUP_DIR`, `_BACKUP_EVERY`, `_BACKUP_KEEP` | Version 2. Where backups go, how often (default `24h`, `0` is off) and how many to keep (default `7`). |
+| `ALIASZERO_SAFE_COPY`, `_SAFE_DIR`, `_SAFE_DAYS`, `_SAFE_MAX_MB`, `_SAFE_URL`, `_SAFE_SECRET`, `_SAFE_URL_PRIVATE` | 2.2.3. Keeps a sealed copy of mail that could not be delivered, in a folder, at your own HTTPS endpoint or both. Off by default. See [Safe copy](docs-src/safe-copy.md). |
 
 ### Uninstall
 
@@ -550,6 +553,9 @@ Remove the Caddy block and delete the Worker in the Cloudflare dashboard.
                                          dropped the relay key, off by default)
   key COMMAND                            move, rotate and recover the database key
                                          (aliaszero key for the list)
+  safe list | open | resend | repost | drop | secret
+                                         sealed copies of mail that could not
+                                         be delivered (ALIASZERO_SAFE_COPY)
   backup                                 write one sealed, signed backup now
   restore --recovery-key F --signer F BACKUP FOLDER
                                          open a backup with your offline key

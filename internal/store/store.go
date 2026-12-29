@@ -242,6 +242,35 @@ CREATE TABLE IF NOT EXISTS key_check (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	value TEXT NOT NULL            -- sealed: a fixed text, so a wrong key is caught at once
 );
+CREATE TABLE IF NOT EXISTS pipe_seen (
+	key TEXT PRIMARY KEY,          -- blind index of the opened sealed mail's id
+	state TEXT NOT NULL,           -- taken or done
+	until TEXT NOT NULL,           -- after this the mail is too old to open anyway
+	taken_at TEXT NOT NULL,
+	domain_key TEXT NOT NULL DEFAULT '' -- blind index of the sender's domain, for its share
+);
+CREATE INDEX IF NOT EXISTS pipe_seen_until ON pipe_seen(until);
+CREATE TABLE IF NOT EXISTS safe_copies (
+	id TEXT PRIMARY KEY,           -- random id, also the name of the sealed file
+	mail_key TEXT NOT NULL UNIQUE, -- blind index of the mail's key, so a retry finds its copy
+	domain_key TEXT NOT NULL,      -- blind index of the other side's domain, for its share
+	sender_key TEXT NOT NULL DEFAULT '', -- blind index of the other side's address, for its share
+	kind TEXT NOT NULL,            -- forward, reply, start or queued
+	reason TEXT NOT NULL,          -- refused, waiting or given-up
+	size INTEGER NOT NULL,         -- bytes of the sealed file on this server
+	tries INTEGER NOT NULL DEFAULT 1,
+	maybe_sent INTEGER NOT NULL DEFAULT 0, -- a send of it may have arrived, set once and never cleared
+	content_key TEXT NOT NULL DEFAULT '',  -- blind index of the sealed mail's content, to check a resend file
+	resent INTEGER NOT NULL DEFAULT 0,     -- a queued copy was put back in the queue
+	here INTEGER NOT NULL DEFAULT 1,       -- 0 once the file was posted away (ALIASZERO_SAFE_COPY=post)
+	post TEXT NOT NULL DEFAULT '', -- '', pending, posted or stopped
+	post_tries INTEGER NOT NULL DEFAULT 0,
+	post_next TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS safe_copies_post ON safe_copies(post, post_next);
+CREATE INDEX IF NOT EXISTS safe_copies_created ON safe_copies(created_at);
 `
 
 // Open opens or creates the database at path. Databases written by the first
@@ -347,6 +376,37 @@ func addMessageColumns(ctx context.Context, db queryExecer) error {
 		if _, err := db.ExecContext(ctx, `ALTER TABLE messages ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''`); err != nil {
 			return fmt.Errorf("add owner_id: %w", err)
 		}
+	}
+	return addSafeColumns(ctx, db)
+}
+
+// addSafeColumns adds the columns of pipe_seen and safe_copies that the
+// first test builds of 2.2.3 made their tables without. A released
+// database has neither table before 2.2.3, so it gets them whole.
+func addSafeColumns(ctx context.Context, db queryExecer) error {
+	for _, c := range []struct{ table, col, def string }{
+		{"pipe_seen", "domain_key", "TEXT NOT NULL DEFAULT ''"},
+		{"safe_copies", "maybe_sent", "INTEGER NOT NULL DEFAULT 0"},
+		{"safe_copies", "content_key", "TEXT NOT NULL DEFAULT ''"},
+		{"safe_copies", "resent", "INTEGER NOT NULL DEFAULT 0"},
+		{"safe_copies", "here", "INTEGER NOT NULL DEFAULT 1"},
+		{"safe_copies", "sender_key", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		var n int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('`+c.table+`') WHERE name = ?`, c.col).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.ExecContext(ctx, `ALTER TABLE `+c.table+` ADD COLUMN `+c.col+` `+c.def); err != nil {
+				return fmt.Errorf("add %s.%s: %w", c.table, c.col, err)
+			}
+		}
+	}
+	// An earlier build marked a copy posted away by size 0. A sealed file
+	// is never empty and nothing writes size 0 now, so this runs on every
+	// open: a run cut short after the column was added is finished later.
+	if _, err := db.ExecContext(ctx, `UPDATE safe_copies SET here = 0 WHERE size = 0 AND here = 1`); err != nil {
+		return fmt.Errorf("mark posted safe copies: %w", err)
 	}
 	return nil
 }
@@ -961,8 +1021,9 @@ func (s *Store) PutRelayKey(ctx context.Context, data []byte) error {
 }
 
 // Prune deletes conversations idle for longer than keep, rate limit events
-// older than two days, held mails whose hold ended, and replay records and
-// held starts older than thirty days, and returns
+// older than two days, held mails whose hold ended, replay records and
+// held starts older than thirty days, and opened sealed mail that is too old
+// to open again, and returns
 // how many conversations went.
 func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	cut := time.Now().UTC().Add(-keep).Format(stamp)
@@ -983,6 +1044,7 @@ func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM failures WHERE created_at < ?`, time.Now().UTC().Add(-FailureKeep).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM sending WHERE created_at < ?`, time.Now().UTC().Add(-SendingKeep).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM bounce_failures WHERE last_at < ?`, time.Now().UTC().Add(-BounceFailureKeep).Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM pipe_seen WHERE until < ?`, time.Now().UTC().Format(stamp))
 	return res.RowsAffected()
 }
 

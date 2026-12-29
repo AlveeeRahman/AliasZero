@@ -97,6 +97,20 @@ These turn on `POST /events/{service}` for one sending service's webhook, so a b
 | `ALIASZERO_METRICS_TOKEN` | empty | Turns on `GET /metrics`, in the Prometheus text format, for requests with `Authorization: Bearer` and this token. At least 32 characters. Counts only, no addresses. Empty turns it off. `aliaszero failures` works without it. |
 | `ALIASZERO_TRUSTED_PROXIES` | empty | Proxies whose `X-Forwarded-For` header names the client, separated by commas, such as `127.0.0.1,::1` for Caddy on the same host. The limits per client in [HARDENING.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/HARDENING.md) need it behind a proxy. Empty means no forwarded header is read. |
 
+## Safe copy
+
+Off by default. See [Safe copy](safe-copy.md).
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ALIASZERO_SAFE_COPY` | `off` | Keeps a sealed copy of mail that could not be delivered. `dir` keeps it in a folder on this server, `both` also posts it to your own HTTPS endpoint, `post` posts it and removes it here once the endpoint took it. Needs `ALIASZERO_RECOVERY_PUBLIC_KEY`. |
+| `ALIASZERO_SAFE_DIR` | `safe` next to the database | The folder for copies. A full path. |
+| `ALIASZERO_SAFE_DAYS` | `30` | How many days a copy is kept. From `1` to `365`. |
+| `ALIASZERO_SAFE_MAX_MB` | `1024` | How much the copies may take on this server, in megabytes. At least `16`. |
+| `ALIASZERO_SAFE_URL` | empty | Your endpoint, an `https://` URL without a user name or `#`, for `post` and `both`. |
+| `ALIASZERO_SAFE_SECRET` | empty | The secret that signs each post, `whsec_` and the base64 of 24 to 64 random bytes. `aliaszero safe secret` makes one. |
+| `ALIASZERO_SAFE_URL_PRIVATE` | `off` | `on` lets the URL lead to a private or local address. |
+
 ## Sending a forward once
 
 | Setting | Default | What it does |
@@ -112,7 +126,7 @@ These turn on `POST /events/{service}` for one sending service's webhook, so a b
 | `ALIASZERO_DIRECT_IP_FAMILY` | empty | Direct only, not with `ALIASZERO_SOCKS5`. `ipv4` or `ipv6` sends over that family only. Empty uses either. Set it when the machine has both and only one has reverse DNS naming `ALIASZERO_EHLO_NAME`. |
 | `ALIASZERO_DIRECT_SOURCE_IP` | empty | Direct only, not with `ALIASZERO_SOCKS5`. The address of this machine that mail leaves from, when it has more than one. It must match `ALIASZERO_DIRECT_IP_FAMILY` when that is set, and needs reverse DNS naming `ALIASZERO_EHLO_NAME`. |
 | `ALIASZERO_SOCKS5` | empty | Direct only. Send port 25 through a SOCKS5 proxy on an exit server: `host:port` or `socks5://user:password@host:port`. Not needed with a WireGuard tunnel. |
-| `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. An address that is not loopback is refused, since the resolver's DNSSEC answers would cross the network unprotected. |
+| `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`, or a comma list of up to three, asked in order when one is down. Each one must validate: once one answers SERVFAIL, a later answer counts only when it is validated. Turns on DANE TLSA checks. An address that is not loopback is refused, since the resolver's DNSSEC answers would cross the network unprotected. |
 | `ALIASZERO_DANE_RESOLVER_REMOTE` | `off` | `on` accepts an `ALIASZERO_DANE_RESOLVER` address off this machine. Use it only when the path to that resolver is secured, such as a private tunnel you control. |
 | `ALIASZERO_TLSRPT` | `off` | `on` sends a daily SMTP TLS Reporting report (RFC 8460) to each receiving domain that asks for one. Own server and exit server sending only. |
 | `ALIASZERO_TLSRPT_CONTACT` | empty | Contact named in each TLS report. Empty uses `tls-reports@` your domain. |
@@ -138,7 +152,7 @@ Since 2.1.0, when neither `ALIASZERO_LINE` nor `ALIASZERO_PIPE` is set and `ALIA
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_PIPE` | `on` (see above) | `on` turns on internal encryption, A and B. `sudo aliaszero pipe setup` makes the keys and prints what to publish. |
-| `ALIASZERO_PIPE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine for internal encryption's DANE checks. When empty, a loopback resolver from `/etc/resolv.conf` is used if there is one. An address that is not loopback is refused. |
+| `ALIASZERO_PIPE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine for internal encryption's DANE checks, or a comma list of up to three, asked in order when one is down. When empty, the first loopback resolver in `/etc/resolv.conf` is used if there is one. An address that is not loopback is refused. |
 | `ALIASZERO_PIPE_RESOLVER_REMOTE` | `off` | `on` accepts an `ALIASZERO_PIPE_RESOLVER` address off this machine. Use it only when the path to that resolver is secured, such as a private tunnel you control. |
 | `ALIASZERO_LINE` | `prefer` (see above) | `prefer` sends to Line peers over QUIC and falls back to SMTP when it has to. `require` never falls back: the mail waits and is tried again. |
 | `ALIASZERO_LINE_PQ` | `require` | `require` accepts only the X25519MLKEM768 hybrid. `prefer` also accepts plain X25519 from a peer that has no hybrid. |

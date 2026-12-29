@@ -298,7 +298,14 @@ func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Messa
 		}
 	}
 	res, err := r.sendStart(ctx, alias, h.Customer, name, subject, dedupe, held, wanted)
+	hkey := heldSafeKey(h.Rcpt, dedupe)
 	if err != nil {
+		// A safe copy keeps the held mail itself, which a refusal deletes
+		// below, not the owner's answer to the confirmation note.
+		var sf *sendFailure
+		if errors.As(err, &sf) {
+			sf.held = &heldCopy{from: h.Owner, rcpt: h.Rcpt, key: hkey, raw: h.Raw}
+		}
 		var rej Rejected
 		if errors.As(err, &rej) {
 			_ = r.store.DropHeld(ctx, token) // it can never go out
@@ -310,6 +317,7 @@ func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Messa
 	if err := r.store.SetHeldStatus(ctx, token, store.HeldSent); err != nil {
 		r.log.Error("held start sent but not marked", "err", redact.Err(err))
 	}
+	r.safeDelivered(ctx, hkey)
 	r.log.Info("held start confirmed")
 	return res, nil
 }

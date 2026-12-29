@@ -202,6 +202,10 @@ type Config struct {
 	ReplyCc bool
 	// PGP encrypts forwards and replies when set. Nil leaves mail as it is.
 	PGP Encryption
+	// Safe, when set, keeps a sealed copy of every forward, reply or start
+	// whose send failed, and removes it once a retry of the same mail gets
+	// through (ALIASZERO_SAFE_COPY).
+	Safe SafeCopier
 	// EncryptedReplies is refuse or pass: what happens to an owner's reply
 	// that is encrypted in a way the relay can't open. Empty means refuse.
 	// Such a reply can't be cleaned, and it may name the owner's own key
@@ -256,6 +260,12 @@ type Relay struct {
 
 	notes  sync.WaitGroup // notes sent in the background (Config.BackgroundNotes)
 	noteMu sync.Mutex     // one note at a time, for the daily limit
+
+	// ownerMu guards the daily count of NoteOwner notes and notesShut. It
+	// is not noteMu, which is held for a whole send, so a caller of
+	// NoteOwner never waits for another note to go out.
+	ownerMu   sync.Mutex
+	notesShut bool // WaitNotes was called, so NoteOwner starts no more sends
 
 	shieldMu   sync.Mutex
 	roomWait   time.Time // no visit to the scan room before this, after it failed
@@ -480,6 +490,15 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 		return "", ErrInFlight
 	}
 	defer r.end(key)
+	// The safe copy is kept or removed while the key is still held, so a
+	// retry of the same mail can't slip in between.
+	res, err := r.route(ctx, from, rcpt, local, domain, msg, raw)
+	r.keepSafe(ctx, from, rcpt, raw, safeKey(key, from, msg), res, err)
+	return res, err
+}
+
+// route hands a message to the part of the relay its recipient names.
+func (r *Relay) route(ctx context.Context, from, rcpt, local, domain string, msg *Message, raw []byte) (Result, error) {
 	if token, ok := strings.CutPrefix(local, strings.ToLower(r.cfg.ReplyPrefix)); ok {
 		if confirm, ok := strings.CutPrefix(token, ConfirmMarker); ok {
 			return r.ownerConfirm(ctx, rcpt, confirm, msg, raw)
@@ -986,7 +1005,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		if errors.As(res, new(Rejected)) {
 			r.noteRefusedForward(ctx, alias, inbox, from, customer, msg, dedupe, domainKey, err)
 		}
-		return "", res
+		return "", &sendFailure{kind: FailedForward, cause: err, err: res}
 	}
 	// A row left pending is found by nothing, so a retry sends again: a rare
 	// duplicate rather than lost mail.
@@ -1437,7 +1456,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 		r.markMaybeSent(ctx, "reply", dedupe, err)
 		_ = r.store.Forget(ctx, reserve)
 		r.failed(ctx, FailedReply, t.CustomerAddr, err)
-		return "", sendFailed("send reply", err, true)
+		return "", &sendFailure{kind: FailedReply, cause: err, err: sendFailed("send reply", err, true)}
 	}
 	for addr, err := range refused {
 		r.failed(ctx, FailedReply, addr, err)

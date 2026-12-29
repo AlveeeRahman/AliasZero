@@ -30,6 +30,14 @@ const (
 // answer is kept with addresses masked.
 func (r *Relay) failed(ctx context.Context, kind, rcpt string, err error) {
 	r.sent(ctx, eventSendFailed)
+	if err := r.store.AddFailure(ctx, kind, rcpt, failureReason(err)); err != nil {
+		r.log.Error("record failed send", "err", redact.Err(err))
+	}
+}
+
+// failureReason is the provider's answer to a failed send with addresses
+// masked, at most 300 bytes.
+func failureReason(err error) string {
 	var reason string
 	var te *textproto.Error
 	if errors.As(err, &te) {
@@ -43,9 +51,7 @@ func (r *Relay) failed(ctx context.Context, kind, rcpt string, err error) {
 			reason = reason[:len(reason)-1]
 		}
 	}
-	if err := r.store.AddFailure(ctx, kind, rcpt, reason); err != nil {
-		r.log.Error("record failed send", "err", redact.Err(err))
-	}
+	return reason
 }
 
 // metricKinds always show in /metrics, at zero when nothing happened, so
@@ -108,6 +114,10 @@ func (r *Relay) WriteMetrics(ctx context.Context, w io.Writer) error {
 	gauge("aliaszero_events_last_24h", "What the relay did in the last 24 hours, by kind.", "kind", ev)
 	gauge("aliaszero_held_mail", "Mail held for the owner to release or drop.", "", held)
 	gauge("aliaszero_stopped_addresses", "Customer addresses that get no more mail, by reason.", "reason", stopped)
+	if n, b, _, err := r.store.SafeTotals(ctx); err == nil {
+		gauge("aliaszero_safe_copies", "Sealed safe copies of mail that was not delivered.", "", map[string]int{"": n})
+		gauge("aliaszero_safe_copy_bytes", "Bytes the safe copies take on this server.", "", map[string]int{"": int(b)})
+	}
 	_, err = fmt.Fprintf(w, "# HELP aliaszero_up The relay answered.\n# TYPE aliaszero_up gauge\naliaszero_up 1\n")
 	return err
 }

@@ -8,3 +8,9 @@ description = "Published test vectors and dev values, not real secrets"
 paths = [
   '''^internal/server/testdata/signature\.json$''',
 ]
+
+[[allowlists]]
+description = "The example secret printed in the Standard Webhooks spec, a public test vector"
+regexes = [
+  '''MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw''',
+]

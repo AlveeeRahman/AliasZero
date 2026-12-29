@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/AlveeeRahman/AliasZero/internal/dnslist"
 )
 
 // DANE for Line (RFC 6698). A Line listener's key is published as
@@ -56,16 +58,20 @@ func TLSARecord(pin string) string {
 	return fmt.Sprintf("3 1 1 %X", raw)
 }
 
-// DNSSEC asks one validating resolver for TLSA records.
+// DNSSEC asks a validating resolver for TLSA records.
 type DNSSEC struct {
-	// Server is the resolver, host:port.
+	// Server is the resolver, host:port, or a comma list of up to three
+	// (internal/dnslist). The next one is asked only when the one before it
+	// gave no answer or SERVFAIL.
 	Server  string
 	Timeout time.Duration
 }
 
-// LocalValidator returns the first nameserver in /etc/resolv.conf that is on
-// this host, or "" when there is none. A remote resolver's AD bit can be
-// forged on the way, so none is chosen by default.
+// LocalValidator returns the first nameserver in /etc/resolv.conf that is
+// on this host, or "". A remote resolver's AD bit can be forged on the way,
+// so none is chosen by default. Only one is taken: a second local
+// nameserver, such as a stub that does not validate, is used only when the
+// owner names it in ALIASZERO_PIPE_RESOLVER.
 func LocalValidator(resolvConf string) string {
 	f, err := os.Open(resolvConf)
 	if err != nil {
@@ -96,29 +102,136 @@ func (d *DNSSEC) Pins(ctx context.Context, name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	timeout := d.Timeout
-	if timeout == 0 {
-		timeout = 5 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	ans, err := exchange(ctx, "udp", d.Server, q)
-	if err != nil {
-		return nil, err
-	}
-	var h dnsmessage.Header
-	if h, err = peekHeader(ans); err == nil && h.Truncated {
-		if ans, err = exchange(ctx, "tcp", d.Server, q); err != nil {
-			return nil, err
-		}
-	}
+	ans, err := d.ask(ctx, q)
 	if err != nil {
 		return nil, err
 	}
 	return parseTLSA(ans, id, name)
 }
 
-func tlsaQuery(name string) ([]byte, uint16, error) {
+// ask sends q to the resolver over UDP, and again over TCP when the UDP
+// answer was cut short. With more than one resolver the next is asked when
+// one gives no answer or SERVFAIL, each with its own timeout.
+func (d *DNSSEC) ask(ctx context.Context, q []byte) ([]byte, error) {
+	servers := dnslist.Split(d.Server)
+	if len(servers) == 0 {
+		return nil, errors.New("pipe: no DNSSEC resolver")
+	}
+	var ans, servfail []byte
+	var err error
+	for _, srv := range servers {
+		ans, err = d.askOne(ctx, srv, q)
+		var h dnsmessage.Header
+		if err == nil {
+			if ph, herr := peekHeader(ans); herr == nil {
+				h = ph
+			}
+		}
+		if !dnslist.TryNext(h.RCode, err) {
+			if dnslist.Overruled(servfail != nil, h.AuthenticData) {
+				return servfail, nil
+			}
+			return ans, nil
+		}
+		if err == nil && servfail == nil {
+			servfail = ans
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if err != nil && servfail != nil {
+		return servfail, nil
+	}
+	return ans, err
+}
+
+func (d *DNSSEC) askOne(ctx context.Context, server string, q []byte) ([]byte, error) {
+	timeout := d.Timeout
+	if timeout == 0 {
+		timeout = 5 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	ans, err := exchange(ctx, "udp", server, q)
+	if err != nil {
+		return nil, err
+	}
+	if h, err := peekHeader(ans); err == nil && h.Truncated {
+		return exchange(ctx, "tcp", server, q)
+	}
+	return ans, nil
+}
+
+// SRV returns the domain's Line SRV records when the resolver validated the
+// answer. DANE for the Line listener only counts when the SRV record that
+// names the listener is itself DNSSEC secure, as RFC 7672 section 2.2.1 asks
+// of MX records: a TLSA record found through a forged SRV answer would pin
+// whatever host the forger chose. No SRV record, with a validated denial, is
+// an empty list and no error. An answer without the AD bit is ErrInsecure.
+func (d *DNSSEC) SRV(ctx context.Context, domain string) ([]*net.SRV, error) {
+	name := "_" + srvService + "._" + srvProto + "." + strings.TrimSuffix(domain, ".") + "."
+	q, id, err := dnssecQuery(name, dnsmessage.TypeSRV)
+	if err != nil {
+		return nil, err
+	}
+	ans, err := d.ask(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	var p dnsmessage.Parser
+	h, err := p.Start(ans)
+	if err != nil {
+		return nil, err
+	}
+	if h.ID != id || !h.Response {
+		return nil, errors.New("pipe: DNS answer does not match the query")
+	}
+	switch h.RCode {
+	case dnsmessage.RCodeSuccess:
+	case dnsmessage.RCodeNameError:
+		if !h.AuthenticData {
+			return nil, ErrInsecure
+		}
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("pipe: SRV lookup for %s: %v", name, h.RCode)
+	}
+	if !h.AuthenticData {
+		return nil, ErrInsecure
+	}
+	if err := p.SkipAllQuestions(); err != nil {
+		return nil, err
+	}
+	var out []*net.SRV
+	for {
+		rh, err := p.AnswerHeader()
+		if errors.Is(err, dnsmessage.ErrSectionDone) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if rh.Type != dnsmessage.TypeSRV {
+			if err := p.SkipAnswer(); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		r, err := p.SRVResource()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, &net.SRV{Target: r.Target.String(), Port: r.Port, Priority: r.Priority, Weight: r.Weight})
+	}
+	return out, nil
+}
+
+func tlsaQuery(name string) ([]byte, uint16, error) { return dnssecQuery(name, typeTLSA) }
+
+// dnssecQuery builds a query with the DO bit set, so the resolver validates
+// the answer and reports it with the AD bit.
+func dnssecQuery(name string, qtype dnsmessage.Type) ([]byte, uint16, error) {
 	n, err := dnsmessage.NewName(name)
 	if err != nil {
 		return nil, 0, err
@@ -133,7 +246,7 @@ func tlsaQuery(name string) ([]byte, uint16, error) {
 	if err := b.StartQuestions(); err != nil {
 		return nil, 0, err
 	}
-	if err := b.Question(dnsmessage.Question{Name: n, Type: typeTLSA, Class: dnsmessage.ClassINET}); err != nil {
+	if err := b.Question(dnsmessage.Question{Name: n, Type: qtype, Class: dnsmessage.ClassINET}); err != nil {
 		return nil, 0, err
 	}
 	if err := b.StartAdditionals(); err != nil {

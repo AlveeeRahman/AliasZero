@@ -232,7 +232,10 @@ func (r *Relay) note(ctx context.Context, from *mail.Address, addr, reason strin
 		r.noteStopped(ctx, from, addr, reason)
 		return
 	}
-	r.notes.Add(1)
+	if !r.startNote() {
+		r.log.Warn("bounce note not sent, the service is stopping; the address is stopped")
+		return
+	}
 	go func() {
 		defer r.notes.Done()
 		nctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTime)
@@ -241,12 +244,31 @@ func (r *Relay) note(ctx context.Context, from *mail.Address, addr, reason strin
 	}()
 }
 
+// startNote counts a note about to go out in the background, unless
+// WaitNotes was called. Every r.notes.Add goes through it or runs under
+// r.ownerMu, so no Add from zero can race Wait (sync.WaitGroup).
+func (r *Relay) startNote() bool {
+	r.ownerMu.Lock()
+	defer r.ownerMu.Unlock()
+	if r.notesShut {
+		return false
+	}
+	r.notes.Add(1)
+	return true
+}
+
 // noteTime bounds a note sent in the background.
 const noteTime = 3 * time.Minute
 
 // WaitNotes waits until the notes sent in the background are out or ctx
 // ends. The service calls it before it closes the database.
 func (r *Relay) WaitNotes(ctx context.Context) {
+	// NoteOwner is called from goroutines the HTTP server's shutdown does
+	// not stop, so it adds to r.notes only before this point (sync.WaitGroup
+	// needs an Add from zero to happen before Wait).
+	r.ownerMu.Lock()
+	r.notesShut = true
+	r.ownerMu.Unlock()
 	done := make(chan struct{})
 	go func() {
 		r.notes.Wait()

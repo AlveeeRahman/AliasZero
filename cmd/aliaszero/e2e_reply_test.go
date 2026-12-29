@@ -270,7 +270,7 @@ func startE2E(t *testing.T, extra map[string]string) *e2e {
 	out := smtpRelay(cfg, log)
 	out.Host, out.Port = "127.0.0.1", sink.port() // also when ALIASZERO_SMTP_HOST names a real service
 	out.RootCAs = roots
-	wm, err := wireMail(cfg, st, enc, nil, out, log)
+	wm, err := wireMail(cfg, st, enc, nil, out, nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}

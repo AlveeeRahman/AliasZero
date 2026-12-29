@@ -34,6 +34,7 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 | `aliaszero pipe setup \| rotate \| check DOMAIN` | Internal encryption between AliasZero servers: makes the keys, prints the settings and DNS records, and tests a domain. |
 | `aliaszero line keygen FILE \| pin FILE \| status` | AliasZero Line keys and fallback counts. |
 | `aliaszero key ...` | Makes, moves, rotates and recovers the database key. See [Keys, backups and recovery](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md). |
+| `aliaszero safe ...` | Lists, opens, sends again or deletes the sealed copies of mail that could not be delivered, with `ALIASZERO_SAFE_COPY` on. `aliaszero safe secret` makes the secret for the endpoint. See [Safe copy](safe-copy.md). |
 | `aliaszero backup` | Makes a signed, sealed backup now. |
 | `aliaszero restore` | Opens a backup with your offline recovery key. |
 | `aliaszero release-key-new --out FILE` | Makes a release signing key (ML-DSA-87). |

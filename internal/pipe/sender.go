@@ -45,8 +45,15 @@ func (s *Sealer) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 	if d == "" || s.Resolver == nil {
 		return s.Next.Send(ctx, from, rcpt, raw)
 	}
-	t, err := s.Resolver.Lookup(ctx, d)
+	t, err := s.Resolver.Lookup(WithKeep(ctx), d)
 	switch {
+	case errors.Is(err, ErrTrustConflict), errors.Is(err, ErrDANEUnavailable):
+		// The domain's two checked sources disagree on its key, so the
+		// message is neither sealed to a key that may be someone else's
+		// nor sent plain. It waits and is tried again.
+		s.log().Warn("pipe: the domain's keys can't be settled now, not sending", "domain", d, "err", err)
+		s.Stats.add(statRefused)
+		return fmt.Errorf("%w: %v", ErrSealFailed, err)
 	case errors.Is(err, ErrNotPublished):
 		s.Stats.add(statPlainNoKey)
 		return s.Next.Send(ctx, from, rcpt, raw)
@@ -92,7 +99,7 @@ var ErrSealFailed = errors.New("pipe: could not seal mail to a domain that publi
 // lets every fallback through, as line.Sender does with no Guard.
 func Guard(l Looker, next func(context.Context, string) (string, error)) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, domain string) (string, error) {
-		if t, err := l.Lookup(ctx, domain); err == nil && t.Seal != nil {
+		if t, err := l.Lookup(WithKeep(ctx), domain); err == nil && t.Seal != nil {
 			return "AliasZero sealed envelope, key " + t.Seal.ID(), nil
 		}
 		if next == nil {
