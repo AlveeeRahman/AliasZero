@@ -82,6 +82,8 @@ var (
 	ErrTaken = errors.New("already in use")
 	// ErrLimit means the customer has reached their allowance.
 	ErrLimit = errors.New("limit reached")
+	// ErrHeld means another account has proven the domain.
+	ErrHeld = errors.New("proven by another account")
 )
 
 const storeDomainsDDL = `CREATE TABLE IF NOT EXISTS domains (
@@ -314,12 +316,14 @@ func (s *Store) Customers(ctx context.Context) ([]Customer, error) {
 }
 
 // AddDomain records a claim on a domain for a customer, within their
-// allowance, with a fresh ownership token. It returns ErrTaken only when the
-// customer already has the name. A name another customer has claimed or
-// even proven is still recorded as a claim, so adding a name never tells a
-// customer whether it is hosted here. Only the ownership proof decides who
-// gets it: the first to publish their record wins a name, and a claim on a
-// name someone else holds can't be proven (see Prove).
+// allowance, with a fresh ownership token. It returns ErrTaken when the
+// customer already has the name, ErrLimit when the allowance is used up,
+// and ErrHeld when another account has proven the name: such a claim could
+// never be proven (see Prove), so it isn't saved and doesn't hold a slot of
+// the allowance for ClaimTTL. A name another customer has only claimed is
+// still recorded, and the first to publish their record wins it. The
+// allowance is checked first, so a customer with no free slot learns
+// nothing about other accounts' names.
 func (s *Store) AddDomain(ctx context.Context, c Customer, name string) (Domain, error) {
 	now := time.Now().UTC()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -344,6 +348,13 @@ func (s *Store) AddDomain(ctx context.Context, c Customer, name string) (Domain,
 	}
 	if n >= c.MaxDomains {
 		return Domain{}, ErrLimit
+	}
+	var held int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM domains WHERE name = ? AND proven_at <> '' AND customer_id <> ?`, name, c.ID).Scan(&held); err != nil {
+		return Domain{}, err
+	}
+	if held > 0 {
+		return Domain{}, ErrHeld
 	}
 	d := Domain{CustomerID: c.ID, Name: name, VerifyToken: newToken(18), CreatedAt: now.Truncate(time.Second)}
 	res, err := tx.ExecContext(ctx, `INSERT INTO domains (customer_id, name, verify_token, created_at) VALUES (?, ?, ?, ?)`,

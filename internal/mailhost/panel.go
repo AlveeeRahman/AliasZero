@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/net/idna"
 )
@@ -282,6 +284,16 @@ func ValidDomain(name string) bool {
 	return true
 }
 
+// hasSpaceOrControl reports whether a typed name holds whitespace, a
+// control character or an invisible format character (such as a zero width
+// space or a direction override) anywhere. Such input is refused as typed
+// rather than trimmed, so what the customer sees is the name they get.
+func hasSpaceOrControl(s string) bool {
+	return strings.IndexFunc(s, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError
+	}) >= 0
+}
+
 var localRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$`)
 
 // ValidLocal reports whether local is a mailbox name the panel accepts.
@@ -298,8 +310,9 @@ func (p *Panel) addDomain(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(r.FormValue("domain"))), ".")
-	if !ValidDomain(name) {
+	typed := r.FormValue("domain")
+	name := strings.TrimSuffix(strings.ToLower(typed), ".")
+	if hasSpaceOrControl(typed) || !ValidDomain(name) {
 		p.render(w, r, c, "", "That doesn't look like a domain name. Type it like example.com.")
 		return
 	}
@@ -308,6 +321,8 @@ func (p *Panel) addDomain(w http.ResponseWriter, r *http.Request) {
 		p.render(w, r, c, "", "You have added as many domains as your plan allows.")
 	case errors.Is(err, ErrTaken):
 		p.render(w, r, c, "", "That domain is already in your list.")
+	case errors.Is(err, ErrHeld):
+		p.render(w, r, c, "", takenMsg)
 	case err != nil:
 		p.Log.Error("mailhost: add domain", "err", err)
 		p.render(w, r, c, "", "Something went wrong. Please try again.")
