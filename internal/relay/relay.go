@@ -1074,12 +1074,35 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		token = t
 	}
+	// Anyone can write as a customer and cite a made-up id, which
+	// continues the customer's latest conversation. When mail from this
+	// From proved itself in that conversation before (fromProven), mail
+	// that proves nothing is not put among it as if from the same person:
+	// a receiver may treat mail that fails DMARC as local policy says (RFC
+	// 9989 section 5.4), and Gmail warns in the same case that a message
+	// "may not have been sent by" an address whose mail is always signed.
+	// It is still forwarded, so a real customer writing through a path that
+	// breaks the signature loses nothing: it goes in a conversation of its
+	// own (apart), named as such, with no ids that thread it under the
+	// proven mail, and its answers go only to the From it claims. It counts
+	// against the first conversation's unproven quarter, as before.
+	proven := fromProven(msg)
+	apart := false
+	if token != "" && !proven {
+		if apart, err = r.store.ProvenSender(ctx, token, from.Address); err != nil {
+			return "", err
+		}
+	}
 	newThread := token == ""
-	answered := !newThread && r.answersRelayID(ctx, msg, token)
-	reserveKey := r.reserveIndex(token, fromProven(msg))
+	answered := !newThread && !apart && r.answersRelayID(ctx, msg, token)
+	reserveKey := r.reserveIndex(token, proven)
 	inReserve, err := r.underForwardShares(ctx, alias, org, reserveKey, newThread, answered)
 	if err != nil {
 		return "", err
+	}
+	if apart {
+		r.log.Info("unproven mail from a sender proven in its conversation kept apart", "thread", redact.Token(token))
+		token, newThread, customer = "", true, from
 	}
 	if newThread {
 		token = newToken()
@@ -1131,20 +1154,23 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		others = append(others, a)
 	}
-	shown := r.senderName(from, customer, msg)
+	shown := r.senderName(from, customer, msg, apart)
 	if len(others) > 0 {
 		shown += ", " + alsoTo(others)
 	}
 	shown += " via " + aliasName(alias)
 	forwardID := NewMessageID(r.domainOf(alias.Address))
 	refs := MessageIDs(msg.Header.Get("References"))
+	inReplyTo := msg.Header.Get("In-Reply-To")
+	if apart {
+		refs, inReplyTo = nil, ""
+	}
 	if !newThread {
 		refs = r.ownerIDs(ctx, token, refs)
 	}
 	if !slices.Contains(refs, msgID) {
 		refs = append(refs, msgID)
 	}
-	inReplyTo := msg.Header.Get("In-Reply-To")
 	if !newThread {
 		if ids := r.ownerIDs(ctx, token, MessageIDs(inReplyTo)); len(ids) > 0 {
 			inReplyTo = strings.Join(ids, " ")
@@ -1237,7 +1263,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	var created *store.Thread
 	if newThread {
 		created = &store.Thread{
-			Token: token, Alias: alias.String(), CustomerName: DisplayName(customer), CustomerAddr: lowerAddr(customer.Address),
+			Token: token, Alias: alias.String(), CustomerName: DisplayName(customer), CustomerAddr: lowerAddr(customer.Address), Apart: apart,
 		}
 	}
 	if held, err := r.heldAfterMaybe(ctx, "forward", dedupe); err != nil {
@@ -1292,6 +1318,11 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 	}
 	r.countDomain(ctx, domainKey, unproven)
+	if proven {
+		if err := r.store.MarkProvenSender(ctx, token, from.Address); err != nil {
+			r.log.Error("forward sent but its proven sender not noted", "thread", redact.Token(token), "err", redact.Err(err))
+		}
+	}
 	if len(newCc) > 0 {
 		if _, err := r.store.AddThreadCc(ctx, token, newCc, maxCc); err != nil {
 			r.log.Error("forward sent but its Cc not kept", "thread", redact.Token(token), "err", redact.Err(err))
@@ -1306,8 +1337,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 // name can say anything, so it shows the real address too, and the reply
 // address when it differs. When Cloudflare's own check says the sender's
 // domain did not pass DMARC, it starts with "Unverified:". This only warns:
-// the mail is still forwarded.
-func (r *Relay) senderName(from, customer *mail.Address, msg *Message) string {
+// the mail is still forwarded. apart is an unproven mail whose From proved
+// itself earlier in the conversation it would have joined, and says so.
+func (r *Relay) senderName(from, customer *mail.Address, msg *Message, apart bool) string {
 	if r.cfg.PlainSender {
 		return DisplayName(from)
 	}
@@ -1318,7 +1350,10 @@ func (r *Relay) senderName(from, customer *mail.Address, msg *Message) string {
 	if !sameAddr(customer.Address, from.Address) {
 		name += ", replies go to " + customer.Address
 	}
-	if dmarcFailed(msg) {
+	switch {
+	case apart:
+		name = "Unverified, earlier mail from this address was verified: " + name
+	case dmarcFailed(msg):
 		name = "Unverified: " + name
 	}
 	return name
