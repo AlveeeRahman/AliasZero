@@ -228,6 +228,10 @@ func mailhostCmd(args []string, out io.Writer) error {
 				switch {
 				case !d.LostAt.IsZero():
 					state = "released, its ownership record stayed gone (" + d.LostAt.Format("2006-01-02") + ")"
+				case !d.VerifiedAt.IsZero() && !d.HeldAt.IsZero():
+					state = "held since " + d.HeldAt.Format("2006-01-02") + ": its SPF or DMARC record lets mail forged From it through, so no new mailboxes are made; Stalwart still delivers its mail"
+				case !d.VerifiedAt.IsZero() && d.AuthFailing > 0:
+					state = fmt.Sprintf("ready, but its SPF or DMARC record has let mail forged From it through for %d daily checks, so no new mailboxes are made", d.AuthFailing)
 				case !d.VerifiedAt.IsZero() && d.OwnerMissing > 0:
 					state = fmt.Sprintf("ready, but its ownership record has been gone for %d daily checks", d.OwnerMissing)
 				case !d.VerifiedAt.IsZero():

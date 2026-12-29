@@ -155,6 +155,11 @@ type domainView struct {
 	// Lost is set once the domain was released because its ownership
 	// record stayed gone.
 	Lost bool
+	// AuthBad names the SPF and DMARC records the last check found wrong
+	// or gone, which stops new mailboxes, and Held is set once that has
+	// lasted AuthFailLimit daily checks.
+	AuthBad []string
+	Held    bool
 }
 
 // mailHost is the server host name in the checked records: the MX target,
@@ -224,6 +229,9 @@ func (p *Panel) render(w http.ResponseWriter, r *http.Request, c Customer, msg, 
 		}}
 		if !dom.ProvenAt.IsZero() && dom.OwnerMissing > 0 {
 			v.Ownership.Warn = ownerGoneWarn
+		}
+		if v.Verified {
+			v.AuthBad, v.Held = authMissing(dom), !dom.HeldAt.IsZero()
 		}
 		if res, ok := p.results[dom.ID]; ok && len(res) > 0 {
 			v.Ownership = res[0]
@@ -380,6 +388,13 @@ func (p *Panel) check(w http.ResponseWriter, r *http.Request) {
 		if err := p.Store.SetDNSState(r.Context(), d.ID, p.now(), missingRecords(checks)); err != nil {
 			p.Log.Error("mailhost: record DNS state", "err", err)
 		}
+		if len(authProblems(d.Name, checks)) == 0 {
+			// The customer's own check lifts a hold, but only the daily
+			// check counts failing days.
+			if err := p.liftHold(r.Context(), d); err != nil {
+				p.Log.Error("mailhost: lift hold", "err", err)
+			}
+		}
 	}
 	msg := "Some records are missing or different. Add the ones marked Missing, then check again. DNS changes can take a while to show."
 	if ready {
@@ -468,6 +483,9 @@ func (p *Panel) Recheck(ctx context.Context) (int, error) {
 		if err := p.countOwnership(ctx, d, checks[0].OK); err != nil {
 			return n, err
 		}
+		if err := p.countAuth(ctx, d, checks); err != nil {
+			return n, err
+		}
 		p.mu.Lock()
 		p.initMaps()
 		p.results[d.ID] = checks
@@ -506,6 +524,74 @@ func (p *Panel) countOwnership(ctx context.Context, d Domain, found bool) error 
 	p.Log.Warn("mail hosting: a domain's ownership record stayed gone, the domain is released and another account may prove it; its mailboxes are still on the mail server",
 		"domain", d.Name, "customer", d.CustomerID, "checks", n)
 	return nil
+}
+
+// authProblems returns the required SPF and DMARC checks of a domain that
+// failed. These are the records that decide whether mail forged From the
+// domain is refused: an SPF record that lets strangers' servers pass, or a
+// DMARC record that is gone or has no policy, lets such mail through at
+// every receiver, the mail server this panel drives included. A failed
+// lookup is not a failure (see conclusive).
+func authProblems(domain string, checks []Check) []Check {
+	var out []Check
+	for _, c := range checks {
+		if !c.Required || c.OK || c.Type != "TXT" || (len(c.Found) == 1 && c.Found[0] == lookupFailed) {
+			continue
+		}
+		if (c.Name == domain && strings.HasPrefix(c.Want, "v=spf1")) || c.Name == "_dmarc."+domain {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// authMissing names the SPF and DMARC records the domain's last recorded
+// check found wrong or gone ("SPF", "DMARC").
+func authMissing(d Domain) []string {
+	var out []string
+	for _, m := range d.DNSMissing {
+		switch m {
+		case "TXT " + d.Name:
+			out = append(out, "SPF")
+		case "TXT _dmarc." + d.Name:
+			out = append(out, "DMARC")
+		}
+	}
+	return out
+}
+
+// countAuth counts a daily check that found a ready domain's SPF or DMARC
+// record wrong or gone, holds the domain once AuthFailLimit checks in a row
+// did, and lifts the hold when a check finds both right.
+func (p *Panel) countAuth(ctx context.Context, d Domain, checks []Check) error {
+	probs := authProblems(d.Name, checks)
+	if len(probs) == 0 {
+		return p.liftHold(ctx, d)
+	}
+	n := d.AuthFailing + 1
+	held := d.HeldAt
+	switch {
+	case n == 1:
+		p.Log.Warn("mail hosting: a ready domain's SPF or DMARC record lets mail forged From the domain through, so the panel makes no new mailboxes on it until the customer fixes it",
+			"domain", d.Name, "customer", d.CustomerID, "records", strings.Join(authMissing(Domain{Name: d.Name, DNSMissing: missingRecords(checks)}), ", "))
+	case n >= AuthFailLimit && held.IsZero():
+		held = p.now()
+		p.Log.Warn("mail hosting: a domain is held: its SPF or DMARC record has let mail forged From it through for several daily checks. Stalwart still delivers mail to and from its mailboxes, and mail forged From it can still pass SPF and DMARC at receivers, Stalwart included. Ask the customer to fix the record; to stop the domain's mail in the meantime, turn the domain off in Stalwart (Domain, enable)",
+			"domain", d.Name, "customer", d.CustomerID, "checks", n)
+	}
+	return p.Store.SetAuthState(ctx, d.ID, n, held)
+}
+
+// liftHold clears a domain's failing count and hold once its SPF and DMARC
+// records are right again.
+func (p *Panel) liftHold(ctx context.Context, d Domain) error {
+	if d.AuthFailing == 0 && d.HeldAt.IsZero() {
+		return nil
+	}
+	if !d.HeldAt.IsZero() {
+		p.Log.Info("mail hosting: a held domain's SPF and DMARC records are right again, the hold is lifted", "domain", d.Name, "customer", d.CustomerID)
+	}
+	return p.Store.SetAuthState(ctx, d.ID, 0, time.Time{})
 }
 
 // errMoving means a new owner proved a domain whose earlier records still
@@ -606,6 +692,31 @@ func LogSettings(log *slog.Logger, settings []Setting) {
 	}
 }
 
+// authRefusal tells the customer why no mailbox is made on a domain whose
+// SPF or DMARC record is wrong, with the reason the last check gave when
+// the panel still has it.
+func (p *Panel) authRefusal(d Domain, bad []string) string {
+	what := "SPF or DMARC record"
+	switch len(bad) {
+	case 1:
+		what = bad[0] + " record"
+	case 2:
+		what = "SPF and DMARC records"
+	}
+	msg := "New mailboxes can't be made on " + d.Name + " while its " + what + " lets mail forged with the domain through."
+	p.mu.Lock()
+	res := p.results[d.ID]
+	p.mu.Unlock()
+	for _, c := range authProblems(d.Name, res) {
+		if c.Warn != "" {
+			msg += " " + c.Warn
+		} else {
+			msg += " The " + c.Name + " record is missing."
+		}
+	}
+	return msg + " Fix it as shown below, then press Check DNS."
+}
+
 // MinPassword is the shortest mailbox password the panel accepts.
 const MinPassword = 12
 
@@ -618,6 +729,10 @@ func (p *Panel) addMailbox(w http.ResponseWriter, r *http.Request) {
 	d, err := p.Store.Domain(ctx, c.ID, r.PathValue("name"))
 	if err != nil || d.VerifiedAt.IsZero() || d.BackendID == "" || d.ProvenAt.IsZero() {
 		p.render(w, r, c, "", "Check the domain's DNS records first. Mailboxes can be made once they are all in place.")
+		return
+	}
+	if bad := authMissing(d); len(bad) > 0 || !d.HeldAt.IsZero() {
+		p.render(w, r, c, "", p.authRefusal(d, bad))
 		return
 	}
 	local := strings.ToLower(strings.TrimSpace(r.FormValue("local")))
