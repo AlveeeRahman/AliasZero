@@ -74,3 +74,31 @@ func TestR5RTFOrdinaryFieldsStay(t *testing.T) {
 		}
 	}
 }
+
+// RTF reads \uN as a signed 16-bit number, a negative one counting from
+// 65536 (RTF 1.9.1, "Unicode RTF"). A number outside that range is not RTF:
+// it must not wrap around into a letter, as \u4294967364 would become "D",
+// so a field that hides its instruction that way is not read as harmless.
+func TestR5RTFUnicodeOutOfRange(t *testing.T) {
+	for _, in := range []string{
+		`{\rtf1\ansi{\field{\*\fldinst \uc1\u4294967364?\u4294967364?EAUTO c:\\windows\\system32\\cmd.exe}{\fldrslt Total}}}`,
+		`{\rtf1\ansi{\field{\*\fldinst \uc1\u65604?DEAUTO c:\\windows\\system32\\cmd.exe}{\fldrslt Total}}}`,
+		`{\rtf1\ansi{\field{\*\fldinst \uc1\u-32837?DEAUTO c:\\windows\\system32\\cmd.exe}{\fldrslt Total}}}`,
+	} {
+		got, _ := oneStart(t, "x.rtf", "application/rtf", []byte(in))
+		if strings.Contains(strings.ToLower(string(got)), "cmd.exe") {
+			t.Errorf("%s: the instruction is still in\n%s", in, got)
+		}
+	}
+	for in, want := range map[string]string{
+		`{\rtf1\ansi{\field{\*\fldinst HYPERLINK "https://x.test/\uc1\u-3913?"}{\fldrslt a}}}`:  "\uF0B7",
+		`{\rtf1\ansi{\field{\*\fldinst HYPERLINK "https://x.test/\uc1\u20320?"}{\fldrslt a}}}`:  "你",
+		`{\rtf1\ansi{\field{\*\fldinst HYPERLINK "https://x.test/\uc1\u32767?"}{\fldrslt a}}}`:  "\u7FFF",
+		`{\rtf1\ansi{\field{\*\fldinst HYPERLINK "https://x.test/\uc1\u-32768?"}{\fldrslt a}}}`: "\u8000",
+	} {
+		fs, ok := rtfFields([]byte(in))
+		if !ok || len(fs) != 1 || !strings.Contains(fs[0].text.String(), want) {
+			t.Errorf("%s: ok %v, want %q in the field", in, ok, want)
+		}
+	}
+}

@@ -167,6 +167,12 @@ func rtfFields(b []byte) (fields []*rtfField, ok bool) {
 			i += param
 		case "u":
 			if hasParam {
+				// \uN is a signed 16-bit number (RTF 1.9.1). Outside that
+				// range a reader may wrap it to any letter, \u65604 to "D",
+				// so the file is not read as harmless.
+				if param < -32768 || param > 65535 {
+					return nil, false
+				}
 				if param < 0 {
 					param += 65536
 				}
