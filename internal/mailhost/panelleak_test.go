@@ -2,6 +2,7 @@ package mailhost
 
 import (
 	"context"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -9,10 +10,13 @@ import (
 	"testing"
 )
 
-// The panel tells no customer whether another account has a domain here:
-// adding a name someone else proved looks the same as adding a new one, and
-// checking a name that isn't in your list gives the same answer whether or
-// not it is hosted here. The ownership proof still decides who gets it.
+// The panel tells no customer whether another account has a domain here
+// beyond what it must: checking a name that isn't in your list gives the
+// same answer whether or not it is hosted here, and a customer with no free
+// domain slot gets the same answer for every name. A name another account
+// has proven is refused with the generic words, without saving a claim that
+// could never be proven and would hold the slot. The ownership proof still
+// decides who gets a name.
 func TestThePanelDoesNotSayWhetherADomainIsHostedHere(t *testing.T) {
 	f := newPanel(t)
 	readyDomain(t, f) // Acme proves and sets up example.test
@@ -27,22 +31,33 @@ func TestThePanelDoesNotSayWhetherADomainIsHostedHere(t *testing.T) {
 	if hosted != unknown {
 		t.Fatalf("checking a hosted name answers differently from an unknown one:\n%s\n----\n%s", hosted, unknown)
 	}
-	for _, name := range []string{"example.test", "never-seen.test"} {
+	if code, body := f.post(base+"/domains", url.Values{"domain": {"example.test"}}); code != http.StatusBadRequest || !strings.Contains(body, html.EscapeString(takenMsg)) {
+		t.Fatalf("adding a proven name: %d\n%s", code, body)
+	}
+	if strings.Contains(hosted, html.EscapeString(takenMsg)) {
+		t.Fatal("checking a name not in the list gives the held-name answer")
+	}
+	for _, name := range []string{"never-seen.test", "also-new.test"} {
 		code, body := f.post(base+"/domains", url.Values{"domain": {name}})
 		if code != http.StatusOK || !strings.Contains(body, VerifyName(name)) {
 			t.Fatalf("adding %s: %d, ownership record not shown:\n%s", name, code, body)
 		}
-		if strings.Contains(body, "already") || strings.Contains(body, "Another account") {
-			t.Fatalf("adding %s says it is hosted here:\n%s", name, body)
-		}
+	}
+	// No slot left: a proven name and an unknown one get the same answer.
+	_, full1 := f.post(base+"/domains", url.Values{"domain": {"example.test"}})
+	_, full2 := f.post(base+"/domains", url.Values{"domain": {"third.test"}})
+	if full1 != full2 {
+		t.Fatalf("with no free slot a hosted name answers differently:\n%s\n----\n%s", full1, full2)
+	}
+	// A claim saved before Acme proved the name (inserted here) can't be
+	// proven while Acme holds it.
+	if _, err := f.store.db.Exec(`INSERT INTO domains (customer_id, name, verify_token, created_at) VALUES (2, 'example.test', 'othertoken', ?)`,
+		f.clock.UTC().Format(stamp)); err != nil {
+		t.Fatal(err)
 	}
 	// The claim can't be proven while Acme holds the name, even with the
 	// claimant's own record published, and the mail server is untouched.
-	d, err := f.store.Domain(ctx, 2, "example.test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.dns.txt[VerifyName("example.test")] = append(f.dns.txt[VerifyName("example.test")], VerifyValue(d.VerifyToken))
+	f.dns.txt[VerifyName("example.test")] = append(f.dns.txt[VerifyName("example.test")], VerifyValue("othertoken"))
 	if _, body := f.post(base+"/domains/example.test/check", nil); strings.Contains(body, "Everything is in place") || strings.Contains(body, "Some records are missing") {
 		t.Fatalf("a second account proved a name another holds:\n%s", body)
 	}

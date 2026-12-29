@@ -39,6 +39,10 @@ type Backend interface {
 	// EnsureMailChecks turns on the server's checks against forged mail
 	// and reports each one, with what to change where one was left alone.
 	EnsureMailChecks(ctx context.Context) ([]Setting, error)
+	// LockUserScripts takes the rights to save filter scripts from every
+	// mailbox on the given mail server domains, turns off active scripts
+	// that could send as another customer, and reports each change.
+	LockUserScripts(ctx context.Context, domainIDs []string) ([]string, error)
 }
 
 // Stalwart is a client for Stalwart's JMAP management API (Stalwart 1.x).
@@ -85,24 +89,34 @@ type jmapResponse struct {
 	MethodResponses []json.RawMessage `json:"methodResponses"`
 }
 
-// call sends one JMAP request with one method call and decodes the method's
-// arguments into out.
+// call sends one JMAP request with one management method call and decodes
+// the method's arguments into out.
 func (s *Stalwart) call(ctx context.Context, method string, args any, out any) error {
-	a, err := json.Marshal(args)
-	if err != nil {
-		return err
-	}
-	body := fmt.Sprintf(`{"using":%s,"methodCalls":[[%q,%s,"0"]]}`, stalwartUsing, method, a)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.URL, "/")+"/jmap/", strings.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
+	return s.callUsing(ctx, stalwartUsing, method, args, out)
+}
+
+// auth signs a request in with the operator's secret.
+func (s *Stalwart) auth(req *http.Request) {
 	if s.User != "" {
 		req.SetBasicAuth(s.User, s.Secret)
 	} else {
 		req.Header.Set("Authorization", "Bearer "+s.Secret)
 	}
+}
+
+// callUsing is call with the given JMAP capability list.
+func (s *Stalwart) callUsing(ctx context.Context, using, method string, args any, out any) error {
+	a, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	body := fmt.Sprintf(`{"using":%s,"methodCalls":[[%q,%s,"0"]]}`, using, method, a)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.URL, "/")+"/jmap/", strings.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	s.auth(req)
 	hc := s.HTTP
 	if hc == nil {
 		hc = &http.Client{Timeout: 30 * time.Second}

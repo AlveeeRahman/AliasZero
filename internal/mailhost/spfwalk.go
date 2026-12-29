@@ -28,6 +28,11 @@ const spfLookupLimit = 10
 // looks up.
 const spfMaxMX = 10
 
+// spfVoidLimit is RFC 7208 section 4.6.4's limit on "void lookups": terms
+// whose DNS query gets an empty answer or "no such name". A receiver that
+// meets a third stops with a permanent error.
+const spfVoidLimit = 2
+
 // The SPF walk refuses a record that lets more addresses pass than these:
 // wider than an IPv4 /8 or an IPv6 /32. No sender needs that much of the
 // internet, and a record that allows it lets strangers' servers send as
@@ -49,6 +54,7 @@ type spfWalk struct {
 	ctx     context.Context
 	r       Resolver
 	lookups int
+	voids   int            // terms whose lookup got no answer (void lookups)
 	ranges  []netip.Prefix // ip4: and ip6: pass ranges, and those of a and mx hosts found
 	extraV4 *big.Int       // a and mx terms whose hosts weren't looked up, one host each
 	extraV6 *big.Int
@@ -81,6 +87,15 @@ func (w *spfWalk) lookup(term string) spfProblem {
 	w.lookups++
 	if w.lookups > spfLookupLimit {
 		return spfProblem("The record needs more than " + strconv.Itoa(spfLookupLimit) + " DNS lookups (counting " + term + " and the records it includes). Receivers stop at " + strconv.Itoa(spfLookupLimit) + " and then treat the record as broken (RFC 7208, section 4.6.4). Use fewer include, a and mx terms.")
+	}
+	return ""
+}
+
+// void counts a term whose DNS lookup got no answer.
+func (w *spfWalk) void(term string) spfProblem {
+	w.voids++
+	if w.voids > spfVoidLimit {
+		return spfProblem("The record's " + term + " and other terms before it (counting the records it includes) name things DNS has no answer for, more than " + strconv.Itoa(spfVoidLimit) + " times. Receivers stop after " + strconv.Itoa(spfVoidLimit) + " and then treat the record as broken (RFC 7208, section 4.6.4). Remove the terms whose names don't exist.")
 	}
 	return ""
 }
@@ -160,19 +175,23 @@ func (w *spfWalk) walk(domain, record string, pass bool) spfProblem {
 			if !ok {
 				return spfProblem("The record's " + term + " has an address range length receivers can't read, so they treat the record as broken.")
 			}
-			if adds {
-				w.hosts(name, host, v4len, v6len)
-			}
-		case "ptr":
-			if p := w.lookup(term); p != "" {
+			if p := w.hosts(name, host, v4len, v6len, adds, term); p != "" || w.failed {
 				return p
 			}
+		case "ptr":
+			// RFC 7208 section 5.5: ptr SHOULD NOT be used. It is slow, it
+			// puts load on the sender's reverse DNS, and receivers may skip
+			// it, so whether it matches differs between receivers.
+			return spfProblem("The record has " + term + ". SPF says not to use ptr (RFC 7208, section 5.5): it is slow and receivers may skip it. List the servers with ip4:, ip6:, a or mx instead.")
 		case "exists":
 			if p := w.lookup(term); p != "" {
 				return p
 			}
 			if adds {
 				return spfProblem("The record's " + term + " lets any server pass whose test name resolves, which the panel can't check, and a name that always resolves lets every server send. Use plain names and address ranges.")
+			}
+			if p := w.existsVoid(strings.TrimSuffix(arg, "."), term); p != "" || w.failed {
+				return p
 			}
 		default:
 			return spfProblem("The record has " + term + ", which is not an SPF term, so receivers treat the record as broken (RFC 7208, section 4.6.1).")
@@ -216,14 +235,19 @@ func (w *spfWalk) record(name, term string) (string, spfProblem) {
 	return "", spfProblem("The record's " + term + " points to a name with more than one SPF record. Receivers then treat the whole record as broken (RFC 7208, section 4.5).")
 }
 
-// hosts counts the addresses an a or mx term with these prefix lengths
-// covers. Without an address lookup it counts one host for each family. A
-// family with no address found still counts as one host: the term is
-// meant for whatever address the name gets, and a name can get one at any
-// time without the SPF record changing, so a/0 is refused even before the
+// hosts looks up the hosts of an a or mx term, counts the term as a void
+// lookup when DNS has no answer for it, and, when the term can make mail
+// pass (adds), counts the addresses it covers with these prefix lengths.
+// Without an address lookup it counts one host for each family. A family
+// with no address found still counts as one host: the term is meant for
+// whatever address the name gets, and a name can get one at any time
+// without the SPF record changing, so a/0 is refused even before the
 // domain has an A record.
-func (w *spfWalk) hosts(mech, host string, v4len, v6len int) {
+func (w *spfWalk) hosts(mech, host string, v4len, v6len int, adds bool, term string) spfProblem {
 	one := func(v4, v6 bool) {
+		if !adds {
+			return
+		}
 		if v4 {
 			w.extraV4.Add(w.extraV4, new(big.Int).Lsh(big.NewInt(1), uint(32-v4len)))
 		}
@@ -231,17 +255,17 @@ func (w *spfWalk) hosts(mech, host string, v4len, v6len int) {
 			w.extraV6.Add(w.extraV6, new(big.Int).Lsh(big.NewInt(1), uint(128-v6len)))
 		}
 	}
-	ir, ok := w.r.(ipResolver)
-	if !ok {
-		one(true, true)
-		return
-	}
 	names := []string{host}
 	if mech == "mx" {
 		mxs, err := w.r.LookupMX(w.ctx, host)
 		if err != nil && !isNotFound(err) {
 			w.failed = true
-			return
+			return ""
+		}
+		if len(mxs) == 0 {
+			if p := w.void(term); p != "" {
+				return p
+			}
 		}
 		names = names[:0]
 		for i, m := range mxs {
@@ -251,12 +275,17 @@ func (w *spfWalk) hosts(mech, host string, v4len, v6len int) {
 			names = append(names, strings.TrimSuffix(m.Host, "."))
 		}
 	}
+	ir, ok := w.r.(ipResolver)
+	if !ok {
+		one(true, true)
+		return ""
+	}
 	found4, found6 := false, false
 	for _, n := range names {
 		addrs, err := ir.LookupNetIP(w.ctx, "ip", n)
 		if err != nil && !isNotFound(err) {
 			w.failed = true
-			return
+			return ""
 		}
 		for _, a := range addrs {
 			a = a.Unmap()
@@ -266,12 +295,38 @@ func (w *spfWalk) hosts(mech, host string, v4len, v6len int) {
 			} else {
 				found6 = true
 			}
-			if p, err := a.Prefix(bits); err == nil {
-				w.ranges = append(w.ranges, p)
+			if adds {
+				if p, err := a.Prefix(bits); err == nil {
+					w.ranges = append(w.ranges, p)
+				}
 			}
 		}
 	}
+	if mech == "a" && !found4 && !found6 {
+		if p := w.void(term); p != "" {
+			return p
+		}
+	}
 	one(!found4, !found6)
+	return ""
+}
+
+// existsVoid looks up the A record an exists term tests (RFC 7208 section
+// 5.7) and counts the term as a void lookup when there is none.
+func (w *spfWalk) existsVoid(name, term string) spfProblem {
+	ir, ok := w.r.(ipResolver)
+	if !ok || name == "" {
+		return ""
+	}
+	addrs, err := ir.LookupNetIP(w.ctx, "ip4", name)
+	if err != nil && !isNotFound(err) {
+		w.failed = true
+		return ""
+	}
+	if len(addrs) == 0 {
+		return w.void(term)
+	}
+	return ""
 }
 
 // size adds up the addresses the walk found, each counted once. Two CIDR
