@@ -3,8 +3,10 @@ package shield
 import (
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"encoding/xml"
 	"errors"
+	"hash/crc32"
 	"io"
 	"mime"
 	"net/mail"
@@ -192,19 +194,44 @@ func unpack(f *zip.File) ([]byte, error) {
 	return b, err
 }
 
+// pack writes an archive. Each member's sizes and checksum are in its
+// local header, with no data descriptor, and every member has a real date
+// (1 January 1980, the first an MS-DOS date can hold). The OpenDocument
+// packages standard (part 2, section 3.3) needs a mimetype member first,
+// stored, with no extra field: readers find the type at byte 38. Members
+// keep their order, so it stays first.
 func pack(ms []member) ([]byte, error) {
 	var b bytes.Buffer
 	w := zip.NewWriter(&b)
 	for _, m := range ms {
-		h := &zip.FileHeader{Name: m.name, Method: zip.Deflate}
+		h := &zip.FileHeader{Name: m.name, Method: zip.Deflate, CRC32: crc32.ChecksumIEEE(m.data), UncompressedSize64: uint64(len(m.data)),
+			CreatorVersion: 20, ReaderVersion: 20, ModifiedDate: 1<<5 | 1}
+		if !ascii([]byte(m.name)) {
+			h.Flags |= 0x800 // the name is UTF-8 (APPNOTE.TXT 4.4.4, bit 11)
+		}
+		data := m.data
 		if m.name == "mimetype" {
 			h.Method = zip.Store
+		} else {
+			var z bytes.Buffer
+			fw, err := flate.NewWriter(&z, flate.DefaultCompression)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := fw.Write(m.data); err != nil {
+				return nil, err
+			}
+			if err := fw.Close(); err != nil {
+				return nil, err
+			}
+			data = z.Bytes()
 		}
-		f, err := w.CreateHeader(h)
+		h.CompressedSize64 = uint64(len(data))
+		f, err := w.CreateRaw(h)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := f.Write(m.data); err != nil {
+		if _, err := f.Write(data); err != nil {
 			return nil, err
 		}
 	}
@@ -234,7 +261,10 @@ var (
 	xattrRe   = regexp.MustCompile(`(?s)([\w:]+)\s*=\s*("[^"]*"|'[^']*')`)
 	instrRe   = regexp.MustCompile(`(?s)(<(?:\w+:)?instrText\b(?:[^>"']|"[^"]*"|'[^']*')*>)(.*?)(</(?:\w+:)?instrText>)`)
 	simpleRe  = regexp.MustCompile(`(?s)(\binstr\s*=\s*)("[^"]*"|'[^']*')`)
-	formulaRe = regexp.MustCompile(`(?s)(<(?:\w+:)?f\b(?:[^>"']|"[^"]*"|'[^']*')*>)(.*?)(</(?:\w+:)?f>)`)
+	// Formulas are in cells (f), defined names, data validation (formula1,
+	// formula2), conditional formatting (formula) and charts and Excel 2010
+	// extensions (c:f, xm:f), ECMA-376 part 1, 18.2.5, 18.3.1.32, 18.3.1.10.
+	formulaRe = regexp.MustCompile(`(?s)(<((?:\w+:)?(?:f|definedName|formula|formula1|formula2))\b(?:[^>"']|"[^"]*"|'[^']*')*>)(.*?)(</(?:\w+:)?(?:f|definedName|formula|formula1|formula2)>)`)
 	ddeAttrRe = regexp.MustCompile(`(ddeService|ddeTopic|progId)\s*=\s*("[^"]*"|'[^']*')`)
 	fieldRe   = regexp.MustCompile(`(?i)\b(DDEAUTO|DDE|INCLUDETEXT|INCLUDEPICTURE|IMPORT|LINK|MACROBUTTON|GOTOBUTTON|DATABASE)\b`)
 	callRe    = regexp.MustCompile(`(?i)\b(CALL|EXEC|REGISTER|WEBSERVICE|FILTERXML|RTD|IMAGE)\s*\(|\w+\|'?[^!<]{0,200}'?!`)
@@ -534,15 +564,22 @@ func (c *cleaner) officeXML(low string, b []byte, what map[string]bool) []byte {
 	if strings.HasPrefix(low, "xl/") {
 		s = formulaRe.ReplaceAllStringFunc(s, func(m string) string {
 			p := formulaRe.FindStringSubmatch(m)
-			if callRe.MatchString(unesc(p[2])) {
-				what["formulas that load or start something"] = true
-				return ""
+			bad := ""
+			switch v := unesc(p[3]); {
+			case callRe.MatchString(v):
+				bad = "formulas that load or start something"
+			case c.mailField(v):
+				bad = "mail links that would write from your own address"
 			}
-			if c.mailField(unesc(p[2])) {
-				what["mail links that would write from your own address"] = true
-				return ""
+			if bad == "" {
+				return m
 			}
-			return m
+			what[bad] = true
+			if tag := p[2]; tag == "f" || strings.HasSuffix(tag, ":f") && !strings.HasPrefix(tag, "xm:") && !strings.HasPrefix(tag, "c:") {
+				return "" // the cell keeps the value it last showed
+			}
+			// A name, rule or series must keep a formula: the empty text.
+			return p[1] + "&quot;&quot;" + p[4]
 		})
 		if strings.HasPrefix(low, "xl/externallinks/") && ddeAttrRe.MatchString(s) {
 			what["links to other programs"] = true
@@ -584,7 +621,7 @@ func (c *cleaner) rels(name string, b []byte, gone, what map[string]bool) []byte
 		if !strings.EqualFold(a["TargetMode"], "External") && !strings.Contains(t, "://") && !strings.HasPrefix(t, `\\`) {
 			return r
 		}
-		low := strings.ToLower(strings.TrimSpace(t))
+		low := strings.ToLower(urlPrep(t))
 		if kind == "hyperlink" && strings.HasPrefix(low, "mailto:") {
 			// A mail link would make the owner's mail app write from the
 			// owner's own address, as in a page.
@@ -644,27 +681,11 @@ func (c *cleaner) odf(name, shown string, ms []member, withhold func(string) (*f
 			return withhold("the document has another program's file built in")
 		}
 		if low == "content.xml" || low == "styles.xml" || low == "settings.xml" {
-			s := odfScript.ReplaceAllString(string(m.data), "")
-			s = odfLink.ReplaceAllStringFunc(s, func(l string) string {
-				p := odfLink.FindStringSubmatch(l)
-				v := strings.ToLower(p[2][1 : len(p[2])-1])
-				if nt, mail := c.mailText(unesc(p[2][1 : len(p[2])-1])); mail && strings.HasPrefix(strings.TrimSpace(v), "mailto:") {
-					if nt == "" {
-						what["mail links that would write from your own address"] = true
-						nt = nowhere
-					}
-					return p[1] + `"` + xmlAttr.Replace(nt) + `"`
-				}
-				if strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") || strings.HasPrefix(v, "mailto:") || !strings.Contains(v, ":") && !strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "..") {
-					return l
-				}
-				what["links that start something"] = true
-				return p[1] + `"` + nowhere + `"`
-			})
-			if len(s) != len(m.data) {
-				what["automatic actions"] = true
+			d, err := c.odfXML(m.data, what)
+			if err != nil {
+				return withhold("the document is broken, or was built to confuse the program that opens it")
 			}
-			m.data = []byte(s)
+			m.data = d
 		}
 		kept = append(kept, m)
 	}
@@ -779,11 +800,180 @@ func startsXML(b []byte) bool {
 	return len(b) > 0 && b[0] == '<' || len(b) >= 2 && (b[0] == 0xff && b[1] == 0xfe || b[0] == 0xfe && b[1] == 0xff)
 }
 
-var (
-	odfScript  = regexp.MustCompile(`(?s)<script:event-listener\b[^>]*/>|<office:scripts>.*?</office:scripts>`)
-	odfLink    = regexp.MustCompile(`(?s)(xlink:href\s*=\s*)("[^"]*"|'[^']*')`)
-	manifestRe = regexp.MustCompile(`(?s)<manifest:file-entry\b[^>]*manifest:full-path="(?:Basic|Scripts|Dialogs)/[^"]*"[^>]*/>`)
+var manifestRe = regexp.MustCompile(`(?s)<manifest:file-entry\b[^>]*manifest:full-path="(?:Basic|Scripts|Dialogs)/[^"]*"[^>]*/>`)
+
+// The namespaces of what acts in an OpenDocument file. XML names a
+// namespace by its URI, and any prefix, or none, may stand for it
+// (Namespaces in XML 1.0, section 6), so they are matched by URI.
+const (
+	nsXlink  = "http://www.w3.org/1999/xlink"
+	nsScript = "urn:oasis:names:tc:opendocument:xmlns:script:1.0"
+	nsOffice = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 )
+
+// odfXML takes the scripts out of an OpenDocument XML part, office:scripts
+// and script:event-listener, and gives every xlink:href that is not a web
+// link or a part of the document a target that leads nowhere. A mail link
+// goes to the start address. Everything else stays byte for byte.
+func (c *cleaner) odfXML(b []byte, what map[string]bool) ([]byte, error) {
+	d := xml.NewDecoder(bytes.NewReader(b))
+	d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
+	type frame struct {
+		ns         map[string]string
+		start      int
+		drop, kids bool
+	}
+	var stack []frame
+	resolve := func(prefix string) (string, bool) {
+		for i := len(stack) - 1; i >= 0; i-- {
+			if u, ok := stack[i].ns[prefix]; ok {
+				return u, true
+			}
+		}
+		return "", prefix == "" // no default namespace: none
+	}
+	type edit struct {
+		from, to int
+		with     string
+	}
+	var edits []edit
+	dropping, dropAt := false, 0
+	for {
+		start := int(d.InputOffset())
+		tok, err := d.RawToken()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		end := int(d.InputOffset())
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if len(stack) > 1000 {
+				return nil, errors.New("too deep")
+			}
+			f := frame{start: start}
+			for _, a := range t.Attr {
+				if a.Name.Space == "xmlns" || a.Name.Space == "" && a.Name.Local == "xmlns" {
+					if f.ns == nil {
+						f.ns = map[string]string{}
+					}
+					if a.Name.Space == "xmlns" {
+						f.ns[a.Name.Local] = a.Value
+					} else {
+						f.ns[""] = a.Value
+					}
+				}
+			}
+			if dropping {
+				stack[dropAt].kids = true
+			}
+			stack = append(stack, f)
+			if dropping {
+				continue
+			}
+			// The usual prefixes count too, whatever they are bound to, for
+			// a reader that goes by them.
+			uri, _ := resolve(t.Name.Space)
+			if (uri == nsScript || t.Name.Space == "script") && t.Name.Local == "event-listener" || (uri == nsOffice || t.Name.Space == "office") && t.Name.Local == "scripts" {
+				stack[len(stack)-1].drop, dropping, dropAt = true, true, len(stack)-1
+				continue
+			}
+			changed := false
+			for i, a := range t.Attr {
+				if a.Name.Local != "href" || a.Name.Space == "" || a.Name.Space == "xmlns" {
+					continue
+				}
+				if uri, _ := resolve(a.Name.Space); uri != nsXlink && a.Name.Space != "xlink" {
+					continue
+				}
+				if v, ok := c.odfLink(a.Value, what); !ok {
+					t.Attr[i].Value, changed = v, true
+				}
+			}
+			if changed {
+				edits = append(edits, edit{start, end, startTag(t, bytes.HasSuffix(b[start:end], []byte("/>")))})
+			}
+		case xml.EndElement:
+			if len(stack) == 0 {
+				return nil, errors.New("unbalanced")
+			}
+			f := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if f.drop {
+				dropping = false
+				// LibreOffice writes an empty office:scripts into every file.
+				if f.kids || t.Name.Local == "event-listener" {
+					edits = append(edits, edit{f.start, end, ""})
+					what["automatic actions"] = true
+				}
+			}
+		}
+	}
+	if len(edits) == 0 {
+		return b, nil
+	}
+	var o bytes.Buffer
+	at := 0
+	for _, e := range edits {
+		if e.from < at || e.to > len(b) {
+			return nil, errors.New("overlapping edits")
+		}
+		o.Write(b[at:e.from])
+		o.WriteString(e.with)
+		at = e.to
+	}
+	o.Write(b[at:])
+	return o.Bytes(), nil
+}
+
+// odfLink judges the target of an xlink:href. ok is true when it stays,
+// otherwise v is what it becomes.
+func (c *cleaner) odfLink(href string, what map[string]bool) (string, bool) {
+	v := strings.ToLower(urlPrep(href))
+	if strings.HasPrefix(v, "mailto:") {
+		if nt, mail := c.mailText(href); mail {
+			if nt == "" {
+				what["mail links that would write from your own address"] = true
+				nt = nowhere
+			}
+			return nt, nt == href
+		}
+		return href, true
+	}
+	if strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") || !strings.Contains(v, ":") && !strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "..") && !strings.HasPrefix(v, `\\`) {
+		return href, true
+	}
+	what["links that start something"] = true
+	return nowhere, false
+}
+
+// startTag writes a start tag again from its name and attributes, as they
+// were written, prefixes included.
+func startTag(t xml.StartElement, empty bool) string {
+	name := func(n xml.Name) string {
+		if n.Space != "" {
+			return n.Space + ":" + n.Local
+		}
+		return n.Local
+	}
+	var b strings.Builder
+	b.WriteString("<" + name(t.Name))
+	for _, a := range t.Attr {
+		b.WriteString(" " + name(a.Name) + `="` + attrText.Replace(a.Value) + `"`)
+	}
+	if empty {
+		b.WriteString("/")
+	}
+	b.WriteString(">")
+	return b.String()
+}
+
+// attrText escapes an attribute value. Tabs and line breaks are written as
+// references, since a reader turns the bare ones into spaces (XML 1.0,
+// section 3.3.3).
+var attrText = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "\t", "&#9;", "\n", "&#10;", "\r", "&#13;")
 
 func attrs(t string) map[string]string {
 	m := map[string]string{}
@@ -842,10 +1032,14 @@ func utf16Text(b []byte) []byte {
 
 func list(m map[string]bool) string {
 	var ks []string
-	for _, k := range []string{"macros", "controls", "built-in files", "web content that loads or runs something", "broken pictures", "fields that load or start something", "formulas that load or start something", "links to other programs", "links that load files from elsewhere", "links that start something", "automatic actions"} {
+	for _, k := range []string{"macros", "controls", "built-in files", "web content that loads or runs something", "broken pictures", "fields that load or start something", "formulas that load or start something",
+		"mail links that would write from your own address", "links to other programs", "links that load files from elsewhere", "links that start something", "automatic actions"} {
 		if m[k] {
 			ks = append(ks, k)
 		}
+	}
+	if len(ks) == 0 && len(m) > 0 {
+		ks = append(ks, "parts that load or start something") // never an empty list
 	}
 	return strings.Join(ks, ", ")
 }

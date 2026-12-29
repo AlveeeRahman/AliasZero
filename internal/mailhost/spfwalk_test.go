@@ -173,3 +173,45 @@ func TestSPFWalkCountsRangesOnceAndStaysCheap(t *testing.T) {
 		t.Fatalf("took %v", d)
 	}
 }
+
+// ptr is refused: RFC 7208 section 5.5 says it SHOULD NOT be used, it is
+// slow and unreliable, and many receivers skip it. Terms whose DNS lookups
+// come back empty ("void lookups") are counted over the whole walk, because
+// a receiver testing a server that matches nothing evaluates every term,
+// and past two it stops with a permanent error (section 4.6.4), which DMARC
+// counts as a failure.
+func TestSPFWalkRefusesPtrAndTooManyVoidLookups(t *testing.T) {
+	dns := &ipDNS{fakeDNS: fakeDNS{txt: map[string][]string{
+		"inc.example.net":  {"v=spf1 ptr -all"},
+		"void.example.net": {"v=spf1 a:v4.example.net a:v5.example.net -all"},
+	}, mx: map[string][]*net.MX{
+		"example.test": {{Host: "mail.example.test.", Pref: 10}},
+	}}, ip: map[string][]netip.Addr{
+		"mail.example.test": {netip.MustParseAddr("192.0.2.1")},
+		"ok.example.net":    {netip.MustParseAddr("192.0.2.2")},
+	}}
+	for _, tc := range []struct {
+		rec  string
+		ok   bool
+		warn string
+	}{
+		{"v=spf1 mx -all", true, ""},
+		{"v=spf1 mx a:ok.example.net -all", true, ""},
+		{"v=spf1 mx a:v1.example.net a:v2.example.net -all", true, ""},
+		{"v=spf1 mx ptr -all", false, "ptr"},
+		{"v=spf1 mx ptr:example.test -all", false, "ptr"},
+		{"v=spf1 mx -ptr -all", false, "ptr"},
+		{"v=spf1 mx include:inc.example.net -all", false, "ptr"},
+		{"v=spf1 mx a:v1.example.net a:v2.example.net a:v3.example.net -all", false, "no answer"},
+		{"v=spf1 mx -a:v1.example.net ~a:v2.example.net ?a:v3.example.net -all", false, "no answer"},
+		{"v=spf1 mx mx:v1.example.net mx:v2.example.net mx:v3.example.net -all", false, "no answer"},
+		{"v=spf1 mx a:v1.example.net include:void.example.net -all", false, "no answer"},
+		{"v=spf1 mx -exists:v1.example.net -exists:v2.example.net -exists:v3.example.net -all", false, "no answer"},
+	} {
+		dns.txt["example.test"] = []string{tc.rec}
+		c := checkSPF(context.Background(), dns, Record{Name: "example.test", Type: "TXT", Value: "v=spf1 mx -all"})
+		if c.OK != tc.ok || (tc.warn == "") != (c.Warn == "") || !strings.Contains(c.Warn, tc.warn) {
+			t.Errorf("%q: ok=%v warn=%q, want ok=%v warn containing %q", tc.rec, c.OK, c.Warn, tc.ok, tc.warn)
+		}
+	}
+}

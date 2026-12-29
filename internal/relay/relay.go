@@ -398,9 +398,15 @@ func openReserve(limit int) int {
 // the owner sent, or the forward the owner got) can use all of the
 // reserve: only the customer the owner is talking with sees those ids.
 // Other follow-ups get half of it. And one conversation takes at most a
-// quarter of the reserve a day, so one customer can't use it all up.
-// inReserve reports that this forward is counted against the reserve.
-func (r *Relay) underForwardShares(ctx context.Context, alias *mail.Address, org, token string, newThread, answered bool) (inReserve bool, err error) {
+// quarter of the reserve a day, so one customer can't use it all up. Mail
+// that proves its From (fromProven) and mail that doesn't each have a
+// quarter of their own in a conversation: anyone can write as the
+// customer and cite made-up ids, which continue the customer's latest
+// conversation, so forged follow-ups must not use up the quarter the
+// customer's own mail needs. reserveKey names the quarter, see
+// reserveIndex. inReserve reports that this forward is counted against
+// the reserve.
+func (r *Relay) underForwardShares(ctx context.Context, alias *mail.Address, org, reserveKey string, newThread, answered bool) (inReserve bool, err error) {
 	limit := r.cfg.DailySendLimit
 	if limit <= 0 {
 		return false, nil
@@ -439,7 +445,7 @@ func (r *Relay) underForwardShares(ctx context.Context, alias *mail.Address, org
 		r.noteLimit(ctx, alias, eventSentDomain)
 		return false, ErrQuota
 	}
-	used, err := r.store.CountEvents(ctx, eventSentReserve, r.store.Index("sent-reserve", token), since)
+	used, err := r.store.CountEvents(ctx, eventSentReserve, reserveKey, since)
 	if err != nil {
 		return false, err
 	}
@@ -449,6 +455,86 @@ func (r *Relay) underForwardShares(ctx context.Context, alias *mail.Address, org
 		return false, ErrQuota
 	}
 	return true, nil
+}
+
+// reserveIndex is the key a conversation's quarter of the reserve is
+// counted under: one for mail that proved its From, one for mail that
+// didn't. The second keeps the key used before the two were split, so
+// counts from before an upgrade fall on the side forgers use.
+func (r *Relay) reserveIndex(token string, proven bool) string {
+	if proven {
+		return r.store.Index("sent-reserve-proven", token)
+	}
+	return r.store.Index("sent-reserve", token)
+}
+
+// fromProven reports whether the receiving edge proved the From domain:
+// DMARC passed for it, or a DKIM signature passed whose domain aligns with
+// it (relaxed alignment, RFC 7489 section 3.1.1). Either way the mail came
+// from the domain the owner sees, not from someone writing as a customer.
+func fromProven(msg *Message) bool {
+	if dmarcPassed(msg) {
+		return true
+	}
+	from, err := mail.ParseAddress(msg.Header.Get("From"))
+	if err != nil {
+		return false
+	}
+	fd := asciiDomain(domainOf(from.Address))
+	if fd == "" {
+		return false
+	}
+	for _, d := range edgeDKIMPasses(msg) {
+		if d = asciiDomain(domainOf(d)); d != "" && registrable(d) == registrable(fd) {
+			return true
+		}
+	}
+	return false
+}
+
+// edgeDKIMPasses is the signing domain of each dkim=pass in the receiving
+// edge's own Authentication-Results, read like edgeResult: only the topmost
+// field, and nothing when another field claims the edge's authserv-id. The
+// domain is header.d, or the domain of header.i.
+func edgeDKIMPasses(msg *Message) []string {
+	vals := msg.Header.Values("Authentication-Results")
+	if len(vals) == 0 || authServID(vals[0]) != cloudflareAuthServ {
+		return nil
+	}
+	for _, v := range vals[1:] {
+		if authServID(v) == cloudflareAuthServ {
+			return nil
+		}
+	}
+	var out []string
+	for _, p := range resinfos(strings.ToLower(vals[0]))[1:] {
+		v, ok := strings.CutPrefix(strings.TrimSpace(p), "dkim=")
+		if !ok {
+			continue
+		}
+		f := strings.Fields(v)
+		if len(f) == 0 || f[0] != "pass" {
+			continue
+		}
+		d, i := "", ""
+		for _, w := range f[1:] {
+			if pv, ok := strings.CutPrefix(w, "header.d="); ok {
+				d = strings.Trim(pv, `"`)
+			} else if pv, ok := strings.CutPrefix(w, "header.i="); ok {
+				i = strings.Trim(pv, `"`)
+			}
+		}
+		if d == "" {
+			d = i
+		}
+		if d != "" {
+			out = append(out, d)
+		}
+		if len(out) >= maxSignatures {
+			break
+		}
+	}
+	return out
 }
 
 // answersRelayID reports whether msg cites an id the relay made for the
@@ -990,7 +1076,8 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	}
 	newThread := token == ""
 	answered := !newThread && r.answersRelayID(ctx, msg, token)
-	inReserve, err := r.underForwardShares(ctx, alias, org, token, newThread, answered)
+	reserveKey := r.reserveIndex(token, fromProven(msg))
+	inReserve, err := r.underForwardShares(ctx, alias, org, reserveKey, newThread, answered)
 	if err != nil {
 		return "", err
 	}
@@ -1194,7 +1281,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			}
 		}
 		if inReserve {
-			if err := r.store.AddEvent(ctx, eventSentReserve, r.store.Index("sent-reserve", token)); err != nil {
+			if err := r.store.AddEvent(ctx, eventSentReserve, reserveKey); err != nil {
 				r.log.Error("count send", "err", redact.Err(err))
 			}
 		}

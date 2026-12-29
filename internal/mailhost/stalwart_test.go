@@ -17,9 +17,16 @@ import (
 // for any object, keeps the objects in objs (object name, then id), and
 // records every method called. One-of-a-kind settings have the id
 // "singleton". x:Action/set is answered without keeping anything.
+//
+// Calls with an accountId (the JMAP Sieve calls) keep their objects under
+// "<Object>@<accountId>". SieveScript/set with onSuccessDeactivateScript
+// turns every script of the account off, GET /jmap/download/<account>/
+// <blobId>/<name> answers with blobs[blobId], and POST /jmap/upload/... keeps
+// the body as a new blob.
 type fakeJMAP struct {
 	mu    sync.Mutex
 	objs  map[string]map[string]map[string]any
+	blobs map[string]string
 	calls []string
 	next  int
 }
@@ -27,7 +34,28 @@ type fakeJMAP struct {
 func (f *fakeJMAP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if r.Method == http.MethodGet {
+		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/jmap/download/"), "/")
+		if b, ok := f.blobs[parts[min(1, len(parts)-1)]]; ok && strings.HasPrefix(r.URL.Path, "/jmap/download/") {
+			f.calls = append(f.calls, "download")
+			_, _ = io.WriteString(w, b)
+			return
+		}
+		http.NotFound(w, r)
+		return
+	}
 	body, _ := io.ReadAll(r.Body)
+	if strings.HasPrefix(r.URL.Path, "/jmap/upload/") {
+		f.next++
+		id := fmt.Sprintf("blob%d", f.next)
+		if f.blobs == nil {
+			f.blobs = map[string]string{}
+		}
+		f.blobs[id] = string(body)
+		f.calls = append(f.calls, "upload")
+		_ = json.NewEncoder(w).Encode(map[string]any{"blobId": id})
+		return
+	}
 	var req struct {
 		MethodCalls [][]json.RawMessage `json:"methodCalls"`
 	}
@@ -38,14 +66,19 @@ func (f *fakeJMAP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var method string
 	_ = json.Unmarshal(req.MethodCalls[0][0], &method)
 	var args struct {
-		IDs     []string                  `json:"ids"`
-		Create  map[string]map[string]any `json:"create"`
-		Update  map[string]map[string]any `json:"update"`
-		Destroy []string                  `json:"destroy"`
+		AccountID  string                    `json:"accountId"`
+		IDs        []string                  `json:"ids"`
+		Create     map[string]map[string]any `json:"create"`
+		Update     map[string]map[string]any `json:"update"`
+		Destroy    []string                  `json:"destroy"`
+		Deactivate bool                      `json:"onSuccessDeactivateScript"`
 	}
 	_ = json.Unmarshal(req.MethodCalls[0][1], &args)
 	f.calls = append(f.calls, method)
 	object, verb, _ := strings.Cut(method, "/")
+	if args.AccountID != "" {
+		object += "@" + args.AccountID
+	}
 	if f.objs == nil {
 		f.objs = map[string]map[string]map[string]any{}
 	}
@@ -92,6 +125,14 @@ func (f *fakeJMAP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, id := range args.Destroy {
 			delete(store, id)
+		}
+		if args.Deactivate {
+			for id, o := range store {
+				if o["isActive"] == true {
+					o["isActive"] = false
+					updated[id] = map[string]any{"isActive": false}
+				}
+			}
 		}
 		res = map[string]any{"created": created, "updated": updated, "notUpdated": notUpdated}
 	default:

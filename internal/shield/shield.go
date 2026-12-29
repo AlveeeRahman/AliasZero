@@ -148,6 +148,11 @@ type cleaner struct {
 	// says a signed or encrypted part went through untouched.
 	attached int
 	sealed   bool
+	// checking counts the signed parts around the current part. Inside one,
+	// every part that would come out of the cleaner different from how it
+	// came counts as Changed, so the signed original passes only when the
+	// clean copy would show the reader the same thing.
+	checking int
 	// alts are the multipart/alternative parts around the current part, the
 	// innermost last, with the words of their plain text and HTML parts.
 	alts []*alt
@@ -293,7 +298,21 @@ type out struct {
 	body []byte // already transfer encoded
 }
 
+// part rebuilds one part. Inside a signed part it also compares what it
+// wrote with what came, see differs.
 func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, error) {
+	if c.checking == 0 {
+		return c.rebuildPart(h, body, depth)
+	}
+	before := c.rep.Changed
+	p, err := c.rebuildPart(h, body, depth)
+	if err == nil && c.rep.Changed == before && differs(h, body, p) {
+		c.rep.Changed++
+	}
+	return p, err
+}
+
+func (c *cleaner) rebuildPart(h textproto.MIMEHeader, body []byte, depth int) (*out, error) {
 	c.parts++
 	if depth > maxDepth || c.parts > maxParts {
 		return c.skip(partName(h, nil), "the mail holds too many parts, or parts inside each other too deep, to check them all")
@@ -319,13 +338,20 @@ func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, er
 		return c.signed(h, params, body, depth)
 	case strings.HasPrefix(mt, "multipart/"):
 		return c.multipart(mt, params, body, depth)
-	case mt == "application/pkcs7-mime" || mt == "application/x-pkcs7-mime":
+	case mt == "application/pkcs7-mime" || mt == "application/x-pkcs7-mime" || smimeEnding[ending(partName(h, params))]:
+		// Mail apps open a part as S/MIME by its type or by a .p7m name.
 		if p, ok, err := c.smime(h, mt, body, depth); ok || err != nil {
 			return p, err
 		}
-		// Not CMS, so not encrypted mail: a file like any other, and never
-		// under a type that a mail app would try to open as S/MIME.
-		mt, params = "application/octet-stream", map[string]string{"name": params["name"]}
+		// Not CMS, so not encrypted mail: a file like any other, never under
+		// a type or a name that a mail app would open as S/MIME.
+		name := partName(h, params)
+		if smimeEnding[ending(name)] {
+			name = safeName(name, "smime", ".bin")
+		}
+		mt, params = "application/octet-stream", map[string]string{"name": name}
+		h = textproto.MIMEHeader{"Content-Transfer-Encoding": h.Values("Content-Transfer-Encoding"), "Content-Id": h.Values("Content-Id"),
+			"Content-Disposition": {mime.FormatMediaType("attachment", map[string]string{"filename": name})}}
 	}
 
 	name := partName(h, params)
@@ -367,6 +393,9 @@ func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, er
 		s := toUTF8(raw, params["charset"], mt == "text/html")
 		if mt == "text/html" {
 			p := c.html(s, "message")
+			if c.checking > 0 && !samePage(s, p) {
+				c.rep.Changed++ // something on the page was left out or written another way
+			}
 			if a := c.alt(); a != nil {
 				a.page.WriteString(strip(p) + "\n")
 			}
@@ -580,7 +609,9 @@ func (c *cleaner) signed(h textproto.MIMEHeader, params map[string]string, body 
 func (c *cleaner) sealedPart(run func() (*out, error)) (*out, error) {
 	outer := c.rep
 	c.rep = &Report{}
+	c.checking++
 	p, err := run()
+	c.checking--
 	inner := c.rep
 	c.rep = outer
 	if err != nil {

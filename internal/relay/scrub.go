@@ -512,6 +512,9 @@ func (s *scrubber) part(h textproto.MIMEHeader, body []byte, depth int) ([]byte,
 			return nil, errUnreadable
 		}
 		flat := unfold(text)
+		if s.base64Leak(flat) {
+			return nil, encodedLeak{}
+		}
 		if !s.has(flat) {
 			return body, nil
 		}
@@ -655,6 +658,9 @@ func (s *scrubber) leaf(params map[string]string, cte string, body []byte, isHTM
 	flowed := strings.EqualFold(params["format"], "flowed")
 	delsp := strings.EqualFold(params["delsp"], "yes")
 	text, unsigned := stripClearsign(text)
+	if s.base64Leak(text) {
+		return nil, encodedLeak{}
+	}
 	if !unsigned && !s.has(text) && !(flowed && (s.has(unflow(text, delsp)) || s.flowHas(text))) && !(isHTML && s.htmlLeak(text)) {
 		return body, nil
 	}

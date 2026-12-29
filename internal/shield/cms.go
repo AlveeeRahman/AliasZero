@@ -329,6 +329,13 @@ func (c *cleaner) smime(h textproto.MIMEHeader, mt string, body []byte, depth in
 		return nil, false, nil
 	}
 	kind, content := parseCMS(der)
+	if kind == cmsNone && cmsWithMore(der) {
+		// OpenSSL and some mail apps read the structure and ignore what
+		// follows, this reader does not: two readings of one part.
+		c.rep.Active++
+		c.rep.note(Withheld, or(partName(h, nil), "smime.p7m"), "it is S/MIME with more data after its end, which programs read in different ways")
+		return nil, true, nil
+	}
 	switch kind {
 	case cmsEncrypted:
 		c.sealed = true // no note: the owner reads it as always
@@ -339,7 +346,11 @@ func (c *cleaner) smime(h textproto.MIMEHeader, mt string, body []byte, depth in
 		}
 		ih, ib, ok := entity(content)
 		if !ok {
-			return nil, false, nil
+			// An S/MIME reader shows the signed content whatever this
+			// reader makes of it, so content it can't read is taken out.
+			c.rep.Active++
+			c.rep.note(Withheld, or(partName(h, nil), "smime.p7m"), "the signed mail inside it can't be read, so it can't be checked")
+			return nil, true, nil
 		}
 		p, err := c.sealedPart(func() (*out, error) { return c.part(ih, ib, depth+1) })
 		if err != nil || p != nil {
@@ -349,6 +360,21 @@ func (c *cleaner) smime(h textproto.MIMEHeader, mt string, body []byte, depth in
 		return p7m(mt, "signed-data", der), true, nil
 	}
 	return nil, false, nil
+}
+
+// smimeEnding are the names an S/MIME part goes by (RFC 8551 section 3.2.1).
+// A mail app opens a part with one of them as S/MIME, whatever its type.
+var smimeEnding = map[string]bool{"p7m": true, "p7c": true, "p7z": true}
+
+// cmsWithMore reports b that starts with a whole CMS structure and goes on
+// after its end.
+func cmsWithMore(b []byte) bool {
+	_, rest, err := readTLV(b, 0)
+	if err != nil || len(rest) == 0 || len(rest) >= len(b) {
+		return false
+	}
+	kind, _ := parseCMS(b[:len(b)-len(rest)])
+	return kind != cmsNone
 }
 
 // p7m writes a CMS structure as an S/MIME part of its own.
