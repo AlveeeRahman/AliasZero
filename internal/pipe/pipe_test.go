@@ -497,12 +497,16 @@ func TestSealerOpener(t *testing.T) {
 		t.Fatal("plain mail was changed")
 	}
 
-	// Signed with a key a.example did not publish: refused, with no detail.
+	// Signed with a key a.example did not publish: not taken. The key is
+	// looked up once more first, and since a.example may be in the middle
+	// of a key change, the answer is temporary, never a bounce, and it
+	// gives no detail.
 	s.Signer = lineKey(t)
 	s.Send(ctx, "sam@a.example", "you@b.example", []byte(innerMsg))
+	before := got.raw
 	_, err := o.Handle(ctx, "bounce@relay.example", "you@b.example", out.raw)
 	var rj relay.Rejected
-	if !errors.As(err, &rj) || rj != rejectSealed {
+	if err == nil || errors.As(err, &rj) || !bytes.Equal(got.raw, before) || strings.Contains(err.Error(), "a.example") {
 		t.Fatalf("forged signature: %v", err)
 	}
 

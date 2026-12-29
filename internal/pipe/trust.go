@@ -111,8 +111,9 @@ type Resolver struct {
 	// after a restart. Empty keeps them in memory only.
 	Keep string
 
-	mu    sync.Mutex
-	cache map[string]entry
+	mu        sync.Mutex
+	cache     map[string]entry
+	rechecked map[string]time.Time // when Recheck last asked DNS for a domain
 }
 
 // MaxCache bounds how long a positive answer is kept before DNS is asked
@@ -252,6 +253,48 @@ func (r *Resolver) Forget(domain string) {
 	r.mu.Lock()
 	delete(r.cache, strings.ToLower(domain))
 	r.mu.Unlock()
+}
+
+// RecheckEvery is how often Recheck may look a domain up past the cache.
+const RecheckEvery = time.Minute
+
+// Recheck looks the domain up again past the cache, for a key that does not
+// match the one cached: the domain may have just replaced its Line key. It
+// asks DNS at most once every RecheckEvery for each domain, so a stream of
+// wrong keys can't make this server ask DNS and fetch the policy without
+// end; in between it gives the cached answer. A kept policy that has not
+// run out still counts (RFC 8461 section 3.3), so a failed lookup does not
+// drop it.
+func (r *Resolver) Recheck(ctx context.Context, domain string) (Trust, error) {
+	d := asciiDomain(strings.TrimSuffix(domain, "."))
+	if !hostName(d) {
+		return Trust{}, ErrBadDomain
+	}
+	now := r.now()
+	r.mu.Lock()
+	if last, ok := r.rechecked[d]; !ok || !now.Before(last.Add(RecheckEvery)) {
+		if r.rechecked == nil {
+			r.rechecked = map[string]time.Time{}
+		}
+		if len(r.rechecked) >= MaxCacheEntries {
+			for k, v := range r.rechecked {
+				if !now.Before(v.Add(RecheckEvery)) {
+					delete(r.rechecked, k)
+				}
+			}
+		}
+		if len(r.rechecked) < MaxCacheEntries {
+			r.rechecked[d] = now
+			if e, ok := r.cache[d]; ok {
+				// Run the entry out, but keep it: its policy may still be
+				// needed if the new lookup fails.
+				e.until = time.Time{}
+				r.cache[d] = e
+			}
+		}
+	}
+	r.mu.Unlock()
+	return r.Lookup(ctx, d)
 }
 
 func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bool) (entry, error) {

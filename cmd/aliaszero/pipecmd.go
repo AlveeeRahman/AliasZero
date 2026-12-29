@@ -232,13 +232,24 @@ func (pr *pipeRun) lineDiscover() func(context.Context, string) (line.Peer, bool
 }
 
 // lineAccept is the Line listener's hook: a key that is not configured is
-// taken for a sender domain that publishes it.
+// taken for a sender domain that publishes it. A key that is not the one
+// cached may be the domain's new key, so it is looked up once more past the
+// cache (pipe.Resolver.Recheck). A key still not published gets the "not
+// published" answer, which the sending client takes as a reason to use the
+// normal SMTP path, not as a bounce (line.replyError).
 func (pr *pipeRun) lineAccept() func(context.Context, string, string) bool {
 	if pr == nil {
 		return nil
 	}
 	return func(ctx context.Context, domain, pin string) bool {
 		t, err := pr.res.Lookup(ctx, domain)
+		if err == nil && t.Pin == pin {
+			return true
+		}
+		if errors.Is(err, pipe.ErrBadDomain) {
+			return false
+		}
+		t, err = pr.res.Recheck(ctx, domain)
 		return err == nil && t.Pin == pin
 	}
 }

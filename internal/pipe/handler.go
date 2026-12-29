@@ -247,6 +247,15 @@ func (c *memReplay) ReleaseSealed(_ context.Context, id [32]byte) error {
 	return nil
 }
 
+// signedBy reports whether the message carries good signatures by the
+// domain's Line key and, when its policy names one, its ML-DSA key.
+func signedBy(inner *Inner, t Trust) bool {
+	if !inner.VerifiedBy(t.LineKey) {
+		return false
+	}
+	return t.PQKey == nil || inner.VerifiedByPQ(t.PQKey)
+}
+
 type checked struct {
 	signed bool
 	header []byte
@@ -310,14 +319,26 @@ func (o *Opener) open(ctx context.Context, rcpt string, raw []byte) (*Inner, che
 		if !inner.Signed() {
 			return nil, checked{}, fmt.Errorf("unsigned sealed message from %s, which publishes a Line key", sd)
 		}
-		if !inner.VerifiedBy(t.LineKey) {
-			return nil, checked{}, fmt.Errorf("signature does not check with the %s key of %s", t.Source, sd)
+		if !signedBy(inner, t) {
+			// The domain may have just replaced its Line key while this
+			// server still holds the old one. It is looked up once more,
+			// past the cache, and the mail is taken if the fresh key checks.
+			// Otherwise the answer is temporary, so a key change never
+			// bounces the domain's genuine mail.
+			rc, ok := o.Resolver.(interface {
+				Recheck(context.Context, string) (Trust, error)
+			})
+			if !ok {
+				return nil, checked{}, &tempError{fmt.Errorf("signature does not check with the %s key of %s", t.Source, sd)}
+			}
+			fresh, ferr := rc.Recheck(ctx, sd)
+			if ferr != nil || fresh.LineKey == nil || !signedBy(inner, fresh) {
+				return nil, checked{}, &tempError{fmt.Errorf("signature does not check with the %s key of %s, also after looking it up again", t.Source, sd)}
+			}
+			t = fresh
 		}
 		how := "Ed25519"
 		if t.PQKey != nil {
-			if !inner.VerifiedByPQ(t.PQKey) {
-				return nil, checked{}, fmt.Errorf("ML-DSA signature missing or wrong for the pq-key of %s", sd)
-			}
 			how = "Ed25519 and ML-DSA-65"
 		}
 		h := fmt.Appendf(nil, "Authentication-Results: %s; none (AliasZero sealed mail, signed %s by the %s key of %s)\r\n",
