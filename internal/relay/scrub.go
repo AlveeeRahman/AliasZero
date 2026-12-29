@@ -91,6 +91,10 @@ type scrubber struct {
 	found       bool
 	parts       int         // parts read so far, see MaxParts
 	readHook    func(n int) // tests: called with the bytes read out of an attachment
+	// fileBudget is what attachments of this reply may still unpack, see
+	// fileNamesOwner.
+	fileBudget    int
+	fileBudgetSet bool
 }
 
 // nameRule rewrites the owner's name in one context. Every pattern has five

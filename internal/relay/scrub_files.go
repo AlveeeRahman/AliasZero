@@ -52,6 +52,8 @@ const (
 	// depth together, so a small archive can't make the relay inflate
 	// gigabytes.
 	maxFileText = 16 << 20
+	// maxReplyFileText bounds it for all the attachments of one reply.
+	maxReplyFileText = 64 << 20
 	// maxFileEntry bounds one file inside an archive.
 	maxFileEntry = 8 << 20
 	// maxFileEntries bounds the files read from one archive.
@@ -67,8 +69,16 @@ const (
 // "From: Name" line of a printed earlier mail). The owner's name alone is no
 // reason, a document can mention it for good reason.
 func (s *scrubber) fileNamesOwner(b []byte) bool {
-	budget := maxFileText
-	return s.fileLeaks(b, "", 0, &budget)
+	// One attachment unpacks at most maxFileText, and all the attachments
+	// of one reply together at most maxReplyFileText.
+	if !s.fileBudgetSet {
+		s.fileBudget, s.fileBudgetSet = maxReplyFileText, true
+	}
+	budget := min(maxFileText, s.fileBudget)
+	before := budget
+	leak := s.fileLeaks(b, "", 0, &budget)
+	s.fileBudget -= before - budget
+	return leak
 }
 
 // textHas reports whether text extracted from a file names the owner: an
