@@ -2,9 +2,6 @@
 import os, socket, ssl, sys, threading, time
 port, cert, key, outdir, ctl = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 os.makedirs(outdir, exist_ok=True)
-ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-ctx.load_cert_chain(cert, key)
 n = [len(os.listdir(outdir))]; lock = threading.Lock()
 def refusing():
     try: return open(ctl).read().strip() == "refuse"
@@ -17,7 +14,11 @@ def talk(c):
         v = line.strip(); u = v.upper()
         if u.startswith(b"EHLO"): say("250-sink\r\n250-AUTH PLAIN LOGIN\r\n250-8BITMIME\r\n250-SMTPUTF8\r\n250 STARTTLS")
         elif u == b"STARTTLS":
-            say("220 go"); c = ctx.wrap_socket(c, server_side=True); f = c.makefile("rwb")
+            say("220 go")
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.minimum_version = ssl.TLSVersion.TLSv1_2
+            tls.load_cert_chain(cert, key)
+            c = tls.wrap_socket(c, server_side=True); f = c.makefile("rwb")
         elif u.startswith(b"AUTH"): say("235 ok")
         elif u.startswith(b"MAIL FROM"): frm = v[10:].decode(errors="replace"); say("250 ok")
         elif u.startswith(b"RCPT TO"):
