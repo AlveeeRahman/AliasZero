@@ -181,19 +181,21 @@ func addrByte(c byte) bool {
 	return c == '%' || c == '@' || c == '.' || c == '-' || c == '_' || c == '+' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9'
 }
 
-// unbase64 is a base64 word decoded when it holds an address, so the
-// address is masked. Any other word stays as it was.
+// unbase64 is, for a base64 word that holds an address, the addresses in
+// it, so they are masked. Nothing else of it is kept: such a word may also
+// hold a password, as SMTP AUTH PLAIN does (RFC 4616). Any other word stays
+// as it was.
 func unbase64(w string) string {
 	if len(w) > 4096 {
 		return w
 	}
 	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
 		b, err := enc.DecodeString(w)
-		if err != nil || !utf8.Valid(b) || bytes.IndexFunc(b, func(r rune) bool { return unicode.IsControl(r) && r != '\t' }) >= 0 {
+		if err != nil || !bytes.Contains(b, []byte("@")) {
 			continue
 		}
-		if d := string(b); strings.Contains(d, "@") && emailRe.MatchString(d) {
-			return d
+		if found := emailRe.FindAllString(strings.ToValidUTF8(string(b), " "), 8); len(found) > 0 {
+			return strings.Join(found, " ")
 		}
 	}
 	return w

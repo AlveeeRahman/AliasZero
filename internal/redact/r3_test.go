@@ -50,3 +50,12 @@ func TestR3NamedPeriod(t *testing.T) {
 		t.Errorf("%q", out)
 	}
 }
+
+// A base64 word with an address and a password, as SMTP AUTH PLAIN sends
+// it, keeps neither.
+func TestR3Base64KeepsOnlyTheMaskedAddress(t *testing.T) {
+	in := "auth " + base64.StdEncoding.EncodeToString([]byte("\x00owner@proton.test\x00hunter2secret")) + " refused"
+	if out := Text(in); strings.Contains(out, "owner") || strings.Contains(out, "hunter2") || !strings.Contains(out, "o***@proton.test") {
+		t.Errorf("%q", out)
+	}
+}

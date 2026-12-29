@@ -837,7 +837,7 @@ func (c *cleaner) odfXML(b []byte, what map[string]bool) ([]byte, error) {
 		with     string
 	}
 	var edits []edit
-	dropping := false
+	dropping, dropAt := false, 0
 	for {
 		start := int(d.InputOffset())
 		tok, err := d.RawToken()
@@ -853,19 +853,21 @@ func (c *cleaner) odfXML(b []byte, what map[string]bool) ([]byte, error) {
 			if len(stack) > 1000 {
 				return nil, errors.New("too deep")
 			}
-			f := frame{ns: map[string]string{}, start: start}
+			f := frame{start: start}
 			for _, a := range t.Attr {
-				switch {
-				case a.Name.Space == "xmlns":
-					f.ns[a.Name.Local] = a.Value
-				case a.Name.Space == "" && a.Name.Local == "xmlns":
-					f.ns[""] = a.Value
+				if a.Name.Space == "xmlns" || a.Name.Space == "" && a.Name.Local == "xmlns" {
+					if f.ns == nil {
+						f.ns = map[string]string{}
+					}
+					if a.Name.Space == "xmlns" {
+						f.ns[a.Name.Local] = a.Value
+					} else {
+						f.ns[""] = a.Value
+					}
 				}
 			}
 			if dropping {
-				for i := range stack {
-					stack[i].kids = true
-				}
+				stack[dropAt].kids = true
 			}
 			stack = append(stack, f)
 			if dropping {
@@ -875,7 +877,7 @@ func (c *cleaner) odfXML(b []byte, what map[string]bool) ([]byte, error) {
 			// a reader that goes by them.
 			uri, _ := resolve(t.Name.Space)
 			if (uri == nsScript || t.Name.Space == "script") && t.Name.Local == "event-listener" || (uri == nsOffice || t.Name.Space == "office") && t.Name.Local == "scripts" {
-				stack[len(stack)-1].drop, dropping = true, true
+				stack[len(stack)-1].drop, dropping, dropAt = true, true, len(stack)-1
 				continue
 			}
 			changed := false
