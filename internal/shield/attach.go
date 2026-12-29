@@ -121,6 +121,18 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		return keep(map[string]string{"png": ".png", "jpeg": ".jpg", "gif": ".gif"}[what], "image/"+what, data)
 	case "pdf":
 		data, st, mailOnly := pdfMail(raw)
+		if st == pdfLocked {
+			// Like a zip with a password: nobody can look for scripts in its
+			// encrypted streams, so it is not passed on.
+			return withhold("the PDF has a password, so nobody could look inside")
+		}
+		var cut bool
+		if data, cut = pdfEnd(data); isZip(data) {
+			return withhold("it is built to open both as a PDF and as another kind of file")
+		}
+		if cut {
+			c.rep.note(Cleaned, shown, "data after the end of the PDF, which PDF readers don't show, was left out")
+		}
 		switch {
 		case st == pdfBroken:
 			if room("pdf") {
@@ -133,8 +145,6 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		case st == pdfCleaned:
 			c.rep.Active++
 			c.rep.note(Cleaned, shown, "scripts and automatic actions in the PDF were switched off")
-		case st == pdfLocked:
-			c.rep.note(Unchecked, shown, "the PDF is locked, so it could only be checked in part")
 		}
 		return keep(".pdf", "application/pdf", data)
 	case "zip":
@@ -259,6 +269,39 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		c.rep.note(Unchecked, shown, "this kind of file can't be checked here")
 	}
 	return keep("", mt, raw)
+}
+
+// pdfEnd cuts a PDF after its last %%EOF and the line end after it. PDF
+// readers stop there (ISO 32000-1, 7.5.5), but an archive program reads what
+// comes after, such as a zip, whose directory is at the end of the file.
+// cut reports that something more than white space or zero bytes went.
+func pdfEnd(b []byte) ([]byte, bool) {
+	i := bytes.LastIndex(b, []byte("%%EOF"))
+	if i < 0 {
+		return b, false
+	}
+	end := i + 5
+	if end < len(b) && b[end] == '\r' {
+		end++
+	}
+	if end < len(b) && b[end] == '\n' {
+		end++
+	}
+	if end == len(b) {
+		return b, false
+	}
+	rest := b[end:]
+	return b[:end], len(bytes.Trim(rest, "\x00\t\n\f\r ")) > 0
+}
+
+// isZip reports a file that a zip program opens: one with an end of central
+// directory record that leads to a directory it can read.
+func isZip(b []byte) bool {
+	if !bytes.Contains(b[max(0, len(b)-66000):], []byte("PK\x05\x06")) {
+		return false
+	}
+	_, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	return err == nil
 }
 
 // trueEnding is the ending and type a file passed on unread gets when its
@@ -496,15 +539,17 @@ func sniff(b []byte) string {
 	if len(b) >= 10 && string(b[:3]) == "BZh" && b[3] >= '1' && b[3] <= '9' && (string(b[4:10]) == "1AY&SY" || string(b[4:10]) == "\x17rE8P\x90") {
 		return "bzip2"
 	}
+	// A tar whose first file is a PDF has the PDF's mark in its first
+	// kilobyte too. It is read as the tar it is, and written again.
+	if len(b) > 262 && string(b[257:262]) == "ustar" || tarHeader(b) {
+		return "tar"
+	}
 	// Readers accept a PDF whose mark starts anywhere in the first kilobyte.
 	if bytes.Contains(b[:min(len(b), 1024)], []byte("%PDF-")) {
 		return "pdf"
 	}
 	if len(b) > 0x8006 && string(b[0x8001:0x8006]) == "CD001" {
 		return "disk"
-	}
-	if len(b) > 262 && string(b[257:262]) == "ustar" || tarHeader(b) {
-		return "tar"
 	}
 	// A zip with something in front of it still opens as a zip.
 	if !looksText(b) && bytes.Contains(b[max(0, len(b)-66000):], []byte("PK\x05\x06")) {
