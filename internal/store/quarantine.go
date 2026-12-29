@@ -290,3 +290,89 @@ func (s *Store) ReleasedQuarantine(ctx context.Context) ([]string, error) {
 	}
 	return out, rows.Err()
 }
+
+// Release is a note's offer to forward a held mail when its owner answers.
+type Release struct {
+	ID       string // the held mail
+	Owner    string // the only mailbox that may answer
+	Used     bool
+	ReplyKey string // ConfirmKey of the mail that used it
+}
+
+func (s *Store) releaseID(token string) string { return s.seal.Index("release", lowerASCII(token)) }
+
+// AddRelease stores a single-use token that releases the held mail id for
+// owner. It works as long as the held mail is kept.
+func (s *Store) AddRelease(ctx context.Context, token, id, owner string) error {
+	key := s.releaseID(token)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO releases (id, quarantine_id, owner, created_at) VALUES (?, ?, ?, ?)`,
+		key, id, s.seal.Seal(strings.ToLower(owner), "release:"+key+":owner"), now())
+	return err
+}
+
+// Release loads a release by its token, or ErrNotFound.
+func (s *Store) Release(ctx context.Context, token string) (Release, error) {
+	key := s.releaseID(token)
+	var r Release
+	var owner, status string
+	err := s.db.QueryRowContext(ctx, `SELECT quarantine_id, owner, status, reply_key FROM releases WHERE id = ?`, key).Scan(&r.ID, &owner, &status, &r.ReplyKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, ErrNotFound
+	}
+	if err != nil {
+		return r, err
+	}
+	r.Used = status != "open"
+	r.Owner, err = s.seal.Open(owner, "release:"+key+":owner")
+	return r, err
+}
+
+// UseRelease marks the held mail of an unused token for the service to
+// forward, as ReleaseQuarantine does, and uses the token up, in one step.
+// replyID is the id of the mail that asked. It reports false when the token
+// was used already or the held mail is gone.
+func (s *Store) UseRelease(ctx context.Context, token, replyID string) (bool, error) {
+	key := s.releaseID(token)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`UPDATE releases SET status = 'asked', reply_key = ? WHERE id = ? AND status = 'open'`, []any{s.msgKey(replyID), key}},
+		{`UPDATE quarantine SET released = 1 WHERE id = (SELECT quarantine_id FROM releases WHERE id = ?)`, []any{key}},
+	} {
+		res, err := tx.ExecContext(ctx, q.sql, q.args...)
+		if err != nil {
+			return false, err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
+}
+
+// ReleaseAsked is the owner mailbox that asked for a held mail with a token
+// and has not heard back, or "" when nobody did.
+func (s *Store) ReleaseAsked(ctx context.Context, id string) (string, error) {
+	var key, owner string
+	err := s.db.QueryRowContext(ctx, `SELECT id, owner FROM releases WHERE quarantine_id = ? AND status = 'asked' ORDER BY created_at DESC LIMIT 1`, id).Scan(&key, &owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return s.seal.Open(owner, "release:"+key+":owner")
+}
+
+// ReleaseAnswered records that the owner who asked for a held mail was told
+// how it went.
+func (s *Store) ReleaseAnswered(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE releases SET status = 'done' WHERE quarantine_id = ? AND status = 'asked'`, id)
+	return err
+}

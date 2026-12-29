@@ -6,6 +6,8 @@ A virus scanner looks for known attacks, so it misses new ones. The shield works
 
 You get the clean mail right away. When something was left out, AliasZero keeps the original for 30 days and the mail says how to get it. Scripts, forms, trackers and invisible characters in the text of a mail are left out without a note, because mail apps do not run or show them anyway.
 
+Invitations and mail links always answer through AliasZero, whether the shield is on or off, so your answer leaves from the support address.
+
 ## What it does with each part
 
 | Part of the mail | What you get |
@@ -29,10 +31,10 @@ You get the clean mail right away. When something was left out, AliasZero keeps 
 
 ## Turn it on
 
-1. Set `ALIASZERO_SHIELD=watch` and restart AliasZero. Nothing changes in your mail. The `X-AliasZero-Shield` header of each mail says what the shield would have done.
+1. Set `ALIASZERO_SHIELD=watch` and restart AliasZero. The shield changes nothing in your mail yet. The `X-AliasZero-Shield` header of each mail says what the shield would have done.
 2. After a week, look at a few headers. Then set `ALIASZERO_SHIELD=on`.
 
-`aliaszero held` lists the kept originals, and `aliaszero release ID` sends you one as it came. If your sending service refuses that file type, as Amazon SES does with programs, the original stays kept.
+To get an original, answer the note about it from the mailbox that got it: reply to a note that came as its own mail, or write to the address in a note at the top of a mail. An empty mail is enough. It works once, as long as the original is kept, and the original arrives within a minute. On the server, `aliaszero held` lists the kept originals, and `aliaszero release ID` sends you one. If your sending service refuses that file type, as Amazon SES does with programs, the original stays kept and you get a short note.
 
 The kept originals have a space of their own, shared fairly between the domains of the senders. No domain gets more than a part of it, and part of it is kept for senders who have nothing kept yet, so domains that take turns can't fill it for everyone. Another part is kept for senders whose domain vouched for the mail with a signature (DMARC with DKIM): anyone can write any domain on a mail, so senders without that can't use it. Free names under one dynamic DNS service count as one domain. When it is full, or a domain has used up its share, a mail that lost a file waits at the sender's server, which tries again later. You get a note about it at most once a day, and the log says so at most once an hour. A mail that only lost parts of its text arrives clean, with "over the keep limit, original not kept" in the `X-AliasZero-Shield` header. Nothing harmful passes and nothing is lost.
 

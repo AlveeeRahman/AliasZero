@@ -273,7 +273,7 @@ func (s *scrubber) withOrganizer(replyAddr, customer string) {
 	if replyAddr == "" || customer == "" || strings.ContainsAny(customer, "\r\n\";:,") {
 		return
 	}
-	s.organizerRe = regexp.MustCompile(`(?im)^(ORGANIZER[;:].*?mailto:)` + regexp.QuoteMeta(replyAddr) + `($|[^a-z0-9.@+_%-])`)
+	s.organizerRe = regexp.MustCompile(`(?im)^(ORGANIZER[;:].*?(?:mailto:|EMAIL="?))` + regexp.QuoteMeta(replyAddr) + `($|[^a-z0-9.@+_%-])`)
 	s.organizer = customer
 }
 
@@ -282,7 +282,7 @@ func (s *scrubber) calendarOrganizer(b []byte) ([]byte, bool) {
 	if s.organizerRe == nil || !s.organizerRe.Match(b) {
 		return b, false
 	}
-	for range 4 { // a line may name it as SENT-BY too
+	for range 4 { // a line may name it as SENT-BY and EMAIL too
 		b = s.organizerRe.ReplaceAll(b, []byte("${1}"+strings.ReplaceAll(s.organizer, "$", "$$")+"${2}"))
 	}
 	return b, true

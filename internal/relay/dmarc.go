@@ -26,7 +26,7 @@ const (
 	// It is the default, also for "".
 	DMARCLabel DMARCPolicy = "label"
 	// DMARCHold keeps the mail back and sends the owner a short note. The
-	// owner releases it with aliaszero release, or drops it.
+	// owner releases it with a reply or with aliaszero release, or drops it.
 	DMARCHold DMARCPolicy = "hold"
 	// DMARCRefuse refuses the mail.
 	DMARCRefuse DMARCPolicy = "reject"
@@ -104,7 +104,7 @@ func (r *Relay) noteHeld(ctx context.Context, alias *mail.Address, sender, id st
 	if owner == "" {
 		return
 	}
-	if err := r.send.Send(ctx, alias.Address, owner, r.heldNote(alias, owner, sender, id)); err != nil {
+	if err := r.send.Send(ctx, alias.Address, owner, r.heldNote(alias, owner, sender, id, r.releaseAddress(ctx, id, owner, alias))); err != nil {
 		r.failed(ctx, FailedNote, owner, err)
 		r.log.Error("send held-mail note", "err", redact.Err(err))
 		return
@@ -112,12 +112,20 @@ func (r *Relay) noteHeld(ctx context.Context, alias *mail.Address, sender, id st
 	r.sent(ctx, eventDMARCNote)
 }
 
-func (r *Relay) heldNote(alias *mail.Address, owner, sender, id string) []byte {
+func (r *Relay) heldNote(alias *mail.Address, owner, sender, id, get string) []byte {
 	var b strings.Builder
 	b.WriteString("AliasZero held a mail sent to " + alias.Address + " that claims to be from " + sender + ".\n\n")
 	b.WriteString("The sender's domain did not vouch for it (DMARC failed), so it may be forged. " +
 		"It was not forwarded, and nothing was sent back to the sender.\n\n")
-	b.WriteString("The relay's administrator can look at held mail and decide:\n\n" +
+	from := &mail.Address{Name: aliasName(alias), Address: alias.Address}
+	var replyTo *mail.Address
+	if get != "" {
+		b.WriteString("To get it anyway, reply to this mail. What you write in the reply is not sent to anyone. " +
+			"The reply goes to " + get + ".\n\n")
+		from = &mail.Address{Name: aliasName(alias), Address: get}
+		replyTo = from
+	}
+	b.WriteString("The relay's administrator can also look at held mail and decide:\n\n" +
 		"    aliaszero held\n" +
 		"    aliaszero release " + id + "\n" +
 		"    aliaszero drop " + id + "\n\n")
@@ -130,7 +138,8 @@ func (r *Relay) heldNote(alias *mail.Address, owner, sender, id string) []byte {
 	_ = qp.Close()
 
 	out := Outgoing{
-		From:      &mail.Address{Name: aliasName(alias), Address: alias.Address},
+		From:      from,
+		ReplyTo:   replyTo,
 		To:        &mail.Address{Address: owner},
 		Subject:   mime.QEncoding.Encode("utf-8", "Held a mail that failed DMARC"),
 		Date:      r.now(),
@@ -164,7 +173,16 @@ func (r *Relay) ForwardReleased(ctx context.Context) (int, error) {
 		if err != nil {
 			return done, err
 		}
-		res, err := r.forwardHeld(ctx, h)
+		// Someone who asked by mail hears by mail when it can't be sent.
+		asked, err := r.store.ReleaseAsked(ctx, id)
+		if err != nil {
+			return done, err
+		}
+		fctx := ctx
+		if asked != "" {
+			fctx = context.WithValue(ctx, askedKey{}, true)
+		}
+		res, err := r.forwardHeld(fctx, h)
 		var rej Rejected
 		switch {
 		case err == nil:
@@ -173,6 +191,9 @@ func (r *Relay) ForwardReleased(ctx context.Context) (int, error) {
 			r.log.Warn("released mail refused, holding it again", "id", id, "reason", rej.Reason)
 			if err := r.store.HoldAgain(ctx, id); err != nil {
 				return done, err
+			}
+			if asked != "" {
+				r.noteNotReleased(ctx, h, asked, rej.Reason)
 			}
 			continue
 		default:

@@ -392,7 +392,7 @@ func TestReviewWithBanner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bh, bo := WithBanner("[AliasZero] NOTE", h, o)
+	bh, bo := WithBanner("[AliasZero] NOTE", "", h, o)
 	got := string(decodeQP(bo))
 	if strings.Count(got, "[AliasZero] NOTE") != 2 || !strings.Contains(got, "plain words") || !strings.Contains(got, "html words") || !strings.HasPrefix(bh.Get("Content-Type"), "multipart/mixed") {
 		t.Errorf("%s", got)
@@ -401,11 +401,11 @@ func TestReviewWithBanner(t *testing.T) {
 		t.Error("the file was changed")
 	}
 	enc := textproto.MIMEHeader{"Content-Type": {`multipart/encrypted; boundary=e; protocol="application/pgp-encrypted"`}}
-	if eh, eo := WithBanner("NOTE", enc, []byte("x")); eh.Get("Content-Type") != enc.Get("Content-Type") || string(eo) != "x" {
+	if eh, eo := WithBanner("NOTE", "", enc, []byte("x")); eh.Get("Content-Type") != enc.Get("Content-Type") || string(eo) != "x" {
 		t.Error("an encrypted mail was changed")
 	}
 	ph, pb := attach("a.pdf", "application/pdf", []byte("%PDF-1.4\n"))
-	if _, fo := WithBanner("NOTE", ph, pb); !bytes.Contains(decodeQP(fo), []byte("NOTE")) {
+	if _, fo := WithBanner("NOTE", "", ph, pb); !bytes.Contains(decodeQP(fo), []byte("NOTE")) {
 		t.Error("a mail that is only a file got no banner")
 	}
 }
@@ -439,7 +439,7 @@ func FuzzReviewPieces(f *testing.F) {
 		_ = oneTIFFPage(b)
 		_, _, _ = disarmStream(b, b)
 		_ = scanPDF(b)
-		_, _ = WithBanner("note", textproto.MIMEHeader{"Content-Type": {"multipart/mixed; boundary=b"}}, b)
+		_, _ = WithBanner("note", "", textproto.MIMEHeader{"Content-Type": {"multipart/mixed; boundary=b"}}, b)
 		c := &cleaner{rep: &Report{}}
 		for _, n := range []string{"a.docx", "a.zip", "a.ics", "a.svg", "a.bin", "a.doc", "a.html", "a.xml", "a.tif"} {
 			_, _ = c.rebuild(n, "application/octet-stream", "", b, 0)

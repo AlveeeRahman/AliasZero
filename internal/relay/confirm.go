@@ -234,6 +234,7 @@ func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Messa
 	}
 	h, err := r.store.Held(ctx, token)
 	if errors.Is(err, store.ErrNotFound) {
+		r.log.Warn("confirmation refused, unknown or expired")
 		return "", Rejected{"unknown or expired confirmation"}
 	}
 	if err != nil {

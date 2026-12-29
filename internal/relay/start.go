@@ -7,10 +7,13 @@ import (
 	"mime"
 	"net/mail"
 	"net/textproto"
+	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
+	"github.com/AlveeeRahman/AliasZero/internal/shield"
 	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
@@ -85,6 +88,57 @@ func parseCustomer(spec string) (string, bool) {
 		return "", false
 	}
 	return asciiLower(a.Address), true
+}
+
+// customerAddresses undoes in the owner's answer what answerAddresses and
+// the shield did in the forward. The customer's calendar gets its own
+// organizer back, and a quoted start address is again the address the
+// customer wrote. The address that releases a kept original is the owner's
+// own business, so it becomes the support address. Signed parts stay as
+// they are.
+func (r *Relay) customerAddresses(h textproto.MIMEHeader, body []byte, alias *mail.Address, replyAddr, customer string) (textproto.MIMEHeader, []byte) {
+	if r.cfg.ReplyPrefix == "" {
+		return h, body
+	}
+	var doms []string
+	for _, d := range r.domains() {
+		doms = append(doms, regexp.QuoteMeta(d))
+	}
+	// A "+" and the "@" may be written as in a mailto link or in HTML.
+	prefix := strings.ReplaceAll(regexp.QuoteMeta(r.cfg.ReplyPrefix), `\+`, `(?:\+|%2B|&#43;)`)
+	re, err := regexp.Compile(`(?i)(^|[^a-z0-9._%+=-]|%3A)` + prefix + `(` + regexp.QuoteMeta(StartMarker) + `|` + regexp.QuoteMeta(ReleaseMarker) + `)` +
+		`([^\s"'<>@:;,?]{3,400}?)(?:@|%40)(` + strings.Join(doms, "|") + `)($|[^a-z0-9.-]|\.(?:$|[^a-z0-9-]))`)
+	if err != nil {
+		return h, body
+	}
+	starts := func(b []byte) []byte {
+		return re.ReplaceAllFunc(b, func(m []byte) []byte {
+			sub := re.FindSubmatch(m)
+			if strings.EqualFold(string(sub[2]), ReleaseMarker) {
+				return append(append(append([]byte{}, sub[1]...), alias.Address...), sub[5]...)
+			}
+			spec, err := url.PathUnescape(string(sub[3]))
+			if err != nil {
+				return m
+			}
+			addr, _, ok := parseStart(spec, r.aliasLocals(asciiLower(string(sub[4]))))
+			if !ok || !plainAddress(addr) || strings.ContainsAny(addr, "&'%") {
+				return m
+			}
+			return append(append(append([]byte{}, sub[1]...), addr...), sub[5]...)
+		})
+	}
+	s := &scrubber{}
+	s.withOrganizer(replyAddr, customer)
+	line := func(l string) string {
+		b, _ := s.calendarOrganizer([]byte(l))
+		return string(starts(b))
+	}
+	h, body, err = shield.EditText(h, body, line, starts)
+	if err != nil {
+		r.log.Error("quoted addresses in a reply not changed back", "why", redact.Err(err))
+	}
+	return h, body
 }
 
 // ownerStart sends a message the owner wrote to a start address to the
