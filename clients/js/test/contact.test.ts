@@ -125,3 +125,12 @@ describe("RFC 5321 octet limits", () => {
     expect(subjectStart(`jane@${"ö".repeat(130)}.example`, "Hi")).toBe("");
   });
 });
+
+describe("startAddress with a long run of blanks", () => {
+  it("trims spaces and tabs around the chosen address in linear time", () => {
+    expect(startAddress("reply+", "example.com", "jane@example.org", " \tFounder\t ")).toBe("reply+new.jane=example.org=founder@example.com");
+    const started = Date.now();
+    expect(startAddress("reply+", "example.com", "jane@example.org", "a" + "\t".repeat(100000) + "b")).toBe("");
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+});
