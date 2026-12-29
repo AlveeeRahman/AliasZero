@@ -388,7 +388,7 @@ sudo aliaszero addresses
 
 ## Optional: counts and failed sends
 
-`sudo aliaszero failures` lists the last 50 sends the mail provider did not take, with the address masked and the provider's answer. They are kept 30 days.
+`sudo aliaszero failures` lists the last 50 sends the mail provider did not take, with the address masked and the provider's answer. They are kept 30 days. A delivery report about one of your replies that your own mail provider did not take shows as `report`, with the conversation it is about, so you still learn that the reply bounced.
 
 For a dashboard, set a token and read `/metrics` in the Prometheus text format:
 

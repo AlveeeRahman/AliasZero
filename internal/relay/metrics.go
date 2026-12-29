@@ -23,14 +23,28 @@ const (
 	FailedReply   = "reply"
 	FailedStart   = "start"
 	FailedNote    = "note"
+	// FailedReport is the note that passes a delivery report on to the
+	// owner, about a reply or start that bounced. Its row names the
+	// conversation, since the report was the owner's only sign of it.
+	FailedReport = "report"
 )
 
 // failed records a send the mail provider did not take, so the owner can
 // see it later with aliaszero failures and in /metrics. The provider's
 // answer is kept with addresses masked.
 func (r *Relay) failed(ctx context.Context, kind, rcpt string, err error) {
+	r.failedWith(ctx, kind, rcpt, "", err)
+}
+
+// failedWith is failed with words that go before the provider's answer.
+// what must not hold an address.
+func (r *Relay) failedWith(ctx context.Context, kind, rcpt, what string, err error) {
 	r.sent(ctx, eventSendFailed)
-	if err := r.store.AddFailure(ctx, kind, rcpt, failureReason(err)); err != nil {
+	reason := failureReason(err)
+	if what != "" {
+		reason = what + ": " + reason
+	}
+	if err := r.store.AddFailure(ctx, kind, rcpt, reason); err != nil {
 		r.log.Error("record failed send", "err", redact.Err(err))
 	}
 }

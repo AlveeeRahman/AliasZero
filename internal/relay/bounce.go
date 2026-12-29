@@ -559,11 +559,16 @@ func (r *Relay) passReport(ctx context.Context, alias *mail.Address, token strin
 		err = send(r.plainNote(alias, owner, subject, bare+text.String()))
 	}
 	if err != nil {
-		r.failed(ctx, FailedNote, owner, err)
+		// The report is the owner's only sign that a reply in this
+		// conversation bounced, so its row says which conversation, by the
+		// same short id as the note.
+		what := "delivery report for conversation " + redact.Token(token)
 		if err := sendFailed("pass on delivery report", err, true); !errors.As(err, new(Rejected)) {
+			r.failedWith(ctx, FailedReport, owner, what+" not delivered to you yet, the reporting server tries again", err)
 			return err
 		}
-		r.log.Error("pass on delivery report", "err", redact.Err(err))
+		r.failedWith(ctx, FailedReport, owner, what+" was not delivered to you, your mail provider refused it", err)
+		r.log.Error("pass on delivery report", "thread", redact.Token(token), "err", redact.Err(err))
 		return nil
 	}
 	r.sent(ctx, event)
