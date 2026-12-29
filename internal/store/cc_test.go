@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -40,5 +41,28 @@ func TestThreadCc(t *testing.T) {
 	}
 	if l, _ := st.ThreadCc(ctx, "tok"); len(l) != 0 {
 		t.Fatalf("left after prune: %q", l)
+	}
+}
+
+// A Cc row that 2.2.2 wrote for an address with a capital outside ASCII,
+// indexed with Unicode lower case, is still found after the upgrade.
+func TestThreadCcFromAnOlderVersion(t *testing.T) {
+	ctx := context.Background()
+	st := open(t, filepath.Join(t.TempDir(), "db"))
+	if err := st.CreateThread(ctx, Thread{Token: "tok", Alias: "s@x.example", CustomerAddr: "jane@c.example"}); err != nil {
+		t.Fatal(err)
+	}
+	addr := "Ünal@c.example"
+	old := strings.ToLower(addr)
+	id := st.seal.Index("cc", st.threadID("tok")+" "+old)
+	if _, err := st.db.ExecContext(ctx, `INSERT INTO thread_cc (id, thread_id, addr, created_at) VALUES (?, ?, ?, ?)`,
+		id, st.threadID("tok"), st.seal.Seal(old, "cc:"+id), now()); err != nil {
+		t.Fatal(err)
+	}
+	if in, err := st.InThreadCc(ctx, "tok", addr); err != nil || !in {
+		t.Fatalf("older row not found: %v %v", in, err)
+	}
+	if in, _ := st.InThreadCc(ctx, "tok", "unal@c.example"); in {
+		t.Fatal("another address matched")
 	}
 }

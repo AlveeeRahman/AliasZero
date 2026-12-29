@@ -68,7 +68,17 @@ func (s *Store) ThreadCc(ctx context.Context, token string) ([]string, error) {
 // InThreadCc reports whether addr is one of the other people of a
 // conversation.
 func (s *Store) InThreadCc(ctx context.Context, token, addr string) (bool, error) {
-	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM thread_cc WHERE id = ?`, s.ccID(token, addr)).Scan(&n)
-	return n > 0, err
+	ids := []string{s.ccID(token, addr)}
+	// Rows written by 2.2.2 and older are indexed with Unicode lower case.
+	// The two differ only for an address with capitals outside ASCII.
+	if old := s.seal.Index("cc", s.threadID(token)+" "+strings.ToLower(strings.TrimSpace(addr))); old != ids[0] {
+		ids = append(ids, old)
+	}
+	for _, id := range ids {
+		var n int
+		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM thread_cc WHERE id = ?`, id).Scan(&n); err != nil || n > 0 {
+			return n > 0, err
+		}
+	}
+	return false, nil
 }
