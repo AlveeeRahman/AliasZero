@@ -19,7 +19,7 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 | `aliaszero held` | Lists mail held because the sender's domain failed DMARC. |
 | `aliaszero release ID` | Forwards a held mail. The service sends it within a minute. |
 | `aliaszero drop ID` | Deletes a held mail. |
-| `aliaszero failures` | Lists the last sends the receiving server did not take. |
+| `aliaszero failures` | Lists the last sends the mail provider did not take. A bounce that comes back later reaches you as a note. |
 | `aliaszero queue` | Lists outgoing mail waiting for another try. `aliaszero queue retry ID` tries one again at once, and `aliaszero queue drop ID` removes one, and it is not sent. |
 | `aliaszero domains [add\|remove DOMAIN]` | Lists, adds or removes your mail domains without a restart. |
 | `aliaszero addresses` | Lists the support addresses and whether each is on, paused or disabled. `addresses add "Name <ADDRESS>" [--owners a@x,b@y]` and `addresses remove ADDRESS` change them without a restart. |
