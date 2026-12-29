@@ -140,18 +140,16 @@ func (t tlv) smallInt() (int, bool) {
 
 // octets is the value of an OCTET STRING, whether written whole or, in BER,
 // in pieces (X.690 section 8.7). A context tag stands in for the universal
-// one under IMPLICIT tagging.
+// one under IMPLICIT tagging. Streaming agents write large content in
+// thousands of pieces, so they are read one at a time.
 func (t tlv) octets(depth int) ([]byte, bool) {
 	if !t.cons {
 		return t.content, true
 	}
-	ks, err := t.kids(depth)
-	if err != nil {
-		return nil, false
-	}
 	var out []byte
-	for _, k := range ks {
-		if !k.is(0, asn1.TagOctetString, k.cons) {
+	for rest := t.content; len(rest) > 0; {
+		k, r, err := readTLV(rest, depth+1)
+		if err != nil || !k.is(0, asn1.TagOctetString, k.cons) {
 			return nil, false
 		}
 		p, ok := k.octets(depth + 1)
@@ -159,6 +157,7 @@ func (t tlv) octets(depth int) ([]byte, bool) {
 			return nil, false
 		}
 		out = append(out, p...)
+		rest = r
 	}
 	return out, true
 }

@@ -104,3 +104,34 @@ func TestR2OpaqueSigned(t *testing.T) {
 		t.Errorf("a signed mail with a lying link kept its signature: %+v %s", r, got)
 	}
 }
+
+// N1, no false positive: streaming S/MIME agents write the content in
+// thousands of pieces. All of them are read.
+func TestR2CMSManyPieces(t *testing.T) {
+	var b []byte
+	for range 10000 {
+		b = append(b, 0x04, 0x02, 'a', 'b')
+	}
+	whole := append(append([]byte{0xa0, 0x80}, b...), 0, 0)
+	k, rest, err := readTLV(whole, 0)
+	if err != nil || len(rest) != 0 {
+		t.Fatal(err)
+	}
+	if v, ok := k.octets(0); !ok || len(v) != 20000 {
+		t.Fatalf("%v %d", ok, len(v))
+	}
+}
+
+func FuzzCMS(f *testing.F) {
+	for _, n := range []string{"enveloped.der", "enveloped-ber.der", "authenveloped.der", "signed.der", "signed-ber.der"} {
+		b, _ := os.ReadFile("testdata/smime/" + n)
+		f.Add(b)
+	}
+	f.Add(cmsHead)
+	f.Fuzz(func(t *testing.T, b []byte) {
+		kind, content := parseCMS(b)
+		if kind != cmsSigned && content != nil || len(content) > len(b) {
+			t.Fatal(kind, len(content))
+		}
+	})
+}
