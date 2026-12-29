@@ -195,3 +195,15 @@ func TestR4ManySignaturesVerifyOnlyTheAlignedOnes(t *testing.T) {
 		t.Errorf("owner reply with %d signatures: %v", maxSignatures+2, err)
 	}
 }
+
+// Many refused signatures make a short reason, not one entry each.
+func TestR4ManyRefusedSignaturesKeepTheReasonShort(t *testing.T) {
+	keys := newDKIMKeys(t)
+	one := headerBomb(keys, "attacker.example", 0, maxSignedFields)
+	sig := one[:bytes.Index(one, []byte("From:"))]
+	raw := append(bytes.Repeat(sig, 2000), one...)
+	_, err := verifyOwner(raw, "attacker.example", keys.lookup)
+	if err == nil || len(err.Error()) > 1024 {
+		t.Fatalf("reason of %d bytes: %.200v", len(fmt.Sprint(err)), err)
+	}
+}

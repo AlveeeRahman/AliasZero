@@ -207,8 +207,14 @@ func parseCMap(b []byte) *cmap {
 				continue
 			}
 			a, z := codeValue(lo.hex), codeValue(hi.hex)
-			for c, k := a, 0; c <= z && len(m.to) < maxCMapEntries; c, k = c+1, k+1 {
-				code := codeBytes(c, len(lo.hex))
+			if z < a {
+				continue
+			}
+			// At most maxCMapEntries codes of one range are read, mapped or
+			// not, so a range over all of a 4-byte code space costs no more.
+			span := int(min(z-a, maxCMapEntries-1))
+			for k := 0; k <= span && len(m.to) < maxCMapEntries; k++ {
+				code := codeBytes(a+uint32(k), len(lo.hex))
 				switch {
 				case dst.list && k < len(dst.items):
 					m.add(code, dst.items[k])
@@ -358,12 +364,16 @@ func (s *scrubber) cidTexts(maps []*cmap, shown [][][]byte, budget *int) [][]byt
 				return out
 			}
 			var joined, nl []byte
+			read := 0
 			for _, str := range strs {
 				d := m.decode(str)
+				read += len(str)
 				joined = append(joined, d...)
 				nl = append(append(nl, d...), '\n')
 			}
-			s.spend(budget, len(joined)+len(nl))
+			// Charged by the codes read, which bounds the work even when a
+			// CMap maps none of them.
+			s.spend(budget, read+len(joined))
 			out = append(out, joined, nl)
 		}
 	}

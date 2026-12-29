@@ -290,11 +290,22 @@ func dkimInput(raw []byte, fromDomain string) (out []byte, refused []string) {
 			}
 		}
 		entries := strings.Count(h, ":") + 1
+		why := ""
 		switch {
 		case tags > maxSignatureTags:
-			refused = append(refused, sigDomain(field)+" (too many tags)")
+			why = " (too many tags)"
 		case entries > maxSignedFields:
-			refused = append(refused, sigDomain(field)+" (too many signed fields)")
+			why = " (too many signed fields)"
+		}
+		switch {
+		case why != "" && len(refused) < maxSignatures:
+			d := sigDomain(field)
+			if len(d) > 64 {
+				d = d[:64] + "..."
+			}
+			refused = append(refused, d+why)
+		case why != "":
+			// Named in the reason only up to maxSignatures times.
 		default:
 			sigs = append(sigs, i)
 			signed[i] = strings.Split(h, ":")

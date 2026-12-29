@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 func zlibBytes(b []byte) []byte {
@@ -194,5 +195,15 @@ func TestR4ABase64BlockInATextPartNamingTheOwnerIsRefused(t *testing.T) {
 	out := scrubFor(t, "text/plain; charset=utf-8", "Token:\n"+wrapped76([]byte(strings.Repeat("hello world, nothing here. ", 6)))+"\nInternationalization and Accessibility matter.\n")
 	if !bytes.Contains(out, []byte("Internationalization")) {
 		t.Fatalf("plain text changed:\n%s", out)
+	}
+}
+
+// A bfrange over the whole 4-byte code space that maps nothing costs no
+// more than the entry bound.
+func TestR4AHugeCMapRangeIsBounded(t *testing.T) {
+	start := time.Now()
+	m := parseCMap([]byte("1 begincodespacerange <00000000> <FFFFFFFF> endcodespacerange\n2 beginbfrange\n<00000000> <FFFFFFFF> []\n<00000000> <FFFFFFFF> <>\nendbfrange\n1 beginbfchar <0001> <0041> endbfchar"))
+	if m == nil || time.Since(start) > time.Second {
+		t.Fatalf("parse took %v, %v", time.Since(start), m)
 	}
 }
