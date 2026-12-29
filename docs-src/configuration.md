@@ -152,7 +152,7 @@ Since 2.1.0, when neither `ALIASZERO_LINE` nor `ALIASZERO_PIPE` is set and `ALIA
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_PIPE` | `on` (see above) | `on` turns on internal encryption, A and B. `sudo aliaszero pipe setup` makes the keys and prints what to publish. |
-| `ALIASZERO_PIPE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine for internal encryption's DANE checks, or a comma list of up to three, asked in order when one is down. When empty, the first loopback resolver in `/etc/resolv.conf` is used if there is one. An address that is not loopback is refused. |
+| `ALIASZERO_PIPE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine for internal encryption's DANE checks, or a comma list of up to three, asked in order when one is down. When empty, the first loopback resolver in `/etc/resolv.conf` is used if there is one. An address that is not loopback is refused. While no listed resolver answers, mail to and from domains that use internal encryption waits and is tried again, and other mail is not affected. |
 | `ALIASZERO_PIPE_RESOLVER_REMOTE` | `off` | `on` accepts an `ALIASZERO_PIPE_RESOLVER` address off this machine. Use it only when the path to that resolver is secured, such as a private tunnel you control. |
 | `ALIASZERO_LINE` | `prefer` (see above) | `prefer` sends to Line peers over QUIC and falls back to SMTP when it has to. `require` never falls back: the mail waits and is tried again. |
 | `ALIASZERO_LINE_PQ` | `require` | `require` accepts only the X25519MLKEM768 hybrid. `prefer` also accepts plain X25519 from a peer that has no hybrid. |
@@ -188,7 +188,7 @@ You set the Email Worker's own variables in the Cloudflare dashboard under Setti
 | `ALIASZERO_SECRET` | secret | The same value as the server's `ALIASZERO_SECRET`. At least 32 characters. |
 | `FALLBACK_TO` | text | Your inbox. It must already be a verified destination in Email Routing. Used only by `forward-unsafe`. |
 | `REPLY_PREFIX` | text | `reply+`, the same as the server. |
-| `ALIASZERO_FALLBACK` | text | What happens when the server can't take a mail. `retry` (default), `off` or `forward-unsafe`. |
+| `ALIASZERO_FALLBACK` | text | What happens when the server can't take a mail. `retry` (default) has the sender's server try again later. `off` bounces the mail back to its sender, even when the server is only down for a moment. `forward-unsafe` sends a raw copy to `FALLBACK_TO`. |
 | `ALIASES` | text | Optional, comma separated. Only these addresses can ever fall back to `FALLBACK_TO`. Set it if a catch-all rule sends other addresses to the Worker. |
 | `ALIASZERO_TIMEOUT_MS` | text | Optional. How long the Worker waits for the server, in milliseconds. `90000` by default. |
 
