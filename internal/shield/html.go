@@ -63,7 +63,7 @@ func (c *cleaner) html(s, name string) string {
 	}
 	p := &page{c: c, name: name}
 	p.b.WriteString("<!DOCTYPE html><html><body>")
-	l := look{fg: "#000000", bg: "#ffffff", out: "#ffffff"}
+	l := look{fg: "#000000", ink: "#000000", bg: "#ffffff", out: "#ffffff"}
 	if strings.Contains(strings.ToLower(s), "<style") {
 		l.bg = "" // a style sheet may paint anything
 	}
@@ -116,12 +116,29 @@ func (p *page) node(n *html.Node, l look, depth int) {
 		p.b.WriteString(html.EscapeString(p.c.text(n.Data)))
 		return
 	case html.ElementNode:
-	default: // comments, doctypes and conditional comments for old Outlook
+	case html.CommentNode:
+		// Left out. Nobody sees a comment, or the page old Outlook shows in a
+		// conditional one, but an AI that reads the mail reads both.
+		p.unseen(strip(n.Data))
 		return
+	default: // doctypes
+		return
+	}
+	for _, k := range []string{"title", "aria-label", "aria-description"} {
+		p.unseen(attr(n, k)) // never written, and only an AI reads them
 	}
 	if n.Namespace != "" || dropped[n.DataAtom] {
 		p.gone(n, 0)
 		return
+	}
+	if n.DataAtom == atom.Details && !hasAttr(n, "open") {
+		// What a closed details element holds besides its summary is not
+		// shown until someone opens it. The copy shows it.
+		for k := n.FirstChild; k != nil; k = k.NextSibling {
+			if k.Type != html.ElementNode || k.DataAtom != atom.Summary {
+				p.unseen(textOf(k, 4000))
+			}
+		}
 	}
 	if riskyCSS(attr(n, "style")) {
 		p.c.rep.Sheets++
@@ -135,19 +152,31 @@ func (p *page) node(n *html.Node, l look, depth int) {
 		}
 		return
 	}
+	written := depth <= maxHTMLDepth && kept[n.DataAtom]
+	around := l
 	l = l.with(n, st)
+	if !written {
+		// An element that is not written paints nothing in the copy: its
+		// text keeps the colours written around it, and a background that
+		// mail apps paint or leave out as they like says nothing for sure.
+		l.out, l.ink = around.out, around.ink
+		if l.bg != around.bg {
+			l.bg = ""
+		}
+	}
 	// The style sheet that gave a button its dark background is gone, so its
-	// white text goes back to the normal colour.
-	if yes, ok := faint(l.fg, l.out, 0); ok && yes {
+	// white text goes back to the normal colour. The copy is judged by the
+	// colours it writes.
+	if yes, ok := faint(l.ink, l.out, 0); written && ok && yes {
 		p.c.rep.Changed++
 		delete(st, "color")
-		l.fg = "#000000"
-		if y, _ := faint(l.fg, l.out, 0); y {
-			l.fg = "#ffffff"
+		l.ink = "#000000"
+		if y, _ := faint(l.ink, l.out, 0); y {
+			l.ink = "#ffffff"
 		}
-		st["color"] = l.fg
+		st["color"] = l.ink
 	}
-	if depth > maxHTMLDepth || !kept[n.DataAtom] {
+	if !written {
 		if n.DataAtom == atom.Button || n.DataAtom == atom.Label || n.DataAtom == atom.Form {
 			p.c.rep.Active++
 		}
@@ -206,9 +235,19 @@ func (p *page) node(n *html.Node, l look, depth int) {
 // moves a script at the top of a page into the head, so the elements nobody
 // needs to hear about are searched too.
 func (p *page) gone(n *html.Node, depth int) {
+	if n.Type == html.CommentNode {
+		p.unseen(strip(n.Data))
+	}
 	if n.Type != html.ElementNode || depth > maxHTMLDepth {
 		return
 	}
+	// The words of a title, a description for search engines, data for the
+	// mail app and the like are never shown, but an AI that reads the mail
+	// reads them.
+	if depth == 0 && n.DataAtom != atom.Style {
+		p.unseen(textOf(n, 4000))
+	}
+	p.unseen(attr(n, "content"))
 	// Style sheets, a base address and header orders load or move things,
 	// so a signed mail that had them gets the clean copy.
 	if n.DataAtom == atom.Link || n.DataAtom == atom.Base || n.DataAtom == atom.Meta && attr(n, "http-equiv") != "" {
@@ -234,6 +273,28 @@ func (p *page) gone(n *html.Node, depth int) {
 	for k := n.FirstChild; k != nil; k = k.NextSibling {
 		p.gone(k, depth+1)
 	}
+}
+
+// unseen judges words the reader never sees, which the copy leaves out or
+// shows: when they give an AI orders, they count as hidden text.
+func (p *page) unseen(s string) {
+	if strings.TrimSpace(s) == "" {
+		return
+	}
+	plain, _, tags := visible(s)
+	if orderRe.MatchString(strings.Join(strings.Fields(plain+" "+tags), " ")) {
+		p.c.rep.Hidden++
+		p.c.orders(plain + " " + tags)
+	}
+}
+
+func hasAttr(n *html.Node, k string) bool {
+	for _, a := range n.Attr {
+		if a.Namespace == "" && a.Key == k {
+			return true
+		}
+	}
+	return false
 }
 
 // link keeps web, mail and phone links. It returns the host of a web link.
@@ -546,11 +607,16 @@ func hostForm(s string) string {
 
 var dots = strings.NewReplacer("\u3002", ".", "\uff0e", ".", "\uff61", ".")
 
-// namedSite is the web address a link's text claims, or "".
+// namedSite is the web address a link's text claims, or "". Text that
+// starts with an address and goes on with words claims it as well.
 func namedSite(s string) string {
 	s, _, _ = visible(s)
-	s = hostForm(strings.TrimSpace(s))
-	if s == "" || strings.ContainsAny(s, " \n\t@") || utf8.RuneCountInString(s) > 200 {
+	if f := strings.Fields(hostForm(s)); len(f) > 0 {
+		s = f[0]
+	} else {
+		return ""
+	}
+	if strings.Contains(s, "@") || utf8.RuneCountInString(s) > 200 {
 		return ""
 	}
 	s = strings.TrimPrefix(strings.TrimPrefix(s, "https://"), "http://")

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -460,12 +461,15 @@ func hue(s string) (float64, bool) {
 
 // look is what text inside an element looks like. bg is "" when nothing is
 // known about the background, for example because a picture or a style sheet
-// sets it. out is the background the rebuilt page really has. font is the
+// sets it. out and ink are the background and the text colour the rebuilt
+// page really has. font is the
 // font size in pixels, 0 for the usual 16, and fade how much of the colour
 // opacity takes away, 0 for none.
 type look struct {
 	fg, bg, out string
+	ink         string // the text colour the copy has, beside out
 	font, fade  float64
+	symbols     bool // the font draws symbols in place of letters
 }
 
 // size is the font size in pixels.
@@ -484,6 +488,12 @@ func (l look) with(n *html.Node, st style) look {
 		if f, ok := fontAttr(attr(n, "size"), l.size()); ok {
 			l.font = max(f, 0.001)
 		}
+		if v := attr(n, "face"); v != "" {
+			l.symbols = symbolFont(v)
+		}
+	}
+	if v := st["font-family"]; v != "" {
+		l.symbols = symbolFont(v)
 	}
 	if v, ok := st["opacity"]; ok {
 		t, pc := strings.CutSuffix(v, "%")
@@ -503,9 +513,10 @@ func (l look) with(n *html.Node, st style) look {
 	if attr(n, "background") != "" {
 		l.bg = ""
 	}
+	own := false // the element sets its text colour
 	if n.DataAtom == atom.Font {
 		if c := colour(attr(n, "color")); c != "" {
-			l.fg = c
+			l.fg, own = c, true
 		}
 	}
 	if v := st["background"]; v != "" {
@@ -527,13 +538,32 @@ func (l look) with(n *html.Node, st style) look {
 		l.bg = ""
 	}
 	if c := colour(st["color"]); c != "" && c != "inherit" && c != "currentcolor" {
-		l.fg = c // currentcolor as a colour is the colour around it (CSS Color 4, 6.4)
+		l.fg, own = c, true // currentcolor as a colour is the colour around it (CSS Color 4, 6.4)
+	}
+	if n.DataAtom == atom.Body {
+		if c := colour(attr(n, "text")); c != "" {
+			l.fg, own = c, true // the legacy text colour of the page
+		}
+	}
+	if own {
+		l.ink = l.fg
 	}
 	// A background in currentcolor is painted in the text's own colour.
 	if colour(st["background-color"]) == "currentcolor" || strings.Contains(" "+st["background"]+" ", " currentcolor ") {
-		l.bg, l.out = l.fg, l.fg
+		l.bg, l.out = l.fg, l.ink
 	}
 	return l
+}
+
+// symbolFont reports a font list whose first font draws symbols in place of
+// letters: what people see is pictures, what an AI reads is the words.
+func symbolFont(v string) bool {
+	first, _, _ := strings.Cut(v, ",")
+	switch strings.ToLower(strings.Join(strings.Fields(strings.Trim(strings.TrimSpace(first), `"'`)), " ")) {
+	case "wingdings", "wingdings 2", "wingdings 3", "webdings", "symbol", "zapf dingbats", "zapfdingbats", "itc zapf dingbats", "marlett":
+		return true
+	}
+	return false
 }
 
 // minContrast is the contrast ratio below which text is too faint to read.
@@ -608,8 +638,13 @@ func fontSize(v string, parent float64) (float64, bool) {
 	for _, u := range []struct {
 		s string
 		m float64
-	}{{"rem", 16}, {"em", parent}, {"%", parent / 100}, {"px", 1}, {"pt", 4.0 / 3}, {"pc", 16}, {"in", 96}, {"cm", 96 / 2.54}, {"mm", 96 / 25.4},
-		{"q", 96 / 101.6}, {"ex", parent / 2}, {"ch", parent / 2}, {"vw", 10}, {"vh", 10}, {"vmin", 10}, {"vmax", 10}} {
+	}{
+		// Viewport units count on the narrow side of a small phone, 320
+		// pixels: a size people can't read there is hidden from them. They
+		// come first, since "vmin" ends like "in".
+		{"vmin", 3.2}, {"vmax", 3.2}, {"vw", 3.2}, {"vh", 3.2},
+		{"rem", 16}, {"em", parent}, {"%", parent / 100}, {"px", 1}, {"pt", 4.0 / 3}, {"pc", 16}, {"in", 96}, {"cm", 96 / 2.54}, {"mm", 96 / 25.4},
+		{"q", 96 / 101.6}, {"ex", parent / 2}, {"ch", parent / 2}} {
 		if t, ok := strings.CutSuffix(v, u.s); ok {
 			n, err := strconv.ParseFloat(t, 64)
 			if err != nil || t == "" || strings.ContainsAny(t, "xXnNiIpP_eE") {
@@ -690,8 +725,28 @@ func hidden(n *html.Node, st style, l look) bool {
 	if !directText(n) {
 		return false
 	}
+	// Words in a symbol font. Outlook writes a smiley as one letter in
+	// Wingdings, which is no word.
+	if own.symbols && letters(n) >= 4 {
+		return true
+	}
 	yes, ok := faint(own.fg, own.bg, own.fade)
 	return ok && yes
+}
+
+// letters counts the letters and digits of the text right inside n.
+func letters(n *html.Node) int {
+	c := 0
+	for k := n.FirstChild; k != nil && c < 4; k = k.NextSibling {
+		if k.Type == html.TextNode {
+			for _, r := range k.Data {
+				if unicode.IsLetter(r) || unicode.IsDigit(r) {
+					c++
+				}
+			}
+		}
+	}
+	return c
 }
 
 func directText(n *html.Node) bool {
