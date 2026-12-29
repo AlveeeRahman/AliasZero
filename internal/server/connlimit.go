@@ -118,7 +118,18 @@ func (l *connLimiter) Accept() (net.Conn, error) {
 // place taken takes the oldest place of the network that holds the most,
 // when that network holds more than its own does: every network then gets
 // its share, however many others hold connections open, and a flood can
-// only push out its own. victim is the connection to close for it.
+// only push out its own. A network's own places are shared the same way
+// among its sources: a source that finds its network full takes the oldest
+// place of the source there that holds the most, when that one holds at
+// least two more than this source. So clients that share a /24 or /48
+// with a busy one, as behind a carrier's NAT or in one cloud's range,
+// still get in, and the busy one can't take the place back. In a network
+// that must give a place up, it is taken from the busiest source, never
+// from one that holds a few. Mail servers count by client address too
+// (Postfix's smtpd_client_connection_count_limit, Exim's
+// smtp_accept_max_per_host); the network places only keep one party with
+// many addresses from taking every place. victim is the connection to
+// close for it.
 func (l *connLimiter) admit(lc *limitedConn, local bool) (victim *limitedConn, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -129,26 +140,29 @@ func (l *connLimiter) admit(lc *limitedConn, local bool) (victim *limitedConn, o
 		l.open++
 		return nil, true
 	}
-	mine := len(l.nets[lc.net])
-	if l.by[lc.key] >= l.perSource || mine >= perNetwork(l.perSource) {
+	have := l.by[lc.key]
+	if have >= l.perSource {
 		return nil, false
 	}
-	if l.open >= l.total {
+	mine := l.nets[lc.net]
+	switch {
+	case len(mine) >= perNetwork(l.perSource):
+		if victim = l.fairShare(mine, have); victim == nil {
+			return nil, false
+		}
+	case l.open >= l.total:
 		big := ""
 		for k, cs := range l.nets {
 			if big == "" || len(cs) > len(l.nets[big]) {
 				big = k
 			}
 		}
-		if big == "" || len(l.nets[big]) <= mine+1 {
-			return nil, false
-		}
-		for _, v := range l.nets[big] {
-			if v.released.CompareAndSwap(false, true) {
-				l.forget(v)
-				victim = v
-				break
-			}
+		if big != "" && big != lc.net && len(l.nets[big]) > len(mine)+1 {
+			cs := l.nets[big]
+			k, _ := busiest(cs)
+			victim = l.takeOldest(cs, k)
+		} else {
+			victim = l.fairShare(mine, have)
 		}
 		if victim == nil || l.open >= l.total {
 			return victim, false
@@ -158,6 +172,47 @@ func (l *connLimiter) admit(lc *limitedConn, local bool) (victim *limitedConn, o
 	l.by[lc.key]++
 	l.nets[lc.net] = append(l.nets[lc.net], lc)
 	return victim, true
+}
+
+// fairShare pushes out the oldest connection of the source in network cs
+// that holds the most, when it holds at least two more than have, the
+// count of the source asking. It returns nil when no source holds that
+// many: the places are then shared about evenly already.
+func (l *connLimiter) fairShare(cs []*limitedConn, have int) *limitedConn {
+	k, n := busiest(cs)
+	if n <= have+1 {
+		return nil
+	}
+	return l.takeOldest(cs, k)
+}
+
+// busiest is the source in network cs that holds the most connections and
+// how many it holds. Of two that hold as many, it is the one whose oldest
+// connection is older.
+func busiest(cs []*limitedConn) (key string, n int) {
+	count := make(map[string]int, len(cs))
+	for _, c := range cs {
+		count[c.key]++
+	}
+	for _, c := range cs {
+		if count[c.key] > n {
+			key, n = c.key, count[c.key]
+		}
+	}
+	return key, n
+}
+
+// takeOldest takes the oldest connection of source key in network cs out
+// of the counts, under mu, and returns it to be closed. A connection that
+// is closing on its own is passed over.
+func (l *connLimiter) takeOldest(cs []*limitedConn, key string) *limitedConn {
+	for _, v := range cs {
+		if v.key == key && v.released.CompareAndSwap(false, true) {
+			l.forget(v)
+			return v
+		}
+	}
+	return nil
 }
 
 // forget takes c out of the counts, under mu.

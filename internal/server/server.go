@@ -113,8 +113,10 @@ type Server struct {
 	// others count those of clients behind a trusted proxy (limits.go):
 	// proxiedPool in all, proxiedNets by network, proxiedHeld in the
 	// reserve, and verifiedAt is when a client's signed post last passed.
+	// proxiedReqs holds the requests in the pool by network, oldest first.
 	inFlight                 map[string]int
 	proxiedNets              map[string]int
+	proxiedReqs              map[string][]*proxiedReq
 	proxiedPool, proxiedHeld int
 	verifiedAt               map[string]time.Time
 }
