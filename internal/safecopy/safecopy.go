@@ -268,7 +268,7 @@ func (k *Keeper) Save(ctx context.Context, c Copy, key string) (string, error) {
 func (k *Keeper) full(ctx context.Context, room store.SafeRoom) {
 	kind, why := "safe-full", "the safe copy folder is at its size limit (ALIASZERO_SAFE_MAX_MB) or the disk is nearly full"
 	if room == store.SafeRoomSender || room == store.SafeRoomDomain {
-		kind, why = "safe-share", "the mail's sender, or the sender's domain, already has its share of the safe copy folder, so that one sender can't fill it"
+		kind, why = "safe-share", "the customer this mail is from or to, or that customer's domain, already has its share of the safe copy folder, so one customer can't fill it"
 	}
 	k.log().Error("safe copy: not kept, " + why + ". Nothing was deleted to make room")
 	if k.Notify != nil {

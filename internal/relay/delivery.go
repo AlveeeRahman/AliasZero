@@ -232,13 +232,29 @@ func (r *Relay) note(ctx context.Context, from *mail.Address, addr, reason strin
 		r.noteStopped(ctx, from, addr, reason)
 		return
 	}
-	r.notes.Add(1)
+	if !r.startNote() {
+		r.log.Warn("bounce note not sent, the service is stopping; the address is stopped")
+		return
+	}
 	go func() {
 		defer r.notes.Done()
 		nctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTime)
 		defer cancel()
 		r.noteStopped(nctx, from, addr, reason)
 	}()
+}
+
+// startNote counts a note about to go out in the background, unless
+// WaitNotes was called. Every r.notes.Add goes through it or runs under
+// r.ownerMu, so no Add from zero can race Wait (sync.WaitGroup).
+func (r *Relay) startNote() bool {
+	r.ownerMu.Lock()
+	defer r.ownerMu.Unlock()
+	if r.notesShut {
+		return false
+	}
+	r.notes.Add(1)
+	return true
 }
 
 // noteTime bounds a note sent in the background.

@@ -387,7 +387,7 @@ func safeResend(ctx context.Context, cfg config.Config, st *store.Store, k *safe
 	listed := rowErr == nil
 	// forced says which check --force passed, so one --force given for
 	// one reason does not pass another without a word.
-	forced := func(why string) { fmt.Fprintf(out, "--force: %s, sending it anyway\n", why) }
+	forced := func(why string) { fmt.Fprintf(out, "--force skips this check: %s\n", why) }
 	if c.MaybeSent || (listed && row.MaybeSent) {
 		if !force {
 			return errors.New("a send of this mail may have arrived, since the answer to it was lost. Check with the person first, then add --force to send it again")
@@ -433,9 +433,12 @@ func safeResend(ctx context.Context, cfg config.Config, st *store.Store, k *safe
 			}
 			forced("the copy is no longer listed here")
 		}
+		// took is whether this run set the row's resent mark, so only this
+		// run's own mark is given back when it stops.
+		took := false
 		if listed {
-			took, err := st.TakeSafeResend(ctx, c.ID)
-			if err != nil {
+			var err error
+			if took, err = st.TakeSafeResend(ctx, c.ID); err != nil {
 				return err
 			}
 			if !took {
@@ -450,21 +453,21 @@ func safeResend(ctx context.Context, cfg config.Config, st *store.Store, k *safe
 		sup, err := st.Suppressed(ctx, c.Rcpt)
 		switch {
 		case err == nil && !force:
-			if listed {
+			if took {
 				st.GiveBackSafeResend(ctx, c.ID)
 			}
 			return fmt.Errorf("the address of safe copy %s gets no more mail since %s (%s, see aliaszero suppressed). Add --force to send it anyway", c.ID, sup.At.Local().Format("2006-01-02"), sup.Reason)
 		case err == nil:
 			forced(fmt.Sprintf("the address gets no more mail since %s (%s)", sup.At.Local().Format("2006-01-02"), sup.Reason))
 		case !errors.Is(err, store.ErrNotFound):
-			if listed {
+			if took {
 				st.GiveBackSafeResend(ctx, c.ID)
 			}
 			return err
 		}
 		qid, err := st.Enqueue(ctx, c.EnvFrom, c.Rcpt, c.Raw, "sent again by aliaszero safe resend", time.Now())
 		if err != nil {
-			if listed {
+			if took {
 				st.GiveBackSafeResend(ctx, c.ID)
 			}
 			return fmt.Errorf("the mail could not be put back in the queue, the copy stays: %w", err)

@@ -105,9 +105,10 @@ const (
 // SafeFits reports whether a new copy of size bytes fits under maxBytes for
 // all copies together, within the share of the other side's domain and
 // within the share of its address. A domain's share is as much as is still
-// free, as in the quarantine (fits). An address with no copy yet may have
-// one of any size that fits, and after that at most a tenth of maxBytes,
-// so one sender can't fill the folder and one large mail is still kept.
+// free, as in the quarantine (fits). One address may hold at most a tenth
+// of maxBytes, so one sender can't fill the folder. An address with no
+// copy yet may have one larger copy, up to half of what is still free, so
+// one large mail is still kept in a small folder.
 func (s *Store) SafeFits(ctx context.Context, other string, size, maxBytes int64) (SafeRoom, error) {
 	var bytes, own, addr int64
 	err := s.db.QueryRowContext(ctx, `SELECT coalesce(sum(w), 0), coalesce(sum(CASE WHEN domain_key = ?1 THEN w END), 0), coalesce(sum(CASE WHEN sender_key = ?2 THEN w END), 0)
@@ -120,7 +121,7 @@ func (s *Store) SafeFits(ctx context.Context, other string, size, maxBytes int64
 		return SafeRoomFull, nil
 	case own+size > maxBytes-bytes:
 		return SafeRoomDomain, nil
-	case addr > 0 && addr+size > maxBytes/10:
+	case addr+size > maxBytes/10 && (addr > 0 || size > (maxBytes-bytes)/2):
 		return SafeRoomSender, nil
 	}
 	return SafeRoomOK, nil

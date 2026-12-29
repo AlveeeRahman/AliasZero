@@ -548,6 +548,19 @@ func TestNotesWhenFullAndDaily(t *testing.T) {
 	if len(notes) != 2 || notes[0] != "safe-summary" || notes[1] != "safe-full" {
 		t.Fatalf("notes %v", notes)
 	}
+	// A customer past its share gets the share note, not the full one.
+	r.k.Free = nil
+	one, _ := r.k.Save(ctx, forward(), "probe")
+	fi, _ := os.Stat(r.k.Path(one))
+	r.k.MaxBytes = 25 * fi.Size() // two copies of the customer fit its tenth
+	var texts []string
+	r.k.Notify = func(_ context.Context, kind, _, text string) { notes, texts = append(notes, kind), append(texts, text) }
+	for i := 0; i < 3; i++ {
+		r.k.Save(ctx, forward(), fmt.Sprint("share ", i))
+	}
+	if notes[len(notes)-1] != "safe-share" || !strings.Contains(texts[len(texts)-1], "its share of the safe copy folder") {
+		t.Fatalf("notes %v", notes)
+	}
 }
 
 func TestSignMatchesTheSpecExample(t *testing.T) {

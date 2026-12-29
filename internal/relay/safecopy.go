@@ -132,24 +132,21 @@ func (r *Relay) NoteOwner(ctx context.Context, kind, subject, text string) {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
+	// ownerMu keeps the daily count to one note per kind. startNote takes
+	// it again, which is safe as the count runs before it.
 	r.ownerMu.Lock()
-	if r.notesShut {
-		r.ownerMu.Unlock()
-		return
-	}
 	n, err := r.store.CountEvents(ctx, eventNoteOwner, kind, r.now().Add(-24*time.Hour))
-	if err == nil && n == 0 {
+	if err == nil && n == 0 && !r.notesShut {
 		err = r.store.AddEvent(ctx, eventNoteOwner, kind)
 		if err != nil {
 			r.log.Error("count owner note", "err", redact.Err(err))
 		}
 	}
-	if err != nil || n > 0 {
-		r.ownerMu.Unlock()
+	shut := r.notesShut
+	r.ownerMu.Unlock()
+	if err != nil || n > 0 || shut || !r.startNote() {
 		return
 	}
-	r.notes.Add(1)
-	r.ownerMu.Unlock()
 	go func() {
 		defer r.notes.Done()
 		nctx, cancel := context.WithTimeout(ctx, noteTime)

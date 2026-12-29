@@ -83,6 +83,11 @@ func TestSafeCopyCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	queued2, err := k.Save(ctx, safecopy.Copy{Kind: safecopy.KindQueued, Stage: safecopy.StageBuilt, Reason: safecopy.ReasonGivenUp,
+		EnvFrom: "support@example.com", Rcpt: "joe@customer.example", Raw: []byte(raw)}, "queued 8")
+	if err != nil {
+		t.Fatal(err)
+	}
 	// A later try of this one may have arrived: only its row says so.
 	later, _ := k.Save(ctx, safecopy.Copy{Kind: safecopy.KindForward, Stage: safecopy.StageReceived, Reason: safecopy.ReasonWaiting,
 		EnvFrom: "x@customer.example", Rcpt: "support@example.com", Raw: []byte(raw)}, "later")
@@ -114,7 +119,7 @@ func TestSafeCopyCommands(t *testing.T) {
 	if b, _ := os.ReadFile(eml); string(b) != raw {
 		t.Fatalf("opened mail %q", b)
 	}
-	if !strings.Contains(out, "bounces@customer.example") {
+	if !strings.Contains(out, "bounces@customer.example") || !strings.Contains(out, "holds the mail in the clear") {
 		t.Fatalf("open: %s", out)
 	}
 	// On the owner's own computer: the copy file, the recovery key and the
@@ -136,6 +141,9 @@ func TestSafeCopyCommands(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(off, "local.eml")); string(b) != raw {
 		t.Fatal("offline open")
 	}
+	if !strings.Contains(lout.String(), "local.resend hold the mail in the clear") {
+		t.Fatalf("offline open says nothing of the clear files: %s", lout.String())
+	}
 	// A mail whose last send may have arrived needs --force.
 	if _, err := safe("resend", "--recovery-key", recKey, maybe); err == nil || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("resend of a maybe-sent mail: %v", err)
@@ -147,6 +155,10 @@ func TestSafeCopyCommands(t *testing.T) {
 	}
 	if len(got) != 1 || string(got[0]) != raw {
 		t.Fatalf("inbound got %d", len(got))
+	}
+	// --force says which check it skipped.
+	if out, err = safe("resend", "--force", "--recovery-key", recKey, maybe); err != nil || !strings.Contains(out, "--force skips this check: a send of this mail may have arrived") {
+		t.Fatalf("forced maybe-sent: %v %s", err, out)
 	}
 	// The resend file from the owner's own computer needs no recovery key
 	// here, and a changed one is refused.
@@ -161,7 +173,7 @@ func TestSafeCopyCommands(t *testing.T) {
 		t.Fatalf("a changed resend file: %v", err)
 	}
 	answer = "forwarded"
-	if out, err = safe("resend", resendFile); err != nil || !strings.Contains(out, "removed") {
+	if out, err = safe("resend", resendFile); err != nil || !strings.Contains(out, "removed") || !strings.Contains(out, "Delete it from this server now") {
 		t.Fatalf("forwarded: %v %s", err, out)
 	}
 	if _, err := os.Stat(filepath.Join(cfg.SafeDir, "new", fwd+safecopy.Ext)); !os.IsNotExist(err) {
@@ -182,12 +194,16 @@ func TestSafeCopyCommands(t *testing.T) {
 		t.Fatalf("resend to a stopped address: %v", err)
 	}
 	// --force sends it, and says which check it passed.
-	if out, err = safe("resend", "--force", "--recovery-key", recKey, queued); err != nil || !strings.Contains(out, "delivery queue") || !strings.Contains(out, "--force: the address gets no more mail") {
+	if out, err = safe("resend", "--force", "--recovery-key", recKey, queued); err != nil || !strings.Contains(out, "delivery queue") || !strings.Contains(out, "--force skips this check: the address gets no more mail") {
 		t.Fatalf("queued: %v %s", err, out)
 	}
 	sst, _, _ = openStoreRing(cfg, quiet)
 	sst.Unsuppress(ctx, "jane@customer.example")
 	sst.Close()
+	// Without a check to skip, no --force is needed.
+	if out, err = safe("resend", "--recovery-key", recKey, queued2); err != nil || !strings.Contains(out, "delivery queue") || strings.Contains(out, "--force") {
+		t.Fatalf("queued without --force: %v %s", err, out)
+	}
 	if _, err := safe("resend", "--recovery-key", recKey, qfile); err == nil || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("a queued copy sent again twice from its file: %v", err)
 	}
@@ -229,7 +245,7 @@ func TestSafeCopyCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if n, _, err := st.QueueStats(ctx); err != nil || n != 1 {
+	if n, _, err := st.QueueStats(ctx); err != nil || n != 2 {
 		t.Fatalf("queue after resend: %d %v", n, err)
 	}
 }

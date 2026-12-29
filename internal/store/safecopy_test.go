@@ -119,9 +119,12 @@ func TestSafeFitsSharesTheFolder(t *testing.T) {
 		return r
 	}
 	fits := func(other string, size int64) bool { t.Helper(); return room(other, size) == SafeRoomOK }
-	// An address's first copy may be large, as long as the folder has room.
+	// An address's first copy may be large, up to half of what is free.
 	if !fits("big@one.example", 5000) {
 		t.Fatal("a first large copy does not fit")
+	}
+	if r := room("big@one.example", 5001); r != SafeRoomSender {
+		t.Fatalf("a first copy over half of what is free: %v", r)
 	}
 	add("a@spam.example", 900)
 	// After that one address holds at most a tenth of the folder.
