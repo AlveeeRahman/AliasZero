@@ -1,6 +1,7 @@
 package shield
 
 import (
+	"net/textproto"
 	"strings"
 	"testing"
 )
@@ -60,6 +61,43 @@ func TestR5InvitationAnswersGoThroughTheRelay(t *testing.T) {
 	oh, _, _, err := Clean(h, b, Options{Start: startReply})
 	if err != nil || !strings.Contains(oh.Get("Content-Type"), "method=REQUEST") {
 		t.Fatal(oh, err)
+	}
+}
+
+// A calendar service sends the invitation as an unnamed part next to the text
+// (RFC 6047 section 2.4) and again as an attached invite.ics. Outlook shows
+// Accept and Decline only for the unnamed part, so it must not come out as an
+// attachment, while the attached copy stays one.
+func TestR5InlineInvitationIsNotAnAttachment(t *testing.T) {
+	in := strings.ReplaceAll(invite(
+		"ORGANIZER;CN=Dana:mailto:dana@customer.example",
+		"ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN=support@example.com:mailto:support@example.com"), "\r\n", "\n")
+	raw := "Content-Type: multipart/mixed; boundary=m\n\n--m\nContent-Type: multipart/alternative; boundary=a\n\n" +
+		"--a\nContent-Type: text/plain; charset=utf-8\n\nBilling call\n" +
+		"--a\nContent-Type: text/html; charset=utf-8\n\n<p>Billing call</p>\n" +
+		"--a\nContent-Type: text/calendar; charset=utf-8; method=REQUEST\nContent-Transfer-Encoding: 7bit\n\n" + in +
+		"\n--a--\n--m\nContent-Type: application/ics; name=\"invite.ics\"\nContent-Disposition: attachment; filename=\"invite.ics\"\n\n" + in + "\n--m--\n"
+	got, r, err := cleanStart(t, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got, "attachment.ics") {
+		t.Errorf("the inline invitation got a file name:\n%s", got)
+	}
+	if n := strings.Count(got, "Content-Disposition: attachment"); n != 1 {
+		t.Errorf("%d attachments, want only invite.ics:\n%s", n, got)
+	}
+	if !strings.Contains(got, "method=REQUEST") || !strings.Contains(got, "invite.ics") {
+		t.Errorf("the method or the attached copy is gone:\n%s", got)
+	}
+	if r.Lossy() {
+		t.Errorf("an ordinary invitation got a note: %+v", r.Notes)
+	}
+	// Only a part that says it is a calendar stays unnamed.
+	h := textproto.MIMEHeader{"Content-Type": {"application/octet-stream"}}
+	oh, _, _, err := Clean(h, []byte(in), Options{Start: startReply})
+	if err != nil || !strings.HasPrefix(oh.Get("Content-Disposition"), "attachment") {
+		t.Errorf("an unnamed file is not an attachment: %v %v", oh, err)
 	}
 }
 
