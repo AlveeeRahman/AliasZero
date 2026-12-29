@@ -22,7 +22,19 @@ export const LIMITS = { name: 100, email: 254, subject: 200, message: 20000, fie
 // controls, the Unicode spaces and the specials. The domain has no empty
 // label (RFC 5321 section 4.1.2). The same rule as every other client.
 const NOT_ADDR = "\\u0000-\\u0020\\u007f-\\u009f\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff@<>()\\[\\]\",;:\\\\";
-const EMAIL = new RegExp(`^[^${NOT_ADDR}]+@[^.${NOT_ADDR}]+(?:\\.[^.${NOT_ADDR}]+)+$`, "u");
+const ADDR_PART = new RegExp(`^[^${NOT_ADDR}]+$`, "u");
+
+// isAddress reports a plain address: one "@", a local part and a domain of
+// two or more labels, none empty, with no character from NOT_ADDR. It is
+// the same rule as a single pattern, written without one, so no input can
+// make it slow.
+function isAddress(s: string): boolean {
+  const at = s.indexOf("@");
+  if (at <= 0 || at !== s.lastIndexOf("@") || !ADDR_PART.test(s.slice(0, at))) return false;
+  const labels = s.slice(at + 1).split(".");
+  return labels.length >= 2 && labels.every((l) => l !== "" && ADDR_PART.test(l));
+}
+const EMAIL = { test: isAddress };
 const AS_LOCAL = new RegExp(`^[^=${NOT_ADDR}]+$`, "u");
 
 
