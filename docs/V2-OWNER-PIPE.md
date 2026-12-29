@@ -37,7 +37,7 @@ A web developer can do steps 2 and 3 from the printed output alone. An agent can
 
 ## Day to day
 
-Nothing. The service makes a new sealing key 10 days before the old one expires and rewrites the policy file itself. The TXT record does not need to change, because other servers fetch the policy again at least once a day. `sudo aliaszero pipe rotate` makes a new sealing key at once, for example if you think one was copied. Old sealing keys are deleted 10 days after they expire, so a copy of the server taken after that cannot open sealed mail that someone recorded on the way.
+Nothing. The service makes a new sealing key 10 days before the old one expires and rewrites the policy file itself. The TXT record does not need to change, because other servers fetch the policy again at least once a day. `sudo aliaszero pipe rotate` makes a new sealing key at once, for example if you think one was copied. Old sealing keys are deleted 10 days after they expire, so a copy of the server taken after that cannot open sealed mail that someone recorded on the way. A sealing key made by an older version that lasts longer than 30 days is no longer published from the first start after an upgrade, and a new 30-day key takes its place. It still opens mail sealed to it until it is deleted.
 
 ## What happens to a message
 

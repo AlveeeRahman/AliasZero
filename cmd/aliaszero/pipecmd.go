@@ -63,6 +63,7 @@ func pipeRefresh(dir string, id *line.Identity, domains []string, now time.Time,
 		return nil, false, err
 	}
 	changed := false
+	keys = currentSealKeys(keys, now)
 	if rotate || len(keys) == 0 || keys[0].Public.Expires.Before(now.Add(renewBefore)) {
 		k, err := pipe.NewSealKey(now)
 		if err != nil {
@@ -81,6 +82,7 @@ func pipeRefresh(dir string, id *line.Identity, domains []string, now time.Time,
 	if keys, err = ks.Load(); err != nil {
 		return nil, false, err
 	}
+	keys = currentSealKeys(keys, now)
 	signals := map[string]string{}
 	for _, d := range domains {
 		b := pipe.NewPolicy(d, id.Key, pipe.Published(keys, now), pipe.DefaultMaxAge).Marshal()
@@ -95,6 +97,25 @@ func pipeRefresh(dir string, id *line.Identity, domains []string, now time.Time,
 		changed = true
 	}
 	return signals, changed, nil
+}
+
+// currentSealKeys leaves out keys that expire later than a key made now
+// would, by more than a day of clock difference. Only an older version with
+// a longer key life (2.2.2 made 90-day keys) makes such a key. Senders seal
+// to the published key that expires last, so a long-lived key left in the
+// policy would stay in use until it neared its end, and a rotation would not
+// move senders off it. It is not published and does not count for renewal.
+// Its private key file stays, so mail already sealed to it still opens,
+// until Prune deletes it once it is long expired.
+func currentSealKeys(keys []*pipe.SealKey, now time.Time) []*pipe.SealKey {
+	limit := now.Add(pipe.SealKeyLife + 24*time.Hour)
+	out := keys[:0:0]
+	for _, k := range keys {
+		if !k.Public.Expires.After(limit) {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 func writeFileAtomic(path string, b []byte, mode os.FileMode) error {
@@ -481,13 +502,16 @@ func pipeDoctor(cfg config.Config, say func(level, msg string, a ...any), lookup
 		say("FAIL", "owner pipe: Line key: %v", err)
 		return
 	}
-	keys, err := pipe.Keys{Dir: cfg.PipeDir}.Load()
+	all, err := pipe.Keys{Dir: cfg.PipeDir}.Load()
+	keys := currentSealKeys(all, time.Now())
 	switch {
 	case err != nil:
 		say("FAIL", "owner pipe: sealing keys: %v", err)
 		return
-	case len(keys) == 0:
+	case len(all) == 0:
 		say("WARN", "owner pipe: no sealing key yet in %s, run aliaszero pipe setup or start the service", cfg.PipeDir)
+	case len(keys) == 0:
+		say("WARN", "owner pipe: sealing key %s was made by an older version and lasts longer than new keys do, the service publishes a new one in its place on its next start", all[0].Public.ID())
 	case keys[0].Public.Expires.Before(time.Now()):
 		say("FAIL", "owner pipe: the newest sealing key expired %s, run aliaszero pipe rotate", keys[0].Public.Expires.Format(time.RFC3339))
 	default:
