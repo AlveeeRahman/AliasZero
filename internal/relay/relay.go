@@ -692,7 +692,7 @@ func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 	// The safe copy is kept or removed while the key is still held, so a
 	// retry of the same mail can't slip in between.
 	res, err := r.route(ctx, from, rcpt, local, domain, msg, raw)
-	r.keepSafe(ctx, from, rcpt, raw, safeKey(key, from, msg), res, err)
+	r.keepSafe(ctx, from, rcpt, msg, raw, safeKey(key, from, msg), res, err)
 	return res, err
 }
 
@@ -1160,7 +1160,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		InReplyTo:  inReplyTo,
 		References: refs,
 		Extra: [][2]string{
-			{"X-AliasZero-From", customer.Address},
+			{"X-AliasZero-From", displayAddress(customer.Address)},
 			{"X-AliasZero-To", alias.Address},
 			{hopHeader, strconv.Itoa(hopCount)},
 		},
@@ -1311,12 +1311,17 @@ func (r *Relay) senderName(from, customer *mail.Address, msg *Message) string {
 	if r.cfg.PlainSender {
 		return DisplayName(from)
 	}
+	// Addresses show their domain as browsers show a look-alike host name
+	// (displayDomain), so a domain that mixes scripts can't pass for the
+	// Latin one, even when DMARC passed for it.
 	name := DisplayName(from)
-	if !strings.EqualFold(name, from.Address) {
-		name += " (" + from.Address + ")"
+	if strings.EqualFold(name, from.Address) {
+		name = displayAddress(from.Address)
+	} else {
+		name += " (" + displayAddress(from.Address) + ")"
 	}
 	if !sameAddr(customer.Address, from.Address) {
-		name += ", replies go to " + customer.Address
+		name += ", replies go to " + displayAddress(customer.Address)
 	}
 	if dmarcFailed(msg) {
 		name = "Unverified: " + name

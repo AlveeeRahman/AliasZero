@@ -96,14 +96,21 @@ type Copy struct {
 	MaybeSent bool      `json:"maybe_sent,omitempty"`
 	Created   time.Time `json:"created"`
 	Raw       []byte    `json:"raw"`
+	// Proven is, for a forward, the sender as far as the relay proved it:
+	// the From address and its domain when DMARC passed or a DKIM signature
+	// aligned with it passed, else the envelope sender and its domain when
+	// SPF passed. Its Domain is "" when nothing proved one. It decides whose
+	// share of the folder the copy counts toward, and is not kept in the
+	// sealed file.
+	Proven store.SafeShare `json:"-"`
 }
 
 // Index is where the index rows live. *store.Store is one.
 type Index interface {
 	SafeCopyFor(ctx context.Context, key string) (store.SafeCopy, error)
 	SafeCopyByID(ctx context.Context, id string) (store.SafeCopy, error)
-	SafeFits(ctx context.Context, other string, size, maxBytes int64) (store.SafeRoom, error)
-	AddSafeCopy(ctx context.Context, key, other string, c store.SafeCopy) error
+	SafeFits(ctx context.Context, sh store.SafeShare, size, maxBytes int64) (store.SafeRoom, error)
+	AddSafeCopy(ctx context.Context, key string, sh store.SafeShare, c store.SafeCopy) error
 	TouchSafeCopy(ctx context.Context, id, reason string, maybeSent bool) error
 	SafeCopyIDs(ctx context.Context, ids []string) (map[string]bool, error)
 	SafeCountSince(ctx context.Context, t time.Time) (int, error)
@@ -184,13 +191,20 @@ func (k *Keeper) Path(id string) string { return filepath.Join(k.Dir, "new", id+
 // Ext is the file extension of a safe copy.
 const Ext = ".azcopy"
 
-// other is the address on the other side, whose domain's share a copy
-// counts toward.
-func other(c Copy) string {
+// share is the side of the mail whose share of the folder a copy counts
+// toward. For a forward that is the customer, by the domain the relay
+// proved for the mail, since anyone can write any envelope sender: a
+// forward that proved none counts toward the part all such mail shares.
+// The other kinds were sent by the owner, whose mail the relay checked, to
+// the customer they name.
+func share(c Copy) store.SafeShare {
 	if c.Kind == KindForward {
-		return c.EnvFrom
+		if c.Proven.Domain != "" {
+			return c.Proven
+		}
+		return store.SafeShare{Addr: c.EnvFrom}
 	}
-	return c.Rcpt
+	return store.SafeShare{Addr: c.Rcpt, Domain: c.Rcpt[strings.LastIndexByte(c.Rcpt, '@')+1:]}
 }
 
 // Save keeps c for the mail with this key and returns the copy's id. A copy
@@ -232,7 +246,7 @@ func (k *Keeper) Save(ctx context.Context, c Copy, key string) (string, error) {
 	if err := k.dirs(); err != nil {
 		return "", err
 	}
-	if room, err := k.Index.SafeFits(ctx, other(c), size, k.maxBytes()); err != nil {
+	if room, err := k.Index.SafeFits(ctx, share(c), size, k.maxBytes()); err != nil {
 		return "", err
 	} else if room != store.SafeRoomOK {
 		k.full(ctx, room)
@@ -249,7 +263,7 @@ func (k *Keeper) Save(ctx context.Context, c Copy, key string) (string, error) {
 	if k.Post != nil {
 		row.Post, row.PostNext = store.SafePostPending, k.now()
 	}
-	if err := k.Index.AddSafeCopy(ctx, key, other(c), row); err != nil {
+	if err := k.Index.AddSafeCopy(ctx, key, share(c), row); err != nil {
 		os.Remove(k.Path(c.ID))
 		if errors.Is(err, store.ErrDuplicate) {
 			// Another handling of the same mail kept it first.
@@ -267,8 +281,11 @@ func (k *Keeper) Save(ctx context.Context, c Copy, key string) (string, error) {
 // full tells the owner that a copy could not be kept.
 func (k *Keeper) full(ctx context.Context, room store.SafeRoom) {
 	kind, why := "safe-full", "the safe copy folder is at its size limit (ALIASZERO_SAFE_MAX_MB) or the disk is nearly full"
-	if room == store.SafeRoomSender || room == store.SafeRoomDomain {
+	switch room {
+	case store.SafeRoomSender, store.SafeRoomDomain:
 		kind, why = "safe-share", "the customer this mail is from or to, or that customer's domain, already has its share of the safe copy folder, so one customer can't fill it"
+	case store.SafeRoomUnproven:
+		kind, why = "safe-unproven", "mail whose sender's domain was not proven already has its part of the safe copy folder, so mail that only claims a domain can't fill it"
 	}
 	k.log().Error("safe copy: not kept, " + why + ". Nothing was deleted to make room")
 	if k.Notify != nil {

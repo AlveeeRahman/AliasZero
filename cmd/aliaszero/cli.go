@@ -589,6 +589,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 	if cfg.CanRelay() {
 		relayDoctor(cfg, log, say)
 	}
+	daneDoctor(cfg, say)
 	if cfg.Send == "auto" && cfg.CanDirect() && cfg.CanRelay() {
 		mode, why := pickSend(cfg, lookup)
 		say("ok", "ALIASZERO_SEND=auto would send by %s now: %s", mode, why)

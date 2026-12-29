@@ -48,7 +48,7 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | --- | --- | --- |
 | `ALIASZERO_LEAK_POLICY` | `rewrite` | What happens to your owner addresses in a reply's text. `rewrite` replaces them with the support address. `block` refuses the reply. `off` leaves them. |
 | `ALIASZERO_OWNER_NAMES` | empty | Extra names your mail apps put in quote lines, separated by `,`. The name in your reply's From, Sender and Reply-To is always covered. |
-| `ALIASZERO_SENDER_NOTICE` | `on` | Shows the sender's real address on forwards, and marks mail that failed DMARC. `on` or `off`. |
+| `ALIASZERO_SENDER_NOTICE` | `on` | Shows the sender's real address on forwards, and marks mail that failed DMARC. A domain that mixes scripts, or reads as a Latin name in letters of another script, is shown in its ASCII (`xn--`) form, as browsers do. `on` or `off`. |
 
 ## Limits
 

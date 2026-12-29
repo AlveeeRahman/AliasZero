@@ -96,11 +96,39 @@ const SafePostedSize = 8 << 10
 type SafeRoom int
 
 const (
-	SafeRoomOK     SafeRoom = iota
-	SafeRoomFull            // all copies together are at maxBytes
-	SafeRoomDomain          // the other side's domain used its share
-	SafeRoomSender          // the other side's address used its share
+	SafeRoomOK       SafeRoom = iota
+	SafeRoomFull              // all copies together are at maxBytes
+	SafeRoomDomain            // the other side's domain used its share
+	SafeRoomSender            // the other side's address used its share
+	SafeRoomUnproven          // copies of mail that proved no domain used their part
 )
+
+// SafeShare is the side of a mail whose share of the folder a copy counts
+// toward: the address on the other side, and the domain the relay proved
+// for this mail (DMARC pass, an aligned DKIM signature or SPF pass that the
+// receiving edge checked). Domain is "" when nothing proved one.
+type SafeShare struct {
+	Addr   string
+	Domain string
+}
+
+// safeUnproven is the part of the folder, as a fraction of its limit, that
+// copies of mail that proved no domain may take together: half.
+const safeUnproven = 2
+
+// safeShareKeys are the blind keys of a share. Mail that proved no domain
+// can name any domain and any address at no cost, so all of it counts as
+// one domain, and its addresses are counted apart from the same addresses
+// in proven mail. Then forged mail can't use up what a customer's own mail
+// keeps, and made-up domains get no fresh share each. The quarantine counts
+// unverified senders apart in the same way (verifiedKey).
+func (s *Store) safeShareKeys(sh SafeShare) (domain, sender string) {
+	addr := strings.ToLower(strings.TrimSpace(sh.Addr))
+	if sh.Domain == "" {
+		return s.Index("safe-unproven", ""), s.seal.Index("safe-sender-unproven", addr)
+	}
+	return verifiedKey(s.shareKey(sh.Domain)), s.seal.Index("safe-sender", addr)
+}
 
 // SafeFits reports whether a new copy of size bytes fits under maxBytes for
 // all copies together, within the share of the other side's domain and
@@ -108,18 +136,26 @@ const (
 // free, as in the quarantine (fits). One address may hold at most a tenth
 // of maxBytes, so one sender can't fill the folder. An address with no
 // copy yet may have one larger copy, up to half of what is still free, so
-// one large mail is still kept in a small folder.
-func (s *Store) SafeFits(ctx context.Context, other string, size, maxBytes int64) (SafeRoom, error) {
+// one large mail is still kept in a small folder. Mail that proved no
+// domain shares one domain's share and may take at most half of maxBytes,
+// so the other half is always there for proven senders and owner replies.
+func (s *Store) SafeFits(ctx context.Context, sh SafeShare, size, maxBytes int64) (SafeRoom, error) {
+	domain, sender := s.safeShareKeys(sh)
 	var bytes, own, addr int64
 	err := s.db.QueryRowContext(ctx, `SELECT coalesce(sum(w), 0), coalesce(sum(CASE WHEN domain_key = ?1 THEN w END), 0), coalesce(sum(CASE WHEN sender_key = ?2 THEN w END), 0)
 		FROM (SELECT domain_key, sender_key, CASE WHEN here = 1 THEN size ELSE ?3 END AS w FROM safe_copies)`,
-		s.shareKey(other), s.safeSender(other), SafePostedSize).Scan(&bytes, &own, &addr)
+		domain, sender, SafePostedSize).Scan(&bytes, &own, &addr)
 	switch {
 	case err != nil:
 		return SafeRoomFull, err
 	case bytes+size > maxBytes:
 		return SafeRoomFull, nil
+	case sh.Domain == "" && own+size > maxBytes/safeUnproven:
+		return SafeRoomUnproven, nil
 	case own+size > maxBytes-bytes:
+		if sh.Domain == "" {
+			return SafeRoomUnproven, nil
+		}
 		return SafeRoomDomain, nil
 	case addr+size > maxBytes/10 && (addr > 0 || size > (maxBytes-bytes)/2):
 		return SafeRoomSender, nil
@@ -127,15 +163,11 @@ func (s *Store) SafeFits(ctx context.Context, other string, size, maxBytes int64
 	return SafeRoomOK, nil
 }
 
-func (s *Store) safeSender(addr string) string {
-	return s.seal.Index("safe-sender", strings.ToLower(strings.TrimSpace(addr)))
-}
-
-// AddSafeCopy records a new safe copy for the mail with this key. other is
-// the address on the other side, for the domain share. c.Created, when set,
-// is the time inside the sealed file, so the row ages with the file.
-// ErrDuplicate means a copy for the key is there already.
-func (s *Store) AddSafeCopy(ctx context.Context, key, other string, c SafeCopy) error {
+// AddSafeCopy records a new safe copy for the mail with this key, counted
+// toward the share sh. c.Created, when set, is the time inside the sealed
+// file, so the row ages with the file. ErrDuplicate means a copy for the
+// key is there already.
+func (s *Store) AddSafeCopy(ctx context.Context, key string, sh SafeShare, c SafeCopy) error {
 	t := now()
 	created := t
 	if !c.Created.IsZero() {
@@ -149,8 +181,9 @@ func (s *Store) AddSafeCopy(ctx context.Context, key, other string, c SafeCopy) 
 	if c.Content != "" {
 		content = s.seal.Index("safe-content", c.Content)
 	}
+	domain, sender := s.safeShareKeys(sh)
 	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO safe_copies (id, mail_key, domain_key, sender_key, kind, reason, size, tries, maybe_sent, content_key, post, post_tries, post_next, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0, ?, ?, ?)`, c.ID, s.safeKey(key), s.shareKey(other), s.safeSender(other), c.Kind, c.Reason, c.Size, c.MaybeSent, content, c.Post, next, created, t)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0, ?, ?, ?)`, c.ID, s.safeKey(key), domain, sender, c.Kind, c.Reason, c.Size, c.MaybeSent, content, c.Post, next, created, t)
 	if err != nil {
 		return err
 	}

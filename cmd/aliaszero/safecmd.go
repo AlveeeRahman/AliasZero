@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -573,6 +574,13 @@ func safeResendInbound(ctx context.Context, cfg config.Config, c safecopy.Copy, 
 		return false, err
 	}
 	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	// A fresh nonce of its own, so the replay check never takes this
+	// resend for the request before it (server.ResendHeader).
+	n := make([]byte, 16)
+	if _, err := rand.Read(n); err != nil {
+		return false, err
+	}
+	nonce := hex.EncodeToString(n)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(c.Raw))
 	if err != nil {
 		return false, err
@@ -582,7 +590,8 @@ func safeResendInbound(ctx context.Context, cfg config.Config, c safecopy.Copy, 
 	req.Header.Set("X-AliasZero-Timestamp", ts)
 	req.Header.Set("X-AliasZero-From", c.EnvFrom)
 	req.Header.Set("X-AliasZero-To", c.Rcpt)
-	req.Header.Set("X-AliasZero-Signature", server.Sign([]byte(cfg.Secret), ts, c.EnvFrom, c.Rcpt, c.Raw))
+	req.Header.Set(server.ResendHeader, nonce)
+	req.Header.Set("X-AliasZero-Signature", server.SignResend([]byte(cfg.Secret), ts, nonce, c.EnvFrom, c.Rcpt, c.Raw))
 	cl := &http.Client{Timeout: server.RelayTime + time.Minute, Transport: &http.Transport{Proxy: nil}, CheckRedirect: safenet.NoRedirect}
 	res, err := cl.Do(req)
 	if err != nil {

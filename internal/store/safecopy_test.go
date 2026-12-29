@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -19,13 +20,13 @@ func TestSafeCopyIndex(t *testing.T) {
 		t.Fatalf("id %q %v", id, err)
 	}
 	row := SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: 5000, Created: made, Post: SafePostPending, PostNext: made, Content: "abc"}
-	if err := s.AddSafeCopy(ctx, "mail one", "a@example.com", row); err != nil {
+	if err := s.AddSafeCopy(ctx, "mail one", proven("a@example.com"), row); err != nil {
 		t.Fatal(err)
 	}
 	// The same mail once more is a duplicate, never a second row.
 	again := row
 	again.ID = "other"
-	if err := s.AddSafeCopy(ctx, "mail one", "a@example.com", again); !errors.Is(err, ErrDuplicate) {
+	if err := s.AddSafeCopy(ctx, "mail one", proven("a@example.com"), again); !errors.Is(err, ErrDuplicate) {
 		t.Fatalf("second copy of one mail: %v", err)
 	}
 	got, err := s.SafeCopyFor(ctx, "mail one")
@@ -105,14 +106,14 @@ func TestSafeFitsSharesTheFolder(t *testing.T) {
 	add := func(other string, size int64) string {
 		t.Helper()
 		id, _ := NewSafeID()
-		if err := s.AddSafeCopy(ctx, id, other, SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: size}); err != nil {
+		if err := s.AddSafeCopy(ctx, id, proven(other), SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: size}); err != nil {
 			t.Fatal(err)
 		}
 		return id
 	}
 	room := func(other string, size int64) SafeRoom {
 		t.Helper()
-		r, err := s.SafeFits(ctx, other, size, max)
+		r, err := s.SafeFits(ctx, proven(other), size, max)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,17 +157,17 @@ func TestSafePostedCopiesStillCount(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "s.db"))
 	const max = 1 << 20
 	id, _ := NewSafeID()
-	s.AddSafeCopy(ctx, id, "a@x.example", SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: 90000})
+	s.AddSafeCopy(ctx, id, proven("a@x.example"), SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: 90000})
 	if err := s.SafeLocalGone(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	if _, b, _, _ := s.SafeTotals(ctx); b != 0 {
 		t.Fatalf("bytes here %d", b)
 	}
-	if r, _ := s.SafeFits(ctx, "a@x.example", max/10-SafePostedSize, max); r != SafeRoomOK {
+	if r, _ := s.SafeFits(ctx, proven("a@x.example"), max/10-SafePostedSize, max); r != SafeRoomOK {
 		t.Fatal("the posted copy counts more than SafePostedSize")
 	}
-	if r, _ := s.SafeFits(ctx, "a@x.example", max/10-SafePostedSize+1, max); r != SafeRoomSender {
+	if r, _ := s.SafeFits(ctx, proven("a@x.example"), max/10-SafePostedSize+1, max); r != SafeRoomSender {
 		t.Fatal("the posted copy counts nothing")
 	}
 	if c, _ := s.SafeCopyByID(ctx, id); c.Here {
@@ -198,7 +199,7 @@ func TestSafeTablesGetTheirNewColumns(t *testing.T) {
 		t.Fatalf("an old posted copy is still here: %+v %v", c, err)
 	}
 	id, _ := NewSafeID()
-	if err := s.AddSafeCopy(ctx, "k", "a@x.example", SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: 10, MaybeSent: true}); err != nil {
+	if err := s.AddSafeCopy(ctx, "k", proven("a@x.example"), SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: 10, MaybeSent: true}); err != nil {
 		t.Fatal(err)
 	}
 	if c, err := s.SafeCopyFor(ctx, "k"); err != nil || !c.MaybeSent || !c.Here {
@@ -230,4 +231,9 @@ func TestOpenTakesNoWriteLock(t *testing.T) {
 	if d := time.Since(start); d > 3*time.Second {
 		t.Fatalf("open waited %v for the write lock", d)
 	}
+}
+
+// proven is the share of a sender whose mail proved its address's domain.
+func proven(addr string) SafeShare {
+	return SafeShare{Addr: addr, Domain: addr[strings.LastIndexByte(addr, '@')+1:]}
 }

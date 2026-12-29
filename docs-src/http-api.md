@@ -21,6 +21,8 @@ The body is the raw message (`Content-Type: message/rfc822`), with the same size
 | `X-AliasZero-To` | The envelope recipient, for example `support@example.com`. |
 | `X-AliasZero-Signature` | The signature below, as 64 lower-case hex characters. |
 
+`aliaszero safe resend` also sends a header of its own, covered by its signature, so a resend is never taken for the request before it. Clients and the Worker don't send it.
+
 ## The signature
 
 The signature is HMAC-SHA256, keyed with `ALIASZERO_SECRET`, over four lines joined by a newline:
