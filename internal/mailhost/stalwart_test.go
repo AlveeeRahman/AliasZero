@@ -183,3 +183,30 @@ func TestSendLimitUsesStalwartsOwnThrottle(t *testing.T) {
 		t.Fatal("a limit of 0 accepted")
 	}
 }
+
+// A hosted mailbox can't save filter scripts of its own. A script's vacation
+// :from, editheader and redirect can send mail as another customer, and
+// Stalwart 1.4 has no setting that ties :from to the mailbox's own address.
+// The out-of-office reply (JMAP VacationResponse) keeps working, because
+// Stalwart runs it without a user script.
+func TestNewMailboxesCantSaveFilterScripts(t *testing.T) {
+	f := &fakeJMAP{}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	s := &Stalwart{URL: srv.URL, Secret: "k"}
+	id, err := s.CreateMailbox(context.Background(), "support", "d1", "pw-pw-pw-pw-pw", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acct := f.objs["x:Account"][id]
+	perm, _ := acct["permissions"].(map[string]any)
+	off, _ := perm["disabledPermissions"].(map[string]any)
+	for _, p := range noUserScripts {
+		if off[p] != true {
+			t.Errorf("%s is not turned off: %v", p, acct["permissions"])
+		}
+	}
+	if perm["@type"] != "Merge" {
+		t.Errorf("the mailbox's other rights must stay as Stalwart gives them: %v", perm)
+	}
+}

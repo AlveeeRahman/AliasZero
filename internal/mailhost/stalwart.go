@@ -239,8 +239,23 @@ func (s *Stalwart) CreateMailbox(ctx context.Context, local, domainID, password 
 	if quotaBytes > 0 {
 		obj["quotas"] = map[string]any{"maxDiskQuota": quotaBytes}
 	}
+	off := map[string]any{}
+	for _, p := range noUserScripts {
+		off[p] = true
+	}
+	// Merge keeps every other right the mailbox gets from Stalwart's roles.
+	obj["permissions"] = map[string]any{"@type": "Merge", "disabledPermissions": off}
 	return s.create(ctx, "x:Account", obj)
 }
+
+// noUserScripts are the Stalwart rights that let a mailbox save and turn on
+// a filter script of its own, over JMAP and ManageSieve. A user script can
+// send mail as another customer (vacation :from, redirect after a header
+// change) and Stalwart 1.4 has no setting that ties :from to the mailbox's
+// own address, so hosted mailboxes don't get them. The out-of-office reply
+// (JMAP VacationResponse) still works: Stalwart runs it without a user
+// script.
+var noUserScripts = []string{"jmapSieveScriptCreate", "jmapSieveScriptUpdate", "sievePutScript", "sieveSetActive"}
 
 // sendLimitName is the description of the Stalwart throttle that AliasZero
 // owns. EnsureSendLimit finds it by this name (or sendLimitOldName, from
