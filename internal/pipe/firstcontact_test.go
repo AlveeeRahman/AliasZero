@@ -162,9 +162,10 @@ func TestFirstContactTXTServfailWithSignedDANEWaits(t *testing.T) {
 	if err := s.Send(context.Background(), "sam@a.example", "x@c.example", []byte(innerMsg)); err != nil || out.raw == nil || IsSealed(out.raw) {
 		t.Fatalf("mail to a domain without AliasZero: %v", err)
 	}
-	// DNS answers again: the mail goes out sealed on its next try.
+	// DNS answers again: the mail goes out sealed on its next try, with
+	// nothing cached in between.
 	fc.set(func(fc *firstContact) { fc.txt = zoneAnswer{ad: true, txt: []string{fc.signal}} })
-	*now = t0.Add(2 * time.Minute)
+	*now = t0.Add(time.Second)
 	if sealed, err := sendOnce(t, s, out); !sealed || err != nil {
 		t.Fatalf("after DNS answers again: sealed %v, %v", sealed, err)
 	}
@@ -185,9 +186,9 @@ func TestFirstContactUnvalidatedNXWithSignedDANEWaits(t *testing.T) {
 		t.Fatalf("no log line says the mail waits:\n%s", logs)
 	}
 	fc.set(func(fc *firstContact) { fc.txt = zoneAnswer{ad: true, txt: []string{fc.signal}} })
-	*now = t0.Add(2 * time.Minute)
+	*now = t0.Add(time.Second)
 	if sealed, err := sendOnce(t, s, out); !sealed || err != nil {
-		t.Fatalf("two minutes after DNS answers again: sealed %v, %v", sealed, err)
+		t.Fatalf("right after DNS answers again: sealed %v, %v", sealed, err)
 	}
 }
 
@@ -212,6 +213,13 @@ func TestFirstContactTXTAndSRVServfailWaits(t *testing.T) {
 	})
 	if sealed, err := sendOnce(t, s, out); sealed || out.raw != nil || !errors.Is(err, ErrSealFailed) {
 		t.Fatalf("TXT and SRV SERVFAIL: sealed %v, sent %v, %v (want it to wait)", sealed, out.raw != nil, err)
+	}
+	fc.set(func(fc *firstContact) {
+		fc.txt = zoneAnswer{ad: true, txt: []string{fc.signal}}
+		fc.srv = zoneAnswer{ad: true, srv: "line.b.example."}
+	})
+	if sealed, err := sendOnce(t, s, out); !sealed || err != nil {
+		t.Fatalf("right after DNS answers again: sealed %v, %v", sealed, err)
 	}
 }
 

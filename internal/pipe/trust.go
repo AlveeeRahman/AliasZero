@@ -369,10 +369,11 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 		case daneErr != nil && r.Pinned[domain] == "":
 			// Neither the TXT record nor the DANE records can be read, so
 			// nothing shows that the domain has no internal encryption.
-			// Its mail waits and the lookup is tried again soon.
+			// Its mail waits. Like any lookup error this is not cached, so
+			// the next try asks again.
 			r.log().Warn("pipe: the domain's TXT and DANE records can't be checked now, mail to it waits",
 				"domain", domain, "txt_err", err, "dane_err", daneErr)
-			e.err, e.until = ErrDANEUnavailable, now.Add(unknownRetry)
+			e.err, e.until = ErrDANEUnavailable, now
 			return e, nil
 		case len(danePins) > 0:
 			// The domain's signed SRV and TLSA records show it runs
@@ -478,15 +479,16 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 		// minutes).
 		ttl = 5 * time.Minute
 	}
-	if unknown && pol == nil && ttl > unknownRetry {
-		// The TXT answer was unknown: ask again soon.
-		ttl = unknownRetry
-	}
 	if pol != nil && e.stale.Before(now.Add(ttl)) {
 		// A kept policy is never used past its own max_age.
 		ttl = e.stale.Sub(now)
 	}
 	e.until = now.Add(ttl)
+	if unknown && pol == nil {
+		// The TXT answer was unknown: it is asked again on the next try, so
+		// the mail that waits goes out as soon as DNS answers.
+		e.until = now
+	}
 	return e, nil
 }
 
@@ -496,10 +498,6 @@ func joinNote(a, b string) string {
 	}
 	return a + "; " + b
 }
-
-// unknownRetry is how soon a domain whose TXT answer was unknown is asked
-// again.
-const unknownRetry = time.Minute
 
 // txtValidator is a DANE resolver that also asks for TXT records and says
 // whether the answer was DNSSEC validated. *DNSSEC is one.
