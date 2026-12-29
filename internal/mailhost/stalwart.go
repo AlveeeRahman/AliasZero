@@ -52,6 +52,11 @@ type Stalwart struct {
 	User   string
 	Secret string
 	HTTP   *http.Client
+	// RelayLogin is the login the relay sends with when its SMTP settings
+	// point at this server (ALIASZERO_SMTP_USERNAME). That mailbox's From
+	// check skips the display name test, because the relay's forwards name
+	// the customer there.
+	RelayLogin string
 }
 
 // CheckURL refuses a Stalwart address that would send the admin secret in

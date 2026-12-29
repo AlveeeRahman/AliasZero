@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -37,6 +38,43 @@ const (
 	dataScriptOurs    = `{"match":{"0":{"if":"!is_empty(authenticated_as)","then":"'` + fromCheckName + `'"}},"else":"false"}`
 )
 
+// safeLogin matches a login that can stand inside a quoted string in a
+// Stalwart expression as it is. Stalwart compares authenticated_as in
+// lower case, as the login was given at AUTH.
+var safeLogin = regexp.MustCompile(`^[a-z0-9._+-]+@[a-z0-9.-]+$`)
+
+// dataScript is the MtaStageData script expression AliasZero wants: the
+// relay's own mailbox, when it has one that can be quoted, gets the relay
+// script, and every other signed-in session the full From check.
+func (s *Stalwart) dataScript() string {
+	login := strings.ToLower(s.RelayLogin)
+	if !safeLogin.MatchString(login) {
+		return dataScriptOurs
+	}
+	return `{"match":{"0":{"if":"authenticated_as == '` + login + `'","then":"'` + fromCheckRelayName + `'"},"1":{"if":"!is_empty(authenticated_as)","then":"'` + fromCheckName + `'"}},"else":"false"}`
+}
+
+// dataScriptIsOurs reports whether a MtaStageData script expression is one
+// AliasZero wrote: it only runs AliasZero's From check scripts.
+func dataScriptIsOurs(raw []byte) bool {
+	var e struct {
+		Match map[string]struct {
+			If   string `json:"if"`
+			Then string `json:"then"`
+		} `json:"match"`
+		Else string `json:"else"`
+	}
+	if json.Unmarshal(raw, &e) != nil || e.Else != "false" || len(e.Match) == 0 {
+		return false
+	}
+	for _, m := range e.Match {
+		if m.Then != "'"+fromCheckName+"'" && m.Then != "'"+fromCheckRelayName+"'" {
+			return false
+		}
+	}
+	return true
+}
+
 // quarantineTag is the spam filter tag Stalwart adds to mail that fails
 // DMARC when the sender's domain has p=quarantine. Stalwart's strict DMARC
 // mode refuses only p=reject failures, so AliasZero gives this tag the
@@ -52,6 +90,10 @@ const quarantineTag = "DMARC_POLICY_QUARANTINE"
 // From another customer's address to that customer's mailboxes.
 const fromCheckName = "aliaszero-from-check"
 
+// fromCheckRelayName is the system script run instead for the relay's own
+// mailbox (Stalwart.RelayLogin).
+const fromCheckRelayName = "aliaszero-from-check-relay"
+
 // fromCheckScript refuses signed-in mail unless it has exactly one From
 // address (RFC 5322 section 3.6.2 allows more only with a Sender, and RFC
 // 7489 section 6.6.1 lets receivers refuse such mail) and that address is
@@ -63,7 +105,17 @@ const fromCheckName = "aliaszero-from-check"
 // name and comments included, with displayNamePattern, because mail apps
 // show the display name, and a name such as "support@other.example" next
 // to the mailbox's own address reads as the other address.
-var fromCheckScript = `require ["variables", "envelope", "reject", "relational", "comparator-i;ascii-numeric", "regex"];
+var fromCheckScript = fromCheck(true)
+
+// fromCheckRelayScript is the same check without the display name test,
+// for the relay's own mailbox: each forward the relay sends names the
+// customer in its display name ("customer@example.org via Support"), and
+// the relay labels senders itself (docs/REPLY-ROUTING.md).
+var fromCheckRelayScript = fromCheck(false)
+
+func fromCheck(names bool) string {
+	var b strings.Builder
+	b.WriteString(`require ["variables", "envelope", "reject", "relational", "comparator-i;ascii-numeric", "regex"];
 set "domain" "";
 if envelope :domain :matches "from" "*" { set "domain" "${1}"; }
 set :quoteregex "qd" "${domain}";
@@ -71,13 +123,19 @@ if anyof (string :is "${domain}" "",
           address :count "ne" :comparator "i;ascii-numeric" "from" "1",
           not address :domain :comparator "i;ascii-casemap" :is "from" "${domain}",
           address :count "gt" :comparator "i;ascii-numeric" "sender" "1",
-          allof (exists "sender", not address :domain :comparator "i;ascii-casemap" :is "sender" "${domain}"),
+          allof (exists "sender", not address :domain :comparator "i;ascii-casemap" :is "sender" "${domain}")`)
+	if names {
+		b.WriteString(`,
           not header :regex "from" "` + sieveQuote(displayNamePattern) + `",
-          allof (exists "sender", not header :regex "sender" "` + sieveQuote(displayNamePattern) + `")) {
+          allof (exists "sender", not header :regex "sender" "` + sieveQuote(displayNamePattern) + `")`)
+	}
+	b.WriteString(`) {
     reject "550 5.7.1 The From address must be on the domain of the address you signed in with.";
     stop;
 }
-`
+`)
+	return b.String()
+}
 
 // displayNamePattern matches a From or Sender value (as the Sieve header
 // test sees it: unfolded, encoded words decoded) in which every at sign
@@ -267,6 +325,38 @@ func (s *Stalwart) ensureQuarantine(ctx context.Context) (Setting, bool, error) 
 
 func (s *Stalwart) ensureFromCheck(ctx context.Context) (Setting, bool, error) {
 	st := Setting{Name: "Refuses mail sent by a mailbox when its From is on another domain"}
+	changed := false
+	for _, want := range []struct{ name, contents string }{{fromCheckName, fromCheckScript}, {fromCheckRelayName, fromCheckRelayScript}} {
+		c, err := s.ensureSystemScript(ctx, want.name, want.contents)
+		if err != nil {
+			return st, false, err
+		}
+		changed = changed || c
+	}
+	var data struct {
+		Script json.RawMessage `json:"script"`
+	}
+	if err := s.singleton(ctx, "x:MtaStageData", &data); err != nil {
+		return st, changed, err
+	}
+	want := s.dataScript()
+	switch {
+	case sameJSON(data.Script, []byte(want)):
+		st.OK = true
+	case sameJSON(data.Script, []byte(dataScriptDefault)) || dataScriptIsOurs(data.Script):
+		if err := s.update(ctx, "x:MtaStageData", "singleton", map[string]any{"script": json.RawMessage(want)}); err != nil {
+			return st, changed, err
+		}
+		st.OK, changed = true, true
+	default:
+		st.Note = "Stalwart already runs a script of its own on incoming mail (MtaStageData, script), so AliasZero left it alone. Run the " + fromCheckName + " system script for signed-in mail from that script."
+	}
+	return st, changed, nil
+}
+
+// ensureSystemScript makes the named system Sieve script hold contents and
+// be active, and reports whether it wrote.
+func (s *Stalwart) ensureSystemScript(ctx context.Context, name, contents string) (bool, error) {
 	var r struct {
 		List []struct {
 			ID       string `json:"id"`
@@ -276,51 +366,23 @@ func (s *Stalwart) ensureFromCheck(ctx context.Context) (Setting, bool, error) {
 		} `json:"list"`
 	}
 	if err := s.call(ctx, "x:SieveSystemScript/get", map[string]any{"ids": nil}, &r); err != nil {
-		return st, false, err
+		return false, err
 	}
-	changed, found := false, false
 	for _, sc := range r.List {
-		if sc.Name != fromCheckName {
+		if sc.Name != name {
 			continue
 		}
-		found = true
-		if !sc.IsActive || sc.Contents != fromCheckScript {
-			if err := s.update(ctx, "x:SieveSystemScript", sc.ID, map[string]any{"isActive": true, "contents": fromCheckScript}); err != nil {
-				return st, false, err
-			}
-			changed = true
+		if sc.IsActive && sc.Contents == contents {
+			return false, nil
 		}
-		break
+		return true, s.update(ctx, "x:SieveSystemScript", sc.ID, map[string]any{"isActive": true, "contents": contents})
 	}
-	if !found {
-		id, err := s.create(ctx, "x:SieveSystemScript", map[string]any{"name": fromCheckName, "contents": fromCheckScript})
-		if err != nil {
-			return st, false, err
-		}
-		// Stalwart makes a new system script inactive.
-		if err := s.update(ctx, "x:SieveSystemScript", id, map[string]any{"isActive": true}); err != nil {
-			return st, false, err
-		}
-		changed = true
+	id, err := s.create(ctx, "x:SieveSystemScript", map[string]any{"name": name, "contents": contents})
+	if err != nil {
+		return false, err
 	}
-	var data struct {
-		Script json.RawMessage `json:"script"`
-	}
-	if err := s.singleton(ctx, "x:MtaStageData", &data); err != nil {
-		return st, changed, err
-	}
-	switch {
-	case sameJSON(data.Script, []byte(dataScriptOurs)):
-		st.OK = true
-	case sameJSON(data.Script, []byte(dataScriptDefault)):
-		if err := s.update(ctx, "x:MtaStageData", "singleton", map[string]any{"script": json.RawMessage(dataScriptOurs)}); err != nil {
-			return st, changed, err
-		}
-		st.OK, changed = true, true
-	default:
-		st.Note = "Stalwart already runs a script of its own on incoming mail (MtaStageData, script), so AliasZero left it alone. Run the " + fromCheckName + " system script for signed-in mail from that script."
-	}
-	return st, changed, nil
+	// Stalwart makes a new system script inactive.
+	return true, s.update(ctx, "x:SieveSystemScript", id, map[string]any{"isActive": true})
 }
 
 const sieveLimitName = "Stops a mailbox's filter rules from rewriting the From line of mail they send"

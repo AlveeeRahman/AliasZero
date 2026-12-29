@@ -171,3 +171,60 @@ func TestVacationRepliesAlsoCountForEachReceivingDomain(t *testing.T) {
 		t.Fatal("the server-wide count was dropped")
 	}
 }
+
+// The relay names the customer in the display name of each forward it
+// sends ("customer@example.org via Support" <reply+...@relay.example>),
+// so when it sends through a Stalwart mailbox (ALIASZERO_SMTP_USERNAME)
+// that mailbox runs a From check without the display name test: the
+// relay labels senders itself. Every other signed-in login gets the full
+// check. A login that can't be written safely into Stalwart's expression
+// gets no exemption.
+func TestTheRelaysOwnMailboxKeepsItsForwardDisplayNames(t *testing.T) {
+	f := stalwartDefaults()
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	s := &Stalwart{URL: srv.URL, User: "admin", Secret: "x", RelayLogin: "Relay@Relay.example"}
+	ctx := context.Background()
+	got, err := s.EnsureMailChecks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range got {
+		if !st.OK {
+			t.Fatalf("not in place: %+v", st)
+		}
+	}
+	scripts := map[string]string{}
+	for _, o := range f.objs["x:SieveSystemScript"] {
+		if o["isActive"] == true {
+			scripts[o["name"].(string)], _ = o["contents"].(string)
+		}
+	}
+	if !strings.Contains(scripts[fromCheckName], "header :regex") || scripts[fromCheckRelayName] == "" || strings.Contains(scripts[fromCheckRelayName], "header :regex") {
+		t.Fatalf("scripts: %v", scripts)
+	}
+	if !strings.Contains(scripts[fromCheckRelayName], `not address :domain :comparator "i;ascii-casemap" :is "from" "${domain}"`) {
+		t.Fatal("the relay's script lost the From address check")
+	}
+	b, _ := json.Marshal(f.objs["x:MtaStageData"]["singleton"]["script"])
+	want := `{"else":"false","match":{"0":{"if":"authenticated_as == 'relay@relay.example'","then":"'aliaszero-from-check-relay'"},"1":{"if":"!is_empty(authenticated_as)","then":"'aliaszero-from-check'"}}}`
+	if !sameJSON(b, []byte(want)) {
+		t.Fatalf("DATA stage script\n got %s\nwant %s", b, want)
+	}
+	// Run again: nothing to write. Then without a relay login, and with
+	// one that can't be quoted: the plain route is written back.
+	writes := f.writes()
+	if _, err := s.EnsureMailChecks(ctx); err != nil || f.writes() != writes {
+		t.Fatalf("a second run wrote again: %v %v", err, f.calls)
+	}
+	for _, login := range []string{"", "x'||true||'@relay.example"} {
+		s.RelayLogin = login
+		if _, err := s.EnsureMailChecks(ctx); err != nil {
+			t.Fatal(err)
+		}
+		b, _ = json.Marshal(f.objs["x:MtaStageData"]["singleton"]["script"])
+		if !sameJSON(b, []byte(dataScriptOurs)) {
+			t.Fatalf("login %q: DATA stage script %s", login, b)
+		}
+	}
+}

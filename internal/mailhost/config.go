@@ -24,7 +24,10 @@ type Config struct {
 	MaxDomains   int
 	MaxMailboxes int
 	QuotaMB      int64
-	SendsPerHour int // messages one mailbox may send in an hour
+	SendsPerHour int // recipients one mailbox may send to in an hour
+	// RelayLogin is ALIASZERO_SMTP_USERNAME when ALIASZERO_SMTP_HOST is set:
+	// the mailbox the relay sends through, if that is this Stalwart server.
+	RelayLogin string
 }
 
 // LoadConfig reads the settings. When ALIASZERO_MAILHOST is unset or off it
@@ -82,6 +85,9 @@ func LoadConfig(getenv func(string) string, relayDB string) (Config, error) {
 	num("ALIASZERO_MAILHOST_QUOTA_MB", "1024", &q)
 	c.QuotaMB = int64(q)
 	num("ALIASZERO_MAILHOST_SENDS_PER_HOUR", "20", &c.SendsPerHour)
+	if get("ALIASZERO_SMTP_HOST", "") != "" {
+		c.RelayLogin = get("ALIASZERO_SMTP_USERNAME", "")
+	}
 	return c, errors.Join(errs...)
 }
 
@@ -104,5 +110,5 @@ func (c Config) Backend() (*Stalwart, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Stalwart{URL: c.StalwartURL, User: c.StalwartUser, Secret: secret}, nil
+	return &Stalwart{URL: c.StalwartURL, User: c.StalwartUser, Secret: secret, RelayLogin: c.RelayLogin}, nil
 }

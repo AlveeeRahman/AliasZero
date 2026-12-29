@@ -126,7 +126,7 @@ The limits a customer gets are the ones set when their link was made. Change the
 
 ## Sending the relay's mail through Stalwart
 
-You can point the relay's SMTP settings at your own Stalwart server instead of a sending service. Make a mailbox for the address the relay sends from, then set `ALIASZERO_SMTP_HOST` to the Stalwart host name, `ALIASZERO_SMTP_PORT` to `465` or `587`, and `ALIASZERO_SMTP_USERNAME` and `ALIASZERO_SMTP_PASSWORD` to that mailbox. Keep `ALIASZERO_DAILY_SEND_LIMIT` within what your server's address can send without being slowed down by the big mail providers.
+You can point the relay's SMTP settings at your own Stalwart server instead of a sending service. Make a mailbox for the address the relay sends from, then set `ALIASZERO_SMTP_HOST` to the Stalwart host name, `ALIASZERO_SMTP_PORT` to `465` or `587`, and `ALIASZERO_SMTP_USERNAME` and `ALIASZERO_SMTP_PASSWORD` to that mailbox. The relay's forwards name the customer in the From line's display name, so AliasZero gives that mailbox a From check without the display name test, and the From address must still be on the mailbox's domain. Keep `ALIASZERO_DAILY_SEND_LIMIT` within what your server's address can send without being slowed down by the big mail providers.
 
 ## Backups
 
