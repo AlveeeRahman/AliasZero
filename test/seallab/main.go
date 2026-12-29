@@ -105,15 +105,15 @@ func loadZone(path string) (map[string][]rec, error) {
 			}
 			z[n] = append(z[n], rec{dnsmessage.TypeTXT, &dnsmessage.TXTResource{TXT: append(parts, v)}})
 		case "SRV":
-			p, _ := strconv.Atoi(fs[2])
-			w, _ := strconv.Atoi(fs[3])
-			port, _ := strconv.Atoi(fs[4])
+			p, _ := strconv.ParseUint(fs[2], 10, 16)
+			w, _ := strconv.ParseUint(fs[3], 10, 16)
+			port, _ := strconv.ParseUint(fs[4], 10, 16)
 			t := strings.TrimSuffix(fs[5], ".") + "."
 			z[n] = append(z[n], rec{dnsmessage.TypeSRV, &dnsmessage.SRVResource{Priority: uint16(p), Weight: uint16(w), Port: uint16(port), Target: dnsmessage.MustNewName(t)}})
 		case "TLSA":
-			u, _ := strconv.Atoi(fs[2])
-			s, _ := strconv.Atoi(fs[3])
-			m, _ := strconv.Atoi(fs[4])
+			u, _ := strconv.ParseUint(fs[2], 10, 8)
+			s, _ := strconv.ParseUint(fs[3], 10, 8)
+			m, _ := strconv.ParseUint(fs[4], 10, 8)
 			h, err := hex.DecodeString(fs[5])
 			if err != nil {
 				return nil, err

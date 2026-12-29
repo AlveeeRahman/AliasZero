@@ -117,7 +117,11 @@ func run(listen, secret, domain, aliasStr, owner string) error {
 	mux := http.NewServeMux()
 	mux.Handle("/", (&server.Server{Secret: []byte(secret), Relay: rl, Log: log}).Routes())
 	mux.HandleFunc("GET /_dev/outbox", func(w http.ResponseWriter, _ *http.Request) {
+		// The outbox holds whatever mail was posted, so the answer is JSON
+		// that no browser may read as a page (json escapes <, > and &).
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(box.list())
 	})
 	mux.HandleFunc("POST /_dev/reset", func(w http.ResponseWriter, _ *http.Request) {
