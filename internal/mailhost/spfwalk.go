@@ -95,7 +95,7 @@ func (w *spfWalk) lookup(term string) spfProblem {
 func (w *spfWalk) void(term string) spfProblem {
 	w.voids++
 	if w.voids > spfVoidLimit {
-		return spfProblem("The record's " + term + " and other terms (counting the records it includes) name things DNS has no answer for, more than " + strconv.Itoa(spfVoidLimit) + " times. Receivers stop after " + strconv.Itoa(spfVoidLimit) + " and then treat the record as broken (RFC 7208, section 4.6.4). Remove the terms whose names don't exist.")
+		return spfProblem("The record's " + term + " and other terms before it (counting the records it includes) name things DNS has no answer for, more than " + strconv.Itoa(spfVoidLimit) + " times. Receivers stop after " + strconv.Itoa(spfVoidLimit) + " and then treat the record as broken (RFC 7208, section 4.6.4). Remove the terms whose names don't exist.")
 	}
 	return ""
 }
@@ -182,7 +182,7 @@ func (w *spfWalk) walk(domain, record string, pass bool) spfProblem {
 			// RFC 7208 section 5.5: ptr SHOULD NOT be used. It is slow, it
 			// puts load on the sender's reverse DNS, and receivers may skip
 			// it, so whether it matches differs between receivers.
-			return spfProblem("The record's " + term + " uses ptr, which SPF says not to use (RFC 7208, section 5.5): it is slow and receivers may skip it. List the servers with ip4:, ip6:, a or mx instead.")
+			return spfProblem("The record has " + term + ". SPF says not to use ptr (RFC 7208, section 5.5): it is slow and receivers may skip it. List the servers with ip4:, ip6:, a or mx instead.")
 		case "exists":
 			if p := w.lookup(term); p != "" {
 				return p
