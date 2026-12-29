@@ -67,13 +67,28 @@ func looseKey(addr string) string {
 }
 
 // privateLookAlike reports whether addr is one of the owner's private
-// mailboxes, or reads like one.
+// mailboxes, or reads like one. A sub-address of one ("owner+tag@", RFC
+// 5233 with the usual "+" separator) is delivered to the same mailbox, so it
+// counts too.
 func (r *Relay) privateLookAlike(addr string) bool {
 	k, lk := addrKey(addr), looseKey(addr)
 	for _, p := range r.privateAddresses() {
-		if k == addrKey(p) || lk == looseKey(p) {
+		if sameMailbox(k, addrKey(p)) || sameMailbox(lk, looseKey(p)) {
 			return true
 		}
 	}
 	return false
+}
+
+// sameMailbox reports whether the compared addresses a and owner reach one
+// mailbox: equal, or a is a sub-address of owner.
+func sameMailbox(a, owner string) bool {
+	if a == owner {
+		return true
+	}
+	ai, oi := strings.LastIndexByte(a, '@'), strings.LastIndexByte(owner, '@')
+	if ai <= 0 || oi <= 0 || a[ai:] != owner[oi:] {
+		return false
+	}
+	return strings.HasPrefix(a[:ai], owner[:oi]+"+")
 }

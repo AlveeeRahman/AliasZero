@@ -15,12 +15,13 @@ module AliasZero
     end
 
     def verify(secret, ts, from, to, body, signature, now: Time.now.to_i)
-      return false unless ts.to_s.match?(/\A\d{1,12}\z/)
-      return false if (now - ts.to_i).abs > MAX_SKEW_SECONDS
+      # 1 to 20 ASCII digits and lower-case hex of the right length, as
+      # every client and the server check them.
+      return false unless ts.is_a?(String) && ts.match?(/\A[0-9]{1,20}\z/)
+      return false unless signature.is_a?(String) && signature.b.match?(/\A[0-9a-f]{64}\z/)
+      return false if to.to_s.empty? || (now - ts.to_i).abs > MAX_SKEW_SECONDS
 
-      want = sign(secret, ts, from, to, body)
-      got = signature.to_s.downcase
-      want.bytesize == got.bytesize && OpenSSL.fixed_length_secure_compare(want, got)
+      OpenSSL.fixed_length_secure_compare(sign(secret, ts, from, to, body), signature.b)
     end
   end
 end

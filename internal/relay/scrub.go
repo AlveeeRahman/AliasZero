@@ -1,7 +1,6 @@
 package relay
 
 import (
-	"archive/zip"
 	"bytes"
 	"encoding/base64"
 	"errors"
@@ -90,7 +89,12 @@ type scrubber struct {
 	replace     string
 	replaceName string
 	found       bool
-	parts       int // parts read so far, see MaxParts
+	parts       int         // parts read so far, see MaxParts
+	readHook    func(n int) // tests: called with the bytes read out of an attachment
+	// fileBudget is what attachments of this reply may still unpack, see
+	// fileNamesOwner.
+	fileBudget    int
+	fileBudgetSet bool
 }
 
 // nameRule rewrites the owner's name in one context. Every pattern has five
@@ -276,6 +280,9 @@ func (s *scrubber) text(b []byte) []byte {
 			return append(out, sub[5]...)
 		})
 	}
+	// An address hidden by invisible characters, compatibility forms or a
+	// bidi override, see scrub_fold.go.
+	b = s.foldPass(b)
 	// A Content-ID only names the owner's domain, not the mailbox, so it is
 	// rewritten without counting as a leak.
 	if s.cidRe != nil {
@@ -285,13 +292,8 @@ func (s *scrubber) text(b []byte) []byte {
 }
 
 func (s *scrubber) has(b []byte) bool {
-	if s.re.Match(b) {
+	if s.plainHas(b) || s.foldHas(b) {
 		return true
-	}
-	for _, n := range s.names {
-		if n.re.Match(b) {
-			return true
-		}
 	}
 	return s.cidRe != nil && s.cidRe.Match(b)
 }
@@ -299,12 +301,18 @@ func (s *scrubber) has(b []byte) bool {
 // signedLeak reports whether text from a signed part names an owner address,
 // or the owner's name where it labels an address.
 func (s *scrubber) signedLeak(b []byte) bool {
-	if s.signedRe != nil && s.signedRe.Match(b) {
-		return true
+	views := [][]byte{b}
+	if v, ok := foldText(b, nil, false); ok {
+		views = append(views, v.text)
 	}
-	for _, n := range s.names {
-		if n.re.Match(b) {
+	for _, t := range views {
+		if s.signedRe != nil && s.signedRe.Match(t) {
 			return true
+		}
+		for _, n := range s.names {
+			if n.re.Match(t) {
+				return true
+			}
 		}
 	}
 	return false
@@ -516,7 +524,7 @@ func (s *scrubber) part(h textproto.MIMEHeader, body []byte, depth int) ([]byte,
 		if dec, ok := decode(cte, body); ok && bytes.Contains(dec, []byte("-----BEGIN PGP PUBLIC KEY BLOCK-----")) {
 			return nil, errUncheckable
 		} else if ok && s.fileNamesOwner(dec) {
-			return nil, errFileNamesOwner
+			return nil, fileLeak{partName(h, params)}
 		}
 	}
 	return body, nil
@@ -647,7 +655,7 @@ func (s *scrubber) leaf(params map[string]string, cte string, body []byte, isHTM
 	flowed := strings.EqualFold(params["format"], "flowed")
 	delsp := strings.EqualFold(params["delsp"], "yes")
 	text, unsigned := stripClearsign(text)
-	if !unsigned && !s.has(text) && !(flowed && s.has(unflow(text, delsp))) && !(isHTML && s.htmlLeak(text)) {
+	if !unsigned && !s.has(text) && !(flowed && (s.has(unflow(text, delsp)) || s.flowHas(text))) && !(isHTML && s.htmlLeak(text)) {
 		return body, nil
 	}
 	out := text
@@ -665,6 +673,14 @@ func (s *scrubber) leaf(params map[string]string, cte string, body []byte, isHTM
 		if un := unflow(out, delsp); s.has(un) {
 			out = reflow(s.text(un), delsp)
 		}
+		// With delsp=no the space before a soft break stays in the joined
+		// text, but a break inside an address still reads as one word in
+		// many flowed readers, so the address is also read without it.
+		out = s.flowPass(out, delsp)
+	}
+	// Whatever could not be replaced in a few rounds is not sent unchecked.
+	if !isHTML && (s.foldHas(out) || flowed && s.flowHas(out)) {
+		return nil, errUnreadable
 	}
 	return encode(cte, body, back(out)), nil
 }
@@ -969,14 +985,17 @@ func flattenParts(h textproto.MIMEHeader, body []byte, depth int, parts *int) ([
 		out.Write(unfold(dec))
 		if mt, _, _ := mime.ParseMediaType(ext2231(h.Get("Content-Type"))); k == "text" && isHTML(mt, partName(h, params)) {
 			// Read as a mail app shows the HTML, see htmlView.
-			out.WriteString("\n")
-			out.Write(newHTMLView(dec, false, false).text)
-			out.WriteString("\n")
-			out.Write(newHTMLView(dec, true, false).text)
+			for _, o := range htmlModes {
+				out.WriteString("\n")
+				out.Write(buildHTMLView(dec, o).text)
+			}
 		}
 		if strings.EqualFold(params["format"], "flowed") {
 			out.WriteString("\n")
 			out.Write(unflow(dec, strings.EqualFold(params["delsp"], "yes")))
+			out.WriteString("\n")
+			fv, _ := flowView(dec)
+			out.Write(fv)
 		}
 	}
 	out.WriteString("\n")
@@ -1037,50 +1056,6 @@ func wrap76(s string) []byte {
 	}
 	b.WriteString(s + "\r\n")
 	return b.Bytes()
-}
-
-// metaFiles are the parts of Office (OOXML) and OpenDocument files that hold
-// the author and similar properties.
-var metaFiles = map[string]bool{
-	"docProps/core.xml": true, "docProps/app.xml": true, "docProps/custom.xml": true,
-	"meta.xml": true,
-}
-
-// maxMetaFile caps how much of one properties part is read, so a crafted
-// archive can't make the relay unpack a large file.
-const maxMetaFile = 1 << 20
-
-// fileNamesOwner reports whether an attached file shows a private address:
-// in its bytes as plain or UTF-16 text (PDF Info and XMP, older Office
-// files), or in the properties parts of an Office or OpenDocument archive.
-// Only addresses count, not the owner's name, which a document can mention
-// for good reason.
-func (s *scrubber) fileNamesOwner(b []byte) bool {
-	if s.re.Match(b) || s.re.Match(utf16Text(b)) {
-		return true
-	}
-	if !bytes.HasPrefix(b, []byte("PK\x03\x04")) {
-		return false
-	}
-	z, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
-	if err != nil {
-		return false
-	}
-	for _, f := range z.File {
-		if !metaFiles[f.Name] || f.UncompressedSize64 > maxMetaFile {
-			continue
-		}
-		rc, err := f.Open()
-		if err != nil {
-			continue
-		}
-		data, err := io.ReadAll(io.LimitReader(rc, maxMetaFile))
-		rc.Close()
-		if err == nil && s.re.Match(data) {
-			return true
-		}
-	}
-	return false
 }
 
 // utf16Text keeps the ASCII letters of little- or big-endian UTF-16 text, so

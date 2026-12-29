@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Mapping
 
-from .contact import Contact
+from .contact import Contact, ascii_lower
 from .message import build_contact_message
 from .signature import Body, _bytes, sign
 
@@ -161,15 +161,16 @@ class AliasZeroClient:
         if c.website:
             return {"status": "ignored"}
         errors = c.errors()
+        dest = to or self.support_address
+        # The relay takes mail from its own domain for its own, so a visitor
+        # who types an address there would never be heard. This message wins
+        # over the others for the email field, also for "x@support.domain."
+        if dest and _domain_of(c.email) and _domain_of(c.email) == _domain_of(dest):
+            errors["email"] = OWN_ADDRESS_ERROR
         if errors:
             raise AliasZeroValidationError(errors)
-        dest = to or self.support_address
         if not dest:
             raise AliasZeroError("no support address: pass support_address to the client or to= here")
-        # The relay takes mail from its own domain for its own, so a visitor
-        # who types an address there would never be heard.
-        if _domain_of(c.email) and _domain_of(c.email) == _domain_of(dest):
-            raise AliasZeroValidationError({"email": OWN_ADDRESS_ERROR})
         built = build_contact_message(c, to=dest, default_subject=default_subject)
         status = self.send(built.raw, to=built.envelope_to, envelope_from=built.envelope_from)
         return {"status": status, "message_id": built.message_id}
@@ -197,4 +198,5 @@ def _domain_of(addr: str) -> str:
     at = addr.rfind("@")
     if at < 0:
         return ""
-    return addr[at + 1 :].lower().rstrip(".")
+    d = ascii_lower(addr[at + 1 :])
+    return d[:-1] if d.endswith(".") else d

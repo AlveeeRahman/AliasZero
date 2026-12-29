@@ -19,7 +19,15 @@ final class Contact
         'field_key' => 100,
     ];
 
-    public const EMAIL_RE = '/^[^\s@<>()\[\]",;:\\\\]+@[^\s@<>()\[\]",;:\\\\]+\.[^\s@<>()\[\]",;:\\\\]+$/';
+    /**
+     * What no address character may be: ASCII controls and space, DEL, the
+     * C1 controls, the Unicode spaces and the specials. The same rule as
+     * every other client.
+     */
+    private const NOT_ADDR = '\x{0}-\x{20}\x{7f}-\x{9f}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}@<>()\[\]",;:\\\\';
+    /** An address whose domain has no empty label (RFC 5321 section 4.1.2). */
+    public const EMAIL_RE = '/^[^' . self::NOT_ADDR . ']+@[^.' . self::NOT_ADDR . ']+(?:\.[^.' . self::NOT_ADDR . ']+)+\z/u';
+    private const AS_RE = '/^[^=' . self::NOT_ADDR . ']+\z/u';
     private const CONTROL_RE = '/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/';
     private const SPACE = '[\s\x{85}\x{a0}\p{Zs}\x{2028}\x{2029}]';
 
@@ -152,9 +160,15 @@ final class Contact
         return $e;
     }
 
+    /** Lowers A to Z and nothing else, as the relay compares addresses. */
+    private static function asciiLower(string $v): string
+    {
+        return strtr($v, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');
+    }
+
     private static function plainAddress(string $customer): string
     {
-        $addr = strtolower(self::cleanLine($customer));
+        $addr = self::asciiLower(self::cleanLine($customer));
         $i = strrpos($addr, '<');
         if ($i !== false && str_ends_with($addr, '>')) {
             $addr = substr($addr, $i + 1, -1);
@@ -177,12 +191,12 @@ final class Contact
             return '';
         }
         [$local, $dom] = explode('@', $addr, 2);
-        $s = strtolower($prefix) . 'new.' . $local . '=' . $dom . '@' . strtolower($supportDomain);
-        $as = strtolower(trim($as));
+        $s = self::asciiLower($prefix) . 'new.' . $local . '=' . $dom . '@' . self::asciiLower($supportDomain);
+        $as = self::asciiLower(trim($as, " \t"));
         if ($as === '') {
             return self::fitSmtp($s);
         }
-        if (strpbrk($as, "@=<> \t\r\n\"") !== false) {
+        if (preg_match(self::AS_RE, $as) !== 1) {
             return '';
         }
         $at = strrpos($s, '@');

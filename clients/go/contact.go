@@ -14,12 +14,38 @@ var Limits = struct {
 }{Name: 100, Email: 254, Subject: 200, Message: 20000, Fields: 20, FieldValue: 500}
 
 var (
-	emailRe   = regexp.MustCompile(`^[^\s@<>()\[\]",;:\\]+@[^\s@<>()\[\]",;:\\]+\.[^\s@<>()\[\]",;:\\]+$`)
+	// emailRe is the address check every client uses. Its characters leave
+	// out ASCII controls and space, DEL, the C1 controls and the Unicode
+	// spaces, and its domain has no empty label: no leading, trailing or
+	// double dot (RFC 5321 section 4.1.2).
+	emailRe = regexp.MustCompile(`^` + addrChar + `+@` + labelChar + `+(?:\.` + labelChar + `+)+$`)
+	// asRe is a support address's local part for StartAddressAs.
+	asRe      = regexp.MustCompile(`^[^=` + notAddr + `]+$`)
 	controlRe = regexp.MustCompile(`[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]`)
 	breaksRe  = regexp.MustCompile(`[\r\n]+`)
 	// Unicode line breaks that mail parsers treat as the end of a header.
 	oddRe = regexp.MustCompile("[\u0085  ]")
 )
+
+// notAddr lists, for a character class, what no address character may be.
+const (
+	notAddr   = `\x00-\x20\x7f-\x{9f}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}@<>()\[\]",;:\\`
+	addrChar  = `[^` + notAddr + `]`
+	labelChar = `[^.` + notAddr + `]`
+)
+
+// asciiLower lowers A to Z and nothing else, as the relay compares
+// addresses: Unicode folding would turn U+0130 into i and U+212A KELVIN
+// SIGN into k, and so name another mailbox.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
 
 // CleanLine trims a single-line value and removes line breaks and control
 // characters, so it can't start a new mail header.
@@ -116,7 +142,7 @@ func (c Contact) Errors() map[string]string {
 // reply+new.jane=example.org@example.com. It is "" when customer is not a
 // plain address. The server checks the owner's signature before sending.
 func StartAddress(prefix, supportDomain, customer string) string {
-	addr := strings.ToLower(CleanLine(customer))
+	addr := asciiLower(CleanLine(customer))
 	if i := strings.LastIndexByte(addr, '<'); i >= 0 && strings.HasSuffix(addr, ">") {
 		addr = addr[i+1 : len(addr)-1]
 	}
@@ -124,7 +150,7 @@ func StartAddress(prefix, supportDomain, customer string) string {
 		return ""
 	}
 	local, dom, _ := strings.Cut(addr, "@")
-	return fitSMTP(strings.ToLower(prefix) + "new." + local + "=" + dom + "@" + strings.ToLower(supportDomain))
+	return fitSMTP(asciiLower(prefix) + "new." + local + "=" + dom + "@" + asciiLower(supportDomain))
 }
 
 // fitSMTP returns addr when it keeps the limits of RFC 5321 section
@@ -146,11 +172,11 @@ func fitSMTP(addr string) string {
 // It is "" when StartAddress is, or when as is not a plain local part.
 func StartAddressAs(prefix, supportDomain, customer, as string) string {
 	s := StartAddress(prefix, supportDomain, customer)
-	as = strings.ToLower(strings.TrimSpace(as))
+	as = asciiLower(strings.Trim(as, " \t"))
 	if s == "" || as == "" {
 		return s
 	}
-	if strings.ContainsAny(as, "@=<> \t\r\n\"") {
+	if !asRe.MatchString(as) {
 		return ""
 	}
 	at := strings.LastIndexByte(s, '@')
@@ -163,7 +189,7 @@ func StartAddressAs(prefix, supportDomain, customer, as string) string {
 // the Subject subject. For example "jane@example.org: Your listing is live".
 // It is "" when customer is not a plain address.
 func SubjectStart(customer, subject string) string {
-	addr := strings.ToLower(CleanLine(customer))
+	addr := asciiLower(CleanLine(customer))
 	if i := strings.LastIndexByte(addr, '<'); i >= 0 && strings.HasSuffix(addr, ">") {
 		addr = addr[i+1 : len(addr)-1]
 	}

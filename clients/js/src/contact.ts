@@ -1,6 +1,8 @@
 // Contact form input and its checks. This file has no secrets and no Node
 // imports, so the browser entry point and the server entry point share it.
 
+import { asciiLower } from "./fold.js";
+
 export interface ContactInput {
   name: string;
   email: string;
@@ -16,7 +18,13 @@ export type ContactErrors = Partial<Record<"name" | "email" | "subject" | "messa
 
 export const LIMITS = { name: 100, email: 254, subject: 200, message: 20000, fields: 20, fieldValue: 500 } as const;
 
-const EMAIL = /^[^\s@<>()[\]",;:\\]+@[^\s@<>()[\]",;:\\]+\.[^\s@<>()[\]",;:\\]+$/;
+// What no address character may be: ASCII controls and space, DEL, the C1
+// controls, the Unicode spaces and the specials. The domain has no empty
+// label (RFC 5321 section 4.1.2). The same rule as every other client.
+const NOT_ADDR = "\\u0000-\\u0020\\u007f-\\u009f\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff@<>()\\[\\]\",;:\\\\";
+const EMAIL = new RegExp(`^[^${NOT_ADDR}]+@[^.${NOT_ADDR}]+(?:\\.[^.${NOT_ADDR}]+)+$`, "u");
+const AS_LOCAL = new RegExp(`^[^=${NOT_ADDR}]+$`, "u");
+
 
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
@@ -78,7 +86,7 @@ export type ContactResponse =
   | { ok: true; status: "forwarded" | "replied" | "dropped" | "duplicate" | "ignored" }
   | { ok: false; errors?: ContactErrors; error?: string };
 
-const START_EMAIL = /^[^\s@<>()\[\]",;:\\]+@[^\s@<>()\[\]",;:\\]+\.[^\s@<>()\[\]",;:\\]+$/;
+const START_EMAIL = EMAIL;
 
 /**
  * The address the owner writes to, from the personal mailbox, to send a
@@ -91,14 +99,14 @@ const START_EMAIL = /^[^\s@<>()\[\]",;:\\]+@[^\s@<>()\[\]",;:\\]+\.[^\s@<>()\[\]
  * StartAddressAs in the Go client.
  */
 export function startAddress(prefix: string, supportDomain: string, customer: string, as = ""): string {
-  let addr = cleanLine(customer).toLowerCase();
+  let addr = asciiLower(cleanLine(customer));
   const i = addr.lastIndexOf("<");
   if (i >= 0 && addr.endsWith(">")) addr = addr.slice(i + 1, -1);
   if (addr.length > LIMITS.email || !START_EMAIL.test(addr) || /[@ ]/.test(prefix + supportDomain) || !supportDomain) return "";
   const at = addr.indexOf("@");
-  const chosen = as.trim().toLowerCase();
-  if (/[@=<>\s"]/.test(chosen)) return "";
-  return fitSmtp(`${prefix.toLowerCase()}new.${addr.slice(0, at)}=${addr.slice(at + 1)}${chosen ? "=" + chosen : ""}@${supportDomain.toLowerCase()}`);
+  const chosen = asciiLower(as.replace(/^[ \t]+|[ \t]+$/g, ""));
+  if (chosen && !AS_LOCAL.test(chosen)) return "";
+  return fitSmtp(`${asciiLower(prefix)}new.${addr.slice(0, at)}=${addr.slice(at + 1)}${chosen ? "=" + chosen : ""}@${asciiLower(supportDomain)}`);
 }
 
 const utf8 = new TextEncoder();
@@ -123,7 +131,7 @@ function fitSmtp(addr: string): string {
  * is not a plain address. Matches SubjectStart in the Go client.
  */
 export function subjectStart(customer: string, subject: string): string {
-  let addr = cleanLine(customer).toLowerCase();
+  let addr = asciiLower(cleanLine(customer));
   const i = addr.lastIndexOf("<");
   if (i >= 0 && addr.endsWith(">")) addr = addr.slice(i + 1, -1);
   if (addr.length > LIMITS.email || !START_EMAIL.test(addr) || !fitSmtp(addr)) return "";

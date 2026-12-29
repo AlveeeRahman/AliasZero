@@ -261,7 +261,7 @@ type reportOutcome struct {
 func (r *Relay) ownerBounce(ctx context.Context, envFrom, token, rcpt string, msg *Message, raw []byte) (Result, error) {
 	verified := rcpt != "" && reportSender(envFrom)
 	service := r.cfg.ServiceBounces && token != ""
-	if !service && (!reportSender(envFrom) || !deliveryReport(msg)) {
+	if !service && (!reportSender(envFrom) || !deliveryReport(msg) && !otherBounce(msg)) {
 		r.log.Info("mail to a bounce address that is not a delivery report dropped", "sender", senderKind(envFrom))
 		return Dropped, nil
 	}
@@ -607,6 +607,9 @@ func (r *Relay) reportNote(alias *mail.Address, owner, subject, text string, rep
 // message/delivery-status part (RFC 3464 section 2.3).
 func reportStatuses(msg *Message) []recipientStatus {
 	_, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if text := qmailText(msg); text != nil && (err != nil || params["boundary"] == "") {
+		return qmailStatuses(text)
+	}
 	if err != nil || params["boundary"] == "" {
 		return nil
 	}
@@ -680,6 +683,14 @@ func clip(s string, n int) string {
 // sent for an owner counts, never a forward to the owner.
 func (r *Relay) reportThread(ctx context.Context, msg *Message) string {
 	_, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if text := qmailText(msg); text != nil && (err != nil || params["boundary"] == "") {
+		if id := qmailCopyID(text); id != "" {
+			if tok, err := r.store.OwnerSentThread(ctx, id); err == nil {
+				return tok
+			}
+		}
+		return ""
+	}
 	if err != nil || params["boundary"] == "" {
 		return ""
 	}
@@ -709,4 +720,130 @@ func (r *Relay) reportThread(ctx context.Context, msg *Message) string {
 		}
 		return tok
 	}
+}
+
+// Some mail servers bounce in forms other than RFC 3464: qmail writes a
+// plain text bounce (QSBMF, cr.yp.to/proto/qsbmf.txt), and some servers
+// send multipart/report without its report-type or a multipart/mixed that
+// holds a message/delivery-status part. From the null sender or a mailer
+// daemon such mail is a bounce too. It is read the same way, so the owner
+// learns that a reply bounced, and it is never answered.
+
+// qmailIntro opens a QSBMF bounce, and qmailCopy starts the copy of the
+// bounced message in it.
+const (
+	qmailIntro = "Hi. This is the "
+	qmailCopy  = "--- Below this line is a copy of the message."
+)
+
+// otherBounce reports whether msg is a bounce in one of those forms.
+func otherBounce(msg *Message) bool {
+	mt, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if msg.Header.Get("Content-Type") == "" {
+		mt, err = "text/plain", nil
+	}
+	switch {
+	case err != nil:
+		return false
+	case strings.HasPrefix(mt, "multipart/") && params["boundary"] != "":
+		return statusPart(msg.Body, params["boundary"]) != nil
+	case mt == "text/plain":
+		return qmailText(msg) != nil
+	}
+	return false
+}
+
+// statusPart returns the first message/delivery-status part of a multipart
+// body, or nil.
+func statusPart(body []byte, boundary string) []byte {
+	mr := multipart.NewReader(bytes.NewReader(body), boundary)
+	for range MaxParts {
+		p, err := mr.NextPart()
+		if err != nil {
+			return nil
+		}
+		mt, _, _ := mime.ParseMediaType(p.Header.Get("Content-Type"))
+		if mt == "message/delivery-status" || mt == "message/global-delivery-status" {
+			data, _ := io.ReadAll(io.LimitReader(p, 64<<10))
+			return data
+		}
+	}
+	return nil
+}
+
+// qmailText is the text of a QSBMF bounce, or nil when msg is none.
+func qmailText(msg *Message) []byte {
+	dec, ok := decode(msg.Header.Get("Content-Transfer-Encoding"), msg.Body)
+	if !ok {
+		return nil
+	}
+	text := bytes.ReplaceAll(dec[:min(len(dec), 256<<10)], []byte("\r\n"), []byte("\n"))
+	if !bytes.HasPrefix(bytes.TrimLeft(text, "\n"), []byte(qmailIntro)) {
+		return nil
+	}
+	return text
+}
+
+// qmailStatuses reads the recipient paragraphs of a QSBMF bounce: each
+// starts with "<address>:" and may end with an enhanced status code in
+// parentheses, such as "(#5.1.1)". A paragraph without one is permanent
+// when the bounce says so and temporary otherwise.
+func qmailStatuses(text []byte) []recipientStatus {
+	body, _, _ := bytes.Cut(text, []byte(qmailCopy))
+	paras := strings.Split(string(body), "\n\n")
+	permanent := len(paras) > 0 && strings.Contains(paras[0], "permanent error")
+	var out []recipientStatus
+	for _, p := range paras[1:] {
+		p = strings.TrimSpace(p)
+		first, rest, _ := strings.Cut(p, "\n")
+		if !strings.HasPrefix(first, "<") || !strings.HasSuffix(first, ">:") {
+			continue
+		}
+		addr := strings.TrimSuffix(strings.TrimPrefix(first, "<"), ">:")
+		if !plainAddress(addr) {
+			continue
+		}
+		status := ""
+		if i := strings.LastIndex(rest, "(#"); i >= 0 {
+			if j := strings.IndexByte(rest[i:], ')'); j > 2 && enhancedStatus(rest[i+2:i+j]) {
+				status = rest[i+2 : i+j]
+			}
+		}
+		switch {
+		case status == "" && permanent:
+			status = "5.0.0"
+		case status == "":
+			status = "4.0.0"
+		}
+		action := "failed"
+		if !strings.HasPrefix(status, "5") {
+			action = "delayed"
+		}
+		diag := strings.Join(strings.Fields(rest), " ")
+		if len(diag) > 300 {
+			diag = diag[:300]
+		}
+		out = append(out, recipientStatus{Recipient: addr, Action: action, Status: status, Diagnostic: diag})
+	}
+	return out
+}
+
+// qmailCopyID is the Message-ID of the bounced message that a QSBMF bounce
+// copies after its separator line.
+func qmailCopyID(text []byte) string {
+	_, cp, ok := bytes.Cut(text, []byte(qmailCopy))
+	if !ok {
+		return ""
+	}
+	h, err := textproto.NewReader(bufio.NewReader(bytes.NewReader(bytes.TrimLeft(cp, "\n")))).ReadMIMEHeader()
+	if err != nil && len(h) == 0 {
+		return ""
+	}
+	return firstID(h.Get("Message-Id"))
+}
+
+// aReport reports whether msg is a delivery report the relay reads: RFC
+// 3464, or from the null sender or a mail system, one of the other forms.
+func aReport(envFrom string, msg *Message) bool {
+	return deliveryReport(msg) || fromMailSystem(envFrom, msg) && otherBounce(msg)
 }

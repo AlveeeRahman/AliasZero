@@ -426,7 +426,21 @@ type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-func (s *Store) threadID(token string) string { return s.seal.Index("token", strings.ToLower(token)) }
+// lowerASCII lowers the ASCII letters A to Z of v and nothing else. Reply,
+// bounce and confirm tokens are lower-case ASCII (base32), so a token
+// written with U+212A KELVIN SIGN, which strings.ToLower folds to k, must
+// not find the conversation of the ASCII one.
+func lowerASCII(v string) string {
+	b := []byte(v)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
+func (s *Store) threadID(token string) string { return s.seal.Index("token", lowerASCII(token)) }
 func (s *Store) customerKey(addr string) string {
 	return s.seal.Index("customer", strings.ToLower(strings.TrimSpace(addr)))
 }
@@ -808,7 +822,7 @@ type HeldStart struct {
 	ExpiresAt  time.Time
 }
 
-func (s *Store) heldID(token string) string { return s.seal.Index("confirm", strings.ToLower(token)) }
+func (s *Store) heldID(token string) string { return s.seal.Index("confirm", lowerASCII(token)) }
 
 // Hold stores a held start.
 func (s *Store) Hold(ctx context.Context, h HeldStart) error {

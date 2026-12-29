@@ -210,20 +210,25 @@ func (c *Client) SubmitContact(ctx context.Context, in Contact, o SubmitOptions)
 	if ct.Website != "" {
 		return SubmitResult{Status: "ignored"}, nil
 	}
-	if errs := ct.Errors(); errs != nil {
-		return SubmitResult{}, &ValidationError{Errors: errs}
-	}
 	to := o.To
 	if to == "" {
 		to = c.support
 	}
+	errs := ct.Errors()
+	// The relay takes mail from its own domain for its own, so a visitor
+	// who types an address there would never be heard. This message wins
+	// over the others for the email field, also for "x@support.domain."
+	if to != "" && domainOfAddr(ct.Email) != "" && domainOfAddr(ct.Email) == domainOfAddr(to) {
+		if errs == nil {
+			errs = map[string]string{}
+		}
+		errs["email"] = OwnAddressError
+	}
+	if errs != nil {
+		return SubmitResult{}, &ValidationError{Errors: errs}
+	}
 	if to == "" {
 		return SubmitResult{}, errors.New("aliaszero: no support address: set Config.SupportAddress or SubmitOptions.To")
-	}
-	// The relay takes mail from its own domain for its own, so a visitor
-	// who types an address there would never be heard.
-	if domainOfAddr(ct.Email) != "" && domainOfAddr(ct.Email) == domainOfAddr(to) {
-		return SubmitResult{}, &ValidationError{Errors: map[string]string{"email": OwnAddressError}}
 	}
 	m := BuildContactMessage(ct, BuildOptions{To: to, DefaultSubject: o.DefaultSubject, Date: c.now()})
 	status, err := c.Send(ctx, m.Raw, m.EnvelopeTo, m.EnvelopeFrom)
@@ -267,5 +272,5 @@ func domainOfAddr(addr string) string {
 	if at < 0 {
 		return ""
 	}
-	return strings.TrimSuffix(strings.ToLower(addr[at+1:]), ".")
+	return strings.TrimSuffix(asciiLower(addr[at+1:]), ".")
 }

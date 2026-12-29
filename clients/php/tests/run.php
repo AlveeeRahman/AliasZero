@@ -255,6 +255,34 @@ test('submitContact refuses a sender on the support domain', function (): void {
     eq([], $seen ?? [], 'nothing sent');
 });
 
+test('shared client vectors', function (): void {
+    $v = json_decode((string) file_get_contents(__DIR__ . '/../../../internal/server/testdata/client-vectors.json'), true);
+    $sig = json_decode((string) file_get_contents(__DIR__ . '/../../../internal/server/testdata/signature.json'), true);
+    foreach ($v['start'] as $c) {
+        eq($c['want'], Contact::startAddress($v['prefix'], $v['support_domain'], $c['customer'], $c['as']), 'start ' . json_encode([$c['customer'], $c['as']]));
+    }
+    foreach ($v['case'] as $c) {
+        eq($c['want'], Contact::startAddress($c['prefix'], $c['support_domain'], $c['customer']), 'start ' . $c['prefix']);
+    }
+    foreach ($v['email'] as $c) {
+        $e = (new Contact('n', $c['email'], '', 'm'))->clean()->errors();
+        eq($c['valid'], !isset($e['email']), 'email ' . json_encode($c['email']));
+    }
+    $client = fakeClient(200, '{"status":"forwarded"}', $seen);
+    foreach ($v['own'] as $c) {
+        $own = false;
+        try {
+            $client->submitContact(new Contact('n', $c['email'], '', 'm'));
+        } catch (ValidationException $e) {
+            $own = ($e->errors['email'] ?? '') === Client::OWN_ADDRESS_ERROR;
+        }
+        eq($c['own'], $own, 'own ' . $c['email']);
+    }
+    foreach ($v['verify'] as $c) {
+        eq($c['want'], Signature::verify($sig['secret'], $c['ts'], $sig['from'], $sig['to'], $sig['body'], $c['signature'], $v['now']), 'verify ' . $c['name']);
+    }
+});
+
 // ---- endpoint -----------------------------------------------------------
 
 test('endpoint answers like the other handlers', function (): void {

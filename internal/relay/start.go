@@ -38,18 +38,18 @@ func StartAddress(prefix, domain, customer string) string {
 	if err != nil {
 		return ""
 	}
-	local, dom, ok := strings.Cut(strings.ToLower(a.Address), "@")
+	local, dom, ok := strings.Cut(asciiLower(a.Address), "@")
 	if !ok || local == "" || dom == "" || strings.ContainsAny(local, " \"") {
 		return ""
 	}
-	return strings.ToLower(prefix) + StartMarker + local + "=" + dom + "@" + strings.ToLower(domain)
+	return asciiLower(prefix) + StartMarker + local + "=" + dom + "@" + asciiLower(domain)
 }
 
 // StartAddressAs is StartAddress for writing as the support address whose
 // local part is as, for example "founder". An empty as gives StartAddress.
 func StartAddressAs(prefix, domain, customer, as string) string {
 	s := StartAddress(prefix, domain, customer)
-	as = strings.ToLower(strings.TrimSpace(as))
+	as = asciiLower(strings.TrimSpace(as))
 	if s == "" || as == "" {
 		return s
 	}
@@ -61,9 +61,9 @@ func StartAddressAs(prefix, domain, customer, as string) string {
 // customer, and the local part of the support address to write as when the
 // spec ends in "=" and one of locals. as is "" when the spec names none.
 func parseStart(spec string, locals map[string]bool) (customer, as string, ok bool) {
-	if i := strings.LastIndexByte(spec, '='); i > 0 && locals[strings.ToLower(spec[i+1:])] {
+	if i := strings.LastIndexByte(spec, '='); i > 0 && locals[asciiLower(spec[i+1:])] {
 		if c, ok := parseCustomer(spec[:i]); ok {
-			return c, strings.ToLower(spec[i+1:]), true
+			return c, asciiLower(spec[i+1:]), true
 		}
 	}
 	c, ok := parseCustomer(spec)
@@ -79,10 +79,12 @@ func parseCustomer(spec string) (string, bool) {
 	}
 	addr := spec[:i] + "@" + spec[i+1:]
 	a, err := mail.ParseAddress(addr)
-	if err != nil || !strings.EqualFold(a.Address, addr) || !strings.Contains(spec[i+1:], ".") {
+	// Only A to Z are folded, as everywhere else addresses are compared
+	// (fold.go): Unicode folding would name another mailbox.
+	if err != nil || asciiLower(a.Address) != asciiLower(addr) || !strings.Contains(spec[i+1:], ".") {
 		return "", false
 	}
-	return strings.ToLower(a.Address), true
+	return asciiLower(a.Address), true
 }
 
 // ownerStart sends a message the owner wrote to a start address to the

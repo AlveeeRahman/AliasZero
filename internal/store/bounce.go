@@ -6,13 +6,12 @@ import (
 	"encoding/base32"
 	"encoding/hex"
 	"errors"
-	"strings"
 )
 
 var bounceEnc = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
 
 func (s *Store) bounceID(bounce string) string {
-	return s.seal.Index("bounce-token", strings.ToLower(bounce))
+	return s.seal.Index("bounce-token", lowerASCII(bounce))
 }
 
 // BounceToken returns the token of a conversation's bounce address. It is
@@ -22,7 +21,7 @@ func (s *Store) bounceID(bounce string) string {
 // conversation again. It is 100 bits in lower-case base32, like a reply
 // token.
 func (s *Store) BounceToken(ctx context.Context, token string) (string, error) {
-	sum, err := hex.DecodeString(s.seal.Index("bounce-of", strings.ToLower(token)))
+	sum, err := hex.DecodeString(s.seal.Index("bounce-of", lowerASCII(token)))
 	if err != nil {
 		return "", err
 	}

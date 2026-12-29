@@ -57,7 +57,7 @@ func parseSubjectStart(subject string) (addr, name, rest string, ok bool) {
 		if a.Name != "" && strings.Contains(a.Name, "@") {
 			a.Name = ""
 		}
-		return strings.ToLower(a.Address), a.Name, strings.TrimLeft(s[i+1:], " \t"), true
+		return asciiLower(a.Address), a.Name, strings.TrimLeft(s[i+1:], " \t"), true
 	}
 	return "", "", "", false
 }

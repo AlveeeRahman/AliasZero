@@ -290,6 +290,16 @@ func (r *Relay) end(key string) {
 
 var tokenEnc = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
 
+// asciiOnly reports whether v holds only ASCII bytes.
+func asciiOnly(v string) bool {
+	for i := 0; i < len(v); i++ {
+		if v[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
 // newToken is 100 random bits in lower-case base32, because mail systems may
 // change the case of a local part.
 func newToken() string {
@@ -331,6 +341,7 @@ const (
 	eventUnproven     = "inbound-unproven"   // a forwarded message that proved no domain, one count for all
 	eventSentUnproven = "sent-unproven"      // a forward of mail that proved no domain, for the daily share
 	eventSentDomain   = "sent-domain"        // a forward, by the registrable domain the mail proved, for the daily share
+	eventSentReserve  = "sent-reserve"       // a forward counted against the open-conversation reserve, by conversation
 )
 
 // ownerReserve is the share of the daily cap kept for the owner's replies
@@ -367,37 +378,83 @@ func openReserve(limit int) int {
 // underForwardShares reports whether one more forward fits the daily parts
 // of the forward share: the one for the registrable domain the mail proved
 // (org, "" for unproven mail, which has its own part), and, for mail that
-// starts a conversation, the forwards' share less openReserve. Like the cap it is
-// temporary, and the owner gets one note a day.
-func (r *Relay) underForwardShares(ctx context.Context, alias *mail.Address, org string, newThread bool) error {
+// starts a conversation, the forwards' share less openReserve. Like the cap
+// it is temporary, and the owner gets one note a day.
+//
+// Once the share for new conversations is used up, the rest is the
+// reserve for conversations already open. Anyone can make up a
+// conversation of their own and cite ids that continue it, so only mail
+// that answers an id the relay itself made for that conversation (a reply
+// the owner sent, or the forward the owner got) can use all of the
+// reserve: only the customer the owner is talking with sees those ids.
+// Other follow-ups get half of it. And one conversation takes at most a
+// quarter of the reserve a day, so one customer can't use it all up.
+// inReserve reports that this forward is counted against the reserve.
+func (r *Relay) underForwardShares(ctx context.Context, alias *mail.Address, org, token string, newThread, answered bool) (inReserve bool, err error) {
 	limit := r.cfg.DailySendLimit
 	if limit <= 0 {
-		return nil
+		return false, nil
 	}
 	since := r.now().Add(-24 * time.Hour)
 	if org != "" {
 		n, err := r.store.CountEvents(ctx, eventSentDomain, r.store.Index("sent-domain", org), since)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if share := domainShare(limit); n >= share {
 			r.log.Warn("daily share for one sender domain reached", "share", share, "sent", n)
 			r.noteLimit(ctx, alias, eventSentDomain)
-			return ErrQuota
+			return false, ErrQuota
 		}
 	}
-	if keep := openReserve(limit); newThread && keep > 0 {
-		n, err := r.store.CountEvents(ctx, eventSent, "", since)
-		if err != nil {
-			return err
-		}
-		if stop := limit - ownerReserve(limit) - keep; n >= stop {
-			r.log.Warn("daily share for new conversations reached", "share", stop, "sent", n)
-			r.noteLimit(ctx, alias, eventSentDomain)
-			return ErrQuota
+	keep := openReserve(limit)
+	if keep <= 0 {
+		return false, nil
+	}
+	n, err := r.store.CountEvents(ctx, eventSent, "", since)
+	if err != nil {
+		return false, err
+	}
+	stop := limit - ownerReserve(limit) - keep
+	if n < stop {
+		return false, nil
+	}
+	if newThread {
+		r.log.Warn("daily share for new conversations reached", "share", stop, "sent", n)
+		r.noteLimit(ctx, alias, eventSentDomain)
+		return false, ErrQuota
+	}
+	if !answered && n >= stop+keep/2 {
+		r.log.Warn("daily share for unanswered conversations reached", "share", stop+keep/2, "sent", n)
+		r.noteLimit(ctx, alias, eventSentDomain)
+		return false, ErrQuota
+	}
+	used, err := r.store.CountEvents(ctx, eventSentReserve, r.store.Index("sent-reserve", token), since)
+	if err != nil {
+		return false, err
+	}
+	if per := max(1, keep/4); used >= per {
+		r.log.Warn("daily share for one conversation reached", "share", per, "sent", used)
+		r.noteLimit(ctx, alias, eventSentDomain)
+		return false, ErrQuota
+	}
+	return true, nil
+}
+
+// answersRelayID reports whether msg cites an id the relay made for the
+// conversation token: the id a reply or start of the owner went out with,
+// or a forward's own id. Strangers never see these, see RelayMadeThread.
+func (r *Relay) answersRelayID(ctx context.Context, msg *Message, token string) bool {
+	ids := append(MessageIDs(msg.Header.Get("In-Reply-To")), reverse(MessageIDs(msg.Header.Get("References")))...)
+	if len(ids) > maxThreadIDs {
+		ids = ids[:maxThreadIDs]
+	}
+	for _, id := range ids {
+		if t, err := r.store.RelayMadeThread(ctx, id); err == nil && t == token {
+			return true
 		}
 	}
-	return nil
+	return false
 }
 
 // underDailyLimit reports whether one more send of this kind (eventSent or
@@ -694,12 +751,26 @@ func (r *Relay) ownMessageID(id string) bool {
 	return err == nil
 }
 
-// contentKey ties a delivery to its envelope sender, its From address and
-// its body, for the dedupe key.
-func contentKey(envFrom, from string, body []byte) string {
+// contentKey ties a delivery to its envelope sender, its From address, the
+// headers the owner sees, its authentication results and its body, for the
+// dedupe key.
+func contentKey(envFrom, from string, msg *Message) string {
 	h := sha256.New()
 	h.Write([]byte(asciiLower(strings.Trim(strings.TrimSpace(envFrom), "<>")) + "\n" + addrKey(from) + "\n"))
-	h.Write(body)
+	// The headers that change what the owner sees and where an answer goes.
+	// A copy with another Subject, Reply-To or Cc is another mail.
+	for _, k := range []string{"From", "Reply-To", "To", "Cc", "Subject"} {
+		for _, v := range msg.Header.Values(k) {
+			h.Write([]byte(k + ":" + strings.TrimSpace(v) + "\n"))
+		}
+	}
+	// How the mail proved its sender: a copy without the DKIM signature, or
+	// one that failed DMARC, never stands for the signed mail.
+	for _, m := range []string{"dkim", "dmarc"} {
+		v, d := edgeResult(msg, m, "header.d")
+		h.Write([]byte(m + "=" + v + " " + d + "\n"))
+	}
+	h.Write(msg.Body)
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
@@ -714,7 +785,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// A report on an owner's reply that came back to the support address,
 	// because the receiving server ignored the envelope sender, is matched
 	// by the Message-ID it quotes and passed on to the owner.
-	if deliveryReport(msg) {
+	if aReport(envFrom, msg) {
 		if tok := r.reportThread(ctx, msg); tok != "" {
 			return r.ownerBounce(ctx, "", tok, "", msg, raw)
 		}
@@ -809,9 +880,11 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// address's owner gets it, so the key holds the support address too. A
 	// Message-ID is only the sender's word (RFC 5322 section 3.6.4), and
 	// anyone who learns a customer's can write it on a mail of their own, so
-	// the key also holds who sent the mail and a hash of its body. A retried
-	// delivery has all of them the same and is still known again.
-	dedupe := strings.ToLower(alias.Address) + " " + plain + " " + contentKey(envFrom, from.Address, msg.Body)
+	// the key also holds who sent the mail, the headers that decide what the
+	// owner sees and where an answer goes, how the mail proved its sender
+	// and a hash of its body. A retried delivery has all of them the same
+	// and is still known again.
+	dedupe := strings.ToLower(alias.Address) + " " + plain + " " + contentKey(envFrom, from.Address, msg)
 	legacy := strings.ToLower(alias.Address) + " " + plain
 	if original(ctx) {
 		// The clean copy went out under the usual key. The original the
@@ -897,7 +970,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		token = t
 	}
 	newThread := token == ""
-	if err := r.underForwardShares(ctx, alias, org, newThread); err != nil {
+	answered := !newThread && r.answersRelayID(ctx, msg, token)
+	inReserve, err := r.underForwardShares(ctx, alias, org, token, newThread, answered)
+	if err != nil {
 		return "", err
 	}
 	if newThread {
@@ -1096,6 +1171,11 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	if r.cfg.DailySendLimit > 0 {
 		if org != "" {
 			if err := r.store.AddEvent(ctx, eventSentDomain, r.store.Index("sent-domain", org)); err != nil {
+				r.log.Error("count send", "err", redact.Err(err))
+			}
+		}
+		if inReserve {
+			if err := r.store.AddEvent(ctx, eventSentReserve, r.store.Index("sent-reserve", token)); err != nil {
 				r.log.Error("count send", "err", redact.Err(err))
 			}
 		}
@@ -1399,6 +1479,10 @@ func addressedTo(msg *Message, addr string, withCc bool) bool {
 
 // ownerReply sends the owner's reply to the customer as the support address.
 func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Message, raw []byte) (Result, error) {
+	if !asciiOnly(token) {
+		// Tokens are lower-case base32, see newToken.
+		return "", Rejected{"unknown or expired conversation"}
+	}
 	t, err := r.store.Thread(ctx, token)
 	if errors.Is(err, store.ErrNotFound) {
 		return "", Rejected{"unknown or expired conversation"}

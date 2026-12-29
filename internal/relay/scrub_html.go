@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // An HTML part can write an address so that the bytes don't spell it but
@@ -86,28 +87,73 @@ func unhex(c byte) byte {
 // match is known to be there. A message is at most a few tens of MiB, well
 // inside int32.
 func newHTMLView(raw []byte, noTags, withMap bool) *htmlView {
+	return buildHTMLView(raw, viewOpts{noTags: noTags, withMap: withMap})
+}
+
+// viewOpts says how to read an HTML part. With hidden, an element that CSS
+// or the hidden attribute hides is left out of the view, as a mail app
+// shows nothing of it, so text on either side reads as one word.
+type viewOpts struct {
+	noTags, withMap, hidden bool
+}
+
+func buildHTMLView(raw []byte, o viewOpts) *htmlView {
 	v := &htmlView{text: make([]byte, 0, len(raw))}
-	if withMap {
+	if o.withMap {
 		v.at = make([]viewUnit, 0, len(raw))
 	}
 	emit := func(s []byte, start, end int) {
-		if withMap {
+		if o.withMap {
 			for range s {
 				v.at = append(v.at, viewUnit{int32(start), int32(end)})
 			}
 		}
 		v.text = append(v.text, s...)
 	}
+	// An element that forces its text right to left (<bdo dir=rtl>, or CSS
+	// unicode-bidi: bidi-override with direction: rtl) shows it backwards,
+	// as a bidi override does. It is marked in the view with RLO or LRO and
+	// PDF, which foldText reads.
+	type override struct {
+		name  string
+		depth int
+	}
+	var overrides []override
+	budget := 4*len(raw) + 64 // bytes the search for hidden elements' ends may read
 	for i := 0; i < len(raw); {
-		if noTags {
+		if o.noTags {
 			if e := tagEnd(raw, i); e > i {
-				if withMap {
+				tag := raw[i:e]
+				name, closing := tagName(tag)
+				if o.hidden && !closing && name != "" && hiddenTag(name, tag) {
+					if end := elementEnd(raw, e, name, tag, &budget); end > e {
+						e = end
+					}
+				}
+				if o.withMap {
 					v.tags = append(v.tags, viewUnit{int32(i), int32(e)})
 				}
-				if blockTag(raw[i:e]) {
+				if blockTag(raw[i:min(e, i+len(tag))]) {
 					// A mail app starts a new line here, so text on
 					// either side does not run together.
 					emit([]byte{'\n'}, i, e)
+				}
+				switch n := len(overrides); {
+				case name == "":
+				case !closing && !voidTag(name) && !bytes.HasSuffix(tag, []byte("/>")):
+					if r := tagOverride(name, tag); r != 0 {
+						overrides = append(overrides, override{name: name})
+						emit([]byte(string(r)), i, e)
+					} else if n > 0 && overrides[n-1].name == name {
+						overrides[n-1].depth++
+					}
+				case closing && n > 0 && overrides[n-1].name == name:
+					if overrides[n-1].depth > 0 {
+						overrides[n-1].depth--
+					} else {
+						overrides = overrides[:n-1]
+						emit([]byte(string(rune(bidiPDF))), i, e)
+					}
 				}
 				i = e
 				continue
@@ -132,6 +178,14 @@ func newHTMLView(raw []byte, noTags, withMap bool) *htmlView {
 					continue
 				}
 			}
+		case '\\':
+			// A CSS escape, as generated content (content: "...") or a
+			// style may write a character (CSS Syntax Level 3, 4.3.7).
+			if r, n := cssEscape(raw[i:]); n > 0 {
+				emit([]byte(string(r)), i, i+n)
+				i += n
+				continue
+			}
 		}
 		emit(raw[i:i+1], i, i+1)
 		i++
@@ -139,20 +193,192 @@ func newHTMLView(raw []byte, noTags, withMap bool) *htmlView {
 	return v
 }
 
-// span is the raw range that the view bytes text[a:b] come from.
-func (v *htmlView) span(a, b int) (int, int) {
-	return int(v.at[a].start), int(v.at[b-1].end)
+// cssEscape reads a CSS escape at the start of b: a backslash and one to six
+// hex digits with one optional white space after them, or a backslash and
+// any other printable character. n is 0 when b does not start one.
+func cssEscape(b []byte) (rune, int) {
+	if len(b) < 2 || b[0] != '\\' {
+		return 0, 0
+	}
+	j := 1
+	var r rune
+	for j < len(b) && j < 7 && ishexByte(b[j]) {
+		r = r<<4 | rune(unhex(b[j]))
+		j++
+	}
+	if j == 1 {
+		if c := b[1]; c > 0x20 && c < 0x7f {
+			return rune(c), 2
+		}
+		return 0, 0
+	}
+	if r == 0 || r > unicode.MaxRune || r >= 0xD800 && r <= 0xDFFF {
+		r = unicode.ReplacementChar
+	}
+	if j < len(b) && (b[j] == ' ' || b[j] == '\t' || b[j] == '\n' || b[j] == '\f') {
+		j++
+	} else if j+1 < len(b) && b[j] == '\r' && b[j+1] == '\n' {
+		j += 2
+	}
+	return r, j
 }
 
-// tagsIn returns the tags left out of the view that lie inside raw[start:end],
-// so a replacement keeps the markup around it whole.
-func (v *htmlView) tagsIn(raw []byte, start, end int) []byte {
-	var out []byte
-	i := sort.Search(len(v.tags), func(i int) bool { return int(v.tags[i].start) >= start })
-	for ; i < len(v.tags) && int(v.tags[i].end) <= end; i++ {
-		out = append(out, raw[v.tags[i].start:v.tags[i].end]...)
+// tagName is the lower-case element name of a tag, and whether it closes an
+// element. Comments and declarations have no name.
+func tagName(tag []byte) (string, bool) {
+	t := tag[1:]
+	closing := len(t) > 0 && t[0] == '/'
+	if closing {
+		t = t[1:]
 	}
-	return out
+	n := 0
+	for n < len(t) && (t[n] >= 'a' && t[n] <= 'z' || t[n] >= 'A' && t[n] <= 'Z' || t[n] >= '0' && t[n] <= '9' || t[n] == ':' || t[n] == '-') {
+		n++
+	}
+	return strings.ToLower(string(t[:n])), closing
+}
+
+// tagAttrs reads a tag's attributes, names in lower case. The first of a
+// repeated name counts, as in HTML.
+func tagAttrs(tag []byte) map[string]string {
+	attrs := map[string]string{}
+	t := bytes.TrimSuffix(bytes.TrimSuffix(tag, []byte(">")), []byte("/"))
+	i := 1
+	for i < len(t) && t[i] != ' ' && t[i] != '\t' && t[i] != '\n' && t[i] != '\r' && t[i] != '\f' && t[i] != '/' {
+		i++
+	}
+	space := func(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '/' }
+	for i < len(t) {
+		for i < len(t) && space(t[i]) {
+			i++
+		}
+		a := i
+		for i < len(t) && !space(t[i]) && t[i] != '=' {
+			i++
+		}
+		name := strings.ToLower(string(t[a:i]))
+		val := ""
+		for i < len(t) && (t[i] == ' ' || t[i] == '\t') {
+			i++
+		}
+		if i < len(t) && t[i] == '=' {
+			i++
+			for i < len(t) && (t[i] == ' ' || t[i] == '\t') {
+				i++
+			}
+			if i < len(t) && (t[i] == '"' || t[i] == '\'') {
+				q := t[i]
+				i++
+				b := i
+				for i < len(t) && t[i] != q {
+					i++
+				}
+				val = string(t[b:i])
+				i++
+			} else {
+				b := i
+				for i < len(t) && !space(t[i]) {
+					i++
+				}
+				val = string(t[b:i])
+			}
+		}
+		if name != "" {
+			if _, ok := attrs[name]; !ok {
+				attrs[name] = html.UnescapeString(val)
+			}
+		}
+	}
+	return attrs
+}
+
+var (
+	hiddenStyleRe = regexp.MustCompile(`(?i)(?:^|[;\s{])(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|font-size\s*:\s*0*(?:\.0*)?(?:px|pt|em|rem|%|ex|ch|vw|vh)?\s*(?:!important\s*)?(?:;|$)|opacity\s*:\s*0*(?:\.0*)?\s*(?:!important\s*)?(?:;|$))`)
+	rtlStyleRe    = regexp.MustCompile(`(?i)direction\s*:\s*rtl`)
+	ltrStyleRe    = regexp.MustCompile(`(?i)direction\s*:\s*ltr`)
+	overrideRe    = regexp.MustCompile(`(?i)unicode-bidi\s*:\s*(?:bidi-override|isolate-override)`)
+)
+
+// hiddenTag reports whether an opening tag hides its element: the hidden
+// attribute, or an inline style with display: none, visibility: hidden, a
+// zero font size or zero opacity. Elements whose content is never shown
+// count too.
+func hiddenTag(name string, tag []byte) bool {
+	switch name {
+	case "script", "template", "head", "title":
+		return true
+	}
+	a := tagAttrs(tag)
+	if _, ok := a["hidden"]; ok {
+		return true
+	}
+	return hiddenStyleRe.MatchString(a["style"])
+}
+
+// tagOverride is RLO or LRO when an opening tag forces its text's
+// direction, and 0 otherwise.
+func tagOverride(name string, tag []byte) rune {
+	a := tagAttrs(tag)
+	dir := strings.ToLower(strings.TrimSpace(a["dir"]))
+	style := a["style"]
+	if name != "bdo" && !overrideRe.MatchString(style) {
+		return 0
+	}
+	switch {
+	case rtlStyleRe.MatchString(style), !ltrStyleRe.MatchString(style) && dir == "rtl":
+		return bidiRLO
+	case name == "bdo" && dir != "ltr" && !ltrStyleRe.MatchString(style):
+		return 0 // a bdo without a direction does nothing
+	}
+	return bidiLRO
+}
+
+// voidTags are the elements that have no end tag (HTML section 13.1.2).
+var voidTags = map[string]bool{
+	"area": true, "base": true, "br": true, "col": true, "embed": true, "hr": true, "img": true, "input": true,
+	"link": true, "meta": true, "param": true, "source": true, "track": true, "wbr": true,
+}
+
+func voidTag(name string) bool { return voidTags[name] }
+
+// elementEnd returns the end of the element whose opening tag ends at
+// raw[from], past its matching end tag, or -1 when it has none, is void or
+// the search would read more than budget allows. An element without an end
+// tag is not counted as hidden, so the text after it is still read.
+func elementEnd(raw []byte, from int, name string, open []byte, budget *int) int {
+	if voidTag(name) || bytes.HasSuffix(open, []byte("/>")) {
+		return -1
+	}
+	depth := 0
+	for i := from; i < len(raw); {
+		if *budget <= 0 {
+			return -1
+		}
+		j := bytes.IndexByte(raw[i:], '<')
+		if j < 0 {
+			*budget -= len(raw) - i
+			return -1
+		}
+		*budget -= j + 1
+		i += j
+		e := tagEnd(raw, i)
+		if e <= i {
+			i++
+			continue
+		}
+		if n, closing := tagName(raw[i:e]); n == name {
+			switch {
+			case closing && depth == 0:
+				return e
+			case closing:
+				depth--
+			case !bytes.HasSuffix(raw[i:e], []byte("/>")):
+				depth++
+			}
+		}
+		i = e
+	}
+	return -1
 }
 
 type viewEdit struct {
@@ -179,30 +405,23 @@ func applyEdits(raw []byte, edits []viewEdit) []byte {
 	return append(out, raw[last:]...)
 }
 
+// htmlModes are the ways an HTML part is read: as written with entities
+// decoded, with tags left out, and with hidden elements left out too.
+var htmlModes = []viewOpts{{}, {noTags: true}, {noTags: true, hidden: true}}
+
 // viewPass finds the owner's addresses and names in one view of raw and
 // replaces the raw bytes behind each one.
-func (s *scrubber) viewPass(raw []byte, noTags bool) []byte {
-	if !s.has(newHTMLView(raw, noTags, false).text) {
+func (s *scrubber) viewPass(raw []byte, o viewOpts) []byte {
+	if !s.has(buildHTMLView(raw, o).text) {
 		return raw
 	}
-	v := newHTMLView(raw, noTags, true)
-	var edits []viewEdit
-	add := func(a, b int, repl string) {
-		if a >= b {
-			return
-		}
-		start, end := v.span(a, b)
-		r := append([]byte(repl), v.tagsIn(raw, start, end)...)
-		edits = append(edits, viewEdit{start, end, r})
+	o.withMap = true
+	v := buildHTMLView(raw, o)
+	fv, ok := foldText(v.text, v.at, true)
+	if !ok || !s.plainHas(fv.text) {
+		fv = foldView{v.text, v.at}
 	}
-	for _, m := range s.re.FindAllSubmatchIndex(v.text, -1) {
-		add(m[4], m[5], s.replace)
-	}
-	for _, n := range s.names {
-		for _, m := range n.re.FindAllSubmatchIndex(v.text, -1) {
-			add(m[6], m[7], n.repl)
-		}
-	}
+	edits := s.foldEdits(fv, keepTags(raw, v.tags))
 	if len(edits) == 0 {
 		return raw
 	}
@@ -213,7 +432,12 @@ func (s *scrubber) viewPass(raw []byte, noTags bool) []byte {
 // htmlLeak reports whether raw, read as a mail app shows HTML, names an
 // owner address or the owner's name where it labels an address.
 func (s *scrubber) htmlLeak(raw []byte) bool {
-	return s.has(newHTMLView(raw, false, false).text) || s.has(newHTMLView(raw, true, false).text)
+	for _, o := range htmlModes {
+		if s.has(buildHTMLView(raw, o).text) {
+			return true
+		}
+	}
+	return false
 }
 
 // html scrubs an HTML part: first the bytes as written, then the text as
@@ -227,8 +451,9 @@ func (s *scrubber) html(b []byte) ([]byte, bool) {
 		if !s.htmlLeak(b) {
 			return b, true
 		}
-		b = s.viewPass(b, false)
-		b = s.viewPass(b, true)
+		for _, o := range htmlModes {
+			b = s.viewPass(b, o)
+		}
 		if s.has(b) {
 			b = s.text(b)
 		}
