@@ -785,7 +785,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// A report on an owner's reply that came back to the support address,
 	// because the receiving server ignored the envelope sender, is matched
 	// by the Message-ID it quotes and passed on to the owner.
-	if deliveryReport(msg) {
+	if aReport(envFrom, msg) {
 		if tok := r.reportThread(ctx, msg); tok != "" {
 			return r.ownerBounce(ctx, "", tok, "", msg, raw)
 		}
