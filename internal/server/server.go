@@ -230,6 +230,39 @@ func Sign(secret []byte, ts, from, to string, body []byte) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
+// ResendHeader marks a request from aliaszero safe resend. Its value is a
+// fresh random nonce, 32 lower-case hex characters, that SignResend covers.
+// A resend of a safe copy sends the mail exactly as the first request did,
+// so without it a resend in the same second as that request would have the
+// same signature, and the replay check would answer it as a duplicate and
+// send nothing. One mail still goes out at most once: the relay's own
+// duplicate check knows a mail it delivered.
+const ResendHeader = "X-AliasZero-Resend"
+
+// SignResend is the signature of a resend: HMAC-SHA256 like Sign, over a
+// first line that says it is a resend and its nonce, so it can never equal
+// the Worker's signature of the same mail, and a mark added to or taken
+// from a request breaks its signature.
+func SignResend(secret []byte, ts, nonce, from, to string, body []byte) string {
+	sum := sha256.Sum256(body)
+	m := hmac.New(sha256.New, secret)
+	io.WriteString(m, "aliaszero-resend "+nonce+"\n"+ts+"\n"+from+"\n"+to+"\n"+hex.EncodeToString(sum[:]))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// resendNonce reports whether v is a resend nonce: 32 lower-case hex.
+func resendNonce(v string) bool {
+	if len(v) != 32 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		if c := v[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // Routes returns the HTTP handler.
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
@@ -339,6 +372,11 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	got := r.Header.Get("X-AliasZero-Signature")
+	nonce, resend := r.Header.Get(ResendHeader), len(r.Header.Values(ResendHeader)) > 0
+	if resend && (len(r.Header.Values(ResendHeader)) != 1 || !resendNonce(nonce)) {
+		s.failed(w, r, http.StatusBadRequest, map[string]string{"error": "missing headers"})
+		return
+	}
 	if len(got) != 64 {
 		s.failed(w, r, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
 		return
@@ -367,6 +405,9 @@ func (s *Server) inbound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	want := Sign(s.Secret, ts, from, to, body)
+	if resend {
+		want = SignResend(s.Secret, ts, nonce, from, to, body)
+	}
 	if !hmac.Equal([]byte(want), []byte(got)) {
 		s.failed(w, r, http.StatusUnauthorized, map[string]string{"error": "bad signature"})
 		return
