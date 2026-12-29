@@ -96,7 +96,8 @@ func TestSPFWalkRefusesRecordsThatLetEveryServerSend(t *testing.T) {
 
 // With address lookups (net.Resolver has them), an a or mx term with a
 // short prefix counts every host it names: three MX hosts at /9 cover more
-// than a /8 together, one does not.
+// than a /8 together, one does not. A name with no address yet counts as
+// one host, because it can get one without the SPF record changing.
 func TestSPFWalkCountsEveryHostOfAnMXTerm(t *testing.T) {
 	dns := &ipDNS{fakeDNS: fakeDNS{txt: map[string][]string{}, mx: map[string][]*net.MX{
 		"one.example.net":   {{Host: "m1.example.net.", Pref: 10}},
@@ -107,9 +108,11 @@ func TestSPFWalkCountsEveryHostOfAnMXTerm(t *testing.T) {
 		"m3.example.net": {netip.MustParseAddr("203.0.113.1")},
 	}}
 	for rec, ok := range map[string]bool{
-		"v=spf1 mx mx:one.example.net/9 -all":    true,
-		"v=spf1 mx mx:three.example.net/9 -all":  false,
-		"v=spf1 mx mx:three.example.net/24 -all": true,
+		"v=spf1 mx mx:one.example.net/9 -all":      true,
+		"v=spf1 mx mx:three.example.net/9 -all":    false,
+		"v=spf1 mx mx:three.example.net/24 -all":   true,
+		"v=spf1 mx a/0 -all":                       false, // no A record yet
+		"v=spf1 mx a:nothing.example.net//16 -all": false,
 	} {
 		dns.txt["example.test"] = []string{rec}
 		if c := checkSPF(context.Background(), dns, Record{Name: "example.test", Type: "TXT", Value: "v=spf1 mx -all"}); c.OK != ok {

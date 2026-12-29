@@ -215,12 +215,23 @@ func (w *spfWalk) record(name, term string) (string, spfProblem) {
 }
 
 // hosts counts the addresses an a or mx term with these prefix lengths
-// covers. Without an address lookup it counts one host for each family.
+// covers. Without an address lookup it counts one host for each family. A
+// family with no address found still counts as one host: the term is
+// meant for whatever address the name gets, and a name can get one at any
+// time without the SPF record changing, so a/0 is refused even before the
+// domain has an A record.
 func (w *spfWalk) hosts(mech, host string, v4len, v6len int) {
+	one := func(v4, v6 bool) {
+		if v4 {
+			w.extraV4.Add(w.extraV4, new(big.Int).Lsh(big.NewInt(1), uint(32-v4len)))
+		}
+		if v6 {
+			w.extraV6.Add(w.extraV6, new(big.Int).Lsh(big.NewInt(1), uint(128-v6len)))
+		}
+	}
 	ir, ok := w.r.(ipResolver)
 	if !ok {
-		w.extraV4.Add(w.extraV4, new(big.Int).Lsh(big.NewInt(1), uint(32-v4len)))
-		w.extraV6.Add(w.extraV6, new(big.Int).Lsh(big.NewInt(1), uint(128-v6len)))
+		one(true, true)
 		return
 	}
 	names := []string{host}
@@ -238,6 +249,7 @@ func (w *spfWalk) hosts(mech, host string, v4len, v6len int) {
 			names = append(names, strings.TrimSuffix(m.Host, "."))
 		}
 	}
+	found4, found6 := false, false
 	for _, n := range names {
 		addrs, err := ir.LookupNetIP(w.ctx, "ip", n)
 		if err != nil && !isNotFound(err) {
@@ -248,13 +260,16 @@ func (w *spfWalk) hosts(mech, host string, v4len, v6len int) {
 			a = a.Unmap()
 			bits := v6len
 			if a.Is4() {
-				bits = v4len
+				bits, found4 = v4len, true
+			} else {
+				found6 = true
 			}
 			if p, err := a.Prefix(bits); err == nil {
 				w.ranges = append(w.ranges, p)
 			}
 		}
 	}
+	one(!found4, !found6)
 }
 
 // size adds up the addresses the walk found, each counted once.
