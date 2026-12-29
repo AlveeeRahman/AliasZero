@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 
 	"github.com/AlveeeRahman/AliasZero/internal/ratelimit"
 )
@@ -19,12 +20,30 @@ const (
 	MaxConns = 2048
 	// MaxConnsPerSource is the most from one source: one IPv4 address or
 	// one IPv6 /64, as for the request limits.
-	MaxConnsPerSource = 64
+	MaxConnsPerSource = 16
 	// localReserve more are kept for this host itself (127.0.0.1 and ::1)
 	// and the trusted proxies, so a health check still gets in when the
 	// rest are taken.
 	localReserve = 32
 )
+
+// perNetwork is the most connections from one network: an IPv4 /24 or an
+// IPv6 /48, the blocks one party usually holds. An attacker with many
+// addresses in one network gets no more than this.
+func perNetwork(perSource int) int { return 4 * perSource }
+
+// network is the key of the network a, see perNetwork.
+func network(a netip.Addr) string {
+	bits := 24
+	if a.Is6() {
+		bits = 48
+	}
+	p, err := a.Prefix(bits)
+	if err != nil {
+		return a.String()
+	}
+	return p.String()
+}
 
 // Listen listens on addr for the HTTP server with the connection caps. A
 // connection past a cap is closed as soon as it is accepted, so it costs a
@@ -39,7 +58,7 @@ func Listen(addr string, trusted []netip.Prefix) (net.Listener, error) {
 }
 
 func limitListener(ln net.Listener, total, perSource int, trusted []netip.Prefix) net.Listener {
-	return &connLimiter{Listener: ln, total: total, perSource: perSource, trusted: trusted, by: map[string]int{}}
+	return &connLimiter{Listener: ln, total: total, perSource: perSource, trusted: trusted, by: map[string]int{}, nets: map[string][]*limitedConn{}}
 }
 
 type connLimiter struct {
@@ -49,7 +68,8 @@ type connLimiter struct {
 
 	mu   sync.Mutex
 	open int
-	by   map[string]int
+	by   map[string]int            // outside connections by source
+	nets map[string][]*limitedConn // outside connections by network, oldest first
 }
 
 // local reports a source that may use the reserve and has no cap of its
@@ -78,51 +98,109 @@ func (l *connLimiter) Accept() (net.Conn, error) {
 			continue
 		}
 		local := l.local(a)
-		key := ratelimit.Key(a)
-		l.mu.Lock()
-		admit := l.open < l.total || (local && l.open < l.total+localReserve)
-		if !local && l.by[key] >= l.perSource {
-			admit = false
+		lc := &limitedConn{Conn: c, l: l}
+		if !local {
+			lc.key, lc.net = ratelimit.Key(a), network(a)
 		}
-		if admit {
-			l.open++
-			if !local {
-				l.by[key]++
-			}
+		victim, admit := l.admit(lc, local)
+		if victim != nil {
+			victim.Conn.Close()
 		}
-		l.mu.Unlock()
 		if !admit {
 			c.Close()
 			continue
 		}
-		if local {
-			key = ""
-		}
-		return &limitedConn{Conn: c, l: l, key: key}, nil
+		return lc, nil
 	}
 }
 
-func (l *connLimiter) release(key string) {
+// admit counts lc in when it fits. An outside connection that finds every
+// place taken takes the oldest place of the network that holds the most,
+// when that network holds more than its own does: every network then gets
+// its share, however many others hold connections open, and a flood can
+// only push out its own. victim is the connection to close for it.
+func (l *connLimiter) admit(lc *limitedConn, local bool) (victim *limitedConn, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.open--
-	if key != "" {
-		if l.by[key]--; l.by[key] <= 0 {
-			delete(l.by, key)
+	if local {
+		if l.open >= l.total+localReserve {
+			return nil, false
 		}
+		l.open++
+		return nil, true
+	}
+	mine := len(l.nets[lc.net])
+	if l.by[lc.key] >= l.perSource || mine >= perNetwork(l.perSource) {
+		return nil, false
+	}
+	if l.open >= l.total {
+		big := ""
+		for k, cs := range l.nets {
+			if big == "" || len(cs) > len(l.nets[big]) {
+				big = k
+			}
+		}
+		if big == "" || len(l.nets[big]) <= mine+1 {
+			return nil, false
+		}
+		for _, v := range l.nets[big] {
+			if v.released.CompareAndSwap(false, true) {
+				l.forget(v)
+				victim = v
+				break
+			}
+		}
+		if victim == nil || l.open >= l.total {
+			return victim, false
+		}
+	}
+	l.open++
+	l.by[lc.key]++
+	l.nets[lc.net] = append(l.nets[lc.net], lc)
+	return victim, true
+}
+
+// forget takes c out of the counts, under mu.
+func (l *connLimiter) forget(c *limitedConn) {
+	l.open--
+	if c.key == "" {
+		return
+	}
+	if l.by[c.key]--; l.by[c.key] <= 0 {
+		delete(l.by, c.key)
+	}
+	cs := l.nets[c.net]
+	for i, x := range cs {
+		if x == c {
+			cs = append(cs[:i:i], cs[i+1:]...)
+			break
+		}
+	}
+	if len(cs) == 0 {
+		delete(l.nets, c.net)
+	} else {
+		l.nets[c.net] = cs
 	}
 }
 
-// limitedConn gives its place back once, when it is closed.
+func (l *connLimiter) release(c *limitedConn) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.forget(c)
+}
+
+// limitedConn gives its place back once, when it is closed or pushed out.
 type limitedConn struct {
 	net.Conn
-	l    *connLimiter
-	key  string
-	once sync.Once
+	l        *connLimiter
+	key, net string // "" for this host and trusted proxies
+	released atomic.Bool
 }
 
 func (c *limitedConn) Close() error {
 	err := c.Conn.Close()
-	c.once.Do(func() { c.l.release(c.key) })
+	if c.released.CompareAndSwap(false, true) {
+		c.l.release(c)
+	}
 	return err
 }

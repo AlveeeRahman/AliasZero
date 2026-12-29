@@ -109,6 +109,8 @@ type Server struct {
 	seen  map[string]time.Time
 	using map[string]bool // signatures of requests with no answer yet
 	held  int64           // bytes of unverified bodies in memory, under mu
+	// inFlight counts the requests under way by client, under mu.
+	inFlight map[string]int
 }
 
 func (s *Server) init() {
@@ -243,7 +245,7 @@ func (s *Server) Routes() http.Handler {
 	if s.Webhook != nil && s.Events != nil {
 		mux.HandleFunc("POST /events/{service}", s.events)
 	}
-	return mux
+	return s.perClient(mux)
 }
 
 // pipePolicy serves the owner pipe's policy file. It is public: it holds

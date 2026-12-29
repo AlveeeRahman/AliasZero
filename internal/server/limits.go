@@ -1,10 +1,15 @@
 package server
 
 import (
+	"context"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -49,7 +54,8 @@ const MaxEnvelopeAddress = 1024
 func NewHTTPServer(addr string, h http.Handler, log *slog.Logger) *http.Server {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           h,
+		Handler:           agedConns(h),
+		ConnContext:       withConnInfo,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
@@ -60,6 +66,112 @@ func NewHTTPServer(addr string, h http.Handler, log *slog.Logger) *http.Server {
 		srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelWarn)
 	}
 	return srv
+}
+
+// A keep-alive connection is closed after MaxConnAge or MaxRequestsPerConn
+// requests, whichever comes first, so a client that sends a request now
+// and then can't hold a place for ever. The client opens a new one, as
+// RFC 9112 section 9.6 lets a server close a persistent connection.
+var (
+	MaxConnAge         = 2 * time.Minute
+	MaxRequestsPerConn = 1000
+)
+
+type connInfoKey struct{}
+
+type connInfo struct {
+	start time.Time
+	n     atomic.Int64
+}
+
+func withConnInfo(ctx context.Context, _ net.Conn) context.Context {
+	return context.WithValue(ctx, connInfoKey{}, &connInfo{start: time.Now()})
+}
+
+// agedConns asks net/http to close a connection after this answer once it
+// is too old or has served too many requests. Every request's body also has
+// BodyReadTime to arrive, on every route.
+func agedConns(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ci, ok := r.Context().Value(connInfoKey{}).(*connInfo); ok {
+			if n := ci.n.Add(1); n >= int64(MaxRequestsPerConn) || time.Since(ci.start) >= MaxConnAge {
+				w.Header().Set("Connection", "close")
+			}
+		}
+		rc := http.NewResponseController(w)
+		_ = rc.SetReadDeadline(time.Now().Add(BodyReadTime))
+		var body *trackedBody
+		if r.Body != nil && r.Body != http.NoBody {
+			body = &trackedBody{ReadCloser: r.Body}
+			r.Body = body
+		}
+		h.ServeHTTP(w, r)
+		if body != nil && !body.eof {
+			// The answer came before the body was read, as for a refused
+			// post. net/http would wait for the rest of the body and then
+			// wait again before closing, holding the place all that time,
+			// so the connection is closed now.
+			if conn, buf, err := rc.Hijack(); err == nil {
+				_ = buf.Flush()
+				conn.Close()
+			}
+		}
+	})
+}
+
+// trackedBody notes whether a request body was read to its end.
+type trackedBody struct {
+	io.ReadCloser
+	eof bool
+}
+
+func (b *trackedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF {
+		b.eof = true
+	}
+	return n, err
+}
+
+// MaxRequestsPerClient is how many requests one client may have under way
+// at once. A trusted proxy brings every client over its own connections,
+// which have no cap per source, so without this one client behind it that
+// sends its bodies slowly could take every place, the proxy's reserve too.
+// Past it the client is told to come back later and the connection is
+// closed, so the place is free again at once.
+const MaxRequestsPerClient = 32
+
+// perClient holds a client of the limits to MaxRequestsPerClient requests
+// under way. This host and a proxy that names no client are not held.
+func (s *Server) perClient(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key, limited := s.source(r)
+		if !limited {
+			h.ServeHTTP(w, r)
+			return
+		}
+		s.mu.Lock()
+		if s.inFlight == nil {
+			s.inFlight = map[string]int{}
+		}
+		over := s.inFlight[key] >= MaxRequestsPerClient
+		if !over {
+			s.inFlight[key]++
+		}
+		s.mu.Unlock()
+		if over {
+			refuseBusy(w)
+			return
+		}
+		defer func() {
+			s.mu.Lock()
+			if s.inFlight[key]--; s.inFlight[key] <= 0 {
+				delete(s.inFlight, key)
+			}
+			s.mu.Unlock()
+		}()
+		h.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) initLimits() {
@@ -179,4 +291,24 @@ func envelopeAddress(v string) bool {
 		}
 	}
 	return true
+}
+
+// refuseBusy answers 503 and closes the connection at once. The request's
+// body is not read, so net/http would otherwise wait for it, and then wait
+// again before closing (its RST avoidance), holding the place all along.
+func refuseBusy(w http.ResponseWriter) {
+	const msg = "{\"error\":\"busy\"}\n"
+	conn, buf, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		w.Header().Set("Connection", "close")
+		w.Header().Set("Retry-After", "60")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(msg))
+		return
+	}
+	defer conn.Close()
+	_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+	_, _ = buf.WriteString("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 60\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Type: application/json\r\nContent-Length: " + strconv.Itoa(len(msg)) + "\r\n\r\n" + msg)
+	_ = buf.Flush()
 }
