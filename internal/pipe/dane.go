@@ -179,6 +179,11 @@ func (d *DNSSEC) SRV(ctx context.Context, domain string) ([]*net.SRV, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseSRV(ans, id, name)
+}
+
+// parseSRV reads a validated SRV answer to the query id for name.
+func parseSRV(ans []byte, id uint16, name string) ([]*net.SRV, error) {
 	var p dnsmessage.Parser
 	h, err := p.Start(ans)
 	if err != nil {
@@ -200,7 +205,8 @@ func (d *DNSSEC) SRV(ctx context.Context, domain string) ([]*net.SRV, error) {
 	if !h.AuthenticData {
 		return nil, ErrInsecure
 	}
-	if err := p.SkipAllQuestions(); err != nil {
+	owners, err := askedFor(&p, name, dnsmessage.TypeSRV)
+	if err != nil {
 		return nil, err
 	}
 	var out []*net.SRV
@@ -212,8 +218,8 @@ func (d *DNSSEC) SRV(ctx context.Context, domain string) ([]*net.SRV, error) {
 		if err != nil {
 			return nil, err
 		}
-		if rh.Type != dnsmessage.TypeSRV {
-			if err := p.SkipAnswer(); err != nil {
+		if rh.Type != dnsmessage.TypeSRV || !owners.has(rh.Name) {
+			if err := owners.follow(&p, rh); err != nil {
 				return nil, err
 			}
 			continue
@@ -328,7 +334,8 @@ func parseTLSA(ans []byte, id uint16, name string) ([]string, error) {
 	if !h.AuthenticData {
 		return nil, ErrInsecure
 	}
-	if err := p.SkipAllQuestions(); err != nil {
+	owners, err := askedFor(&p, name, typeTLSA)
+	if err != nil {
 		return nil, err
 	}
 	var pins []string
@@ -340,8 +347,8 @@ func parseTLSA(ans []byte, id uint16, name string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if rh.Type != typeTLSA {
-			if err := p.SkipAnswer(); err != nil {
+		if rh.Type != typeTLSA || !owners.has(rh.Name) {
+			if err := owners.follow(&p, rh); err != nil {
 				return nil, err
 			}
 			continue
@@ -356,4 +363,46 @@ func parseTLSA(ans []byte, id uint16, name string) ([]string, error) {
 		}
 	}
 	return pins, nil
+}
+
+// errWrongQuestion means the answer echoes another question than the one
+// asked, so it is not the answer to this lookup.
+var errWrongQuestion = errors.New("pipe: DNS answer is for another question")
+
+// ownerNames are the names whose records answer the lookup: the name asked
+// for and the targets of CNAME records that lead on from it.
+type ownerNames map[string]bool
+
+func (o ownerNames) has(n dnsmessage.Name) bool { return o[strings.ToLower(n.String())] }
+
+// follow reads a record that is not an answer itself. A CNAME from a name
+// that answers adds its target, any other record is skipped.
+func (o ownerNames) follow(p *dnsmessage.Parser, rh dnsmessage.ResourceHeader) error {
+	if rh.Type != dnsmessage.TypeCNAME || !o.has(rh.Name) {
+		return p.SkipAnswer()
+	}
+	r, err := p.CNAMEResource()
+	if err != nil {
+		return err
+	}
+	o[strings.ToLower(r.CNAME.String())] = true
+	return nil
+}
+
+// askedFor checks that the answer echoes exactly the one question that was
+// sent (RFC 1035 section 4.1.2, RFC 5452 section 9.1) and returns the names
+// whose records may answer it.
+func askedFor(p *dnsmessage.Parser, name string, qtype dnsmessage.Type) (ownerNames, error) {
+	want := strings.ToLower(strings.TrimSuffix(name, ".") + ".")
+	q, err := p.Question()
+	if err != nil {
+		return nil, errWrongQuestion
+	}
+	if strings.ToLower(q.Name.String()) != want || q.Type != qtype || q.Class != dnsmessage.ClassINET {
+		return nil, errWrongQuestion
+	}
+	if _, err := p.Question(); !errors.Is(err, dnsmessage.ErrSectionDone) {
+		return nil, errWrongQuestion
+	}
+	return ownerNames{want: true}, nil
 }
