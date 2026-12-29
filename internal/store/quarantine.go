@@ -39,6 +39,9 @@ type Held struct {
 	Reason   string
 	Released bool
 	At       time.Time
+	// Verified says the sender's domain passed DMARC with an aligned DKIM
+	// signature. Only for the originals the mail shield keeps, see KeepFits.
+	Verified bool
 }
 
 func (s *Store) quarantineAD(id, col string) string { return "quarantine:" + id + ":" + col }
@@ -56,6 +59,9 @@ func (s *Store) Quarantine(ctx context.Context, mailID string, h Held) (string, 
 		return "", false, nil
 	}
 	domain := s.shareKey(h.Sender)
+	if h.Reason == "shield" && h.Verified {
+		domain = verifiedKey(domain)
+	}
 	// Originals the mail shield keeps have a limit of their own, so a full
 	// keep folder never holds up the mail that waits for a decision.
 	if h.Reason != "shield" {
@@ -95,14 +101,24 @@ func (s *Store) Quarantine(ctx context.Context, mailID string, h Held) (string, 
 }
 
 // shareKey is a blind key for the domain a sender's address belongs to:
-// the part someone registered, so subdomains count as one.
+// the part someone registered, so subdomains count as one. Names under a
+// suffix from the private part of the public suffix list, such as a dynamic
+// DNS service that hands them out for free, count as the service's one
+// domain.
 func (s *Store) shareKey(sender string) string {
 	d := strings.ToLower(strings.TrimSuffix(sender[strings.LastIndexByte(sender, '@')+1:], "."))
-	if r, err := publicsuffix.EffectiveTLDPlusOne(d); err == nil {
+	if ps, icann := publicsuffix.PublicSuffix(d); !icann && strings.Contains(ps, ".") {
+		d = ps
+	} else if r, err := publicsuffix.EffectiveTLDPlusOne(d); err == nil {
 		d = r
 	}
 	return s.Index("held-domain", d)
 }
+
+// verifiedKey marks the share key of a verified sender. Kept originals of
+// verified and unverified senders of one domain are counted apart, so mail
+// that only claims a domain can't use up what the domain's own mail keeps.
+func verifiedKey(k string) string { return "v:" + k }
 
 // fits reports whether one more mail fits, for everyone and for this sender's
 // domain. A domain's share is as much as is still free (dynamic thresholds,
@@ -110,26 +126,75 @@ func (s *Store) shareKey(sender string) string {
 // alone gets at most half, several share the rest, and there is always room
 // left for a domain that has nothing here yet.
 func (s *Store) fits(ctx context.Context, which, domain string, size, maxMails, maxBytes int64) (bool, error) {
-	var mails, bytes, ownMails, ownBytes int64
-	err := s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(octet_length(q.raw)), 0),
-		count(CASE WHEN d.domain_key = ?1 THEN 1 END), coalesce(sum(CASE WHEN d.domain_key = ?1 THEN octet_length(q.raw) END), 0)
-		FROM quarantine q LEFT JOIN quarantine_domains d ON d.quarantine_id = q.id WHERE `+which, domain).Scan(&mails, &bytes, &ownMails, &ownBytes)
+	u, err := s.usage(ctx, which, domain)
 	if err != nil {
 		return false, err
 	}
-	return ownMails < maxMails-mails && ownBytes+size <= maxBytes-bytes, nil
+	return u.ownMails < maxMails-u.mails && u.ownBytes+size <= maxBytes-u.bytes, nil
 }
+
+// usage is what the mails that match take up: in all, of one domain, and
+// of the senders that were not verified.
+type usage struct{ mails, bytes, ownMails, ownBytes, unverifiedBytes int64 }
+
+// usage counts the mails that match which, in all and of one domain.
+func (s *Store) usage(ctx context.Context, which, domain string) (usage, error) {
+	var u usage
+	err := s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(octet_length(q.raw)), 0),
+		count(CASE WHEN d.domain_key = ?1 THEN 1 END), coalesce(sum(CASE WHEN d.domain_key = ?1 THEN octet_length(q.raw) END), 0),
+		coalesce(sum(CASE WHEN d.domain_key IS NULL OR d.domain_key NOT LIKE 'v:%' THEN octet_length(q.raw) END), 0)
+		FROM quarantine q LEFT JOIN quarantine_domains d ON d.quarantine_id = q.id WHERE `+which, domain).Scan(&u.mails, &u.bytes, &u.ownMails, &u.ownBytes, &u.unverifiedBytes)
+	return u, err
+}
+
+// The keep folder's floor, the share of one domain and the part kept for
+// verified senders, as parts of its limit. The floor is room that only a
+// domain with nothing kept may use.
+const (
+	keepFloor    = 8 // an eighth
+	keepShare    = 4 // a quarter
+	keepVerified = 4 // a quarter
+)
 
 // KeepFits reports whether the original of a mail can be kept within limit
 // bytes for all of them, and within the share of its sender's domain. One
-// that is kept already always fits.
-func (s *Store) KeepFits(ctx context.Context, mailID, sender string, size, limit int64) (bool, error) {
+// that is kept already always fits. verified says the sender's domain
+// passed DMARC with an aligned DKIM signature (RFC 7489 section 3.1).
+//
+// The domains share the folder as fits shares the quarantine, with three
+// more rules, so that domains taking turns can't fill it for everyone: no
+// domain keeps more than a quarter, and an eighth is a floor kept for
+// domains with nothing kept yet. A newcomer may take at most half of what
+// is free in it, so a burst of new domains can't use it all at once either.
+// And senders that were not verified, who can write any domain in From at
+// no cost, keep at most three quarters together: the last quarter is for
+// verified senders, whose domain is theirs.
+func (s *Store) KeepFits(ctx context.Context, mailID, sender string, verified bool, size, limit int64) (bool, error) {
 	if _, err := s.QuarantineID(ctx, mailID); err == nil {
 		return true, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	return s.fits(ctx, `q.reason = 'shield'`, s.shareKey(sender), size, 1<<40, limit)
+	key := s.shareKey(sender)
+	if verified {
+		key = verifiedKey(key)
+	}
+	u, err := s.usage(ctx, `q.reason = 'shield'`, key)
+	if err != nil {
+		return false, err
+	}
+	shared := limit - limit/keepFloor
+	switch {
+	case !verified && u.unverifiedBytes+size > limit-limit/keepVerified:
+		return false, nil
+	case u.ownBytes+size > limit/keepShare:
+		return false, nil
+	case u.ownBytes+size <= shared-u.bytes:
+		return true, nil // within the domain's share of the shared part
+	case u.ownMails == 0:
+		return 2*size <= limit-u.bytes, nil // the floor, for a domain new here
+	}
+	return false, nil
 }
 
 // Quarantined loads a held mail, or ErrNotFound.

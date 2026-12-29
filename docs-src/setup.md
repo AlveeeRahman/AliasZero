@@ -18,7 +18,7 @@ The server can run on any host. What matters is that your DNS and your mail edge
 - Proxy the web record. The DNS record for the host that serves `/aliaszero/inbound` should be proxied (the orange cloud), so the Worker reaches it through Cloudflare. MX records are never proxied.
 - Let only Cloudflare in. Allow only Cloudflare's addresses at the host, or run a Cloudflare Tunnel and open no port at all. The Caddy block in step 3 does the first. Cloudflare lists its addresses at <https://www.cloudflare.com/ips-v4/> and <https://www.cloudflare.com/ips-v6/>. The lists change, so read them each time you deploy.
 - Set SSL/TLS to Full (strict). Then Cloudflare talks to your host only over a certificate that is valid for the hostname. Flexible would send the signed post in plain HTTP.
-- Forwarded IP headers don't matter. AliasZero never reads `X-Forwarded-For` or `CF-Connecting-IP`. It trusts only the signature on each post, so a fake IP header changes nothing.
+- Forwarded IP headers can't get mail in. AliasZero trusts only the signature on each post, so a fake IP header changes nothing about what is delivered. It reads `X-Forwarded-For` only from the proxies you list in `ALIASZERO_TRUSTED_PROXIES`, and only to tell clients apart for its limits per client. It never reads `CF-Connecting-IP`.
 - Mail on the same domain. Email Routing needs Cloudflare's MX records. If another provider already receives mail for the domain, only one set of MX records can win. Use Email Routing for the domain, or put AliasZero on a subdomain with its own MX records.
 
 ## 1. Plan outgoing mail
@@ -118,7 +118,16 @@ handle @aliaszero {
 }
 ```
 
-It passes on only `/aliaszero/inbound`, and only from Cloudflare. The health check stays on localhost. Then check and reload Caddy:
+It passes on only `/aliaszero/inbound`, and only from Cloudflare. The health check stays on localhost.
+
+Caddy reaches AliasZero from 127.0.0.1, so every request looks as if it came from this host. Tell AliasZero that Caddy is a proxy it can trust, so its limits per client see each client's own address from Caddy's `X-Forwarded-For`:
+
+```bash
+echo 'ALIASZERO_TRUSTED_PROXIES=127.0.0.1' | sudo tee -a /etc/aliaszero/env
+sudo systemctl restart aliaszero
+```
+
+Then check and reload Caddy:
 
 ```bash
 sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
@@ -279,7 +288,7 @@ What happens to customer mail:
 
 ## Optional: hold mail that fails DMARC
 
-By default a customer mail whose From domain failed DMARC still reaches you, with `Unverified:` in front of the sender's name. You can have it held or refused instead:
+By default a customer mail whose From domain failed DMARC still reaches you, with `Unverified:` in front of the sender's name. When earlier mail from the same address in that conversation was verified, the unverified one comes as a conversation of its own, marked `Unverified, earlier mail from this address was verified:`, and your answer to it goes only to that address. You can have it held or refused instead:
 
 ```
 ALIASZERO_DMARC_ACTION=hold
@@ -379,7 +388,7 @@ sudo aliaszero addresses
 
 ## Optional: counts and failed sends
 
-`sudo aliaszero failures` lists the last 50 sends the mail provider did not take, with the address masked and the provider's answer. They are kept 30 days.
+`sudo aliaszero failures` lists the last 50 sends the mail provider did not take, with the address masked and the provider's answer. They are kept 30 days. A delivery report about one of your replies that your own mail provider did not take shows as `report`, with the conversation it is about, so you still learn that the reply bounced.
 
 For a dashboard, set a token and read `/metrics` in the Prometheus text format:
 

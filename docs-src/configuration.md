@@ -48,16 +48,16 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | --- | --- | --- |
 | `ALIASZERO_LEAK_POLICY` | `rewrite` | What happens to your owner addresses in a reply's text. `rewrite` replaces them with the support address. `block` refuses the reply. `off` leaves them. |
 | `ALIASZERO_OWNER_NAMES` | empty | Extra names your mail apps put in quote lines, separated by `,`. The name in your reply's From, Sender and Reply-To is always covered. |
-| `ALIASZERO_SENDER_NOTICE` | `on` | Shows the sender's real address on forwards, and marks mail that failed DMARC. `on` or `off`. |
+| `ALIASZERO_SENDER_NOTICE` | `on` | Shows the sender's real address on forwards, and marks mail that failed DMARC. A domain that mixes scripts, or reads as a Latin name in letters of another script, is shown in its ASCII (`xn--`) form, as browsers do. `on` or `off`. |
 
 ## Limits
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_RATE_PER_HOUR` | `20` | New messages one customer can send in an hour, counted by the From address, so a new Reply-To on each message gives no fresh hour. Only forwarded messages count. Over the limit, the sender's server is asked to try again later. `0` turns it off. |
-| `ALIASZERO_DOMAIN_RATE_PER_HOUR` | `60` | New messages from all addresses at one sender domain in an hour, so many made-up addresses at one domain can't get round the per-customer limit. The domain is the From domain when DMARC passed, or the envelope sender's domain when SPF passed for it, so a sender can't use up another domain's hour by naming it. Over the limit, the sender's server is asked to try again later. `0` turns it off. |
+| `ALIASZERO_DOMAIN_RATE_PER_HOUR` | `60` | New messages from all addresses at one sender domain in an hour, so many made-up addresses at one domain can't get round the per-customer limit. The domain is the From domain when DMARC passed, or the envelope sender's domain when SPF passed for it, so a sender can't use up another domain's hour by naming it. Subdomains count with the domain they belong to (`mail.shop.example` with `shop.example`), so making up subdomains gives no fresh hour. Over the limit, the sender's server is asked to try again later. `0` turns it off. |
 | `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR` | `5` | The same, for mail that passed neither DMARC nor SPF. Such mail is counted by the network its server connected from, as Cloudflare's own Received line shows it, because the domain it claims costs nothing to change. All such mail together also stays under `ALIASZERO_DOMAIN_RATE_PER_HOUR`. `0` turns it off. |
-| `ALIASZERO_DAILY_SEND_LIMIT` | `90` | Sends in 24 hours, forwards to you and your own replies and starts together. Forwards stop a little before the total, so part of it is always kept for your replies, and mail that passed neither DMARC nor SPF has its own smaller part, so it can't use up the day for customers whose domain checks out. Over the limit, mail waits at the sender's server and you get one note a day saying so. Keep it within your sending service's daily allowance. `0` turns it off. |
+| `ALIASZERO_DAILY_SEND_LIMIT` | `90` | Sends in 24 hours, forwards to you and your own replies and starts together. Forwards stop a little before the total, so part of it is always kept for your replies, and mail that passed neither DMARC nor SPF has its own smaller part, so it can't use up the day for customers whose domain checks out. One sender domain, subdomains included, gets only part of the forwards, and mail that starts a conversation stops a little before them, so the people you are already talking with still get through. Over the limit, mail waits at the sender's server and you get one note a day saying so. Keep it within your sending service's daily allowance. `0` turns it off. |
 | `ALIASZERO_CONFIRM_DAILY_LIMIT` | `20` | Confirmation notes for held Outlook start mail in 24 hours. `0` turns the cap off. |
 
 ## Delivery events
@@ -97,6 +97,20 @@ These turn on `POST /events/{service}` for one sending service's webhook, so a b
 | `ALIASZERO_METRICS_TOKEN` | empty | Turns on `GET /metrics`, in the Prometheus text format, for requests with `Authorization: Bearer` and this token. At least 32 characters. Counts only, no addresses. Empty turns it off. `aliaszero failures` works without it. |
 | `ALIASZERO_TRUSTED_PROXIES` | empty | Proxies whose `X-Forwarded-For` header names the client, separated by commas, such as `127.0.0.1,::1` for Caddy on the same host. The limits per client in [HARDENING.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/HARDENING.md) need it behind a proxy. Empty means no forwarded header is read. |
 
+## Safe copy
+
+Off by default. See [Safe copy](safe-copy.md).
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ALIASZERO_SAFE_COPY` | `off` | Keeps a sealed copy of mail that could not be delivered. `dir` keeps it in a folder on this server, `both` also posts it to your own HTTPS endpoint, `post` posts it and removes it here once the endpoint took it. Needs `ALIASZERO_RECOVERY_PUBLIC_KEY`. |
+| `ALIASZERO_SAFE_DIR` | `safe` next to the database | The folder for copies. A full path. |
+| `ALIASZERO_SAFE_DAYS` | `30` | How many days a copy is kept. From `1` to `365`. |
+| `ALIASZERO_SAFE_MAX_MB` | `1024` | How much the copies may take on this server, in megabytes. At least `16`. |
+| `ALIASZERO_SAFE_URL` | empty | Your endpoint, an `https://` URL without a user name or `#`, for `post` and `both`. |
+| `ALIASZERO_SAFE_SECRET` | empty | The secret that signs each post, `whsec_` and the base64 of 24 to 64 random bytes. `aliaszero safe secret` makes one. |
+| `ALIASZERO_SAFE_URL_PRIVATE` | `off` | `on` lets the URL lead to a private or local address. |
+
 ## Sending a forward once
 
 | Setting | Default | What it does |
@@ -112,7 +126,7 @@ These turn on `POST /events/{service}` for one sending service's webhook, so a b
 | `ALIASZERO_DIRECT_IP_FAMILY` | empty | Direct only, not with `ALIASZERO_SOCKS5`. `ipv4` or `ipv6` sends over that family only. Empty uses either. Set it when the machine has both and only one has reverse DNS naming `ALIASZERO_EHLO_NAME`. |
 | `ALIASZERO_DIRECT_SOURCE_IP` | empty | Direct only, not with `ALIASZERO_SOCKS5`. The address of this machine that mail leaves from, when it has more than one. It must match `ALIASZERO_DIRECT_IP_FAMILY` when that is set, and needs reverse DNS naming `ALIASZERO_EHLO_NAME`. |
 | `ALIASZERO_SOCKS5` | empty | Direct only. Send port 25 through a SOCKS5 proxy on an exit server: `host:port` or `socks5://user:password@host:port`. Not needed with a WireGuard tunnel. |
-| `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`. Turns on DANE TLSA checks. An address that is not loopback is refused, since the resolver's DNSSEC answers would cross the network unprotected. |
+| `ALIASZERO_DANE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine, such as Unbound at `127.0.0.1:53`, or a comma list of up to three, asked in order when one is down. Each one must validate: once one answers SERVFAIL, a later answer counts only when it is validated. Turns on DANE TLSA checks. An address that is not loopback is refused, since the resolver's DNSSEC answers would cross the network unprotected. |
 | `ALIASZERO_DANE_RESOLVER_REMOTE` | `off` | `on` accepts an `ALIASZERO_DANE_RESOLVER` address off this machine. Use it only when the path to that resolver is secured, such as a private tunnel you control. |
 | `ALIASZERO_TLSRPT` | `off` | `on` sends a daily SMTP TLS Reporting report (RFC 8460) to each receiving domain that asks for one. Own server and exit server sending only. |
 | `ALIASZERO_TLSRPT_CONTACT` | empty | Contact named in each TLS report. Empty uses `tls-reports@` your domain. |
@@ -138,7 +152,7 @@ Since 2.1.0, when neither `ALIASZERO_LINE` nor `ALIASZERO_PIPE` is set and `ALIA
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_PIPE` | `on` (see above) | `on` turns on internal encryption, A and B. `sudo aliaszero pipe setup` makes the keys and prints what to publish. |
-| `ALIASZERO_PIPE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine for internal encryption's DANE checks. When empty, a loopback resolver from `/etc/resolv.conf` is used if there is one. An address that is not loopback is refused. |
+| `ALIASZERO_PIPE_RESOLVER` | empty | `host:port` of a DNSSEC-validating resolver on this machine for internal encryption's DANE checks, or a comma list of up to three, asked in order when one is down. When empty, the first loopback resolver in `/etc/resolv.conf` is used if there is one. An address that is not loopback is refused. While no listed resolver answers, mail to and from domains that use internal encryption waits and is tried again, and other mail is not affected. |
 | `ALIASZERO_PIPE_RESOLVER_REMOTE` | `off` | `on` accepts an `ALIASZERO_PIPE_RESOLVER` address off this machine. Use it only when the path to that resolver is secured, such as a private tunnel you control. |
 | `ALIASZERO_LINE` | `prefer` (see above) | `prefer` sends to Line peers over QUIC and falls back to SMTP when it has to. `require` never falls back: the mail waits and is tried again. |
 | `ALIASZERO_LINE_PQ` | `require` | `require` accepts only the X25519MLKEM768 hybrid. `prefer` also accepts plain X25519 from a peer that has no hybrid. |
@@ -174,7 +188,7 @@ You set the Email Worker's own variables in the Cloudflare dashboard under Setti
 | `ALIASZERO_SECRET` | secret | The same value as the server's `ALIASZERO_SECRET`. At least 32 characters. |
 | `FALLBACK_TO` | text | Your inbox. It must already be a verified destination in Email Routing. Used only by `forward-unsafe`. |
 | `REPLY_PREFIX` | text | `reply+`, the same as the server. |
-| `ALIASZERO_FALLBACK` | text | What happens when the server can't take a mail. `retry` (default), `off` or `forward-unsafe`. |
+| `ALIASZERO_FALLBACK` | text | What happens when the server can't take a mail. `retry` (default) has the sender's server try again later. `off` bounces the mail back to its sender, even when the server is only down for a moment. `forward-unsafe` sends a raw copy to `FALLBACK_TO`. |
 | `ALIASES` | text | Optional, comma separated. Only these addresses can ever fall back to `FALLBACK_TO`. Set it if a catch-all rule sends other addresses to the Worker. |
 | `ALIASZERO_TIMEOUT_MS` | text | Optional. How long the Worker waits for the server, in milliseconds. `90000` by default. |
 

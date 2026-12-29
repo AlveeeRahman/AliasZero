@@ -69,6 +69,11 @@ paths:
           required: true
           description: Lower-case hex HMAC-SHA256 as described above.
           schema: { type: string, pattern: "^[0-9a-f]{64}$" }
+        - name: X-AliasZero-Resend
+          in: header
+          required: false
+          description: Sent only by aliaszero safe resend, a fresh nonce that its own signature covers. Clients and the Worker don't send it.
+          schema: { type: string, pattern: "^[0-9a-f]{32}$" }
       requestBody:
         required: true
         description: The raw RFC 5322 message, at most 25 MiB.

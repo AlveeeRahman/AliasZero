@@ -71,7 +71,7 @@ func (r *Relay) holdStart(ctx context.Context, alias *mail.Address, rcpt, custom
 	if first, err := r.store.FirstTime(ctx, reserve); err != nil {
 		return "", err
 	} else if !first {
-		if h, err := r.store.HeldForMail(ctx, ownerID); err == nil && strings.EqualFold(h.Customer, customer) {
+		if h, err := r.store.HeldForMail(ctx, ownerID); err == nil && sameAddr(h.Customer, customer) {
 			r.log.Info("held start delivered again")
 			return Replied, nil
 		}
@@ -240,7 +240,7 @@ func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Messa
 		return "", err
 	}
 	from, _ := mail.ParseAddress(msg.Header.Get("From")) // checked by checkOwnerMail
-	if !strings.EqualFold(from.Address, h.Owner) {
+	if !sameAddr(from.Address, h.Owner) {
 		r.log.Warn("confirmation from another owner address refused")
 		return "", Rejected{"only the mailbox that wrote the held mail can confirm it"}
 	}
@@ -293,12 +293,19 @@ func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Messa
 	// A held Subject start goes out as the address it was written to, with
 	// the person's address taken off the Subject.
 	if a := r.subjectStartAlias(h.Rcpt); a != nil && r.groupFor(a.Address).has(h.Owner) {
-		if addr, n, rest, ok := parseSubjectStart(decodedSubject(held)); ok && strings.EqualFold(addr, h.Customer) {
+		if addr, n, rest, ok := parseSubjectStart(decodedSubject(held)); ok && sameAddr(addr, h.Customer) {
 			alias, name, subject = a, n, &rest
 		}
 	}
 	res, err := r.sendStart(ctx, alias, h.Customer, name, subject, dedupe, held, wanted)
+	hkey := heldSafeKey(h.Rcpt, dedupe)
 	if err != nil {
+		// A safe copy keeps the held mail itself, which a refusal deletes
+		// below, not the owner's answer to the confirmation note.
+		var sf *sendFailure
+		if errors.As(err, &sf) {
+			sf.held = &heldCopy{from: h.Owner, rcpt: h.Rcpt, key: hkey, raw: h.Raw}
+		}
 		var rej Rejected
 		if errors.As(err, &rej) {
 			_ = r.store.DropHeld(ctx, token) // it can never go out
@@ -310,6 +317,7 @@ func (r *Relay) ownerConfirm(ctx context.Context, rcpt, token string, msg *Messa
 	if err := r.store.SetHeldStatus(ctx, token, store.HeldSent); err != nil {
 		r.log.Error("held start sent but not marked", "err", redact.Err(err))
 	}
+	r.safeDelivered(ctx, hkey)
 	r.log.Info("held start confirmed")
 	return res, nil
 }

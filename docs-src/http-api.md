@@ -21,6 +21,8 @@ The body is the raw message (`Content-Type: message/rfc822`), with the same size
 | `X-AliasZero-To` | The envelope recipient, for example `support@example.com`. |
 | `X-AliasZero-Signature` | The signature below, as 64 lower-case hex characters. |
 
+`aliaszero safe resend` also sends a header of its own, covered by its signature, so a resend is never taken for the request before it. Clients and the Worker don't send it.
+
 ## The signature
 
 The signature is HMAC-SHA256, keyed with `ALIASZERO_SECRET`, over four lines joined by a newline:
@@ -42,7 +44,7 @@ The server acts on a post only when all three of these hold:
 - The signature matches. The comparison takes the same time no matter how many characters match.
 - The same signature has not been seen before. A repeat gets `200 {"status": "duplicate"}` and nothing more is done.
 
-Every client has `Sign` and `VerifySignature`, so you rarely write this yourself. The Go server, the Worker and all three clients check one shared test vector, `internal/server/testdata/signature.json`, so a client that signs differently fails its tests.
+Every client has `Sign` and `VerifySignature`, so you rarely write this yourself. The Go server, the Worker and all five clients (Go, JavaScript, PHP, Python and Ruby) check one shared test vector, `internal/server/testdata/signature.json`, so a client that signs differently fails its tests.
 
 ## Answers
 

@@ -58,6 +58,10 @@ The server accepts a reply dated up to 7 days in the past and up to one day ahea
 
 AliasZero can't rewrite Outlook's `winmail.dat` or an opaque S/MIME message, and it never sends a part it can't decode. These checks are skipped only when `ALIASZERO_LEAK_POLICY` is `off`. Send the reply again without that attachment, without S/MIME signing, or as plain mail.
 
+### "has your private address in it"
+
+An attached file, or a block of encoded text such as base64 in the reply, shows your own address: in the file's text or properties, a picture's text fields, or the text a PDF prints. AliasZero can't rewrite a file without breaking it, so the reply bounces. Remove the address from the file, or send the file another way.
+
 ### "names your private address in its text"
 
 Your reply still contained your own address, or your name in a quote line, and `ALIASZERO_LEAK_POLICY` is `block`. Remove it from the quote or the signature and send again. With the default, `rewrite`, the server swaps it for the support address instead of bouncing.
@@ -70,7 +74,7 @@ Someone ran `aliaszero revoke` on this conversation. Open it again with `aliasze
 
 ### "unknown or expired conversation"
 
-The reply address doesn't match a conversation the server knows. The conversation may have been quiet for longer than `ALIASZERO_KEEP_DAYS` and been deleted. Ask the customer to write to the support address again.
+The reply address doesn't match a conversation the server knows. The conversation may have been quiet for longer than `ALIASZERO_KEEP_DAYS` and been deleted. Ask the customer to write to the support address again. Only mail that passes the checks on your own replies gets this answer. Anyone else gets "this address only accepts replies from the mailbox owner", for a real reply address or a made-up one alike, so the answer doesn't tell which conversations exist.
 
 ## A reply sent through Amazon SES bounced later and you got no note
 

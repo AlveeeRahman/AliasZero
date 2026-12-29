@@ -38,6 +38,10 @@ type Thread struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	RevokedAt    time.Time
+	// Apart marks a conversation started for one unproven mail that claimed
+	// a sender whose mail had proven itself in another conversation (see
+	// MarkProvenSender). LatestThread never picks it.
+	Apart bool
 }
 
 // ErrNotFound means no row matched.
@@ -68,7 +72,8 @@ CREATE TABLE IF NOT EXISTS threads (
 	status TEXT NOT NULL DEFAULT 'open',
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL,
-	revoked_at TEXT NOT NULL DEFAULT ''
+	revoked_at TEXT NOT NULL DEFAULT '',
+	apart INTEGER NOT NULL DEFAULT 0 -- 1: kept apart, see Thread.Apart
 );
 CREATE INDEX IF NOT EXISTS threads_customer ON threads(alias, customer_key, updated_at);
 CREATE TABLE IF NOT EXISTS messages (
@@ -205,6 +210,11 @@ CREATE TABLE IF NOT EXISTS thread_cc (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS thread_cc_thread ON thread_cc(thread_id, created_at);
+CREATE TABLE IF NOT EXISTS thread_proven (
+	id TEXT PRIMARY KEY,           -- blind index of the conversation and a sender whose mail proved its From
+	thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+	created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS bounce_tokens (
 	id TEXT PRIMARY KEY,           -- blind index of a conversation's bounce token
 	thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
@@ -242,6 +252,35 @@ CREATE TABLE IF NOT EXISTS key_check (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	value TEXT NOT NULL            -- sealed: a fixed text, so a wrong key is caught at once
 );
+CREATE TABLE IF NOT EXISTS pipe_seen (
+	key TEXT PRIMARY KEY,          -- blind index of the opened sealed mail's id
+	state TEXT NOT NULL,           -- taken or done
+	until TEXT NOT NULL,           -- after this the mail is too old to open anyway
+	taken_at TEXT NOT NULL,
+	domain_key TEXT NOT NULL DEFAULT '' -- blind index of the sender's domain, for its share
+);
+CREATE INDEX IF NOT EXISTS pipe_seen_until ON pipe_seen(until);
+CREATE TABLE IF NOT EXISTS safe_copies (
+	id TEXT PRIMARY KEY,           -- random id, also the name of the sealed file
+	mail_key TEXT NOT NULL UNIQUE, -- blind index of the mail's key, so a retry finds its copy
+	domain_key TEXT NOT NULL,      -- blind index of the other side's domain, for its share
+	sender_key TEXT NOT NULL DEFAULT '', -- blind index of the other side's address, for its share
+	kind TEXT NOT NULL,            -- forward, reply, start or queued
+	reason TEXT NOT NULL,          -- refused, waiting or given-up
+	size INTEGER NOT NULL,         -- bytes of the sealed file on this server
+	tries INTEGER NOT NULL DEFAULT 1,
+	maybe_sent INTEGER NOT NULL DEFAULT 0, -- a send of it may have arrived, set once and never cleared
+	content_key TEXT NOT NULL DEFAULT '',  -- blind index of the sealed mail's content, to check a resend file
+	resent INTEGER NOT NULL DEFAULT 0,     -- a queued copy was put back in the queue
+	here INTEGER NOT NULL DEFAULT 1,       -- 0 once the file was posted away (ALIASZERO_SAFE_COPY=post)
+	post TEXT NOT NULL DEFAULT '', -- '', pending, posted or stopped
+	post_tries INTEGER NOT NULL DEFAULT 0,
+	post_next TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS safe_copies_post ON safe_copies(post, post_next);
+CREATE INDEX IF NOT EXISTS safe_copies_created ON safe_copies(created_at);
 `
 
 // Open opens or creates the database at path. Databases written by the first
@@ -348,6 +387,46 @@ func addMessageColumns(ctx context.Context, db queryExecer) error {
 			return fmt.Errorf("add owner_id: %w", err)
 		}
 	}
+	return addSafeColumns(ctx, db)
+}
+
+// addSafeColumns adds the columns of pipe_seen and safe_copies that the
+// first test builds of 2.2.3 made their tables without. A released
+// database has neither table before 2.2.3, so it gets them whole.
+func addSafeColumns(ctx context.Context, db queryExecer) error {
+	for _, c := range []struct{ table, col, def string }{
+		{"pipe_seen", "domain_key", "TEXT NOT NULL DEFAULT ''"},
+		{"safe_copies", "maybe_sent", "INTEGER NOT NULL DEFAULT 0"},
+		{"safe_copies", "content_key", "TEXT NOT NULL DEFAULT ''"},
+		{"safe_copies", "resent", "INTEGER NOT NULL DEFAULT 0"},
+		{"safe_copies", "here", "INTEGER NOT NULL DEFAULT 1"},
+		{"safe_copies", "sender_key", "TEXT NOT NULL DEFAULT ''"},
+		{"threads", "apart", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		var n int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('`+c.table+`') WHERE name = ?`, c.col).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.ExecContext(ctx, `ALTER TABLE `+c.table+` ADD COLUMN `+c.col+` `+c.def); err != nil {
+				return fmt.Errorf("add %s.%s: %w", c.table, c.col, err)
+			}
+		}
+	}
+	// An earlier build marked a copy posted away by size 0. A sealed file
+	// is never empty and nothing writes size 0 now, so this is checked on
+	// every open, and a run cut short after the column was added is
+	// finished later. The read comes first, so an open takes the write
+	// lock only when there is something to fix.
+	var old bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM safe_copies WHERE size = 0 AND here = 1)`).Scan(&old); err != nil {
+		return fmt.Errorf("look for posted safe copies: %w", err)
+	}
+	if old {
+		if _, err := db.ExecContext(ctx, `UPDATE safe_copies SET here = 0 WHERE size = 0 AND here = 1`); err != nil {
+			return fmt.Errorf("mark posted safe copies: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -426,7 +505,21 @@ type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-func (s *Store) threadID(token string) string { return s.seal.Index("token", strings.ToLower(token)) }
+// lowerASCII lowers the ASCII letters A to Z of v and nothing else. Reply,
+// bounce and confirm tokens are lower-case ASCII (base32), so a token
+// written with U+212A KELVIN SIGN, which strings.ToLower folds to k, must
+// not find the conversation of the ASCII one.
+func lowerASCII(v string) string {
+	b := []byte(v)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
+func (s *Store) threadID(token string) string { return s.seal.Index("token", lowerASCII(token)) }
 func (s *Store) customerKey(addr string) string {
 	return s.seal.Index("customer", strings.ToLower(strings.TrimSpace(addr)))
 }
@@ -440,11 +533,11 @@ func (s *Store) Index(kind, value string) string { return s.seal.Index(kind, val
 
 func (s *Store) insertThread(ctx context.Context, x execer, t Thread, created, updated string) error {
 	id := s.threadID(t.Token)
-	_, err := x.ExecContext(ctx, `INSERT INTO threads (id, token, alias, customer_name, customer_addr, customer_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+	_, err := x.ExecContext(ctx, `INSERT INTO threads (id, token, alias, customer_name, customer_addr, customer_key, status, created_at, updated_at, apart) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)`,
 		id, s.seal.Seal(t.Token, "thread:"+id+":token"), t.Alias,
 		s.seal.Seal(t.CustomerName, "thread:"+id+":customer_name"),
 		s.seal.Seal(strings.ToLower(t.CustomerAddr), "thread:"+id+":customer_addr"),
-		s.customerKey(t.CustomerAddr), created, updated)
+		s.customerKey(t.CustomerAddr), created, updated, t.Apart)
 	return err
 }
 
@@ -629,10 +722,10 @@ func (s *Store) Lookup(ctx context.Context, id string) (token, outwardID string,
 }
 
 // LatestThread is the most recently active open conversation between a
-// support address and a customer.
+// support address and a customer. One kept apart is never picked.
 func (s *Store) LatestThread(ctx context.Context, alias, customerAddr string) (string, error) {
 	var id, tok string
-	err := s.db.QueryRowContext(ctx, `SELECT id, token FROM threads WHERE alias = ? AND customer_key = ? AND status = 'open' ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
+	err := s.db.QueryRowContext(ctx, `SELECT id, token FROM threads WHERE alias = ? AND customer_key = ? AND status = 'open' AND apart = 0 ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
 		alias, s.customerKey(customerAddr)).Scan(&id, &tok)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
@@ -808,7 +901,7 @@ type HeldStart struct {
 	ExpiresAt  time.Time
 }
 
-func (s *Store) heldID(token string) string { return s.seal.Index("confirm", strings.ToLower(token)) }
+func (s *Store) heldID(token string) string { return s.seal.Index("confirm", lowerASCII(token)) }
 
 // Hold stores a held start.
 func (s *Store) Hold(ctx context.Context, h HeldStart) error {
@@ -961,8 +1054,9 @@ func (s *Store) PutRelayKey(ctx context.Context, data []byte) error {
 }
 
 // Prune deletes conversations idle for longer than keep, rate limit events
-// older than two days, held mails whose hold ended, and replay records and
-// held starts older than thirty days, and returns
+// older than two days, held mails whose hold ended, replay records and
+// held starts older than thirty days, and opened sealed mail that is too old
+// to open again, and returns
 // how many conversations went.
 func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	cut := time.Now().UTC().Add(-keep).Format(stamp)
@@ -983,6 +1077,7 @@ func (s *Store) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM failures WHERE created_at < ?`, time.Now().UTC().Add(-FailureKeep).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM sending WHERE created_at < ?`, time.Now().UTC().Add(-SendingKeep).Format(stamp))
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM bounce_failures WHERE last_at < ?`, time.Now().UTC().Add(-BounceFailureKeep).Format(stamp))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM pipe_seen WHERE until < ?`, time.Now().UTC().Format(stamp))
 	return res.RowsAffected()
 }
 

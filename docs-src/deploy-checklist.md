@@ -101,7 +101,7 @@ Undo: set the mode back to `verify_if_given`, or remove `client_auth`, and reloa
 Safe default: `ALIASES` set to your support addresses, and `ALIASZERO_FALLBACK` set to `retry`.
 
 - `ALIASES`: with it set, only mail to those addresses can ever skip the relay and go to `FALLBACK_TO`. Leave it empty only if no catch-all rule sends other addresses to the Worker. For example, `ALIASES = "support@example.com"`.
-- `ALIASZERO_FALLBACK`: `retry` is the default, and the old value `forward` now means the same. It tells the sender's server to try again later when the relay is down or busy, so the mail arrives late through the relay, not raw in your inbox. `off` refuses the mail with a permanent error. `forward-unsafe` sends a raw copy to your private inbox with an `X-AliasZero-Fallback` header. Don't reply to such a copy, because the reply would come from your private address.
+- `ALIASZERO_FALLBACK`: `retry` is the default, and the old value `forward` now means the same. It tells the sender's server to try again later when the relay is down or busy, so the mail arrives late through the relay, not raw in your inbox. `off` refuses the mail with a permanent error, so a mail sent while the server is down, restarting or busy bounces back to its sender instead of waiting. `forward-unsafe` sends a raw copy to your private inbox with an `X-AliasZero-Fallback` header. Don't reply to such a copy, because the reply would come from your private address.
 
 Owner replies are never forwarded in any mode. Only the relay's own refusals, 413 and 422, bounce for good. Any other answer is handled by this setting. That covers any other 4xx, which could come from Caddy or a proxy, a 5xx, and no answer within `ALIASZERO_TIMEOUT_MS` (90 seconds by default).
 

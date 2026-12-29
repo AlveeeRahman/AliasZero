@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -130,5 +131,65 @@ func TestPipeRefreshRenews(t *testing.T) {
 		if k.Public.Expires.Add(pipe.KeepAfterExpiry).Before(far) {
 			t.Fatalf("key %s kept after it was long expired", k.Public.ID())
 		}
+	}
+}
+
+// A sealing key made by a version with a longer key life (2.2.2 made
+// 90-day keys) would stay the key senders use until it nears its end,
+// since senders take the key that expires last. The first start of this
+// version makes a key of today's life and stops publishing the old one. The
+// old private key stays, so mail already sealed to it still opens, and it is
+// deleted as before, once it is long expired.
+func TestPipeRefreshStartsShortKeysAfterAnUpgrade(t *testing.T) {
+	dir := t.TempDir()
+	id, err := line.GenerateKeyFile(filepath.Join(dir, "line.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdir := filepath.Join(dir, "pipe")
+	now := time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)
+	ks := pipe.Keys{Dir: pdir}
+	legacy, err := pipe.NewSealKey(now.Add(60 * 24 * time.Hour)) // expires in 90 days
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ks.Add(legacy); err != nil {
+		t.Fatal(err)
+	}
+	used := func(at time.Time) *pipe.SealPublic {
+		t.Helper()
+		b, err := os.ReadFile(pipePolicyFile(pdir, "mail.example"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := pipe.ParsePolicy(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range p.Seal {
+			if s.Key.ID() == legacy.Public.ID() {
+				t.Fatalf("the old long-lived key is still published at %s", at)
+			}
+		}
+		return p.SealKeyAt(at)
+	}
+	if _, changed, err := pipeRefresh(pdir, id, []string{"mail.example"}, now, false); err != nil || !changed {
+		t.Fatalf("first start after the upgrade: changed %v, %v", changed, err)
+	}
+	k := used(now)
+	if k == nil || k.Expires.After(now.Add(pipe.SealKeyLife)) {
+		t.Fatalf("senders use %+v, want a key of at most %s", k, pipe.SealKeyLife)
+	}
+	keys, _ := ks.Load()
+	if !slices.ContainsFunc(keys, func(x *pipe.SealKey) bool { return x.Public.ID() == legacy.Public.ID() }) {
+		t.Fatal("the old private key was deleted, mail sealed to it can't be opened")
+	}
+	// The normal 30-day rotation goes on: 21 days later a new key is made.
+	later := now.Add(21 * 24 * time.Hour)
+	if _, changed, err := pipeRefresh(pdir, id, []string{"mail.example"}, later, false); err != nil || !changed {
+		t.Fatalf("21 days later: changed %v, %v", changed, err)
+	}
+	if k2 := used(later); k2 == nil || k2.ID() == k.ID() || k2.Expires.After(later.Add(pipe.SealKeyLife)) {
+		t.Fatalf("21 days later senders use %+v", k2)
 	}
 }

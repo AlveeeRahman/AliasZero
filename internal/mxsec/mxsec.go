@@ -22,6 +22,7 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 
+	"github.com/AlveeeRahman/AliasZero/internal/dnslist"
 	"github.com/AlveeeRahman/AliasZero/internal/mtasts"
 )
 
@@ -52,8 +53,9 @@ type Checker struct {
 	TXT func(ctx context.Context, name string) ([]string, error)
 	// Policy fetches an MTA-STS policy. Defaults to mtasts.Fetch.
 	Policy func(ctx context.Context, domain string) (mtasts.Policy, error)
-	// Server is a trusted DNSSEC-validating resolver, host:port, the one
-	// direct sending uses for DANE (ALIASZERO_DANE_RESOLVER). DANE counts
+	// Server is a trusted DNSSEC-validating resolver, host:port, or a comma
+	// list of up to three, the one direct sending uses for DANE
+	// (ALIASZERO_DANE_RESOLVER). DANE counts
 	// only when it is set, since an AD bit is only as good as the resolver
 	// and the path to it (RFC 7672 section 2.1.1, RFC 4035 section 4.9.3).
 	// Empty means the MX hosts come from /etc/resolv.conf and DANE is not
@@ -216,11 +218,34 @@ func (c *Checker) query(ctx context.Context, name string, t dnsmessage.Type) (An
 	if c.Query != nil {
 		return c.Query(ctx, name, t)
 	}
-	server := c.Server
-	if server == "" {
-		server = resolvConf("/etc/resolv.conf")
+	servers := dnslist.Split(c.Server)
+	if len(servers) == 0 {
+		servers = []string{resolvConf("/etc/resolv.conf")}
 	}
-	return UDPQuery(ctx, server, name, t)
+	// The next resolver is asked only when one gives no answer or an error
+	// answer such as SERVFAIL (UDPQuery returns those as errors).
+	var a Answer
+	var err, servfail error
+	for _, srv := range servers {
+		a, err = UDPQuery(ctx, srv, name, t)
+		if err == nil {
+			if dnslist.Overruled(servfail != nil, a.AD) {
+				return Answer{}, servfail
+			}
+			return a, nil
+		}
+		var rc rcodeError
+		if errors.As(err, &rc) && rc.rc == dnsmessage.RCodeServerFailure && servfail == nil {
+			servfail = err
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if servfail != nil {
+		return Answer{}, servfail
+	}
+	return a, err
 }
 
 // resolvConf returns the first nameserver in path as host:53, or
@@ -307,6 +332,11 @@ func UDPQuery(ctx context.Context, server, name string, t dnsmessage.Type) (Answ
 	}
 }
 
+// rcodeError is an answer with an error code, such as SERVFAIL.
+type rcodeError struct{ rc dnsmessage.RCode }
+
+func (e rcodeError) Error() string { return fmt.Sprintf("DNS answer %v", e.rc) }
+
 // parseReply reads one reply. done is false for a reply to another query,
 // which is skipped.
 func parseReply(b []byte, id uint16, qn dnsmessage.Name, t dnsmessage.Type) (Answer, bool, error) {
@@ -327,7 +357,7 @@ func parseReply(b []byte, id uint16, qn dnsmessage.Name, t dnsmessage.Type) (Ans
 	case dnsmessage.RCodeNameError:
 		return Answer{AD: h.AuthenticData}, true, nil
 	default:
-		return Answer{}, true, fmt.Errorf("DNS answer %v", h.RCode)
+		return Answer{}, true, rcodeError{h.RCode}
 	}
 	if err := p.SkipAllQuestions(); err != nil {
 		return Answer{}, true, err

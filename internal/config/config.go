@@ -15,7 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlveeeRahman/AliasZero/internal/dnslist"
 	"github.com/AlveeeRahman/AliasZero/internal/line"
+	"github.com/AlveeeRahman/AliasZero/internal/safecopy"
 	"github.com/AlveeeRahman/AliasZero/internal/spam"
 	"github.com/AlveeeRahman/AliasZero/internal/webhook"
 )
@@ -213,7 +215,8 @@ type Config struct {
 	// server, or a NAT). doctor checks their reverse DNS. Empty is none.
 	ExitIPs []string
 	// DANEResolver is ALIASZERO_DANE_RESOLVER: a local DNSSEC-validating
-	// resolver (host:port) used to check DANE TLSA records. Empty is off.
+	// resolver (host:port) used to check DANE TLSA records, or a comma list
+	// of up to three, asked in order when one is down. Empty is off.
 	// An address off this machine is refused unless
 	// ALIASZERO_DANE_RESOLVER_REMOTE is on.
 	DANEResolver string
@@ -261,12 +264,34 @@ type Config struct {
 	// This instance publishes its Line key and sealing keys, seals mail to
 	// other owners who publish theirs, and opens sealed mail sent to it.
 	Pipe bool
+	// SafeCopy is ALIASZERO_SAFE_COPY: off (the default), dir, post or both.
+	// With dir, mail AliasZero could not deliver is kept as a sealed copy in
+	// SafeDir. both also posts each copy to SafeURL. post posts it and
+	// removes the local file once the endpoint took it.
+	// Copies are sealed to the offline recovery key, so it needs
+	// ALIASZERO_RECOVERY_PUBLIC_KEY.
+	SafeCopy string
+	// SafeDir is ALIASZERO_SAFE_DIR, by default safe next to the database.
+	SafeDir string
+	// SafeURL is ALIASZERO_SAFE_URL, the owner's own https endpoint, and
+	// SafeSecret ALIASZERO_SAFE_SECRET, its Standard Webhooks secret
+	// (whsec_ and base64). SafeURLPrivate (ALIASZERO_SAFE_URL_PRIVATE=on)
+	// lets the URL lead to a private or loopback address.
+	SafeURL        string
+	SafeSecret     string
+	SafeURLPrivate bool
+	// SafeDays is ALIASZERO_SAFE_DAYS, how long a copy is kept, and
+	// SafeMaxMB ALIASZERO_SAFE_MAX_MB, how much the copies may take on
+	// this server.
+	SafeDays  int
+	SafeMaxMB int
 	// PipeDir is ALIASZERO_PIPE_DIR, where the sealing keys and the policy
 	// file live. By default the pipe folder next to the database.
 	PipeDir string
 	// PipeResolver is ALIASZERO_PIPE_RESOLVER, a DNSSEC validating
-	// resolver (host:port) for DANE. Empty uses a resolver on this host
-	// from /etc/resolv.conf if there is one, and otherwise DANE is off.
+	// resolver (host:port) for DANE, or a comma list of up to three. Empty
+	// uses the first loopback resolver in /etc/resolv.conf if there is
+	// one, and otherwise DANE is off.
 	PipeResolver string
 }
 
@@ -495,6 +520,7 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.QueueMaxRetryGap > 0 && c.QueueFirstRetry > c.QueueMaxRetryGap {
 		errs = append(errs, errors.New("ALIASZERO_QUEUE_FIRST_RETRY can't be longer than ALIASZERO_QUEUE_MAX_RETRY_GAP"))
 	}
+	errs = append(errs, c.loadSafeCopy(get)...)
 	if n, err := strconv.Atoi(get("ALIASZERO_BACKUP_KEEP", "7")); err != nil || n < 1 {
 		errs = append(errs, errors.New("ALIASZERO_BACKUP_KEEP must be a whole number, at least 1"))
 	} else {
@@ -1097,28 +1123,98 @@ func isLocalAddr(ip net.IP) error {
 // set and ALIASZERO_SEND is not relay.
 func (c Config) CanDirect() bool { return c.DKIMKey != "" && c.Send != "relay" }
 
-// checkResolver checks a DNSSEC resolver setting (host:port). Its AD bit is
-// trusted for DANE (TLSA and Line pins), and RFC 7672 section 2.1.1 and
-// RFC 4035 section 4.9.3 trust the AD bit only from a resolver reached over a
-// secure path, in practice one on this machine. Another address needs
-// NAME_REMOTE=on. Empty is fine.
+// checkResolver checks a DNSSEC resolver setting: host:port, or a comma
+// list of up to dnslist.Max of them, asked in order when one is down. Their
+// AD bit is trusted for DANE (TLSA and Line pins), and RFC 7672 section
+// 2.1.1 and RFC 4035 section 4.9.3 trust the AD bit only from a resolver
+// reached over a secure path, in practice one on this machine. Any other
+// address needs NAME_REMOTE=on. Empty is fine.
 func checkResolver(get func(string, string) string, name, v string) []error {
-	if v == "" {
+	if strings.TrimSpace(v) == "" {
 		return nil
 	}
-	h, _, err := net.SplitHostPort(v)
-	if err != nil {
-		return []error{fmt.Errorf("%s must be host:port, such as 127.0.0.1:53", name)}
+	list := dnslist.Split(v)
+	if len(list) == 0 || len(list) > dnslist.Max {
+		return []error{fmt.Errorf("%s must name one to %d resolvers, host:port separated by commas, such as 127.0.0.1:53,127.0.0.1:5353", name, dnslist.Max)}
 	}
-	if ip := net.ParseIP(h); h == "localhost" || (ip != nil && ip.IsLoopback()) {
+	seen := map[string]bool{}
+	remote := false
+	for _, r := range list {
+		h, p, err := net.SplitHostPort(r)
+		if err != nil || h == "" || p == "" {
+			return []error{fmt.Errorf("%s must be host:port, such as 127.0.0.1:53, and %q is not", name, r)}
+		}
+		if seen[strings.ToLower(r)] {
+			return []error{fmt.Errorf("%s names %s twice", name, r)}
+		}
+		seen[strings.ToLower(r)] = true
+		if ip := net.ParseIP(h); h == "localhost" || (ip != nil && ip.IsLoopback()) {
+			continue
+		}
+		remote = true
+	}
+	if !remote {
 		return nil
 	}
 	switch strings.ToLower(get(name+"_REMOTE", "off")) {
 	case "on", "true", "1", "yes":
 		return nil
 	case "off", "false", "0", "no":
-		return []error{fmt.Errorf("%s must be a resolver on this machine, such as 127.0.0.1:53, since its DNSSEC answers travel unprotected; set %s_REMOTE=on only if the path to it is secured", name, name)}
+		return []error{fmt.Errorf("%s must name resolvers on this machine, such as 127.0.0.1:53, since their DNSSEC answers travel unprotected; set %s_REMOTE=on only if the path to each is secured", name, name)}
 	default:
 		return []error{fmt.Errorf("%s_REMOTE must be on or off", name)}
 	}
+}
+
+// loadSafeCopy reads the ALIASZERO_SAFE_* settings.
+func (c *Config) loadSafeCopy(get func(string, string) string) []error {
+	var errs []error
+	c.SafeCopy = strings.ToLower(strings.TrimSpace(get("ALIASZERO_SAFE_COPY", "off")))
+	switch c.SafeCopy {
+	case "off", "dir", "post", "both":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SAFE_COPY must be off, dir, post or both"))
+	}
+	c.SafeDir = get("ALIASZERO_SAFE_DIR", filepath.Join(filepath.Dir(c.DBPath), "safe"))
+	c.SafeURL = strings.TrimSpace(get("ALIASZERO_SAFE_URL", ""))
+	c.SafeSecret = strings.TrimSpace(get("ALIASZERO_SAFE_SECRET", ""))
+	switch v := strings.ToLower(get("ALIASZERO_SAFE_URL_PRIVATE", "off")); v {
+	case "on", "true", "1", "yes":
+		c.SafeURLPrivate = true
+	case "off", "false", "0", "no":
+	default:
+		errs = append(errs, errors.New("ALIASZERO_SAFE_URL_PRIVATE must be on or off"))
+	}
+	if n, err := strconv.Atoi(get("ALIASZERO_SAFE_DAYS", "30")); err != nil || n < 1 || n > 365 {
+		errs = append(errs, errors.New("ALIASZERO_SAFE_DAYS must be a whole number of days from 1 to 365"))
+	} else {
+		c.SafeDays = n
+	}
+	if n, err := strconv.Atoi(get("ALIASZERO_SAFE_MAX_MB", "1024")); err != nil || n < 16 {
+		errs = append(errs, errors.New("ALIASZERO_SAFE_MAX_MB must be a whole number of megabytes, at least 16"))
+	} else {
+		c.SafeMaxMB = n
+	}
+	if c.SafeCopy == "off" {
+		return errs
+	}
+	if c.RecoveryPublicKey == "" {
+		errs = append(errs, errors.New("ALIASZERO_SAFE_COPY needs ALIASZERO_RECOVERY_PUBLIC_KEY: copies are sealed to your offline recovery key (see docs/RECOVERY.md)"))
+	}
+	if !filepath.IsAbs(c.SafeDir) {
+		errs = append(errs, errors.New("ALIASZERO_SAFE_DIR must be a full path, for example /var/lib/aliaszero/safe (set ALIASZERO_DB_PATH to a full path or set this)"))
+	}
+	if c.SafeCopy == "post" || c.SafeCopy == "both" {
+		u, err := url.Parse(c.SafeURL)
+		switch {
+		case c.SafeURL == "":
+			errs = append(errs, fmt.Errorf("ALIASZERO_SAFE_COPY=%s needs ALIASZERO_SAFE_URL, your own https endpoint", c.SafeCopy))
+		case err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "":
+			errs = append(errs, errors.New("ALIASZERO_SAFE_URL must be an https:// URL without a user name, password or #fragment"))
+		}
+		if _, err := safecopy.ParseSecret(c.SafeSecret); err != nil {
+			errs = append(errs, fmt.Errorf("ALIASZERO_SAFE_SECRET %v (aliaszero safe secret makes one)", err))
+		}
+	}
+	return errs
 }

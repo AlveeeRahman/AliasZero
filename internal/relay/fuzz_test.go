@@ -48,6 +48,10 @@ func FuzzScrub(f *testing.F) {
 	f.Add("multipart/alternative; boundary=x", "", []byte("--x\r\nContent-Type: text/plain\r\n\r\nbob@example.com\r\n--x--\r\n"))
 	f.Add("text/plain", "base64", []byte("Ym9iQGV4YW1wbGUuY29t"))
 	f.Add("message/rfc822", "", []byte("From: bob@example.com\r\n\r\nhi bob@example.com\r\n"))
+	f.Add("text/plain; charset=utf-7", "", []byte("+ADw-bob+AEA-example.com+AD4-"))
+	f.Add("text/plain; charset=utf-32le", "base64", []byte("YgAAAG8AAABiAAAAQAAAAA=="))
+	f.Add("text/html; charset=windows-1252", "", []byte("b<span></span>ob&#x40;example&period;com <a href=\"mailto:%62ob%40example.com\">x</a>"))
+	f.Add("multipart/mixed; boundary=x", "", []byte("--x\r\nContent-Type: text/plain; name*0*=windows-1252''bob%40; name*1*=example.com\r\n\r\nx\r\n--x--\r\n"))
 	f.Fuzz(func(t *testing.T, ctype, cte string, body []byte) {
 		s := newScrubber([]string{"bob@example.com"}, "support@x.dev")
 		h := textproto.MIMEHeader{}

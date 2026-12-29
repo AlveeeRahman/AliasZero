@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/bits"
 	"mime"
 	"net/mail"
 	"strconv"
@@ -75,8 +76,12 @@ type Inner struct {
 	Sent       time.Time
 	Raw        []byte
 	KeyID      string
-	sig        []byte
-	pqsig      []byte
+	// Seen names this one envelope: the SHA-256 of its header, which holds
+	// the HPKE enc value that is new for every seal. A copy of the same
+	// envelope has the same Seen.
+	Seen  [32]byte
+	sig   []byte
+	pqsig []byte
 }
 
 // Signed reports whether the sender signed the message.
@@ -127,8 +132,9 @@ func Seal(to *SealPublic, from, rcpt string, raw []byte, signer ed25519.PrivateK
 			return nil, err
 		}
 		fmt.Fprintf(&pt, "sig: %s\n", base64.StdEncoding.EncodeToString(ed25519.Sign(signer, msg)))
-		fmt.Fprintf(&pt, "pqsig: %s\n", base64.StdEncoding.EncodeToString(pqSign(pq, msg)))
+		fmt.Fprintf(&pt, "pqsig: %s\n", base64.StdEncoding.EncodeToString(pqSignHedged(pq, msg)))
 	}
+	writePad(&pt, pt.Len()+1+len(raw))
 	pt.WriteString("\n")
 	pt.Write(raw)
 
@@ -148,6 +154,51 @@ func Seal(to *SealPublic, from, rcpt string, raw []byte, signer ed25519.PrivateK
 	}
 	env := append(h.Bytes(), ct...)
 	return outerMessage(headerFrom(raw, from), rcpt, env, now)
+}
+
+// maxPad bounds the padding one message gets, so a large message does not
+// grow by much more than this. The sizes that say most about a message are
+// the small ones, and those are padded in full.
+const maxPad = 256 << 10
+
+// maxSealedPlain is the largest padded plaintext whose sealed message,
+// base64 in 76 character lines plus its headers, stays under the 25 MiB
+// message limit of the SMTP and Line paths.
+const maxSealedPlain = (25<<20)/4*3*76/78 - 64<<10
+
+// writePad adds an inner header line "pad: 000..." so the whole plaintext
+// is the Padmé length for its size (Nikitin et al., "Reducing Metadata
+// Leakage from Encrypted Files and Communication with PURBs", PoPETs 2019).
+// HPKE does not hide the length (RFC 9180 section 9.7.6). A reader skips
+// header keys it doesn't know, so readers before 2.2.3 open padded mail as
+// before. n is the plaintext length without the line.
+func writePad(b *bytes.Buffer, n int) {
+	const line = len("pad: \n")
+	target := padme(n + line)
+	if target-n-line > maxPad {
+		// Past the cap, round to a whole number of maxPad, so the exact
+		// size still doesn't show.
+		target = (n + line + maxPad - 1) / maxPad * maxPad
+	}
+	// Never so much that a mail which fits the 25 MiB limit once sealed
+	// (base64 makes it a third larger) no longer does.
+	target = max(min(target, maxSealedPlain), n+line)
+	extra := target - n - line
+	b.WriteString("pad: ")
+	b.WriteString(strings.Repeat("0", extra))
+	b.WriteString("\n")
+}
+
+// padme rounds l up so only about log log l bits of it are left: at most
+// 12% larger, and messages of close sizes come out the same size.
+func padme(l int) int {
+	if l < 2 {
+		return l
+	}
+	e := bits.Len(uint(l)) - 1     // floor(log2 l)
+	s := bits.Len(uint(e))         // floor(log2 e) + 1
+	mask := (1 << max(e-s, 0)) - 1 // low bits that become zero
+	return (l + mask) &^ mask
 }
 
 // headerFrom is the bare address in the message's From header, which the
@@ -287,6 +338,7 @@ func openEnvelope(keys []*SealKey, rcpt string, env []byte) (*Inner, error) {
 		return nil, fmt.Errorf("%w: sealed for another recipient", ErrOpen)
 	}
 	in.KeyID = id
+	in.Seen = sha256.Sum256(env[:hlen])
 	return in, nil
 }
 

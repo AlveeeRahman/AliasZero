@@ -51,6 +51,21 @@ func pqSign(k *mldsa.PrivateKey, msg []byte) []byte {
 	return sig
 }
 
+// pqSignHedged signs with fresh randomness, the default FIPS 204 mode. Each
+// sealed message is signed this way: the deterministic mode is open to fault
+// attacks (draft-connolly-cfrg-ml-dsa-security-considerations, section
+// 3.2.1), and a message has no reason to sign the same twice. The policy
+// file keeps the deterministic mode above so its TXT id stays the same
+// between daily rewrites.
+func pqSignHedged(k *mldsa.PrivateKey, msg []byte) []byte {
+	sig, err := k.Sign(nil, msg, pqContext)
+	if err != nil {
+		// Signing fails only for a bad context length, which is fixed above.
+		panic(err)
+	}
+	return sig
+}
+
 func pqVerify(pk *mldsa.PublicKey, msg, sig []byte) bool {
 	return pk != nil && len(sig) > 0 && mldsa.Verify(pk, msg, sig, pqContext) == nil
 }

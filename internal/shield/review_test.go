@@ -253,7 +253,11 @@ func TestReviewH5PagesAreRebuilt(t *testing.T) {
 		if name == "b.svgz" {
 			data = []byte("\x1f\x8b\x08\x00binary")
 		}
-		if h, _, _ := one(t, name, "application/octet-stream", data); !strings.HasSuffix(strings.TrimSuffix(h.Get("Content-Disposition"), `"`), want) {
+		h, _, r := one(t, name, "application/octet-stream", data)
+		if name == "b.svgz" && len(r.Withheld()) == 1 {
+			continue // since round 2 a gzip file that can't be read is taken out (N5), which keeps no name at all
+		}
+		if !strings.HasSuffix(strings.TrimSuffix(h.Get("Content-Disposition"), `"`), want) {
 			t.Errorf("%s: %s", name, h.Get("Content-Disposition"))
 		}
 	}
@@ -423,10 +427,14 @@ func FuzzReviewPieces(f *testing.F) {
 	f.Add([]byte("--b\r\nContent-Type: text/html\r\n\r\n<body>x\r\n--b--\r\n"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		_, _, _ = svg(string(b))
-		_, _ = calendar(string(b))
+		_, _ = (&cleaner{rep: &Report{}, opt: Options{Start: startReply}}).calendar(string(b))
 		_ = orientation(b)
 		_ = frames(b)
 		_ = sniff(b)
+		_, _ = rtfFields(b)
+		_, _ = vcard(string(b))
+		_ = dataSources(b, map[string]bool{})
+		_, _ = (&cleaner{rep: &Report{}, opt: Options{Start: startReply}}).rtf(b, map[string]bool{})
 		_ = oleName(b, "WordDocument")
 		_ = oneTIFFPage(b)
 		_, _, _ = disarmStream(b, b)

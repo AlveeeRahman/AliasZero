@@ -108,6 +108,7 @@ var magic = []byte("AZPQ\x01")
 const (
 	PurposeBackup   = "backup"
 	PurposeRecovery = "recovery"
+	PurposeSafeCopy = "safe-copy"
 )
 
 // Errors from Open.

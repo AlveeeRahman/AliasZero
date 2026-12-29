@@ -19,7 +19,7 @@ func TestLookupRefusesNamesThatAreNotHostNames(t *testing.T) {
 			return nil, nil
 		},
 	}
-	for _, d := range []string{"", "localhost", "evil.example/x?", "a\r\nb.example", "127.0.0.1:80", "-a.example", "a-.example", "a..example", "exämple.example", "x@y.example"} {
+	for _, d := range []string{"", "localhost", "evil.example/x?", "a\r\nb.example", "127.0.0.1:80", "-a.example", "a-.example", "a..example", "x@y.example"} {
 		if _, err := r.Lookup(context.Background(), d); !errors.Is(err, ErrBadDomain) || !errors.Is(err, ErrNotPublished) {
 			t.Errorf("%q: %v", d, err)
 		}
@@ -29,6 +29,13 @@ func TestLookupRefusesNamesThatAreNotHostNames(t *testing.T) {
 	}
 	if _, err := r.Lookup(context.Background(), "Mail.Example."); !errors.Is(err, ErrNotPublished) || errors.Is(err, ErrBadDomain) || asked != 1 {
 		t.Fatalf("a real name: %v, asked %d", err, asked)
+	}
+	// A UTF-8 domain is looked up in its punycode form (RFC 5891), the only
+	// form DNS knows, so its rules can't be skipped by spelling it in UTF-8.
+	var names []string
+	r.LookupTXT = func(_ context.Context, n string) ([]string, error) { names = append(names, n); return nil, nil }
+	if _, err := r.Lookup(context.Background(), "Exämple.example"); errors.Is(err, ErrBadDomain) || len(names) != 1 || names[0] != "_aliaszero.xn--exmple-cua.example" {
+		t.Fatalf("UTF-8 domain: %v, asked %v", err, names)
 	}
 }
 

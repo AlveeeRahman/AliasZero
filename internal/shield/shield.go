@@ -54,6 +54,21 @@ type Options struct {
 	Room bool
 	// Banner is a note written above the text of the mail.
 	Banner string
+	// Start, when set, turns the mail links in the mail into the start
+	// address of the address they write to, so an answer leaves from the
+	// support address and never from the owner's own.
+	Start *Start
+}
+
+// Start says how to write a start address: Prefix, "new.", the local part,
+// "=", the domain, "=" and As when it is set, "@" and Domain (AGENTS.md,
+// "Build a start address"). A mail link to one of the Ours domains stays.
+type Start struct {
+	Prefix, Domain, As string
+	Ours               []string
+	// Reply is the conversation's reply address. An invitation's answer
+	// goes there, so it comes back through the relay as the owner's reply.
+	Reply string
 }
 
 // What happened to a part.
@@ -83,6 +98,7 @@ type Report struct {
 	Links     []string
 	Files     int
 	Rebuilt   int   // files whose bytes changed when they were written again
+	Changed   int   // mail links sent to the start address and styles left out of a page
 	Room      []Doc // documents for the scan room
 }
 
@@ -135,7 +151,17 @@ type cleaner struct {
 	// says a signed or encrypted part went through untouched.
 	attached int
 	sealed   bool
+	// checking counts the signed parts around the current part. Inside one,
+	// every part that would come out of the cleaner different from how it
+	// came counts as Changed, so the signed original passes only when the
+	// clean copy would show the reader the same thing.
+	checking int
+	// alts are the multipart/alternative parts around the current part, the
+	// innermost last, with the words of their plain text and HTML parts.
+	alts []*alt
 }
+
+type alt struct{ plain, page strings.Builder }
 
 func (c *cleaner) grow(n int) error {
 	c.total += n
@@ -275,7 +301,30 @@ type out struct {
 	body []byte // already transfer encoded
 }
 
+// part rebuilds one part. Inside a signed part it also compares what it
+// wrote with what came, see differs.
 func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, error) {
+	if c.checking == 0 {
+		return c.rebuildPart(h, body, depth)
+	}
+	before := c.rep.Changed
+	// A field that a part has twice, such as two Content-Type fields, is
+	// read one way here and may be read the other way by a mail app (RFC
+	// 2045 allows each once). The copy has each once, so it differs.
+	for k, v := range h {
+		if len(v) > 1 && strings.HasPrefix(strings.ToLower(k), "content-") || len(v) > 1 && strings.EqualFold(k, "MIME-Version") {
+			c.rep.Changed++
+			break
+		}
+	}
+	p, err := c.rebuildPart(h, body, depth)
+	if err == nil && c.rep.Changed == before && differs(h, body, p) {
+		c.rep.Changed++
+	}
+	return p, err
+}
+
+func (c *cleaner) rebuildPart(h textproto.MIMEHeader, body []byte, depth int) (*out, error) {
 	c.parts++
 	if depth > maxDepth || c.parts > maxParts {
 		return c.skip(partName(h, nil), "the mail holds too many parts, or parts inside each other too deep, to check them all")
@@ -301,9 +350,20 @@ func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, er
 		return c.signed(h, params, body, depth)
 	case strings.HasPrefix(mt, "multipart/"):
 		return c.multipart(mt, params, body, depth)
-	case mt == "application/pkcs7-mime" || mt == "application/x-pkcs7-mime":
-		c.sealed = true
-		return same(h, body), nil
+	case mt == "application/pkcs7-mime" || mt == "application/x-pkcs7-mime" || smimeEnding[ending(partName(h, params))]:
+		// Mail apps open a part as S/MIME by its type or by a .p7m name.
+		if p, ok, err := c.smime(h, mt, body, depth); ok || err != nil {
+			return p, err
+		}
+		// Not CMS, so not encrypted mail: a file like any other, never under
+		// a type or a name that a mail app would open as S/MIME.
+		name := partName(h, params)
+		if smimeEnding[ending(name)] {
+			name = safeName(name, "smime", ".bin")
+		}
+		mt, params = "application/octet-stream", map[string]string{"name": name}
+		h = textproto.MIMEHeader{"Content-Transfer-Encoding": h.Values("Content-Transfer-Encoding"), "Content-Id": h.Values("Content-Id"),
+			"Content-Disposition": {mime.FormatMediaType("attachment", map[string]string{"filename": name})}}
 	}
 
 	name := partName(h, params)
@@ -345,6 +405,12 @@ func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, er
 		s := toUTF8(raw, params["charset"], mt == "text/html")
 		if mt == "text/html" {
 			p := c.html(s, "message")
+			if c.checking > 0 && !samePage(s, p) {
+				c.rep.Changed++ // something on the page was left out or written another way
+			}
+			if a := c.alt(); a != nil {
+				a.page.WriteString(strip(p) + "\n")
+			}
 			if b := c.banner("html"); b != "" {
 				p = strings.Replace(p, "<body>", "<body>"+bannerHTML(b), 1)
 			}
@@ -352,6 +418,9 @@ func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, er
 		}
 		s = c.text(s)
 		c.sites(s)
+		if a := c.alt(); a != nil && mt == "text/plain" {
+			a.plain.WriteString(s + "\n")
+		}
 		if b := c.banner("text"); b != "" {
 			s = b + "\n" + s
 		}
@@ -413,6 +482,14 @@ func (c *cleaner) multipart(mt string, params map[string]string, body []byte, de
 	}
 	mr := multipart.NewReader(bytes.NewReader(body), b)
 	var kids []*out
+	if mt == "multipart/alternative" {
+		a := &alt{}
+		c.alts = append(c.alts, a)
+		defer func() {
+			c.alts = c.alts[:len(c.alts)-1]
+			c.unseen(a)
+		}()
+	}
 	for {
 		p, err := mr.NextRawPart()
 		if err == io.EOF {
@@ -454,6 +531,50 @@ func (c *cleaner) multipart(mt string, params map[string]string, body []byte, de
 	return join(mt, kids, params["report-type"]), nil
 }
 
+// alt is the innermost multipart/alternative part around the current part,
+// or nil. An attached mail has alternatives of its own.
+func (c *cleaner) alt() *alt {
+	if len(c.alts) == 0 {
+		return nil
+	}
+	return c.alts[len(c.alts)-1]
+}
+
+// unseen judges the lines of a plain text alternative that say what its
+// HTML part does not. A reader of the page never sees them, and an AI that
+// reads the mail may read only the plain part, so they get the check hidden
+// text gets. A line counts when three words in a row in it are not in the
+// page. Lines the page also has were in plain sight.
+func (c *cleaner) unseen(a *alt) {
+	if a.plain.Len() == 0 || a.page.Len() == 0 {
+		return
+	}
+	seen := map[[3]string]bool{}
+	w := words(a.page.String())
+	for i := 0; i+3 <= len(w) && len(seen) < 1<<18; i++ {
+		seen[[3]string{w[i], w[i+1], w[i+2]}] = true
+	}
+	var out strings.Builder
+	for _, line := range strings.Split(a.plain.String(), "\n") {
+		lw := words(line)
+		for i := 0; i+3 <= len(lw); i++ {
+			if !seen[[3]string{lw[i], lw[i+1], lw[i+2]}] {
+				out.WriteString(line + "\n")
+				break
+			}
+		}
+	}
+	if s := out.String(); orderRe.MatchString(strings.Join(strings.Fields(s), " ")) {
+		c.rep.Hidden++
+		c.orders(s)
+	}
+}
+
+// words are the lower-case words of s, without punctuation.
+func words(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
 func join(mt string, kids []*out, reportType string) *out {
 	b := boundary()
 	var buf bytes.Buffer
@@ -483,25 +604,43 @@ var contentFields = []string{"Content-Type", "Content-Transfer-Encoding", "Conte
 // signed passes a signed mail on untouched when there was nothing to clean,
 // so its signature still checks out. Otherwise the clean copy goes out
 // without the signature: a signature proves who wrote the mail, not that it
-// is safe, and anyone can write "multipart/signed" on an attack.
+// is safe, and anyone can write "multipart/signed" on an attack. A clean
+// copy can't keep the signature, since it no longer matches the bytes signed.
 func (c *cleaner) signed(h textproto.MIMEHeader, params map[string]string, body []byte, depth int) (*out, error) {
+	p, err := c.sealedPart(func() (*out, error) { return c.multipart("multipart/mixed", params, body, depth) })
+	if err != nil || p != nil {
+		return p, err
+	}
+	c.sealed = true
+	return same(h, body), nil
+}
+
+// sealedPart cleans the content of a signed part with run. It returns nil
+// when nothing in it needed a change, so the signed original can pass, and
+// otherwise the clean copy with a note that the signature was left out.
+func (c *cleaner) sealedPart(run func() (*out, error)) (*out, error) {
 	outer := c.rep
 	c.rep = &Report{}
-	p, err := c.multipart("multipart/mixed", params, body, depth)
+	c.checking++
+	p, err := run()
+	c.checking--
 	inner := c.rep
 	c.rep = outer
 	if err != nil {
 		return nil, err
 	}
-	// Anything rebuilt counts: pictures drawn again, loads taken out. The
-	// original bytes would bring all of it back.
-	dirty := inner.Active+inner.Sheets+inner.Hidden+inner.Invisible+inner.Remote+inner.Rebuilt > 0 || inner.Lossy()
+	// Anything rebuilt counts: pictures drawn again, loads taken out, links
+	// marked or sent to the start address, styles left out. The original
+	// bytes would bring all of it back.
+	dirty := inner.Active+inner.Sheets+inner.Hidden+inner.Invisible+inner.Remote+inner.Rebuilt+inner.Mislinked+inner.Changed > 0 || inner.Lossy()
 	c.rep.merge(inner)
 	if !dirty {
-		c.sealed = true
-		return same(h, body), nil
+		return nil, nil
 	}
 	c.rep.note(Cleaned, "message", "its digital signature no longer fits the cleaned copy, so the signature was left out")
+	if p == nil {
+		p = textPart("")
+	}
 	return p, nil
 }
 
@@ -519,12 +658,14 @@ func (r *Report) merge(o *Report) {
 	r.Links = append(r.Links, o.Links...)
 	r.Files += o.Files
 	r.Rebuilt += o.Rebuilt
+	r.Changed += o.Changed
 	r.Room = append(r.Room, o.Room...)
 }
 
 // encrypted reports whether a multipart/encrypted part is what RFC 1847 and
-// RFC 3156 describe: a control part and one opaque part. Anything else only
-// borrows the name.
+// RFC 3156 section 4 describe: a control part that says "Version: 1", and a
+// part that holds nothing but one ASCII armoured message (RFC 4880 section
+// 6.2). Anything else only borrows the name, and is cleaned like any mail.
 func encrypted(params map[string]string, body []byte) bool {
 	if !strings.EqualFold(params["protocol"], "application/pgp-encrypted") || params["boundary"] == "" {
 		return false
@@ -543,17 +684,61 @@ func encrypted(params map[string]string, body []byte) bool {
 		if err != nil || mt != want[i] {
 			return false
 		}
-		data, err := io.ReadAll(io.LimitReader(p, 4096))
-		if err != nil {
+		data, err := io.ReadAll(io.LimitReader(p, maxTotal+1))
+		if err != nil || len(data) > maxTotal {
 			return false
 		}
-		if i == 1 && !bytes.Contains(data, []byte("-----BEGIN PGP MESSAGE-----")) {
+		if data, err = decode(p.Header.Get("Content-Transfer-Encoding"), data); err != nil {
 			return false
 		}
-		if i == 0 && (len(data) > 400 || bytes.IndexByte(data, '<') >= 0) {
+		if i == 0 && strings.TrimSpace(strings.ReplaceAll(string(data), "\r", "")) != "Version: 1" {
+			return false
+		}
+		if i == 1 && !armoured(data) {
 			return false
 		}
 	}
+}
+
+// armoured reports whether b is one ASCII armoured OpenPGP message and
+// nothing else (RFC 4880 section 6.2): the header line, armour headers,
+// Radix-64 lines with their checksum, and the tail line, with only blank
+// lines around them. Nothing in it can be shown as a page or a file.
+func armoured(b []byte) bool {
+	lines := strings.Split(strings.ReplaceAll(string(b), "\r", ""), "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	if len(lines) == 0 || strings.TrimRight(lines[0], " \t") != "-----BEGIN PGP MESSAGE-----" {
+		return false
+	}
+	data, end := false, false
+	for _, l := range lines[1:] {
+		l = strings.TrimRight(l, " \t")
+		switch {
+		case l == "":
+		case end:
+			return false // something after the tail line
+		case l == "-----END PGP MESSAGE-----":
+			end = true
+		case radix64(l):
+			data = true
+		case !data && strings.Contains(l, ": ") && ascii([]byte(l)) && !strings.ContainsAny(l, "<>&"):
+			// an armour header such as "Version: ..." or "Comment: ..."
+		default:
+			return false
+		}
+	}
+	return data
+}
+
+func radix64(l string) bool {
+	for _, c := range l {
+		if !('A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '+' || c == '/' || c == '=') {
+			return false
+		}
+	}
+	return true
 }
 
 // mail rebuilds an attached mail: the fields a reader needs, and its content
@@ -579,9 +764,17 @@ func (c *cleaner) mail(raw []byte, name string, depth int) (*out, error) {
 	}
 	var b bytes.Buffer
 	for _, f := range []string{"From", "To", "Cc", "Date", "Subject", "Message-Id"} {
-		if v := m.Header.Get(f); v != "" && len(v) < 2000 {
-			b.WriteString(f + ": " + strings.Map(noBreaks, v) + "\r\n")
+		v := m.Header.Get(f)
+		if v == "" || len(v) >= 2000 {
+			continue
 		}
+		switch f {
+		case "Subject":
+			v, _ = Header(v, c.rep)
+		case "From", "To", "Cc":
+			v = c.addresses(v)
+		}
+		b.WriteString(f + ": " + strings.Map(noBreaks, v) + "\r\n")
 	}
 	b.WriteString("Mime-Version: 1.0\r\n")
 	for _, f := range contentFields {
@@ -601,6 +794,63 @@ func (c *cleaner) mail(raw []byte, name string, depth int) (*out, error) {
 	}
 	head.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": safeName(name, "mail", ".eml")}))
 	return &out{head, b.Bytes()}, nil
+}
+
+var words2047 = &mime.WordDecoder{CharsetReader: charset.NewReaderLabel}
+
+// Header returns an unstructured header field, such as Subject, without
+// the invisible characters text loses (see visible), written again as an
+// RFC 2047 encoded word when anything was taken out. Otherwise it is
+// returned byte for byte. rep counts what was taken out, and tag
+// characters that spell orders to an AI count as hidden orders.
+func Header(v string, rep *Report) (string, bool) {
+	d, err := words2047.DecodeHeader(v)
+	if err != nil {
+		d = v
+	}
+	t, n, tags := visible(d)
+	if n == 0 {
+		return v, false
+	}
+	c := &cleaner{rep: rep}
+	c.rep.Invisible += n
+	if tags != "" {
+		c.rep.Hidden++
+		c.orders(tags)
+	}
+	t = strings.Map(noBreaks, t)
+	e := mime.QEncoding.Encode("utf-8", t)
+	for rs := []rune(t); len(e) > 900 && len(rs) > 0; e = mime.QEncoding.Encode("utf-8", string(rs)) {
+		rs = rs[:len(rs)*3/4] // a header line may not pass 998 (RFC 5322 2.1.1)
+	}
+	return e, true
+}
+
+// addresses cleans the names and addresses of an address field the way
+// Header cleans a Subject. A field that can't be parsed is cleaned as text.
+func (c *cleaner) addresses(v string) string {
+	list, err := (&mail.AddressParser{WordDecoder: words2047}).ParseList(v)
+	if err != nil {
+		v, _ = Header(v, c.rep)
+		return v
+	}
+	n := 0
+	out := make([]string, len(list))
+	for i, a := range list {
+		name, k, tags := visible(a.Name)
+		addr, j, _ := visible(a.Address)
+		n += k + j
+		if tags != "" {
+			c.rep.Hidden++
+			c.orders(tags)
+		}
+		out[i] = (&mail.Address{Name: name, Address: addr}).String()
+	}
+	if n == 0 {
+		return v
+	}
+	c.rep.Invisible += n
+	return strings.Join(out, ", ")
 }
 
 func (c *cleaner) report(mt string, raw []byte) *out {

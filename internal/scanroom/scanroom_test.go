@@ -164,7 +164,7 @@ func TestNoContainerIsLeftBehind(t *testing.T) {
 		if how == "time" {
 			cmd.Env = append(cmd.Env, "SCANROOM_TEST_BATCH=1")
 		}
-		cmd.Stdin = bytes.NewReader(append([]byte{3}, "pdf\x00\x00\x00\x01x"...))
+		cmd.Stdin = bytes.NewReader([]byte("12345678\x03pdf\x00\x00\x00\x01x"))
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -183,5 +183,34 @@ func TestNoContainerIsLeftBehind(t *testing.T) {
 		if name == nil || !bytes.Contains(b, append([]byte("rm -f "), name[1]...)) {
 			t.Errorf("%s: %s", how, b)
 		}
+	}
+}
+
+// A room that a document took over can answer with the largest pages it
+// may. The safe copy is refused as too big once it passes maxPDF, the rest of
+// that answer is read and thrown away, and the next document still reads.
+func TestTooBigAnswerKeepsTheSession(t *testing.T) {
+	old := maxPDF
+	maxPDF = 1 << 10
+	defer func() { maxPDF = old }()
+	noise := func(w, h int) []byte {
+		b := []byte{0, 0, 2}
+		for p := 0; p < 2; p++ {
+			b = append(b, byte(w>>8), byte(w), byte(h>>8), byte(h))
+			px := make([]byte, 3*w*h)
+			for i := range px {
+				px[i] = byte(i*7919 + p*31 + i/3)
+			}
+			b = append(b, px...)
+		}
+		return b
+	}
+	stream := bytes.NewReader(append(noise(120, 120), answer([2]int{4, 4})...))
+	if _, err := pdf(stream); !errors.Is(err, ErrTooBig) {
+		t.Fatalf("got %v, want ErrTooBig", err)
+	}
+	maxPDF = old
+	if b, err := pdf(stream); err != nil || !bytes.HasPrefix(b, []byte("%PDF-1.4")) {
+		t.Fatalf("the next document did not read: %v", err)
 	}
 }

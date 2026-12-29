@@ -49,6 +49,34 @@ class TestCore < Minitest::Test
     refute AliasZero::Signature.verify(v["secret"], v["ts"], v["from"], v["to"], "#{v['body']}x", v["signature"], now: v["ts"].to_i)
   end
 
+  # The cases every client answers the same (internal/server/testdata/client-vectors.json).
+  def test_shared_client_vectors
+    v = JSON.parse(File.read(File.join(REPO, "internal/server/testdata/client-vectors.json")))
+    sig = JSON.parse(File.read(File.join(REPO, "internal/server/testdata/signature.json")))
+    v["start"].each do |c|
+      assert_equal [c["customer"], c["as"], c["want"]], [c["customer"], c["as"], AliasZero.start_address(v["prefix"], v["support_domain"], c["customer"], as: c["as"])]
+    end
+    v["case"].each { |c| assert_equal c["want"], AliasZero.start_address(c["prefix"], c["support_domain"], c["customer"]) }
+    v["email"].each do |c|
+      e = AliasZero::Contact.new(name: "n", email: c["email"], message: "m").clean.errors
+      assert_equal [c["email"], c["valid"]], [c["email"], !e.key?("email")]
+    end
+    client, = fake(200, '{"status":"forwarded"}')
+    v["own"].each do |c|
+      own = begin
+        client.submit_contact(AliasZero::Contact.new(name: "n", email: c["email"], message: "m"))
+        false
+      rescue AliasZero::ValidationError => e
+        e.errors["email"] == AliasZero::OWN_ADDRESS_ERROR
+      end
+      assert_equal [c["email"], c["own"]], [c["email"], own]
+    end
+    v["verify"].each do |c|
+      got = AliasZero::Signature.verify(sig["secret"], c["ts"], sig["from"], sig["to"], sig["body"], c["signature"], now: v["now"])
+      assert_equal [c["name"], c["want"]], [c["name"], got]
+    end
+  end
+
   def test_clean_line_and_text
     assert_equal "a b c", AliasZero.clean_line(" a\r\nb\u0000 c \n")
     assert_equal "jane", AliasZero.clean_line(" jane　")

@@ -505,6 +505,10 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 		} else if n > 0 {
 			say("WARN", "%d outgoing mails wait in the queue, the oldest since %s. See aliaszero queue", n, oldest.Local().Format("2006-01-02 15:04"))
 		}
+		safeDoctor(cfg, st, say)
+		if cfg.SafeCopy != "" && cfg.SafeCopy != "off" && len(found.Ring.Signing) == 0 {
+			say("FAIL", "safe copy needs the signing key in the key ring, run: sudo aliaszero key migrate")
+		}
 		st.Close()
 	}
 	files := ownerKeyFiles(cfg)
@@ -585,6 +589,7 @@ func doctor(args []string, out io.Writer, log *slog.Logger, lookup dnsLookup) (f
 	if cfg.CanRelay() {
 		relayDoctor(cfg, log, say)
 	}
+	daneDoctor(cfg, say)
 	if cfg.Send == "auto" && cfg.CanDirect() && cfg.CanRelay() {
 		mode, why := pickSend(cfg, lookup)
 		say("ok", "ALIASZERO_SEND=auto would send by %s now: %s", mode, why)

@@ -13,9 +13,12 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/AlveeeRahman/AliasZero/internal/dnslist"
 )
 
 // DANE for Line (RFC 6698). A Line listener's key is published as
@@ -56,16 +59,20 @@ func TLSARecord(pin string) string {
 	return fmt.Sprintf("3 1 1 %X", raw)
 }
 
-// DNSSEC asks one validating resolver for TLSA records.
+// DNSSEC asks a validating resolver for TLSA records.
 type DNSSEC struct {
-	// Server is the resolver, host:port.
+	// Server is the resolver, host:port, or a comma list of up to three
+	// (internal/dnslist). The next one is asked only when the one before it
+	// gave no answer or SERVFAIL.
 	Server  string
 	Timeout time.Duration
 }
 
-// LocalValidator returns the first nameserver in /etc/resolv.conf that is on
-// this host, or "" when there is none. A remote resolver's AD bit can be
-// forged on the way, so none is chosen by default.
+// LocalValidator returns the first nameserver in /etc/resolv.conf that is
+// on this host, or "". A remote resolver's AD bit can be forged on the way,
+// so none is chosen by default. Only one is taken: a second local
+// nameserver, such as a stub that does not validate, is used only when the
+// owner names it in ALIASZERO_PIPE_RESOLVER.
 func LocalValidator(resolvConf string) string {
 	f, err := os.Open(resolvConf)
 	if err != nil {
@@ -96,29 +103,219 @@ func (d *DNSSEC) Pins(ctx context.Context, name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	timeout := d.Timeout
-	if timeout == 0 {
-		timeout = 5 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	ans, err := exchange(ctx, "udp", d.Server, q)
-	if err != nil {
-		return nil, err
-	}
-	var h dnsmessage.Header
-	if h, err = peekHeader(ans); err == nil && h.Truncated {
-		if ans, err = exchange(ctx, "tcp", d.Server, q); err != nil {
-			return nil, err
-		}
-	}
+	ans, err := d.ask(ctx, q)
 	if err != nil {
 		return nil, err
 	}
 	return parseTLSA(ans, id, name)
 }
 
-func tlsaQuery(name string) ([]byte, uint16, error) {
+// ask sends q to the resolver over UDP, and again over TCP when the UDP
+// answer was cut short. With more than one resolver the next is asked when
+// one gives no answer or SERVFAIL, each with its own timeout.
+func (d *DNSSEC) ask(ctx context.Context, q []byte) ([]byte, error) {
+	servers := dnslist.Split(d.Server)
+	if len(servers) == 0 {
+		return nil, errors.New("pipe: no DNSSEC resolver")
+	}
+	var ans, servfail []byte
+	var err error
+	refused := 0
+	for _, srv := range servers {
+		ans, err = d.askOne(ctx, srv, q)
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			refused++
+		}
+		var h dnsmessage.Header
+		if err == nil {
+			if ph, herr := peekHeader(ans); herr == nil {
+				h = ph
+			}
+		}
+		if !dnslist.TryNext(h.RCode, err) {
+			if dnslist.Overruled(servfail != nil, h.AuthenticData) {
+				return servfail, nil
+			}
+			return ans, nil
+		}
+		if err == nil && servfail == nil {
+			servfail = ans
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if err != nil && servfail != nil {
+		return servfail, nil
+	}
+	if err != nil && refused == len(servers) {
+		// Every resolver refused the connection: nothing listens there. On
+		// a loopback address that is this machine's own resolver not
+		// running, which no one on the network can cause, unlike a
+		// timeout or SERVFAIL.
+		return nil, fmt.Errorf("%w: %v", ErrResolverNotRunning, err)
+	}
+	return ans, err
+}
+
+// ErrResolverNotRunning says that no listed validating resolver accepted the
+// connection at all.
+var ErrResolverNotRunning = errors.New("pipe: the validating resolver is not running")
+
+func (d *DNSSEC) askOne(ctx context.Context, server string, q []byte) ([]byte, error) {
+	timeout := d.Timeout
+	if timeout == 0 {
+		timeout = 5 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	ans, err := exchange(ctx, "udp", server, q)
+	if err != nil {
+		return nil, err
+	}
+	if h, err := peekHeader(ans); err == nil && h.Truncated {
+		return exchange(ctx, "tcp", server, q)
+	}
+	return ans, nil
+}
+
+// SRV returns the domain's Line SRV records when the resolver validated the
+// answer. DANE for the Line listener only counts when the SRV record that
+// names the listener is itself DNSSEC secure, as RFC 7672 section 2.2.1 asks
+// of MX records: a TLSA record found through a forged SRV answer would pin
+// whatever host the forger chose. No SRV record, with a validated denial, is
+// an empty list and no error. An answer without the AD bit is ErrInsecure.
+func (d *DNSSEC) SRV(ctx context.Context, domain string) ([]*net.SRV, error) {
+	name := "_" + srvService + "._" + srvProto + "." + strings.TrimSuffix(domain, ".") + "."
+	q, id, err := dnssecQuery(name, dnsmessage.TypeSRV)
+	if err != nil {
+		return nil, err
+	}
+	ans, err := d.ask(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return parseSRV(ans, id, name)
+}
+
+// TXT returns the TXT records at name, each record's strings joined as
+// net.Resolver.LookupTXT joins them, and whether the resolver validated the
+// answer (the AD bit). "No such name" and "no TXT record" are an empty
+// list and no error, validated or not. Any other answer code is an error.
+func (d *DNSSEC) TXT(ctx context.Context, name string) ([]string, bool, error) {
+	name = strings.TrimSuffix(name, ".") + "."
+	q, id, err := dnssecQuery(name, dnsmessage.TypeTXT)
+	if err != nil {
+		return nil, false, err
+	}
+	ans, err := d.ask(ctx, q)
+	if err != nil {
+		return nil, false, err
+	}
+	return parseTXT(ans, id, name)
+}
+
+// parseTXT reads a TXT answer to the query id for name.
+func parseTXT(ans []byte, id uint16, name string) ([]string, bool, error) {
+	var p dnsmessage.Parser
+	h, err := p.Start(ans)
+	if err != nil {
+		return nil, false, err
+	}
+	if h.ID != id || !h.Response {
+		return nil, false, errors.New("pipe: DNS answer does not match the query")
+	}
+	switch h.RCode {
+	case dnsmessage.RCodeSuccess:
+	case dnsmessage.RCodeNameError:
+		return nil, h.AuthenticData, nil
+	default:
+		return nil, false, fmt.Errorf("pipe: TXT lookup for %s: %v", name, h.RCode)
+	}
+	owners, err := askedFor(&p, name, dnsmessage.TypeTXT)
+	if err != nil {
+		return nil, false, err
+	}
+	var out []string
+	for {
+		rh, err := p.AnswerHeader()
+		if errors.Is(err, dnsmessage.ErrSectionDone) {
+			break
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		if rh.Type != dnsmessage.TypeTXT || !owners.has(rh.Name) {
+			if err := owners.follow(&p, rh); err != nil {
+				return nil, false, err
+			}
+			continue
+		}
+		r, err := p.TXTResource()
+		if err != nil {
+			return nil, false, err
+		}
+		out = append(out, strings.Join(r.TXT, ""))
+	}
+	return out, h.AuthenticData, nil
+}
+
+// parseSRV reads a validated SRV answer to the query id for name.
+func parseSRV(ans []byte, id uint16, name string) ([]*net.SRV, error) {
+	var p dnsmessage.Parser
+	h, err := p.Start(ans)
+	if err != nil {
+		return nil, err
+	}
+	if h.ID != id || !h.Response {
+		return nil, errors.New("pipe: DNS answer does not match the query")
+	}
+	switch h.RCode {
+	case dnsmessage.RCodeSuccess:
+	case dnsmessage.RCodeNameError:
+		if !h.AuthenticData {
+			return nil, ErrInsecure
+		}
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("pipe: SRV lookup for %s: %v", name, h.RCode)
+	}
+	if !h.AuthenticData {
+		return nil, ErrInsecure
+	}
+	owners, err := askedFor(&p, name, dnsmessage.TypeSRV)
+	if err != nil {
+		return nil, err
+	}
+	var out []*net.SRV
+	for {
+		rh, err := p.AnswerHeader()
+		if errors.Is(err, dnsmessage.ErrSectionDone) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if rh.Type != dnsmessage.TypeSRV || !owners.has(rh.Name) {
+			if err := owners.follow(&p, rh); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		r, err := p.SRVResource()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, &net.SRV{Target: r.Target.String(), Port: r.Port, Priority: r.Priority, Weight: r.Weight})
+	}
+	return out, nil
+}
+
+func tlsaQuery(name string) ([]byte, uint16, error) { return dnssecQuery(name, typeTLSA) }
+
+// dnssecQuery builds a query with the DO bit set, so the resolver validates
+// the answer and reports it with the AD bit.
+func dnssecQuery(name string, qtype dnsmessage.Type) ([]byte, uint16, error) {
 	n, err := dnsmessage.NewName(name)
 	if err != nil {
 		return nil, 0, err
@@ -133,7 +330,7 @@ func tlsaQuery(name string) ([]byte, uint16, error) {
 	if err := b.StartQuestions(); err != nil {
 		return nil, 0, err
 	}
-	if err := b.Question(dnsmessage.Question{Name: n, Type: typeTLSA, Class: dnsmessage.ClassINET}); err != nil {
+	if err := b.Question(dnsmessage.Question{Name: n, Type: qtype, Class: dnsmessage.ClassINET}); err != nil {
 		return nil, 0, err
 	}
 	if err := b.StartAdditionals(); err != nil {
@@ -215,7 +412,8 @@ func parseTLSA(ans []byte, id uint16, name string) ([]string, error) {
 	if !h.AuthenticData {
 		return nil, ErrInsecure
 	}
-	if err := p.SkipAllQuestions(); err != nil {
+	owners, err := askedFor(&p, name, typeTLSA)
+	if err != nil {
 		return nil, err
 	}
 	var pins []string
@@ -227,8 +425,8 @@ func parseTLSA(ans []byte, id uint16, name string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if rh.Type != typeTLSA {
-			if err := p.SkipAnswer(); err != nil {
+		if rh.Type != typeTLSA || !owners.has(rh.Name) {
+			if err := owners.follow(&p, rh); err != nil {
 				return nil, err
 			}
 			continue
@@ -243,4 +441,46 @@ func parseTLSA(ans []byte, id uint16, name string) ([]string, error) {
 		}
 	}
 	return pins, nil
+}
+
+// errWrongQuestion means the answer echoes another question than the one
+// asked, so it is not the answer to this lookup.
+var errWrongQuestion = errors.New("pipe: DNS answer is for another question")
+
+// ownerNames are the names whose records answer the lookup: the name asked
+// for and the targets of CNAME records that lead on from it.
+type ownerNames map[string]bool
+
+func (o ownerNames) has(n dnsmessage.Name) bool { return o[strings.ToLower(n.String())] }
+
+// follow reads a record that is not an answer itself. A CNAME from a name
+// that answers adds its target, any other record is skipped.
+func (o ownerNames) follow(p *dnsmessage.Parser, rh dnsmessage.ResourceHeader) error {
+	if rh.Type != dnsmessage.TypeCNAME || !o.has(rh.Name) {
+		return p.SkipAnswer()
+	}
+	r, err := p.CNAMEResource()
+	if err != nil {
+		return err
+	}
+	o[strings.ToLower(r.CNAME.String())] = true
+	return nil
+}
+
+// askedFor checks that the answer echoes exactly the one question that was
+// sent (RFC 1035 section 4.1.2, RFC 5452 section 9.1) and returns the names
+// whose records may answer it.
+func askedFor(p *dnsmessage.Parser, name string, qtype dnsmessage.Type) (ownerNames, error) {
+	want := strings.ToLower(strings.TrimSuffix(name, ".") + ".")
+	q, err := p.Question()
+	if err != nil {
+		return nil, errWrongQuestion
+	}
+	if strings.ToLower(q.Name.String()) != want || q.Type != qtype || q.Class != dnsmessage.ClassINET {
+		return nil, errWrongQuestion
+	}
+	if _, err := p.Question(); !errors.Is(err, dnsmessage.ErrSectionDone) {
+		return nil, errWrongQuestion
+	}
+	return ownerNames{want: true}, nil
 }

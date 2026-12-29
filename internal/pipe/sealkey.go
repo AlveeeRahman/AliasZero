@@ -24,10 +24,14 @@ const DefaultKEM = kemMLKEM768X25519
 
 // SealKeyLife is how long a new sealing key is published for. Mail sealed to
 // a key still opens for KeepAfterExpiry after that, so a message that was
-// sealed just before the key expired and then sat in a queue is not lost.
+// sealed just before the key expired and then sat in a queue is not lost:
+// mail queues give up after about five days, and the opener refuses a seal
+// older than MaxAge, so ten days covers both. A sealed message has no
+// forward secrecy of its own (RFC 9180 section 9.7.4), so these two times
+// together are how long a copy of the private key can open recorded mail.
 const (
-	SealKeyLife     = 90 * 24 * time.Hour
-	KeepAfterExpiry = 30 * 24 * time.Hour
+	SealKeyLife     = 30 * 24 * time.Hour
+	KeepAfterExpiry = 10 * 24 * time.Hour
 )
 
 // ErrUnknownKEM is returned for a key or envelope whose KEM this build does

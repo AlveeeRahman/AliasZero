@@ -47,6 +47,7 @@ def smtp_server():
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
                     "-keyout", tmp + "/k.pem", "-out", tmp + "/c.pem"], check=True, stderr=subprocess.DEVNULL)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(tmp + "/c.pem", tmp + "/k.pem")
     ls = socket.create_server(("127.0.0.1", 0), backlog=50)
 

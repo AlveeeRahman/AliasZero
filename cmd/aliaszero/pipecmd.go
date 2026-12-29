@@ -34,9 +34,10 @@ FILE (default /etc/aliaszero/env). The guide is docs/V2-OWNER-PIPE.md.
 `
 
 // renewBefore is how long before the newest sealing key expires that a new
-// one is made. Senders keep a policy for a day, so 30 days leaves every
-// sender ample time to see the new key before the old one expires.
-const renewBefore = 30 * 24 * time.Hour
+// one is made. Senders keep a policy for a day, so 10 days leaves every
+// sender ample time to see the new key before the old one expires, with a
+// key life of 30 days.
+const renewBefore = 10 * 24 * time.Hour
 
 // pipePolicyFile is where one domain's policy file is kept.
 func pipePolicyFile(dir, domain string) string {
@@ -62,6 +63,7 @@ func pipeRefresh(dir string, id *line.Identity, domains []string, now time.Time,
 		return nil, false, err
 	}
 	changed := false
+	keys = currentSealKeys(keys, now)
 	if rotate || len(keys) == 0 || keys[0].Public.Expires.Before(now.Add(renewBefore)) {
 		k, err := pipe.NewSealKey(now)
 		if err != nil {
@@ -80,6 +82,7 @@ func pipeRefresh(dir string, id *line.Identity, domains []string, now time.Time,
 	if keys, err = ks.Load(); err != nil {
 		return nil, false, err
 	}
+	keys = currentSealKeys(keys, now)
 	signals := map[string]string{}
 	for _, d := range domains {
 		b := pipe.NewPolicy(d, id.Key, pipe.Published(keys, now), pipe.DefaultMaxAge).Marshal()
@@ -94,6 +97,25 @@ func pipeRefresh(dir string, id *line.Identity, domains []string, now time.Time,
 		changed = true
 	}
 	return signals, changed, nil
+}
+
+// currentSealKeys leaves out keys that expire later than a key made now
+// would, by more than a day of clock difference. Only an older version with
+// a longer key life (2.2.2 made 90-day keys) makes such a key. Senders seal
+// to the published key that expires last, so a long-lived key left in the
+// policy would stay in use until it neared its end, and a rotation would not
+// move senders off it. It is not published and does not count for renewal.
+// Its private key file stays, so mail already sealed to it still opens,
+// until Prune deletes it once it is long expired.
+func currentSealKeys(keys []*pipe.SealKey, now time.Time) []*pipe.SealKey {
+	limit := now.Add(pipe.SealKeyLife + 24*time.Hour)
+	out := keys[:0:0]
+	for _, k := range keys {
+		if !k.Public.Expires.After(limit) {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 func writeFileAtomic(path string, b []byte, mode os.FileMode) error {
@@ -131,6 +153,11 @@ type pipeRun struct {
 // ALIASZERO_LINE_PEERS win over anything published.
 func pipeResolver(cfg config.Config, log *slog.Logger) *pipe.Resolver {
 	r := &pipe.Resolver{Pinned: map[string]string{}, Log: log}
+	if cfg.PipeDir != "" {
+		// Policies fetched from other domains are kept here, so a restart
+		// does not forget them (RFC 8461 section 3.3).
+		r.Keep = filepath.Join(cfg.PipeDir, "known")
+	}
 	for d, p := range cfg.LinePeers {
 		r.Pinned[d] = p.Pin
 	}
@@ -209,7 +236,7 @@ func (pr *pipeRun) lineDiscover() func(context.Context, string) (line.Peer, bool
 		return nil
 	}
 	return func(ctx context.Context, domain string) (line.Peer, bool) {
-		t, err := pr.res.Lookup(ctx, domain)
+		t, err := pr.res.Lookup(pipe.WithKeep(ctx), domain)
 		if err != nil {
 			return line.Peer{}, false
 		}
@@ -226,13 +253,24 @@ func (pr *pipeRun) lineDiscover() func(context.Context, string) (line.Peer, bool
 }
 
 // lineAccept is the Line listener's hook: a key that is not configured is
-// taken for a sender domain that publishes it.
+// taken for a sender domain that publishes it. A key that is not the one
+// cached may be the domain's new key, so it is looked up once more past the
+// cache (pipe.Resolver.Recheck). A key still not published gets the "not
+// published" answer, which the sending client takes as a reason to use the
+// normal SMTP path, not as a bounce (line.replyError).
 func (pr *pipeRun) lineAccept() func(context.Context, string, string) bool {
 	if pr == nil {
 		return nil
 	}
 	return func(ctx context.Context, domain, pin string) bool {
 		t, err := pr.res.Lookup(ctx, domain)
+		if err == nil && t.Pin == pin {
+			return true
+		}
+		if errors.Is(err, pipe.ErrBadDomain) {
+			return false
+		}
+		t, err = pr.res.Recheck(ctx, domain)
 		return err == nil && t.Pin == pin
 	}
 }
@@ -290,6 +328,9 @@ func pipeCheck(cfg config.Config, domain string, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	r := pipeResolver(cfg, nil)
+	// A check looks at what the domain publishes now, and leaves the
+	// service's kept policies alone.
+	r.Keep = ""
 	d := strings.ToLower(strings.TrimSuffix(domain, "."))
 	t, err := r.Lookup(ctx, d)
 	if errors.Is(err, pipe.ErrNotPublished) {
@@ -302,6 +343,8 @@ func pipeCheck(cfg config.Config, domain string, out io.Writer) error {
 	fmt.Fprintf(out, "%s: Line key %s (from %s)\n", d, t.Pin, t.Source)
 	if t.Seal != nil {
 		fmt.Fprintf(out, "mail to %s is sealed to key %s, which expires %s\n", d, t.Seal.ID(), t.Seal.Expires.Format(time.RFC3339))
+	} else if t.PolicyMissing && t.Signed {
+		fmt.Fprintf(out, "%s publishes signed DANE records, but its policy can't be read now, so mail to it waits\n", d)
 	} else {
 		fmt.Fprintf(out, "%s publishes no sealing key this instance trusts, so mail to it is not sealed\n", d)
 	}
@@ -420,7 +463,7 @@ func pipeSetup(args []string, out io.Writer, now time.Time) error {
 	fmt.Fprintln(out, "\n   If the zone is signed with DNSSEC, also publish (DANE, the strongest proof):")
 	fmt.Fprintf(out, "\n   %s  TLSA  %s\n", pipe.TLSAName(host, port), pipe.TLSARecord(id.Pin))
 	fmt.Fprintf(out, "\n5. When the records are up, check from any AliasZero: aliaszero pipe check %s\n", d)
-	fmt.Fprintln(out, "\nThe service makes a new sealing key 30 days before the old one expires and")
+	fmt.Fprintln(out, "\nThe service makes a new sealing key 10 days before the old one expires and")
 	fmt.Fprintln(out, "rewrites the policy itself. The TXT record does not need to change for that.")
 	return nil
 }
@@ -459,13 +502,16 @@ func pipeDoctor(cfg config.Config, say func(level, msg string, a ...any), lookup
 		say("FAIL", "owner pipe: Line key: %v", err)
 		return
 	}
-	keys, err := pipe.Keys{Dir: cfg.PipeDir}.Load()
+	all, err := pipe.Keys{Dir: cfg.PipeDir}.Load()
+	keys := currentSealKeys(all, time.Now())
 	switch {
 	case err != nil:
 		say("FAIL", "owner pipe: sealing keys: %v", err)
 		return
-	case len(keys) == 0:
+	case len(all) == 0:
 		say("WARN", "owner pipe: no sealing key yet in %s, run aliaszero pipe setup or start the service", cfg.PipeDir)
+	case len(keys) == 0:
+		say("WARN", "owner pipe: sealing key %s was made by an older version and lasts longer than new keys do, the service publishes a new one in its place on its next start", all[0].Public.ID())
 	case keys[0].Public.Expires.Before(time.Now()):
 		say("FAIL", "owner pipe: the newest sealing key expired %s, run aliaszero pipe rotate", keys[0].Public.Expires.Format(time.RFC3339))
 	default:
@@ -497,7 +543,9 @@ func pipeDoctor(cfg config.Config, say func(level, msg string, a ...any), lookup
 		}
 		say("ok", "owner pipe: %s publishes its TXT record, policy served from https://%s%s", d, pipe.PolicyHost(d), pipe.PolicyPath)
 	}
-	if pipeResolver(cfg, nil).DANE == nil {
+	if d, ok := pipeResolver(cfg, nil).DANE.(*pipe.DNSSEC); !ok || d == nil {
 		say("ok", "owner pipe: no DNSSEC validating resolver on this host, so DANE is not checked; HTTPS policies still work")
+	} else {
+		resolverDoctor("ALIASZERO_PIPE_RESOLVER", d.Server, "mail to and from domains that run the pipe", cfg.PipeResolver != "", say)
 	}
 }

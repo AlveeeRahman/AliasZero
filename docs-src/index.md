@@ -126,6 +126,7 @@ clients
 http-api
 troubleshooting
 mail-shield
+safe-copy
 security
 encryption
 mail-hosting

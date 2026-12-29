@@ -101,4 +101,21 @@ describe("plain http", () => {
     expect(plainHttpWarning("https://relay.example/inbound")).toBe("");
     expect(plainHttpWarning("http://relay.example/inbound")).toMatch(/plain http/);
   });
+
+  it("refuses a contact from the support domain itself", async () => {
+    const c = new AliasZeroClient({ endpoint, secret: SECRET, supportAddress: "support@example.com", fetch: fakeFetch(200, { status: "forwarded" }) });
+    for (const email of ["support@example.com", "anyone@EXAMPLE.COM", "x@example.com."]) {
+      const err = await c.submitContact({ name: "Eve", email, message: "m" }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AliasZeroValidationError);
+      expect((err as AliasZeroValidationError).errors.email).toBe("Please enter your own email address.");
+    }
+  });
+
+  it("verifySignature returns false on odd input", async () => {
+    const h = { from: "a@x.test", to: "s@x.test" };
+    for (const timestamp of ["²", "1800000000\n", "+1800000000", "１８００"]) {
+      expect(await verifySignature("k".repeat(32), { ...h, timestamp, signature: "0".repeat(64) }, "x", { now: () => 1_800_000_000_000 })).toBe(false);
+    }
+    expect(await verifySignature("k".repeat(32), { ...h, timestamp: "1800000000", signature: "é".repeat(64) }, "x", { now: () => 1_800_000_000_000 })).toBe(false);
+  });
 });

@@ -242,6 +242,13 @@
 
 
 <li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="safe-copy.html">
+    Safe copy
+  </a>
+</li>
+
+
+<li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="security.html">
     Security
   </a>
@@ -458,6 +465,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="safe-copy.html">
+    Safe copy
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="security.html">
     Security
   </a>
@@ -552,6 +566,7 @@
 <li class="toctree-l1 current"><a class="current reference internal" href="#">HTTP API</a></li>
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-shield.html">Mail shield</a></li>
+<li class="toctree-l1"><a class="reference internal" href="safe-copy.html">Safe copy</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
@@ -682,7 +697,7 @@
 <li><p>The signature matches. The comparison takes the same time no matter how many characters match.</p></li>
 <li><p>The same signature has not been seen before. A repeat gets <code class="docutils literal notranslate"><span class="pre">200</span> <span class="pre">{&quot;status&quot;:</span> <span class="pre">&quot;duplicate&quot;}</span></code> and nothing more is done.</p></li>
 </ul>
-<p>Every client has <code class="docutils literal notranslate"><span class="pre">Sign</span></code> and <code class="docutils literal notranslate"><span class="pre">VerifySignature</span></code>, so you rarely write this yourself. The Go server, the Worker and all three clients check one shared test vector, <code class="docutils literal notranslate"><span class="pre">internal/server/testdata/signature.json</span></code>, so a client that signs differently fails its tests.</p>
+<p>Every client has <code class="docutils literal notranslate"><span class="pre">Sign</span></code> and <code class="docutils literal notranslate"><span class="pre">VerifySignature</span></code>, so you rarely write this yourself. The Go server, the Worker and all five clients (Go, JavaScript, PHP, Python and Ruby) check one shared test vector, <code class="docutils literal notranslate"><span class="pre">internal/server/testdata/signature.json</span></code>, so a client that signs differently fails its tests.</p>
 </section>
 <section id="answers">
 <h2>Answers<a class="headerlink" href="#answers" title="Link to this heading">#</a></h2>

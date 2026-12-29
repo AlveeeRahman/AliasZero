@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="./" data-theme="auto">
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<title>Safe copy | AliasZero documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "auto";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "auto";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+<link href="_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="_static/astryx.css?v=dc53137b" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
+<link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+
+    <script src="_static/documentation_options.js?v=53448620"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'safe-copy';</script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script defer="defer" src="_static/glow.js?v=36f4f1e7"></script>
+    <link rel="canonical" href="https://alveeerahman.github.io/AliasZero/docs/safe-copy.html" />
+    <link rel="icon" href="_static/favicon.ico"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Security" href="security.html" />
+    <link rel="prev" title="Mail shield" href="mail-shield.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+  
+    
+    <script src="_static/searchtools.js"></script>
+    <script src="_static/language_data.js"></script>
+    <script src="searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="auto">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="_static/aliaszero-mark-light.svg" class="logo__image only-light" alt="AliasZero documentation, home"/>
+    <img src="_static/aliaszero-mark-dark.svg" class="logo__image only-dark pst-js-only" alt="AliasZero documentation, home"/>
+  
+  
+    <p class="title logo__title">AliasZero</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup-any-host.html">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+            <li class="nav-item dropdown">
+                <button class="btn dropdown-toggle nav-item" type="button"
+                data-bs-toggle="dropdown" aria-expanded="false"
+                aria-controls="pst-nav-more-links">
+                    More
+                </button>
+                <ul id="pst-nav-more-links" class="dropdown-menu">
+                    
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="mail-shield.html">
+    Mail shield
+  </a>
+</li>
+
+
+<li class=" current active">
+  <a class="nav-link dropdown-item nav-internal" href="#" aria-current="page">
+    Safe copy
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="version-2.html">
+    Version 2: A, B and Line
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+                </ul>
+            </li>
+            
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="get-started.html">
+    Get started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="concepts.html">
+    How it works
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup.html">
+    Full setup
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="setup-any-host.html">
+    Set up on any host and sending service
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="sending.html">
+    Sending mail
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="deploy-checklist.html">
+    Deploy checklist
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="configuration.html">
+    Settings
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="command-line.html">
+    Command line
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="clients.html">
+    Client libraries
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="http-api.html">
+    HTTP API
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="troubleshooting.html">
+    Troubleshooting
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="mail-shield.html">
+    Mail shield
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="#" aria-current="page">
+    Safe copy
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="security.html">
+    Security
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="encryption.html">
+    Encryption
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="mail-hosting.html">
+    Mail hosting with Stalwart
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="version-2.html">
+    Version 2: A, B and Line
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="release-notes.html">
+    Release notes
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/AlveeeRahman/AliasZero" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item"><nav class="bd-docs-nav bd-links" aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">AliasZero</p>
+  <div class="bd-toc-item navbar-nav">
+    <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="get-started.html">Get started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="concepts.html">How it works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup.html">Full setup</a></li>
+<li class="toctree-l1"><a class="reference internal" href="setup-any-host.html">Set up on any host and sending service</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sending.html">Sending mail</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-checklist.html">Deploy checklist</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Settings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="command-line.html">Command line</a></li>
+<li class="toctree-l1"><a class="reference internal" href="clients.html">Client libraries</a></li>
+<li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mail-shield.html">Mail shield</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Safe copy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
+<li class="toctree-l1"><a class="reference internal" href="version-2.html">Version 2: A, B and Line</a></li>
+<li class="toctree-l1"><a class="reference internal" href="release-notes.html">Release notes</a></li>
+</ul>
+
+  </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Safe copy</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section class="tex2jax_ignore mathjax_ignore" id="safe-copy">
+<h1>Safe copy<a class="headerlink" href="#safe-copy" title="Link to this heading">#</a></h1>
+<p>Safe copy keeps a sealed copy of mail that AliasZero had in hand and could not deliver, so you can open it and send it again later. It is off by default.</p>
+<p>Most mail that can’t be delivered right away is not lost anyway. When your mail provider or a customer’s server is down for a while, the server that sent the mail keeps it and tries again for days. Safe copy is for the rest: mail that was refused for good, mail whose sender gave up, and mail AliasZero’s own delivery queue gave up on. With it on, you can open that mail and send it again later.</p>
+<section id="what-it-keeps">
+<h2>What it keeps<a class="headerlink" href="#what-it-keeps" title="Link to this heading">#</a></h2>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Mail</p></th>
+<th class="head"><p>When a copy is kept</p></th>
+<th class="head"><p>How it is sent again</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>A customer’s mail to you</p></td>
+<td><p>Your mail provider refused it, or it failed for a while. The sender got a bounce or still tries again.</p></td>
+<td><p>Through the relay, with every check again.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Your reply to a customer</p></td>
+<td><p>The customer’s server, or your sending service, refused it or it failed for a while. You got a bounce or your mail app tries again.</p></td>
+<td><p>Through the relay, with every check again.</p></td>
+</tr>
+<tr class="row-even"><td><p>Your first mail to a customer (Subject start)</p></td>
+<td><p>The same.</p></td>
+<td><p>Through the relay, with every check again.</p></td>
+</tr>
+<tr class="row-odd"><td><p>A mail in the delivery queue (own server or exit server)</p></td>
+<td><p>The queue gave up on it, or the customer’s server refused it for good.</p></td>
+<td><p>Back into the delivery queue.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A copy is kept once per mail and is never written again. When the sending server tries the same mail again, the try is counted, and when a later try gets through, the copy is removed by itself. A mail that only shares its Message-ID with another one, from another sender, removes nothing.</p>
+<p>Safe copy never keeps mail that AliasZero refused on purpose: spam, a blocked sender, mail that failed DMARC, an unknown address or a mail loop. Mail held for your review is already kept, see <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">held</span></code>.</p>
+<p>When your mail provider refuses a customer’s mail for good, the sender gets a bounce and you get a note with the sender and the Subject. These notes have a daily limit, so a flood of refused mail can’t fill your inbox. The copy is kept too, also when your provider refused the mail as spam or by policy, with a code that starts with 5.7. AliasZero is the sender of every mail it forwards to you, so such a code can also mean that a check of AliasZero’s own sending failed, such as a DKIM signature that did not pass.</p>
+<p>When you confirm a held start (an Outlook mail to a start address) and it can’t be sent, the copy holds your held mail, so you can send it again even after the hold ends.</p>
+<p>Some mail never reaches AliasZero, so there is nothing to keep. When your server is down, or when the daily send limit is reached, the mail waits at the sending server, which tries again.</p>
+</section>
+<section id="how-a-copy-is-protected">
+<h2>How a copy is protected<a class="headerlink" href="#how-a-copy-is-protected" title="Link to this heading">#</a></h2>
+<p>Each copy is sealed to your offline recovery key, the same key that opens your backups (see <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md">Keys, backups and recovery</a>). The seal is the same ML-KEM-1024 and P-384 envelope that backups use. The server signs each copy with its ML-DSA-87 key, so you can tell a copy came from your server and was not changed.</p>
+<p>The server can’t open its own copies. Only <code class="docutils literal notranslate"><span class="pre">recovery.key</span></code>, which you keep off the server, opens them. So a stolen server, or your own website that holds posted copies, shows nothing of the mail.</p>
+<p>The database lists each copy with its kind, reason, size and times. It holds no address and no subject. Those are only inside the sealed copy.</p>
+<p>Copies are written so that a crash or a power cut never leaves half a copy: each one is written to <code class="docutils literal notranslate"><span class="pre">tmp/</span></code>, flushed to disk and then moved to <code class="docutils literal notranslate"><span class="pre">new/</span></code>, the way a maildir does it.</p>
+</section>
+<section id="turn-it-on">
+<h2>Turn it on<a class="headerlink" href="#turn-it-on" title="Link to this heading">#</a></h2>
+<ol class="arabic simple">
+<li><p>Make a recovery key and set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_RECOVERY_PUBLIC_KEY</span></code>, as <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md">Keys, backups and recovery</a> says. Safe copy can’t be turned on without it.</p></li>
+<li><p>Set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_COPY=dir</span></code> in <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> and restart AliasZero.</p></li>
+<li><p>Run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code>. It says where copies go and how many there are.</p></li>
+</ol>
+<p>To also send each copy to your own website or server, see <a class="reference internal" href="#send-copies-to-your-own-endpoint">Send copies to your own endpoint</a>.</p>
+</section>
+<section id="settings">
+<h2>Settings<a class="headerlink" href="#settings" title="Link to this heading">#</a></h2>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Setting</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_COPY</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">dir</span></code> keeps copies in a folder on this server. <code class="docutils literal notranslate"><span class="pre">both</span></code> also posts each one to your own HTTPS endpoint. <code class="docutils literal notranslate"><span class="pre">post</span></code> posts each one and removes it here once the endpoint took it. Needs <code class="docutils literal notranslate"><span class="pre">ALIASZERO_RECOVERY_PUBLIC_KEY</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_DIR</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">safe</span></code> next to the database</p></td>
+<td><p>The folder for copies. A full path. With <code class="docutils literal notranslate"><span class="pre">post</span></code>, copies wait here until the endpoint takes them.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_DAYS</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">30</span></code></p></td>
+<td><p>How many days a copy is kept. From <code class="docutils literal notranslate"><span class="pre">1</span></code> to <code class="docutils literal notranslate"><span class="pre">365</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_MAX_MB</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1024</span></code></p></td>
+<td><p>How much the copies may take on this server, in megabytes. At least <code class="docutils literal notranslate"><span class="pre">16</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_URL</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>Your endpoint, an <code class="docutils literal notranslate"><span class="pre">https://</span></code> URL, for <code class="docutils literal notranslate"><span class="pre">post</span></code> and <code class="docutils literal notranslate"><span class="pre">both</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_SECRET</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>The secret that signs each post, <code class="docutils literal notranslate"><span class="pre">whsec_</span></code> and base64. <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">safe</span> <span class="pre">secret</span></code> makes one.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_URL_PRIVATE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">off</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">on</span></code> lets the URL lead to a private or local address, for a server you reach over a private network.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>When the folder is full, or the disk is nearly full, a new copy is not kept, the log says so and you get a note. Nothing is deleted to make room, and the mail itself is handled as without safe copy. A flood of mail that keeps being refused can fill the folder, but never the disk or the database. One sender address can use only a part of the space, and one sender’s domain at most the space that is still free, so one sender can’t take it all. A sender’s first copy may be larger than that part, up to half of the space still free, so one large mail is still kept. A copy that your endpoint took and this server no longer holds still counts a little, for its line in the database.</p>
+<p>You get a note at most once a day when copies were kept, when a copy could not be kept, and when your endpoint stopped taking copies. The notes hold counts only. <code class="docutils literal notranslate"><span class="pre">/metrics</span></code> shows the number of copies and the space they take.</p>
+</section>
+<section id="commands">
+<h2>Commands<a class="headerlink" href="#commands" title="Link to this heading">#</a></h2>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Command</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">safe</span> <span class="pre">list</span></code></p></td>
+<td><p>Lists the copies: id, kind, reason, tries, size, when it was kept and whether your endpoint took it.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">safe</span> <span class="pre">open</span> <span class="pre">--recovery-key</span> <span class="pre">recovery.key</span> <span class="pre">ID</span></code></p></td>
+<td><p>Checks the copy’s signature, opens it and writes the mail as <code class="docutils literal notranslate"><span class="pre">ID.eml</span></code>, which any mail app opens. <code class="docutils literal notranslate"><span class="pre">--out</span> <span class="pre">FILE</span></code> picks the file name.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">safe</span> <span class="pre">open</span> <span class="pre">--recovery-key</span> <span class="pre">recovery.key</span> <span class="pre">--signer</span> <span class="pre">signer.pub</span> <span class="pre">FILE</span></code></p></td>
+<td><p>The same on your own computer, for a copy file you copied there or took from your endpoint. It also writes <code class="docutils literal notranslate"><span class="pre">ID.resend</span></code>. <code class="docutils literal notranslate"><span class="pre">signer.pub</span></code> comes from <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">key</span> <span class="pre">show-signer</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">safe</span> <span class="pre">resend</span> <span class="pre">ID.resend</span></code></p></td>
+<td><p>Sends the copy again, with the file that <code class="docutils literal notranslate"><span class="pre">safe</span> <span class="pre">open</span></code> wrote on your own computer, so your recovery key never comes to the server. The server checks that the file holds the copy it kept, unchanged.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">safe</span> <span class="pre">resend</span> <span class="pre">--recovery-key</span> <span class="pre">recovery.key</span> <span class="pre">ID</span></code></p></td>
+<td><p>The same with the recovery key on the server. A copy file in place of the id works too.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">safe</span> <span class="pre">repost</span></code></p></td>
+<td><p>Posts to your endpoint again, after it answered <code class="docutils literal notranslate"><span class="pre">410</span> <span class="pre">Gone</span></code> or did not take copies after every retry.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">safe</span> <span class="pre">drop</span> <span class="pre">ID</span></code></p></td>
+<td><p>Deletes a copy.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">safe</span> <span class="pre">secret</span></code></p></td>
+<td><p>Prints a new secret for <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_SECRET</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The recovery key opens every backup too, so keep it on your own computer and use <code class="docutils literal notranslate"><span class="pre">ID.resend</span></code> to send a copy again. <code class="docutils literal notranslate"><span class="pre">ID.eml</span></code> and <code class="docutils literal notranslate"><span class="pre">ID.resend</span></code> hold the mail in the clear, so delete both once you are done, on your computer and on the server. <code class="docutils literal notranslate"><span class="pre">resend</span></code> reminds you. If you do bring it to the server for <code class="docutils literal notranslate"><span class="pre">open</span></code> or <code class="docutils literal notranslate"><span class="pre">resend</span></code>, keep it where only root can read it and remove it after. A copy made before you changed the signing key needs the old public key: add <code class="docutils literal notranslate"><span class="pre">--signer</span> <span class="pre">old-signer.pub</span></code>.</p>
+<p>A mail as received is sent again through the relay’s checks once more. When a later try of the same mail was already delivered, the relay does not send it twice, and the copy stays for you to check and drop. Your own reply or start mail goes through only within 7 days of the date it carries, as any mail from your mailbox, so after that <code class="docutils literal notranslate"><span class="pre">resend</span></code> asks you to open it and send it again from your mail app. A mail from the delivery queue goes back into the queue as it was built, with its authentication result, and its copy is removed once the queue has it. When its address is in <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">suppressed</span></code>, it needs <code class="docutils literal notranslate"><span class="pre">--force</span></code>. A mail whose last send may have arrived, because the answer to it was lost, needs <code class="docutils literal notranslate"><span class="pre">--force</span></code>. Check with the person first.</p>
+</section>
+<section id="send-copies-to-your-own-endpoint">
+<h2>Send copies to your own endpoint<a class="headerlink" href="#send-copies-to-your-own-endpoint" title="Link to this heading">#</a></h2>
+<p>With <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_COPY=both</span></code> or <code class="docutils literal notranslate"><span class="pre">post</span></code>, AliasZero posts each copy to <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_URL</span></code>, for example a route on your WordPress site or a small script on your own server. The endpoint only stores files: it gets the sealed copy and can’t read it.</p>
+<p>Each post is signed the way <a class="reference external" href="https://www.standardwebhooks.com/">Standard Webhooks</a> describes:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Part of the post</p></th>
+<th class="head"><p>What it holds</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">webhook-id</span></code></p></td>
+<td><p>The copy’s id, 16 hex characters. The same on every try of the same copy.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">webhook-timestamp</span></code></p></td>
+<td><p>When this try was made, in Unix seconds.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">webhook-signature</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">v1,</span></code> and the base64 HMAC-SHA256 of <code class="docutils literal notranslate"><span class="pre">id.timestamp.body</span></code>, made with the bytes after <code class="docutils literal notranslate"><span class="pre">whsec_</span></code> in your secret, decoded from base64.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">Content-Type</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">application/octet-stream</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>The body</p></td>
+<td><p>The sealed copy file, as it is kept on the server.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Your endpoint should:</p>
+<ol class="arabic simple">
+<li><p>Check the signature with a constant time compare. The header can hold more than one signature, separated by spaces, and one match is enough.</p></li>
+<li><p>Refuse a timestamp more than 5 minutes from now.</p></li>
+<li><p>Save the body as <code class="docutils literal notranslate"><span class="pre">ID.azcopy</span></code>, where the id is the <code class="docutils literal notranslate"><span class="pre">webhook-id</span></code>. A copy is never written again, so every post with the same id carries the same body, and a repeat does no harm.</p></li>
+<li><p>Answer with a 2xx code quickly. Keep the files out of the web root.</p></li>
+</ol>
+<p>Any other answer, or no answer within 30 seconds, is tried again on the Standard Webhooks schedule: after 5 seconds, 5 minutes, 30 minutes, 2 hours, 5 hours, 10 hours, 14 hours, 20 hours and 24 hours. The server looks for posts that are due from time to time, so a retry can come a little later than that. After the last try the copy stays on the server and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">doctor</span></code> warns. A <code class="docutils literal notranslate"><span class="pre">410</span> <span class="pre">Gone</span></code> answer stops every post to that URL, as Standard Webhooks asks: the copies stay on the server, you get a note, and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">safe</span> <span class="pre">repost</span></code> or a new URL turns posts on again. With <code class="docutils literal notranslate"><span class="pre">post</span></code>, a copy leaves this server only after the endpoint took it.</p>
+<p>The URL must lead to a public address unless <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_URL_PRIVATE=on</span></code>, and redirects are not followed.</p>
+<section id="a-wordpress-route">
+<h3>A WordPress route<a class="headerlink" href="#a-wordpress-route" title="Link to this heading">#</a></h3>
+<p>Put the secret in <code class="docutils literal notranslate"><span class="pre">wp-config.php</span></code>, with a folder outside the web root:</p>
+<div class="highlight-php notranslate"><div class="highlight"><pre><span></span><span class="x">define('ALIASZERO_SAFE_SECRET', 'whsec_...');</span>
+<span class="x">define('ALIASZERO_SAFE_FOLDER', '/home/you/aliaszero-safe');</span>
+</pre></div>
+</div>
+<p>Then this, in a small plugin of your own, takes the copies at <code class="docutils literal notranslate"><span class="pre">https://your-site.example/wp-json/aliaszero/v1/safe</span></code>:</p>
+<div class="highlight-php notranslate"><div class="highlight"><pre><span></span><span class="x">add_action('rest_api_init', function () {</span>
+<span class="x">    register_rest_route('aliaszero/v1', '/safe', [</span>
+<span class="x">        'methods' =&gt; 'POST',</span>
+<span class="x">        'permission_callback' =&gt; '__return_true',</span>
+<span class="x">        'callback' =&gt; function (WP_REST_Request $req) {</span>
+<span class="x">            $id = (string) $req-&gt;get_header('webhook-id');</span>
+<span class="x">            $ts = (string) $req-&gt;get_header('webhook-timestamp');</span>
+<span class="x">            $body = $req-&gt;get_body();</span>
+<span class="x">            if (!preg_match('/^[0-9a-f]{16}$/', $id) || !ctype_digit($ts) || abs(time() - (int) $ts) &gt; 300) {</span>
+<span class="x">                return new WP_REST_Response(null, 400);</span>
+<span class="x">            }</span>
+<span class="x">            $key = base64_decode(substr(ALIASZERO_SAFE_SECRET, 6), true);</span>
+<span class="x">            $want = 'v1,' . base64_encode(hash_hmac('sha256', "$id.$ts.$body", $key, true));</span>
+<span class="x">            $ok = false;</span>
+<span class="x">            foreach (explode(' ', (string) $req-&gt;get_header('webhook-signature')) as $sig) {</span>
+<span class="x">                $ok = $ok || hash_equals($want, $sig);</span>
+<span class="x">            }</span>
+<span class="x">            if (!$ok) {</span>
+<span class="x">                return new WP_REST_Response(null, 401);</span>
+<span class="x">            }</span>
+<span class="x">            if (!is_dir(ALIASZERO_SAFE_FOLDER)) {</span>
+<span class="x">                mkdir(ALIASZERO_SAFE_FOLDER, 0700, true);</span>
+<span class="x">            }</span>
+<span class="x">            if (file_put_contents(ALIASZERO_SAFE_FOLDER . "/$id.azcopy", $body, LOCK_EX) === false) {</span>
+<span class="x">                return new WP_REST_Response(null, 500);</span>
+<span class="x">            }</span>
+<span class="x">            return new WP_REST_Response(null, 204);</span>
+<span class="x">        },</span>
+<span class="x">    ]);</span>
+<span class="x">});</span>
+</pre></div>
+</div>
+<p>Set <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_URL</span></code> to that address and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_SAFE_SECRET</span></code> to the same secret. To read a copy, take its file to your own computer and run <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">safe</span> <span class="pre">open</span> <span class="pre">--recovery-key</span> <span class="pre">recovery.key</span> <span class="pre">--signer</span> <span class="pre">signer.pub</span> <span class="pre">ID.azcopy</span></code>. To send it again, copy the <code class="docutils literal notranslate"><span class="pre">ID.resend</span></code> file that writes to the server and run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">safe</span> <span class="pre">resend</span> <span class="pre">ID.resend</span></code>.</p>
+</section>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="mail-shield.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Mail shield</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="security.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Security</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-it-keeps">What it keeps</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#how-a-copy-is-protected">How a copy is protected</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#turn-it-on">Turn it on</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#settings">Settings</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#commands">Commands</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#send-copies-to-your-own-endpoint">Send copies to your own endpoint</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-wordpress-route">A WordPress route</a></li>
+</ul>
+</li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/AlveeeRahman/AliasZero/edit/main/docs-src/safe-copy.md">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
+<script defer src="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026 Mr Pirate, MIT licence.
+      <br/>
+    
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+  </body>
+</html>

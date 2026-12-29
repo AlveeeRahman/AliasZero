@@ -33,8 +33,17 @@ type Backend interface {
 	// storage quota in bytes, and returns its id.
 	CreateMailbox(ctx context.Context, local, domainID, password string, quotaBytes int64) (string, error)
 	// EnsureSendLimit makes the server refuse a mailbox's mail once it has
-	// sent perHour messages in the past hour. Each mailbox counts on its own.
+	// sent to perHour recipients in the past hour, and hold back mail its
+	// filter rules send past the same limit. Each mailbox counts on its own.
 	EnsureSendLimit(ctx context.Context, perHour int) error
+	// EnsureMailChecks turns on the server's checks against forged mail
+	// and reports each one, with what to change where one was left alone.
+	EnsureMailChecks(ctx context.Context) ([]Setting, error)
+	// LockUserScripts takes the rights to save filter scripts and to
+	// share folders from every mailbox on the given mail server domains,
+	// turns off active scripts that could send as another customer, takes
+	// back shares with accounts on other domains, and reports each change.
+	LockUserScripts(ctx context.Context, domainIDs []string) ([]string, error)
 }
 
 // Stalwart is a client for Stalwart's JMAP management API (Stalwart 1.x).
@@ -48,6 +57,11 @@ type Stalwart struct {
 	User   string
 	Secret string
 	HTTP   *http.Client
+	// RelayLogin is the login the relay sends with when its SMTP settings
+	// point at this server (ALIASZERO_SMTP_USERNAME). That mailbox's From
+	// check skips the display name test, because the relay's forwards name
+	// the customer there.
+	RelayLogin string
 }
 
 // CheckURL refuses a Stalwart address that would send the admin secret in
@@ -76,24 +90,34 @@ type jmapResponse struct {
 	MethodResponses []json.RawMessage `json:"methodResponses"`
 }
 
-// call sends one JMAP request with one method call and decodes the method's
-// arguments into out.
+// call sends one JMAP request with one management method call and decodes
+// the method's arguments into out.
 func (s *Stalwart) call(ctx context.Context, method string, args any, out any) error {
-	a, err := json.Marshal(args)
-	if err != nil {
-		return err
-	}
-	body := fmt.Sprintf(`{"using":%s,"methodCalls":[[%q,%s,"0"]]}`, stalwartUsing, method, a)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.URL, "/")+"/jmap/", strings.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
+	return s.callUsing(ctx, stalwartUsing, method, args, out)
+}
+
+// auth signs a request in with the operator's secret.
+func (s *Stalwart) auth(req *http.Request) {
 	if s.User != "" {
 		req.SetBasicAuth(s.User, s.Secret)
 	} else {
 		req.Header.Set("Authorization", "Bearer "+s.Secret)
 	}
+}
+
+// callUsing is call with the given JMAP capability list.
+func (s *Stalwart) callUsing(ctx context.Context, using, method string, args any, out any) error {
+	a, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	body := fmt.Sprintf(`{"using":%s,"methodCalls":[[%q,%s,"0"]]}`, using, method, a)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.URL, "/")+"/jmap/", strings.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	s.auth(req)
 	hc := s.HTTP
 	if hc == nil {
 		hc = &http.Client{Timeout: 30 * time.Second}
@@ -230,18 +254,63 @@ func (s *Stalwart) CreateMailbox(ctx context.Context, local, domainID, password 
 	if quotaBytes > 0 {
 		obj["quotas"] = map[string]any{"maxDiskQuota": quotaBytes}
 	}
+	off := map[string]any{}
+	for _, p := range hostedRightsOff() {
+		off[p] = true
+	}
+	// Merge keeps every other right the mailbox gets from Stalwart's roles.
+	obj["permissions"] = map[string]any{"@type": "Merge", "disabledPermissions": off}
 	return s.create(ctx, "x:Account", obj)
 }
 
+// noUserScripts are the Stalwart rights that let a mailbox save and turn on
+// a filter script of its own, over JMAP and ManageSieve. A user script can
+// send mail as another customer (vacation :from, redirect after a header
+// change) and Stalwart 1.4 has no setting that ties :from to the mailbox's
+// own address, so hosted mailboxes don't get them. The out-of-office reply
+// (JMAP VacationResponse) still works: Stalwart runs it without a user
+// script.
+var noUserScripts = []string{"jmapSieveScriptCreate", "jmapSieveScriptUpdate", "sievePutScript", "sieveSetActive"}
+
+// noSharing are the Stalwart rights that let a mailbox share a folder,
+// calendar, address book or file with another account. Stalwart lets any
+// account share with any other on the server, whatever their domains, so a
+// customer could put a folder of mail that shows another customer's own
+// domain in From into that customer's mail app ("Shared Folders"), and
+// that mail never passes the SMTP checks. The answer to IMAP SETACL also
+// told whether an address exists. imapAclSet covers SETACL and DELETEACL
+// (RFC 4314), the dav*Acl rights the WebDAV ACL method (RFC 3744).
+// Stalwart 1.4 has no right for the JMAP shareWith property alone: it is
+// accepted on every Mailbox, Calendar, AddressBook and FileNode create and
+// update, so those JMAP rights are off too. Mail apps make and rename
+// folders, calendars and address books over IMAP, CalDAV and CardDAV,
+// which keep working, and reading the rights (GETACL, MYRIGHTS) stays.
+var noSharing = []string{
+	"imapAclSet", "davCalAcl", "davCardAcl", "davFileAcl",
+	"jmapMailboxCreate", "jmapMailboxUpdate", "jmapCalendarCreate", "jmapCalendarUpdate",
+	"jmapAddressBookCreate", "jmapAddressBookUpdate", "jmapFileNodeCreate", "jmapFileNodeUpdate",
+}
+
+// hostedRightsOff is every Stalwart right a hosted mailbox doesn't get.
+func hostedRightsOff() []string {
+	return append(append([]string{}, noUserScripts...), noSharing...)
+}
+
 // sendLimitName is the description of the Stalwart throttle that AliasZero
-// owns. EnsureSendLimit finds it by this name and leaves every other
-// throttle alone.
-const sendLimitName = "AliasZero: messages each mailbox may send per hour"
+// owns. EnsureSendLimit finds it by this name (or sendLimitOldName, from
+// before it counted recipients) and leaves every other throttle alone.
+const (
+	sendLimitName    = "AliasZero: recipients each mailbox may send to per hour"
+	sendLimitOldName = "AliasZero: messages each mailbox may send per hour"
+)
 
 // sendLimitMatch makes the throttle count signed-in sessions only. Without
 // it the key would be the empty name for every server that delivers mail
-// from outside, and all incoming mail would share one count.
-const sendLimitMatch = "!is_empty(authenticated_as)"
+// from outside, and all incoming mail would share one count. Naming rcpt in
+// it makes Stalwart check the throttle at each RCPT TO instead of once at
+// MAIL FROM, so it counts recipients: one message to a hundred addresses
+// uses a hundred.
+const sendLimitMatch = "!is_empty(authenticated_as) && !is_empty(rcpt)"
 
 type throttle struct {
 	ID          string          `json:"id"`
@@ -258,62 +327,35 @@ type throttle struct {
 	} `json:"rate"`
 }
 
-// EnsureSendLimit implements Backend with Stalwart's own inbound throttle
-// (the MtaInboundThrottle object), keyed on the signed-in account. Stalwart
-// checks a throttle with that key once per message, at MAIL FROM
-// (crates/common/src/config/smtp/queue.rs parse_inbound puts it in the
-// sender list, crates/smtp/src/core/throttle.rs is_allowed checks it), and
-// mail sent over JMAP goes through the same local SMTP session
-// (crates/jmap/src/submission/set.rs). The throttle is written only when it
-// is missing or different, and Stalwart is then told to reload its
-// settings, because a changed throttle only takes effect on reload.
+// EnsureSendLimit implements Backend with Stalwart's own throttles. The
+// first (an MtaInboundThrottle) is keyed on the signed-in account, and its
+// condition names rcpt, so Stalwart checks it at each RCPT TO and answers
+// 452 past the limit (crates/common/src/config/smtp/queue.rs parse_inbound
+// sorts throttles by the variables they use, crates/smtp/src/core/throttle.rs
+// is_allowed checks them). Mail sent over JMAP goes through the same local
+// SMTP session (crates/jmap/src/submission/set.rs). Mail a mailbox's Sieve script sends
+// (redirect, notify, vacation) is queued by Stalwart with no signed-in
+// session, so two MtaOutboundThrottles count it as it leaves the queue (see
+// sendLimits); mail over such a limit waits in the queue for the next hour.
+// Each throttle is written only when it is missing or different, and
+// Stalwart is then told to reload its settings, because a changed throttle
+// only takes effect on reload.
 func (s *Stalwart) EnsureSendLimit(ctx context.Context, perHour int) error {
 	if perHour < 1 {
-		return errors.New("stalwart: the sending limit must be at least 1 a hour")
+		return errLimit
 	}
-	var r struct {
-		List []throttle `json:"list"`
-	}
-	if err := s.call(ctx, "x:MtaInboundThrottle/get", map[string]any{"ids": nil}, &r); err != nil {
-		return err
-	}
-	want := map[string]any{
-		"enable":      true,
-		"description": sendLimitName,
-		"key":         map[string]bool{"authenticatedAs": true},
-		"match":       map[string]any{"match": map[string]any{}, "else": sendLimitMatch},
-		"rate":        map[string]any{"count": perHour, "period": time.Hour.Milliseconds()},
-	}
-	var found *throttle
-	for i := range r.List {
-		if r.List[i].Description == sendLimitName {
-			found = &r.List[i]
-			break
-		}
-	}
-	if t := found; t != nil {
-		if t.Enable && len(t.Key) == 1 && t.Key["authenticatedAs"] && len(t.Match.Match) == 0 &&
-			t.Match.Else == sendLimitMatch && t.Rate.Count == perHour && t.Rate.Period == time.Hour.Milliseconds() {
-			return nil
-		}
-		var u struct {
-			Updated    map[string]any      `json:"updated"`
-			NotUpdated map[string]setError `json:"notUpdated"`
-		}
-		if err := s.call(ctx, "x:MtaInboundThrottle/set", map[string]any{"update": map[string]any{t.ID: want}}, &u); err != nil {
+	changed := false
+	for _, w := range sendLimits(perHour) {
+		c, err := s.ensureThrottle(ctx, w)
+		if err != nil {
 			return err
 		}
-		if e, ok := u.NotUpdated[t.ID]; ok {
-			return fmt.Errorf("stalwart: sending limit not updated: %w", e)
-		}
-		if _, ok := u.Updated[t.ID]; !ok {
-			return errors.New("stalwart: sending limit update gave no answer")
-		}
-	} else if _, err := s.create(ctx, "x:MtaInboundThrottle", want); err != nil {
-		return err
+		changed = changed || c
 	}
-	_, err := s.create(ctx, "x:Action", map[string]any{"@type": "ReloadSettings"})
-	return err
+	if !changed {
+		return nil
+	}
+	return s.reload(ctx)
 }
 
 // Ping checks that the server answers and the secret is accepted.

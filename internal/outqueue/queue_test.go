@@ -227,3 +227,42 @@ func TestAMaybeDeliveredSendWaitsLonger(t *testing.T) {
 		t.Fatalf("requeued for %v, want at least %v", got, SecondGap)
 	}
 }
+
+// A safe copy is offered the customer's mail the queue gives up on, and
+// nothing else.
+func TestGaveUpIsToldBeforeTheMailIsRemoved(t *testing.T) {
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	st := &memStore{m: map[string]*store.Queued{}}
+	var gave []string
+	q := &Queue{
+		Next:  &fakeSender{errs: []error{busy, busy, busy}},
+		Store: st,
+		Keep:  func(r string) bool { return r == "owner@mail.example" },
+		GaveUp: func(_ context.Context, m store.Queued, err error) {
+			if st.m[m.ID] == nil {
+				t.Error("GaveUp was told after the mail left the queue")
+			}
+			gave = append(gave, m.Rcpt+" "+fmt.Sprint(Permanent(err)))
+		},
+		now: func() time.Time { return now },
+	}
+	ctx := context.Background()
+	q.Send(ctx, "a@example.com", "customer@x.example", []byte("m"))
+	q.Send(ctx, "a@example.com", "owner@mail.example", []byte("m"))
+	q.Send(ctx, "a@example.com", "other@x.example", []byte("m"))
+	// One is refused for good on its next try.
+	now = now.Add(time.Hour)
+	q.Next = &fakeSender{errs: []error{refused, busy, busy}}
+	q.RunOnce(ctx)
+	now = now.Add(5 * 24 * time.Hour)
+	q.Next = &fakeSender{errs: []error{busy, busy, busy}}
+	q.RunOnce(ctx)
+	if len(gave) != 2 {
+		t.Fatalf("told about %v", gave)
+	}
+	for _, g := range gave {
+		if g == "owner@mail.example true" || g == "owner@mail.example false" {
+			t.Fatal("the owner's kept mail was given up")
+		}
+	}
+}

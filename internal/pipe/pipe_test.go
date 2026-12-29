@@ -212,7 +212,16 @@ func fakeDNS(t *testing.T, ad bool, rcode dnsmessage.RCode, rdata ...[]byte) str
 			b.StartQuestions()
 			b.Question(q)
 			b.StartAnswers()
-			for _, d := range rdata {
+			answers := rdata
+			if q.Type == dnsmessage.TypeSRV {
+				// The Line SRV record of any domain points at line.<domain>:7443.
+				target := strings.TrimPrefix(q.Name.String(), "_"+srvService+"._"+srvProto+".")
+				tn, _ := dnsmessage.NewName("line." + target)
+				b.SRVResource(dnsmessage.ResourceHeader{Name: q.Name, Type: dnsmessage.TypeSRV, Class: dnsmessage.ClassINET, TTL: 300},
+					dnsmessage.SRVResource{Priority: 10, Port: 7443, Target: tn})
+				answers = nil
+			}
+			for _, d := range answers {
 				b.UnknownResource(dnsmessage.ResourceHeader{Name: q.Name, Type: typeTLSA, Class: dnsmessage.ClassINET, TTL: 300},
 					dnsmessage.UnknownResource{Type: typeTLSA, Data: d})
 			}
@@ -275,6 +284,12 @@ func TestLocalValidator(t *testing.T) {
 	if got := LocalValidator(f); got != "" {
 		t.Fatalf("a remote resolver was chosen: %q", got)
 	}
+	// Only the first local one: a second, which may be a stub that does not
+	// validate, is used only when the owner names it.
+	os.WriteFile(f, []byte("nameserver 127.0.0.1\nnameserver 9.9.9.9\nnameserver ::1\n"), 0o644)
+	if got := LocalValidator(f); got != "127.0.0.1:53" {
+		t.Fatalf("local list: %q", got)
+	}
 }
 
 // world is a fake DNS and HTTPS for the Resolver.
@@ -293,12 +308,6 @@ func (w *world) resolver(now *time.Time) *Resolver {
 				return v, nil
 			}
 			return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
-		},
-		LookupSRV: func(_ context.Context, _, _, name string) (string, []*net.SRV, error) {
-			if v, ok := w.srv[name]; ok {
-				return "", v, nil
-			}
-			return "", nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
 		},
 		Fetch: func(_ context.Context, d string) ([]byte, error) {
 			w.fetches++
@@ -361,7 +370,10 @@ func TestResolver(t *testing.T) {
 	}
 	now = t0.Add(4 * time.Hour)
 	r.Forget("a.example")
-	if _, err := r.Lookup(ctx, "a.example"); !errors.Is(err, ErrNotPublished) {
+	// The TXT record is still there but no policy can be had: the keys
+	// are unknown, which the Sealer treats as before (plain) and the Opener
+	// as a reason to wait.
+	if _, err := r.Lookup(ctx, "a.example"); !errors.Is(err, ErrPolicyUnavailable) {
 		t.Fatalf("stale policy still used: %v", err)
 	}
 	w.fetchErr = nil
@@ -406,11 +418,11 @@ func TestResolverDANE(t *testing.T) {
 	if err != nil || tr.Source != SourceDANE || tr.Seal == nil {
 		t.Fatalf("DANE + policy: %+v %v", tr, err)
 	}
-	// A policy whose Line key differs from DANE loses its sealing keys.
+	// A policy whose Line key differs from DANE: two checked sources
+	// disagree, so mail to the domain waits.
 	publish(w, "a.example", NewPolicy("a.example", lineKey(t), []*SealPublic{sk.Public}, time.Hour))
 	r.Forget("a.example")
-	tr, err = r.Lookup(ctx, "a.example")
-	if err != nil || tr.Source != SourceDANE || tr.Seal != nil || tr.Note == "" {
+	if tr, err := r.Lookup(ctx, "a.example"); !errors.Is(err, ErrTrustConflict) {
 		t.Fatalf("DANE vs policy: %+v %v", tr, err)
 	}
 	// An unsigned zone falls back to the policy.
@@ -485,27 +497,52 @@ func TestSealerOpener(t *testing.T) {
 		t.Fatal("plain mail was changed")
 	}
 
-	// Signed with a key a.example did not publish: refused, with no detail.
+	// Signed with a key a.example did not publish: not taken. The key is
+	// looked up once more first, and since a.example may be in the middle
+	// of a key change, the answer is temporary, never a bounce, and it
+	// gives no detail.
 	s.Signer = lineKey(t)
 	s.Send(ctx, "sam@a.example", "you@b.example", []byte(innerMsg))
+	before := got.raw
 	_, err := o.Handle(ctx, "bounce@relay.example", "you@b.example", out.raw)
 	var rj relay.Rejected
-	if !errors.As(err, &rj) || rj != rejectSealed {
+	if err == nil || errors.As(err, &rj) || !bytes.Equal(got.raw, before) || strings.Contains(err.Error(), "a.example") {
 		t.Fatalf("forged signature: %v", err)
 	}
 
-	// Unsigned: the receiving server's DMARC result is copied inside.
+	// Unsigned from a domain that publishes a Line key: its signatures were
+	// dropped, so it is refused even with a DMARC pass from the edge.
 	s.Signer = nil
 	s.Send(ctx, "sam@a.example", "you@b.example", []byte(innerMsg))
 	withAR := append([]byte("Authentication-Results: mx.cloudflare.net;\r\n dmarc=pass header.from=a.example\r\n"), out.raw...)
+	if _, err := o.Handle(ctx, "bounce@relay.example", "you@b.example", withAR); !errors.As(err, &rj) {
+		t.Fatalf("unsigned sealed mail from a signing domain: %v", err)
+	}
+
+	// Unsigned from a domain that publishes nothing: the edge's DMARC
+	// result is copied inside.
+	plainMsg := strings.ReplaceAll(innerMsg, "a.example", "u.example")
+	s.Send(ctx, "sam@u.example", "you@b.example", []byte(plainMsg))
+	withAR = append([]byte("Authentication-Results: mx.cloudflare.net;\r\n dmarc=pass header.from=u.example\r\n"), out.raw...)
 	if _, err := o.Handle(ctx, "bounce@relay.example", "you@b.example", withAR); err != nil {
 		t.Fatal(err)
 	}
-	if got.from != "bounce@relay.example" || !bytes.HasPrefix(got.raw, []byte("Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=a.example\r\n")) {
+	if got.from != "bounce@relay.example" || !bytes.HasPrefix(got.raw, []byte("Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=u.example\r\n")) {
 		t.Fatalf("unsigned open: from %q\n%s", got.from, got.raw)
 	}
 	if _, err := o.Handle(ctx, "bounce@relay.example", "you@b.example", out.raw); err == nil {
 		t.Fatal("unsigned sealed mail with no receiving-server result was accepted")
+	}
+	for name, ar := range map[string]string{
+		"another authserv-id":     "Authentication-Results: not-the-edge.example; dmarc=pass header.from=u.example\r\n",
+		"DMARC fail":              "Authentication-Results: mx.cloudflare.net; dmarc=fail header.from=u.example\r\n",
+		"pass for another domain": "Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=a.example\r\n",
+		"edge id claimed twice": "Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=u.example\r\n" +
+			"Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=u.example\r\n",
+	} {
+		if _, err := o.Handle(ctx, "bounce@relay.example", "you@b.example", append([]byte(ar), out.raw...)); err == nil {
+			t.Fatalf("unsigned sealed mail accepted with %s", name)
+		}
 	}
 
 	// The outer From must be the From inside.

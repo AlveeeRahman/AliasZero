@@ -223,6 +223,66 @@ test('submitContact checks input and honours the honeypot', function (): void {
     eq('jane@customer.example', $seen['headers']['X-AliasZero-From']);
 });
 
+// Shared with the Go, TypeScript and Python tests: RFC 5321 section 4.5.3.1
+// limits a local part to 64 octets and an address to 254, in octets.
+test('start address and subject start keep RFC 5321 octet limits', function (): void {
+    $x = fn (int $n): string => str_repeat('x', $n);
+    eq('reply+new.jane=' . $x(41) . '.example@example.com', Contact::startAddress('reply+', 'example.com', 'jane@' . $x(41) . '.example'));
+    eq('', Contact::startAddress('reply+', 'example.com', 'jane@' . $x(42) . '.example'));
+    eq('', Contact::startAddress('reply+', 'example.com', str_repeat('ö', 20) . '@' . $x(15) . '.example'));
+    eq('reply+new.jane=' . $x(36) . '.example@example.com', Contact::startAddress('reply+', 'example.com', 'jane@' . $x(36) . '.example'));
+    eq('', Contact::startAddress('reply+', 'example.com', 'jane@' . $x(36) . '.example', 'founder'));
+    eq('', Contact::startAddress('reply+', 'example.com', str_repeat('a', 60) . '@' . str_repeat('b', 61) . '.example'));
+    eq(str_repeat('e', 64) . '@x.example: Hi', Contact::subjectStart(str_repeat('e', 64) . '@x.example', 'Hi'));
+    eq('', Contact::subjectStart(str_repeat('e', 65) . '@x.example', 'Hi'));
+    eq('', Contact::subjectStart(str_repeat('ö', 130) . '@x.example', 'Hi'));
+    eq('', Contact::subjectStart('jane@' . str_repeat('ö', 130) . '.example', 'Hi'));
+});
+
+test('verify returns false on odd input', function (): void {
+    foreach (['²', "1800000000\n", '+1800000000', '１８００'] as $ts) {
+        ok(!Signature::verify(str_repeat('k', 32), $ts, 'a@x.test', 's@x.test', 'x', str_repeat('0', 64), 1800000000), "timestamp $ts refused");
+    }
+    ok(!Signature::verify(str_repeat('k', 32), '1800000000', 'a@x.test', 's@x.test', 'x', str_repeat('é', 64), 1800000000), 'non-ASCII signature refused');
+});
+
+test('submitContact refuses a sender on the support domain', function (): void {
+    $c = fakeClient(200, '{"status":"forwarded"}', $seen);
+    foreach (['support@example.com', 'anyone@EXAMPLE.COM', 'x@example.com.'] as $email) {
+        $e = throws(ValidationException::class, fn () => $c->submitContact(new Contact('Eve', $email, '', 'm')));
+        eq('Please enter your own email address.', $e->errors['email'], $email);
+    }
+    eq([], $seen ?? [], 'nothing sent');
+});
+
+test('shared client vectors', function (): void {
+    $v = json_decode((string) file_get_contents(__DIR__ . '/../../../internal/server/testdata/client-vectors.json'), true);
+    $sig = json_decode((string) file_get_contents(__DIR__ . '/../../../internal/server/testdata/signature.json'), true);
+    foreach ($v['start'] as $c) {
+        eq($c['want'], Contact::startAddress($v['prefix'], $v['support_domain'], $c['customer'], $c['as']), 'start ' . json_encode([$c['customer'], $c['as']]));
+    }
+    foreach ($v['case'] as $c) {
+        eq($c['want'], Contact::startAddress($c['prefix'], $c['support_domain'], $c['customer']), 'start ' . $c['prefix']);
+    }
+    foreach ($v['email'] as $c) {
+        $e = (new Contact('n', $c['email'], '', 'm'))->clean()->errors();
+        eq($c['valid'], !isset($e['email']), 'email ' . json_encode($c['email']));
+    }
+    $client = fakeClient(200, '{"status":"forwarded"}', $seen);
+    foreach ($v['own'] as $c) {
+        $own = false;
+        try {
+            $client->submitContact(new Contact('n', $c['email'], '', 'm'));
+        } catch (ValidationException $e) {
+            $own = ($e->errors['email'] ?? '') === Client::OWN_ADDRESS_ERROR;
+        }
+        eq($c['own'], $own, 'own ' . $c['email']);
+    }
+    foreach ($v['verify'] as $c) {
+        eq($c['want'], Signature::verify($sig['secret'], $c['ts'], $sig['from'], $sig['to'], $sig['body'], $c['signature'], $v['now']), 'verify ' . $c['name']);
+    }
+});
+
 // ---- endpoint -----------------------------------------------------------
 
 test('endpoint answers like the other handlers', function (): void {

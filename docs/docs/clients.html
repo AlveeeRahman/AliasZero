@@ -240,6 +240,13 @@
 
 
 <li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="safe-copy.html">
+    Safe copy
+  </a>
+</li>
+
+
+<li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="security.html">
     Security
   </a>
@@ -456,6 +463,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="safe-copy.html">
+    Safe copy
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="security.html">
     Security
   </a>
@@ -550,6 +564,7 @@
 <li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-shield.html">Mail shield</a></li>
+<li class="toctree-l1"><a class="reference internal" href="safe-copy.html">Safe copy</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
@@ -769,7 +784,7 @@
 <li><p><code class="docutils literal notranslate"><span class="pre">client.Health(ctx)</span></code> checks <code class="docutils literal notranslate"><span class="pre">/healthz</span></code> on the relay’s host.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">aliaszero.Sign</span></code> and <code class="docutils literal notranslate"><span class="pre">aliaszero.VerifySignature</span></code> expose the signature. See <a class="reference internal" href="http-api.html"><span class="std std-doc">HTTP API</span></a>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">aliaszero.BuildContactMessage</span></code> builds the mail that <code class="docutils literal notranslate"><span class="pre">SubmitContact</span></code> sends.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">aliaszero.StartAddress(prefix,</span> <span class="pre">supportDomain,</span> <span class="pre">customer)</span></code> returns the start address for a customer, for example <code class="docutils literal notranslate"><span class="pre">reply+new.jane=example.org&#64;example.com</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">aliaszero.StartAddress(prefix,</span> <span class="pre">supportDomain,</span> <span class="pre">customer)</span></code> returns the start address for a customer, for example <code class="docutils literal notranslate"><span class="pre">reply+new.jane=example.org&#64;example.com</span></code>. It is empty when the result would be longer than mail allows (RFC 5321), so use a Subject start for such an address.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">aliaszero.CleanLine</span></code> trims a one-line value and removes line breaks, so it can’t start a new mail header.</p></li>
 </ul>
 </section>
@@ -961,7 +976,7 @@ pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"./Al
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">AliasZeroValidationError</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">*ValidationError</span></code></p></td>
-<td><p>The contact input failed the checks. Nothing was sent.</p></td>
+<td><p>The contact input failed the checks, or the visitor’s address is on the support address’s own domain. Nothing was sent.</p></td>
 </tr>
 </tbody>
 </table>

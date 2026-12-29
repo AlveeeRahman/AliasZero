@@ -1,7 +1,6 @@
 package relay
 
 import (
-	"archive/zip"
 	"bytes"
 	"encoding/base64"
 	"errors"
@@ -90,7 +89,17 @@ type scrubber struct {
 	replace     string
 	replaceName string
 	found       bool
-	parts       int // parts read so far, see MaxParts
+	parts       int         // parts read so far, see MaxParts
+	readHook    func(n int) // tests: called with the bytes read out of an attachment
+	// fileBudget is what attachments of this reply may still unpack, see
+	// fileNamesOwner.
+	fileBudget    int
+	fileBudgetSet bool
+	// organizerRe finds the conversation's reply address as an invitation's
+	// organizer, which an answer to an invitation names; organizer is the
+	// customer it stands for. See withOrganizer.
+	organizerRe *regexp.Regexp
+	organizer   string
 }
 
 // nameRule rewrites the owner's name in one context. Every pattern has five
@@ -256,6 +265,29 @@ func (s *scrubber) withNames(names []string, replaceName string) {
 	s.bareName = regexp.MustCompile(`(?i)(^|[^\pL\pN])` + name + `($|[^\pL\pN])`)
 }
 
+// withOrganizer has a calendar part name the customer, not the reply
+// address, as the organizer. The forward of an invitation names the reply
+// address there, so that Accept answers the relay (RFC 5546 section 3.2.3:
+// a REPLY repeats the ORGANIZER of the request).
+func (s *scrubber) withOrganizer(replyAddr, customer string) {
+	if replyAddr == "" || customer == "" || strings.ContainsAny(customer, "\r\n\";:,") {
+		return
+	}
+	s.organizerRe = regexp.MustCompile(`(?im)^(ORGANIZER[;:].*?mailto:)` + regexp.QuoteMeta(replyAddr) + `($|[^a-z0-9.@+_%-])`)
+	s.organizer = customer
+}
+
+// calendarOrganizer is withOrganizer for one unfolded calendar part.
+func (s *scrubber) calendarOrganizer(b []byte) ([]byte, bool) {
+	if s.organizerRe == nil || !s.organizerRe.Match(b) {
+		return b, false
+	}
+	for range 4 { // a line may name it as SENT-BY too
+		b = s.organizerRe.ReplaceAll(b, []byte("${1}"+strings.ReplaceAll(s.organizer, "$", "$$")+"${2}"))
+	}
+	return b, true
+}
+
 func (s *scrubber) text(b []byte) []byte {
 	// Run twice so that two addresses separated by one character both go.
 	for i := 0; i < 2; i++ {
@@ -276,6 +308,9 @@ func (s *scrubber) text(b []byte) []byte {
 			return append(out, sub[5]...)
 		})
 	}
+	// An address hidden by invisible characters, compatibility forms or a
+	// bidi override, see scrub_fold.go.
+	b = s.foldPass(b)
 	// A Content-ID only names the owner's domain, not the mailbox, so it is
 	// rewritten without counting as a leak.
 	if s.cidRe != nil {
@@ -285,13 +320,8 @@ func (s *scrubber) text(b []byte) []byte {
 }
 
 func (s *scrubber) has(b []byte) bool {
-	if s.re.Match(b) {
+	if s.plainHas(b) || s.foldHas(b) {
 		return true
-	}
-	for _, n := range s.names {
-		if n.re.Match(b) {
-			return true
-		}
 	}
 	return s.cidRe != nil && s.cidRe.Match(b)
 }
@@ -299,12 +329,18 @@ func (s *scrubber) has(b []byte) bool {
 // signedLeak reports whether text from a signed part names an owner address,
 // or the owner's name where it labels an address.
 func (s *scrubber) signedLeak(b []byte) bool {
-	if s.signedRe != nil && s.signedRe.Match(b) {
-		return true
+	views := [][]byte{b}
+	if v, ok := foldText(b, nil, false); ok {
+		views = append(views, v.text)
 	}
-	for _, n := range s.names {
-		if n.re.Match(b) {
+	for _, t := range views {
+		if s.signedRe != nil && s.signedRe.Match(t) {
 			return true
+		}
+		for _, n := range s.names {
+			if n.re.Match(t) {
+				return true
+			}
 		}
 	}
 	return false
@@ -381,7 +417,7 @@ func (s *scrubber) words(v string) string {
 // Content-Disposition value. The name can be split by RFC 2231 or written
 // in RFC 2047 encoded words, so it is read whole before it is matched.
 func (s *scrubber) mediaHeader(v string) string {
-	mt, params, err := mime.ParseMediaType(v)
+	mt, params, err := mime.ParseMediaType(ext2231(v))
 	if err != nil {
 		if dec := decodeWords(v); s.has([]byte(dec)) {
 			return string(s.text([]byte(dec)))
@@ -418,14 +454,11 @@ func kind(h textproto.MIMEHeader) (map[string]string, string) {
 	if ct == "" {
 		ct = "text/plain"
 	}
-	mt, params, err := mime.ParseMediaType(ct)
+	mt, params, err := mime.ParseMediaType(ext2231(ct))
 	if err != nil {
 		mt, params = "text/plain", map[string]string{}
 	}
-	name := decodeWords(params["name"])
-	if _, dp, err := mime.ParseMediaType(h.Get("Content-Disposition")); err == nil && dp["filename"] != "" {
-		name = decodeWords(dp["filename"])
-	}
+	name := partName(h, params)
 	ext := strings.ToLower(path.Ext(name))
 	smime := mt == "application/pkcs7-mime" || mt == "application/x-pkcs7-mime"
 	switch {
@@ -502,19 +535,31 @@ func (s *scrubber) part(h textproto.MIMEHeader, body []byte, depth int) ([]byte,
 		if !ok {
 			return nil, errUnreadable
 		}
-		flat := unfold(dec)
-		if !s.has(flat) {
+		text, back, ok := toUTF8(params["charset"], dec)
+		if !ok {
+			return nil, errUnreadable
+		}
+		flat := unfold(text)
+		if s.base64Leak(flat) {
+			return nil, encodedLeak{}
+		}
+		flat, organizer := s.calendarOrganizer(flat)
+		if !s.has(flat) && !organizer {
 			return body, nil
 		}
-		return encode(cte, body, fold75(s.text(flat))), nil
+		if s.has(flat) {
+			flat = s.text(flat)
+		}
+		return encode(cte, body, back(fold75(flat))), nil
 	case "text":
-		return s.leaf(params, cte, body)
+		mt, _, _ := mime.ParseMediaType(ext2231(h.Get("Content-Type")))
+		return s.leaf(params, cte, body, isHTML(mt, partName(h, params)))
 	case "other":
 		// A public key saved under another type still names its owner.
 		if dec, ok := decode(cte, body); ok && bytes.Contains(dec, []byte("-----BEGIN PGP PUBLIC KEY BLOCK-----")) {
 			return nil, errUncheckable
 		} else if ok && s.fileNamesOwner(dec) {
-			return nil, errFileNamesOwner
+			return nil, fileLeak{partName(h, params)}
 		}
 	}
 	return body, nil
@@ -631,11 +676,13 @@ func (s *scrubber) certLeak(body []byte, boundary string) bool {
 }
 
 // leaf decodes a text part, replaces, and encodes it the same way again.
-func (s *scrubber) leaf(params map[string]string, cte string, body []byte) ([]byte, error) {
+func (s *scrubber) leaf(params map[string]string, cte string, body []byte, isHTML bool) ([]byte, error) {
 	dec, ok := decode(cte, body)
 	if !ok {
 		return nil, errUnreadable
 	}
+	// A charset nobody here can read could show the address in any bytes,
+	// so such a part is refused rather than sent on unchecked.
 	text, back, ok := toUTF8(params["charset"], dec)
 	if !ok {
 		return nil, errUnreadable
@@ -643,11 +690,18 @@ func (s *scrubber) leaf(params map[string]string, cte string, body []byte) ([]by
 	flowed := strings.EqualFold(params["format"], "flowed")
 	delsp := strings.EqualFold(params["delsp"], "yes")
 	text, unsigned := stripClearsign(text)
-	if !unsigned && !s.has(text) && !(flowed && s.has(unflow(text, delsp))) {
+	if s.base64Leak(text) {
+		return nil, encodedLeak{}
+	}
+	if !unsigned && !s.has(text) && !(flowed && (s.has(unflow(text, delsp)) || s.flowHas(text))) && !(isHTML && s.htmlLeak(text)) {
 		return body, nil
 	}
 	out := text
-	if s.has(out) {
+	if isHTML {
+		if out, ok = s.html(out); !ok {
+			return nil, errUnreadable
+		}
+	} else if s.has(out) {
 		out = s.text(out)
 	}
 	// format=flowed joins a line that ends in a space with the next one,
@@ -657,6 +711,14 @@ func (s *scrubber) leaf(params map[string]string, cte string, body []byte) ([]by
 		if un := unflow(out, delsp); s.has(un) {
 			out = reflow(s.text(un), delsp)
 		}
+		// With delsp=no the space before a soft break stays in the joined
+		// text, but a break inside an address still reads as one word in
+		// many flowed readers, so the address is also read without it.
+		out = s.flowPass(out, delsp)
+	}
+	// Whatever could not be replaced in a few rounds is not sent unchecked.
+	if !isHTML && (s.foldHas(out) || flowed && s.flowHas(out)) {
+		return nil, errUnreadable
 	}
 	return encode(cte, body, back(out)), nil
 }
@@ -905,6 +967,8 @@ func flattenParts(h textproto.MIMEHeader, body []byte, depth int, parts *int) ([
 	}
 	if text, _, csOK := toUTF8(params["charset"], dec); csOK {
 		dec = text
+	} else if k == "text" {
+		ok = false
 	}
 	var out bytes.Buffer
 	if depth > 0 {
@@ -913,7 +977,7 @@ func flattenParts(h textproto.MIMEHeader, body []byte, depth int, parts *int) ([
 		for _, vs := range h {
 			for _, v := range vs {
 				out.WriteString(decodeWords(v) + "\n")
-				if _, p, err := mime.ParseMediaType(v); err == nil {
+				if _, p, err := mime.ParseMediaType(ext2231(v)); err == nil {
 					out.WriteString(decodeWords(p["name"]) + " " + decodeWords(p["filename"]) + "\n")
 				}
 			}
@@ -957,9 +1021,19 @@ func flattenParts(h textproto.MIMEHeader, body []byte, depth int, parts *int) ([
 		}
 	default:
 		out.Write(unfold(dec))
+		if mt, _, _ := mime.ParseMediaType(ext2231(h.Get("Content-Type"))); k == "text" && isHTML(mt, partName(h, params)) {
+			// Read as a mail app shows the HTML, see htmlView.
+			for _, o := range htmlModes {
+				out.WriteString("\n")
+				out.Write(buildHTMLView(dec, o).text)
+			}
+		}
 		if strings.EqualFold(params["format"], "flowed") {
 			out.WriteString("\n")
 			out.Write(unflow(dec, strings.EqualFold(params["delsp"], "yes")))
+			out.WriteString("\n")
+			fv, _ := flowView(dec)
+			out.Write(fv)
 		}
 	}
 	out.WriteString("\n")
@@ -1022,50 +1096,6 @@ func wrap76(s string) []byte {
 	return b.Bytes()
 }
 
-// metaFiles are the parts of Office (OOXML) and OpenDocument files that hold
-// the author and similar properties.
-var metaFiles = map[string]bool{
-	"docProps/core.xml": true, "docProps/app.xml": true, "docProps/custom.xml": true,
-	"meta.xml": true,
-}
-
-// maxMetaFile caps how much of one properties part is read, so a crafted
-// archive can't make the relay unpack a large file.
-const maxMetaFile = 1 << 20
-
-// fileNamesOwner reports whether an attached file shows a private address:
-// in its bytes as plain or UTF-16 text (PDF Info and XMP, older Office
-// files), or in the properties parts of an Office or OpenDocument archive.
-// Only addresses count, not the owner's name, which a document can mention
-// for good reason.
-func (s *scrubber) fileNamesOwner(b []byte) bool {
-	if s.re.Match(b) || s.re.Match(utf16Text(b)) {
-		return true
-	}
-	if !bytes.HasPrefix(b, []byte("PK\x03\x04")) {
-		return false
-	}
-	z, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
-	if err != nil {
-		return false
-	}
-	for _, f := range z.File {
-		if !metaFiles[f.Name] || f.UncompressedSize64 > maxMetaFile {
-			continue
-		}
-		rc, err := f.Open()
-		if err != nil {
-			continue
-		}
-		data, err := io.ReadAll(io.LimitReader(rc, maxMetaFile))
-		rc.Close()
-		if err == nil && s.re.Match(data) {
-			return true
-		}
-	}
-	return false
-}
-
 // utf16Text keeps the ASCII letters of little- or big-endian UTF-16 text, so
 // an address stored that way can be matched. Other bytes become spaces.
 func utf16Text(b []byte) []byte {
@@ -1082,4 +1112,14 @@ func utf16Text(b []byte) []byte {
 		}
 	}
 	return out
+}
+
+// partName is the file name of a part: Content-Disposition's filename, or
+// else Content-Type's name, decoded from RFC 2047 and RFC 2231.
+func partName(h textproto.MIMEHeader, ctParams map[string]string) string {
+	name := decodeWords(ctParams["name"])
+	if _, dp, err := mime.ParseMediaType(ext2231(h.Get("Content-Disposition"))); err == nil && dp["filename"] != "" {
+		name = decodeWords(dp["filename"])
+	}
+	return name
 }

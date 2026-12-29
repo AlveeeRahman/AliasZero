@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"html"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -33,11 +34,27 @@ func TestFirstToProveWinsADomain(t *testing.T) {
 	if _, body := f.post(base+"/domains/example.test/check", nil); !strings.Contains(body, "Some records are missing") {
 		t.Fatal("owner's proof was not accepted")
 	}
-	if _, body := f.post("/c/"+squatter+"/domains/example.test/check", nil); !strings.Contains(body, "Another account proved this domain first") {
-		t.Fatal("losing claim was not told the domain is taken")
+	if _, body := f.post("/c/"+squatter+"/domains/example.test/check", nil); !strings.Contains(body, "in your list. Add it") {
+		t.Fatal("losing claim was not dropped")
 	}
-	if _, body := f.post("/c/"+squatter+"/domains", url.Values{"domain": {"example.test"}}); !strings.Contains(body, "already set up") {
-		t.Fatal("a proven name could be claimed again")
+	// Claiming the name again is refused with the generic words and saves
+	// nothing. A claim made before the owner proved it (inserted here, the
+	// way it would have been saved then) can never be proven while the
+	// owner holds it, even with the squatter's own record published.
+	if _, body := f.post("/c/"+squatter+"/domains", url.Values{"domain": {"example.test"}}); !strings.Contains(body, html.EscapeString(takenMsg)) {
+		t.Fatal("a claim on a proven name was not refused")
+	}
+	sq, err := f.store.CustomerByToken(ctx, squatter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.db.Exec(`INSERT INTO domains (customer_id, name, verify_token, created_at) VALUES (?, 'example.test', 'sqtoken', ?)`,
+		sq.ID, f.clock.UTC().Format(stamp)); err != nil {
+		t.Fatal(err)
+	}
+	f.dns.txt[VerifyName("example.test")] = append(f.dns.txt[VerifyName("example.test")], VerifyValue("sqtoken"))
+	if _, body := f.post("/c/"+squatter+"/domains/example.test/check", nil); !strings.Contains(body, html.EscapeString(takenMsg)) {
+		t.Fatal("a proven name could be proven again by another account")
 	}
 	if len(f.be.domains) != 1 {
 		t.Fatalf("mail server got %d domains, want 1", len(f.be.domains))
@@ -109,12 +126,62 @@ func TestOldDomainsTableIsMigrated(t *testing.T) {
 	if _, err := st.AddDomain(ctx, cs[1], "pending.test"); err != nil {
 		t.Fatalf("old pending claim still locks the name: %v", err)
 	}
-	if _, err := st.AddDomain(ctx, cs[1], "live.test"); !errors.Is(err, ErrTaken) {
+	// Another customer can't claim the proven name, and a claim saved
+	// before the migration can't prove it again.
+	if _, err := st.AddDomain(ctx, cs[1], "live.test"); !errors.Is(err, ErrHeld) {
+		t.Fatalf("a proven name could be claimed by another account: %v", err)
+	}
+	res, err := st.db.Exec(`INSERT INTO domains (customer_id, name, verify_token, created_at) VALUES (2, 'live.test', 't3', '2026-12-02T00:00:00Z')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim := Domain{CustomerID: 2, Name: "live.test", VerifyToken: "t3"}
+	claim.ID, _ = res.LastInsertId()
+	if err := st.Prove(ctx, claim, time.Now()); !errors.Is(err, ErrTaken) {
 		t.Fatalf("proven name could be claimed: %v", err)
 	}
 	var fk int
 	st.db.QueryRow(`PRAGMA foreign_keys`).Scan(&fk)
 	if fk != 1 {
 		t.Fatal("foreign keys left off after migration")
+	}
+}
+
+// A domain typed with whitespace or a control character anywhere in it is
+// refused as typed, not trimmed: "frankco.test<TAB>" used to be trimmed to
+// a name another customer had proven and held the one domain slot of the
+// account that typed it for ClaimTTL. A name another account has proven is
+// refused with the same words a claimant gets when its proof is published
+// but the name is held, and no claim is saved, so the slot stays free.
+func TestADomainWithControlsOrAnothersProvenNameIsRefused(t *testing.T) {
+	f := newPanel(t)
+	readyDomain(t, f) // Acme proves example.test
+	ctx := context.Background()
+	grace, err := f.store.AddCustomer(ctx, "Grace", 1, 2, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "/c/" + grace
+	for _, typed := range []string{"example.test\t", "\texample.test", " example.test", "example.test ", "exam ple.test",
+		"example.test\r\n", "example.test\x00", "example.test\x0b", "example.test\u00a0", "example.test\u200b", "example.test\u202e", "free.test\t"} {
+		code, body := f.post(base+"/domains", url.Values{"domain": {typed}})
+		if code != 400 || !strings.Contains(body, html.EscapeString("doesn't look like a domain name")) {
+			t.Errorf("%q: %d, want refused as not a domain name", typed, code)
+		}
+	}
+	for _, typed := range []string{"example.test", "EXAMPLE.TEST", "example.test."} {
+		code, body := f.post(base+"/domains", url.Values{"domain": {typed}})
+		if code != 400 || !strings.Contains(body, html.EscapeString(takenMsg)) {
+			t.Errorf("%q: %d, want the generic refusal:\n%s", typed, code, body)
+		}
+	}
+	gc, _ := f.store.CustomerByToken(ctx, grace)
+	if ds, _ := f.store.Domains(ctx, gc.ID); len(ds) != 0 {
+		t.Fatalf("a refused name was saved as a claim: %+v", ds)
+	}
+	// The slot is still free for a name of her own, and a typed upper case
+	// or trailing dot is still taken as the same name.
+	if code, body := f.post(base+"/domains", url.Values{"domain": {"Grace.Test."}}); code != 200 || !strings.Contains(body, VerifyName("grace.test")) {
+		t.Fatalf("her own domain: %d\n%s", code, body)
 	}
 }

@@ -38,18 +38,18 @@ func StartAddress(prefix, domain, customer string) string {
 	if err != nil {
 		return ""
 	}
-	local, dom, ok := strings.Cut(strings.ToLower(a.Address), "@")
+	local, dom, ok := strings.Cut(asciiLower(a.Address), "@")
 	if !ok || local == "" || dom == "" || strings.ContainsAny(local, " \"") {
 		return ""
 	}
-	return strings.ToLower(prefix) + StartMarker + local + "=" + dom + "@" + strings.ToLower(domain)
+	return asciiLower(prefix) + StartMarker + local + "=" + dom + "@" + asciiLower(domain)
 }
 
 // StartAddressAs is StartAddress for writing as the support address whose
 // local part is as, for example "founder". An empty as gives StartAddress.
 func StartAddressAs(prefix, domain, customer, as string) string {
 	s := StartAddress(prefix, domain, customer)
-	as = strings.ToLower(strings.TrimSpace(as))
+	as = asciiLower(strings.TrimSpace(as))
 	if s == "" || as == "" {
 		return s
 	}
@@ -61,9 +61,9 @@ func StartAddressAs(prefix, domain, customer, as string) string {
 // customer, and the local part of the support address to write as when the
 // spec ends in "=" and one of locals. as is "" when the spec names none.
 func parseStart(spec string, locals map[string]bool) (customer, as string, ok bool) {
-	if i := strings.LastIndexByte(spec, '='); i > 0 && locals[strings.ToLower(spec[i+1:])] {
+	if i := strings.LastIndexByte(spec, '='); i > 0 && locals[asciiLower(spec[i+1:])] {
 		if c, ok := parseCustomer(spec[:i]); ok {
-			return c, strings.ToLower(spec[i+1:]), true
+			return c, asciiLower(spec[i+1:]), true
 		}
 	}
 	c, ok := parseCustomer(spec)
@@ -79,10 +79,12 @@ func parseCustomer(spec string) (string, bool) {
 	}
 	addr := spec[:i] + "@" + spec[i+1:]
 	a, err := mail.ParseAddress(addr)
-	if err != nil || !strings.EqualFold(a.Address, addr) || !strings.Contains(spec[i+1:], ".") {
+	// Only A to Z are folded, as everywhere else addresses are compared
+	// (fold.go): Unicode folding would name another mailbox.
+	if err != nil || asciiLower(a.Address) != asciiLower(addr) || !strings.Contains(spec[i+1:], ".") {
 		return "", false
 	}
-	return strings.ToLower(a.Address), true
+	return asciiLower(a.Address), true
 }
 
 // ownerStart sends a message the owner wrote to a start address to the
@@ -95,7 +97,14 @@ func (r *Relay) ownerStart(ctx context.Context, rcpt, spec string, msg *Message,
 	dom := r.domainOf(rcpt)
 	if !strings.Contains(spec, "=") {
 		if alias := r.aliasByLocal(spec, dom); alias != nil {
-			return r.subjectStart(ctx, alias, rcpt, msg, raw)
+			// Here, unlike at the support address itself, mail that fails
+			// the owner checks has nowhere else to go, so it gets the
+			// stranger's permanent refusal.
+			res, err := r.subjectStart(ctx, alias, rcpt, msg, raw)
+			if errors.Is(err, errNotOwnerStart) {
+				return "", Rejected{notOwner}
+			}
+			return res, err
 		}
 	}
 	customer, as, ok := parseStart(spec, r.aliasLocals(dom))
@@ -231,7 +240,7 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 		}
 	}
 
-	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token, alias.Address))
+	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token, alias.Address), customer)
 	if err != nil {
 		return "", err
 	}
@@ -288,7 +297,7 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 		r.markMaybeSent(ctx, "start", perCustomer, err)
 		_ = r.store.Forget(ctx, reserve)
 		r.failed(ctx, FailedStart, customer, err)
-		return "", sendFailed("send start", err, true)
+		return "", &sendFailure{kind: FailedStart, cause: err, err: sendFailed("send start", err, true)}
 	}
 	r.sent(ctx, eventOwnerSent)
 	key := dedupe
@@ -314,7 +323,7 @@ func (r *Relay) startSent(ctx context.Context, key, perCustomer, customer string
 	if err != nil {
 		return false, err
 	}
-	if t, err := r.store.Thread(ctx, tok); err == nil && strings.EqualFold(t.CustomerAddr, customer) {
+	if t, err := r.store.Thread(ctx, tok); err == nil && sameAddr(t.CustomerAddr, customer) {
 		return true, nil
 	}
 	if _, _, err := r.store.Lookup(ctx, perCustomer); err == nil {
@@ -363,7 +372,7 @@ func startName(msg *Message, rcpt string) string {
 			continue
 		}
 		for _, a := range list {
-			if strings.EqualFold(a.Address, rcpt) && a.Name != "" && !strings.Contains(a.Name, "@") {
+			if sameAddr(a.Address, rcpt) && a.Name != "" && !strings.Contains(a.Name, "@") {
 				return a.Name
 			}
 		}

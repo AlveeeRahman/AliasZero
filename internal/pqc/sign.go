@@ -16,6 +16,7 @@ const (
 	ContextBackup   = "aliaszero backup v1"
 	ContextRecovery = "aliaszero recovery v1"
 	ContextRelease  = "aliaszero release v1"
+	ContextSafeCopy = "aliaszero safe copy v1"
 )
 
 // SigningKey is an ML-DSA private key, kept as its 32 byte seed.

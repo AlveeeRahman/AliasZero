@@ -1,6 +1,8 @@
 // Contact form input and its checks. This file has no secrets and no Node
 // imports, so the browser entry point and the server entry point share it.
 
+import { asciiLower } from "./fold.js";
+
 export interface ContactInput {
   name: string;
   email: string;
@@ -16,7 +18,25 @@ export type ContactErrors = Partial<Record<"name" | "email" | "subject" | "messa
 
 export const LIMITS = { name: 100, email: 254, subject: 200, message: 20000, fields: 20, fieldValue: 500 } as const;
 
-const EMAIL = /^[^\s@<>()[\]",;:\\]+@[^\s@<>()[\]",;:\\]+\.[^\s@<>()[\]",;:\\]+$/;
+// What no address character may be: ASCII controls and space, DEL, the C1
+// controls, the Unicode spaces and the specials. The domain has no empty
+// label (RFC 5321 section 4.1.2). The same rule as every other client.
+const NOT_ADDR = "\\u0000-\\u0020\\u007f-\\u009f\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff@<>()\\[\\]\",;:\\\\";
+const ADDR_PART = new RegExp(`^[^${NOT_ADDR}]+$`, "u");
+
+// isAddress reports a plain address: one "@", a local part and a domain of
+// two or more labels, none empty, with no character from NOT_ADDR. It is
+// the same rule as a single pattern, written without one, so no input can
+// make it slow.
+function isAddress(s: string): boolean {
+  const at = s.indexOf("@");
+  if (at <= 0 || at !== s.lastIndexOf("@") || !ADDR_PART.test(s.slice(0, at))) return false;
+  const labels = s.slice(at + 1).split(".");
+  return labels.length >= 2 && labels.every((l) => l !== "" && ADDR_PART.test(l));
+}
+const EMAIL = { test: isAddress };
+const AS_LOCAL = new RegExp(`^[^=${NOT_ADDR}]+$`, "u");
+
 
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
@@ -78,7 +98,7 @@ export type ContactResponse =
   | { ok: true; status: "forwarded" | "replied" | "dropped" | "duplicate" | "ignored" }
   | { ok: false; errors?: ContactErrors; error?: string };
 
-const START_EMAIL = /^[^\s@<>()\[\]",;:\\]+@[^\s@<>()\[\]",;:\\]+\.[^\s@<>()\[\]",;:\\]+$/;
+const START_EMAIL = EMAIL;
 
 /**
  * The address the owner writes to, from the personal mailbox, to send a
@@ -91,14 +111,38 @@ const START_EMAIL = /^[^\s@<>()\[\]",;:\\]+@[^\s@<>()\[\]",;:\\]+\.[^\s@<>()\[\]
  * StartAddressAs in the Go client.
  */
 export function startAddress(prefix: string, supportDomain: string, customer: string, as = ""): string {
-  let addr = cleanLine(customer).toLowerCase();
+  let addr = asciiLower(cleanLine(customer));
   const i = addr.lastIndexOf("<");
   if (i >= 0 && addr.endsWith(">")) addr = addr.slice(i + 1, -1);
   if (addr.length > LIMITS.email || !START_EMAIL.test(addr) || /[@ ]/.test(prefix + supportDomain) || !supportDomain) return "";
   const at = addr.indexOf("@");
-  const chosen = as.trim().toLowerCase();
-  if (/[@=<>\s"]/.test(chosen)) return "";
-  return `${prefix.toLowerCase()}new.${addr.slice(0, at)}=${addr.slice(at + 1)}${chosen ? "=" + chosen : ""}@${supportDomain.toLowerCase()}`;
+  const chosen = asciiLower(trimSpaceTab(as));
+  if (chosen && !AS_LOCAL.test(chosen)) return "";
+  return fitSmtp(`${asciiLower(prefix)}new.${addr.slice(0, at)}=${addr.slice(at + 1)}${chosen ? "=" + chosen : ""}@${asciiLower(supportDomain)}`);
+}
+
+// trimSpaceTab drops spaces and tabs at both ends, with a loop, since a
+// trailing-blank pattern takes quadratic time on a long run of tabs.
+function trimSpaceTab(s: string): string {
+  let a = 0;
+  let b = s.length;
+  while (a < b && (s[a] === " " || s[a] === "\t")) a++;
+  while (b > a && (s[b - 1] === " " || s[b - 1] === "\t")) b--;
+  return s.slice(a, b);
+}
+
+const utf8 = new TextEncoder();
+
+/**
+ * fitSmtp returns `addr` when it keeps the limits of RFC 5321 section
+ * 4.5.3.1, counted in octets: 64 for the local part and 254 for the address.
+ * Otherwise "". Matches fitSMTP in the Go client.
+ */
+function fitSmtp(addr: string): string {
+  const at = addr.lastIndexOf("@");
+  const local = utf8.encode(addr.slice(0, Math.max(at, 0))).length;
+  if (at < 1 || local > 64 || utf8.encode(addr).length > 254) return "";
+  return addr;
 }
 
 /**
@@ -109,9 +153,9 @@ export function startAddress(prefix: string, supportDomain: string, customer: st
  * is not a plain address. Matches SubjectStart in the Go client.
  */
 export function subjectStart(customer: string, subject: string): string {
-  let addr = cleanLine(customer).toLowerCase();
+  let addr = asciiLower(cleanLine(customer));
   const i = addr.lastIndexOf("<");
   if (i >= 0 && addr.endsWith(">")) addr = addr.slice(i + 1, -1);
-  if (addr.length > LIMITS.email || !START_EMAIL.test(addr)) return "";
+  if (addr.length > LIMITS.email || !START_EMAIL.test(addr) || !fitSmtp(addr)) return "";
   return `${addr}: ${cleanLine(subject)}`;
 }

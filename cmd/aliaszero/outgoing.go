@@ -100,6 +100,18 @@ func relayDoctor(cfg config.Config, log *slog.Logger, say func(level, msg string
 
 // directDoctor checks what direct delivery needs: the DKIM key, its DNS
 // record on every domain, and an open port 25.
+// daneDoctor checks ALIASZERO_DANE_RESOLVER whenever it is set. Direct
+// delivery checks DANE through it, and Line's fallback guard counts DANE
+// only through it in every send mode, so a resolver that does not validate
+// matters with an SMTP relay too.
+func daneDoctor(cfg config.Config, say func(level, msg string, a ...any)) {
+	if cfg.DANEResolver == "" {
+		return
+	}
+	say("ok", "DANE TLSA records are checked through %s, which must be DNSSEC-validating resolvers on this machine", cfg.DANEResolver)
+	resolverDoctor("ALIASZERO_DANE_RESOLVER", cfg.DANEResolver, "the DANE check", true, say)
+}
+
 func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say func(level, msg string, a ...any)) {
 	type dkimSet struct{ setting, file, selector string }
 	sets := []dkimSet{{"ALIASZERO_DKIM_KEY", cfg.DKIMKey, cfg.DKIMSelector}}
@@ -165,13 +177,6 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 	if canPTR {
 		ehloIPs = fcrdnsCheck(cfg.EHLOName, al, say)
 		exitPTRCheck(cfg.EHLOName, ehloIPs, cfg.ExitIPs, "ALIASZERO_EXIT_IP", al, say)
-	}
-	if cfg.DANEResolver != "" {
-		if h, _, _ := net.SplitHostPort(cfg.DANEResolver); h != "localhost" && !net.ParseIP(h).IsLoopback() {
-			say("WARN", "DANE TLSA records are checked through %s, which is not on this machine (ALIASZERO_DANE_RESOLVER_REMOTE=on): its DNSSEC answers are trusted only as far as the path to it is secured", cfg.DANEResolver)
-		} else {
-			say("ok", "DANE TLSA records are checked through %s, which must be a DNSSEC-validating resolver on this machine", cfg.DANEResolver)
-		}
 	}
 	if cfg.ForwardTo == "" {
 		return

@@ -37,48 +37,48 @@ A web developer can do steps 2 and 3 from the printed output alone. An agent can
 
 ## Day to day
 
-Nothing. The service makes a new sealing key 30 days before the old one expires and rewrites the policy file itself. The TXT record does not need to change, because other servers fetch the policy again at least once a day. `sudo aliaszero pipe rotate` makes a new sealing key at once, for example if you think one was copied. Old sealing keys are deleted 30 days after they expire, so a copy of the server taken after that cannot open sealed mail that someone recorded on the way.
+Nothing. The service makes a new sealing key 10 days before the old one expires and rewrites the policy file itself. The TXT record does not need to change, because other servers fetch the policy again at least once a day. `sudo aliaszero pipe rotate` makes a new sealing key at once, for example if you think one was copied. Old sealing keys are deleted 10 days after they expire, so a copy of the server taken after that cannot open sealed mail that someone recorded on the way. A sealing key made by an older version that lasts longer than 30 days is no longer published from the first start after an upgrade, and a new 30-day key takes its place. It still opens mail sealed to it until it is deleted.
 
 ## What happens to a message
 
 When your server sends to another domain:
 
-1. It looks up `_aliaszero.<their domain>` and fetches their policy. No record means mail goes as before.
+1. It looks up `_aliaszero.<their domain>` and fetches their policy. No record means mail goes as before. A failed lookup, or a "no record" answer that your validating resolver did not vouch for, is not taken as "no record": when their Line SRV and TLSA records are DNSSEC signed, or can't be checked either, the mail waits and is tried again, and this is logged.
 2. When their policy names a sealing key your server trusts, the message is sealed in the envelope (part B) to that key with HPKE (RFC 9180): ML-KEM-768 with X25519, HKDF-SHA256 and AES-256-GCM. It is signed with your Line key.
 3. If both servers have Line turned on and theirs publishes an SRV record, the sealed message goes straight to their server over Line, checked against their published Line key. Otherwise, or when Line falls back to SMTP, the same sealed message goes as an ordinary mail with one attachment, by direct delivery or the optional relay.
 
-When a sealed message reaches your server, it is opened before the relay sees it. The server checks that it was sealed for your domain, that it names the same sender inside and out, and that it is less than 7 days old. When the message is signed and the sender's domain publishes a Line key, the signature must match it. Otherwise the server keeps the Authentication-Results header that Cloudflare added to the outer mail, and the relay checks DMARC on it as it does for any other mail. A message without that header is refused. Then it goes through the relay like any other mail. If anything does not match, the message is refused with one short reason. The detail goes only to your own log, so the sender cannot use refusals to test guesses about the seal.
+When a sealed message reaches your server, it is opened before the relay sees it. The server checks that it was sealed for your domain, that it names the same sender inside and out, and that it is less than 7 days old. When the sender's domain publishes a Line key, the message must be signed with it, and an unsigned one is refused. When the sender's domain publishes no key, the server keeps the Authentication-Results header that Cloudflare added to the outer mail, and only when it says DMARC passed for that domain. A message without that is refused. When the sender's keys can't be looked up just now, the message gets a temporary error and the sender tries again. When its signature does not check with the key your server holds for the domain, the domain may have just changed its key: your server looks it up once more and takes the message if the new key checks, and otherwise answers with a temporary error, never a bounce. The Line listener looks a key up once more in the same way. A copy of a sealed message that was already opened is dropped, also after a restart, since the list of opened messages is kept in the database until they are too old to be taken anyway. Then it goes through the relay like any other mail. If anything does not match, the message is refused with one short reason. The detail goes only to your own log, so the sender cannot use refusals to test guesses about the seal.
 
 ## How a key is trusted (part A)
 
 In this order, first match wins:
 
 1. A pin you set by hand in `ALIASZERO_LINE_PEERS`.
-2. DANE: a TLSA record checked by a DNSSEC validating resolver on your own server (or the one in `ALIASZERO_PIPE_RESOLVER`). The answer is trusted only when the resolver says it validated it.
+2. DANE: a TLSA record checked by a DNSSEC validating resolver on your own server (or the one in `ALIASZERO_PIPE_RESOLVER`). The SRV record that names the Line server and the TLSA record are trusted only when the resolver says it validated both. When DANE and the HTTPS policy name different keys, or the signed zone gives a bad answer, mail to that domain waits and is tried again, and is never sent unsealed. A pin you set by hand is not held up by DANE.
 3. The HTTPS policy, trusted through the TLS certificate of `aliaszero.<their domain>`, the same way MTA-STS (RFC 8461) works.
 
-The sealing key is used only when the policy names the same Line key that won above, and it is signed by that key. A policy is kept for as long as it says (one day by default). If a later fetch fails, the kept policy is used until it runs out, so someone blocking the fetch cannot quietly switch sealing off for a domain you already know.
+The sealing key is used only when the policy names the same Line key that won above, and it is signed by that key. A policy is kept for as long as it says (one day by default). If a later fetch fails, or the TXT record can't be looked up or seems to be gone, the kept policy is used until it runs out, so someone blocking DNS or the fetch cannot quietly switch sealing off for a domain you already know. Kept policies are saved on disk, so this also holds right after a restart or an upgrade.
 
 ## Settings
 
 | Setting | Values | What it does |
 |---|---|---|
 | `ALIASZERO_PIPE` | `off`, `on` (default since 2.1.0 when `ALIASZERO_LINE` is unset too) | Seals mail to servers that publish a policy, opens sealed mail sent to you, and serves your policy file. |
-| `ALIASZERO_PIPE_DIR` | absolute path, default `pipe` next to the database | Where sealing keys (`seal-*.key`, mode 600) and policy files are kept. |
-| `ALIASZERO_PIPE_RESOLVER` | `host:port` | A DNSSEC validating resolver for DANE, on this machine (a loopback address). Another address is refused unless `ALIASZERO_PIPE_RESOLVER_REMOTE=on` says the path to it is secured, because the resolver's "validated" flag is not protected on the network (RFC 7672 section 2.1.1). When empty, the first loopback resolver in `/etc/resolv.conf` (such as 127.0.0.1) is used if there is one. Without one, DANE is skipped and the HTTPS policy still works. |
+| `ALIASZERO_PIPE_DIR` | absolute path, default `pipe` next to the database | Where sealing keys (`seal-*.key`, mode 600) and policy files are kept, and the policies fetched from other domains (`known/`). |
+| `ALIASZERO_PIPE_RESOLVER` | `host:port` | A DNSSEC validating resolver for DANE, on this machine (a loopback address). Another address is refused unless `ALIASZERO_PIPE_RESOLVER_REMOTE=on` says the path to it is secured, because the resolver's "validated" flag is not protected on the network (RFC 7672 section 2.1.1). Up to three can be listed, comma separated, and the next is asked when one gives no answer or SERVFAIL, so a second validating resolver on this machine (such as a second Unbound on `127.0.0.1@5353`) keeps pipe mail moving while the first is down. Every one must validate, and `aliaszero doctor` checks each. When empty, the first loopback resolver in `/etc/resolv.conf` (such as 127.0.0.1) is used if there is one. Without one, DANE is skipped and the HTTPS policy still works. While none of them answers, mail to and from domains that use internal encryption waits and is tried again, and other mail is not affected. |
 | `ALIASZERO_LINE_KEY` | absolute path, default `line.key` next to the database | Needed with the pipe on, even when Line itself is off, because it signs your policy and your sealed mail. |
 
 With the pipe on, the Line listener also takes keys that are not in `ALIASZERO_LINE_PEERS`. It then accepts each message only when the sender's domain publishes that key, and refuses it otherwise. With `ALIASZERO_LINE=require`, mail to servers found this way also never falls back to SMTP. With `ALIASZERO_LINE_FALLBACK=protected` (the default), Line falls back to SMTP only for peers whose mail stays protected: MTA-STS in enforce mode, DANE, or, with the pipe on, a sealing key this server trusts. A fallback of that last kind always goes sealed. If sealing fails, the message waits and is tried again, and it is never sent plain.
 
 ## What it does not protect
 
-- The outer From and To stay readable, because SMTP needs them to deliver the mail. The subject and body are sealed.
+- The outer From and To stay readable, because SMTP needs them to deliver the mail. The subject and body are sealed, and the sealed part is padded so messages of close sizes look the same size.
 - The receiving AliasZero opens the mail to remove the owner's address, as it does with all mail. It then passes it on to the owner's mailbox, and the owner's mailbox provider can read it, as it can today. If that server uses the optional Cloudflare relay, Cloudflare can read it on that last step too. Only the trip between the two AliasZero servers is sealed.
 - Since 2.1.0 every signature in the pipe is a pair: Ed25519 and ML-DSA-65 (NIST FIPS 204), so a forger has to break both. The sealing itself is post-quantum hybrid. The Line client certificate stays Ed25519.
-- Without DNSSEC, trust rests on the TLS certificate of `aliaszero.<domain>`. Someone who can get a certificate for that name can publish a fake policy.
-- The first time your server meets a domain, someone who blocks the policy fetch makes that mail go unsealed. The service logs a warning and counts it in the daily pipe line of its log. After that the kept policy protects you until it runs out.
+- Without DNSSEC, trust rests on the TLS certificate of `aliaszero.<domain>`. Someone who controls the domain's DNS can get a certificate for that name and publish a fake policy, also in place of one your server keeps, the same way MTA-STS can be replaced. Publishing DANE is what protects against this. When a kept policy's Line key changes without DANE, the service logs a warning and sends the owner a note.
+- The first time your server meets a domain that publishes no signed DANE records, someone who blocks the policy fetch makes that mail go unsealed. The service logs a warning and counts it in the daily pipe line of its log. After that the kept policy protects you until it runs out. For a domain with signed DANE records, the mail waits instead.
 - Only owners who run AliasZero with the pipe on get sealed mail.
-- A sealed message stays readable to anyone who later gets the receiving server's sealing key while that key exists, that is up to 90 days plus 30. There is no forward secrecy per message.
+- A sealed message stays readable to anyone who later gets the receiving server's sealing key while that key exists, that is up to 30 days plus 10. There is no forward secrecy per message.
 
 ## Not checked yet
 
