@@ -726,6 +726,11 @@ func serve(log *slog.Logger) error {
 	// Notes about addresses that delivery events stopped may still be on
 	// their way. They need the database, which closes when serve returns.
 	rl.WaitNotes(shut)
+	if ctx.Err() != nil {
+		// Line's last status file is written as ctx ends, before serve
+		// returns.
+		lr.wait(shut)
+	}
 	return err
 }
 

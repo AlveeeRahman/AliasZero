@@ -183,6 +183,18 @@ func startNode(ctx context.Context, t *testing.T, w *world, domain, lineMode str
 		ls.Discovery.Resolver = w
 	}
 	wm.line.start(ctx, cfg, wm.inbound, pr.lineAccept(), log)
+	if wm.line != nil {
+		// The status writer writes into dir as ctx ends. Cleanups run last
+		// in, first out, so this wait comes before t.TempDir removes dir.
+		t.Cleanup(func() {
+			wctx, stop := context.WithTimeout(context.Background(), 30*time.Second)
+			defer stop()
+			wm.line.wait(wctx)
+			if wctx.Err() != nil {
+				t.Error("the Line status writer did not stop")
+			}
+		})
+	}
 	return &node{domain: domain, inbound: wm.inbound, out: out, pr: pr, sender: wm.out}
 }
 
