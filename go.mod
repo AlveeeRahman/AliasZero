@@ -8,7 +8,7 @@ require (
 	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/ProtonMail/gopenpgp/v3 v3.5.2
 	github.com/emersion/go-msgauth v0.7.1
-	github.com/quic-go/quic-go v0.66.0
+	github.com/quic-go/quic-go v0.67.0
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.64.0
 	golang.org/x/text v0.45.0
