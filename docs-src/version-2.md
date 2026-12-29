@@ -36,7 +36,7 @@ A gives each AliasZero server a public place to name its keys:
 - a policy file served over HTTPS at `https://aliaszero.<domain>/.well-known/aliaszero.txt`, which names the server's Line key and its sealing keys
 - a TLSA record (DANE), if the zone is signed with DNSSEC
 
-The sender trusts a key through one of three routes, in this order: a pin you set by hand, then DANE, then the policy file. A pin needs nobody else. DANE rests on DNSSEC signatures, and the policy file rests on the HTTPS certificate of its host, as MTA-STS does (RFC 8461).
+The sender trusts a key through one of three routes, in this order: a pin you set by hand, then DANE, then the policy file. A pin needs nobody else. DANE rests on DNSSEC signatures, and the policy file rests on the HTTPS certificate of its host, as MTA-STS does (RFC 8461). So DANE is what protects a domain against someone who takes over its DNS and gets a certificate for its policy host. Without DANE, a new key in the policy is taken, so a real key change works, and the sender logs a warning and tells its owner.
 
 ## B, the sealed envelope
 

@@ -593,6 +593,11 @@ func serve(log *slog.Logger) error {
 		return err
 	}
 	inbound, rl, lr := wm.inbound, wm.relay, wm.line
+	if pr != nil {
+		// A kept policy whose key changes without DANE is told to the owner.
+		// Set before any mail or Line traffic uses the resolver.
+		pr.res.Notify = rl.NoteOwner
+	}
 	if safe != nil {
 		// The keeper tells the owner through the relay, so it starts once
 		// the relay is there.
@@ -721,6 +726,11 @@ func serve(log *slog.Logger) error {
 	// Notes about addresses that delivery events stopped may still be on
 	// their way. They need the database, which closes when serve returns.
 	rl.WaitNotes(shut)
+	if ctx.Err() != nil {
+		// Line's last status file is written as ctx ends, before serve
+		// returns.
+		lr.wait(shut)
+	}
 	return err
 }
 

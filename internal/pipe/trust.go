@@ -48,8 +48,14 @@ type Trust struct {
 	Note string
 	// PolicyMissing says the domain signals a policy (its TXT record), but
 	// none could be fetched and none is cached. Its keys are then unknown,
-	// not absent.
+	// not absent. It is also set when the TXT answer itself is unknown (a
+	// failed lookup, or "no record" without DNSSEC validation) and Signed
+	// is true.
 	PolicyMissing bool
+	// Signed says the domain's Line SRV and TLSA records are DNSSEC
+	// validated, so it is known to run AliasZero even when its policy
+	// can't be read now.
+	Signed bool
 }
 
 // ErrNotPublished means the domain publishes no owner-pipe record and no
@@ -81,8 +87,11 @@ type Resolver struct {
 	// Pinned maps a domain to a pin set by hand. A pin set by hand always
 	// wins over DNS and HTTPS.
 	Pinned map[string]string
-	// LookupTXT defaults to net.DefaultResolver. The Line SRV record is
-	// asked of DANE, since it only matters when DANE is on.
+	// LookupTXT replaces the lookup of the _aliaszero TXT record, and its
+	// answers are taken as validated, the way a resolver named in the
+	// settings is trusted as given. Left nil, the record is asked of DANE's
+	// validating resolver, whose AD bit says whether a "no record" answer
+	// counts, or of the system resolver when DANE is off.
 	LookupTXT func(ctx context.Context, name string) ([]string, error)
 	// DANE answers SRV and TLSA queries with DNSSEC validation. Nil turns
 	// DANE off.
@@ -101,9 +110,13 @@ type Resolver struct {
 	// Keep is a folder where fetched policies are kept, so they still count
 	// after a restart. Empty keeps them in memory only.
 	Keep string
+	// Notify, when set, sends the owner a short note (relay.NoteOwner). The
+	// text holds no address.
+	Notify func(ctx context.Context, kind, subject, text string)
 
-	mu    sync.Mutex
-	cache map[string]entry
+	mu        sync.Mutex
+	cache     map[string]entry
+	rechecked map[string]time.Time // when Recheck last asked DNS for a domain
 }
 
 // MaxCache bounds how long a positive answer is kept before DNS is asked
@@ -245,6 +258,48 @@ func (r *Resolver) Forget(domain string) {
 	r.mu.Unlock()
 }
 
+// RecheckEvery is how often Recheck may look a domain up past the cache.
+const RecheckEvery = time.Minute
+
+// Recheck looks the domain up again past the cache, for a key that does not
+// match the one cached: the domain may have just replaced its Line key. It
+// asks DNS at most once every RecheckEvery for each domain, so a stream of
+// wrong keys can't make this server ask DNS and fetch the policy without
+// end; in between it gives the cached answer. A kept policy that has not
+// run out still counts (RFC 8461 section 3.3), so a failed lookup does not
+// drop it.
+func (r *Resolver) Recheck(ctx context.Context, domain string) (Trust, error) {
+	d := asciiDomain(strings.TrimSuffix(domain, "."))
+	if !hostName(d) {
+		return Trust{}, ErrBadDomain
+	}
+	now := r.now()
+	r.mu.Lock()
+	if last, ok := r.rechecked[d]; !ok || !now.Before(last.Add(RecheckEvery)) {
+		if r.rechecked == nil {
+			r.rechecked = map[string]time.Time{}
+		}
+		if len(r.rechecked) >= MaxCacheEntries {
+			for k, v := range r.rechecked {
+				if !now.Before(v.Add(RecheckEvery)) {
+					delete(r.rechecked, k)
+				}
+			}
+		}
+		if len(r.rechecked) < MaxCacheEntries {
+			r.rechecked[d] = now
+			if e, ok := r.cache[d]; ok {
+				// Run the entry out, but keep it: its policy may still be
+				// needed if the new lookup fails.
+				e.until = time.Time{}
+				r.cache[d] = e
+			}
+		}
+	}
+	r.mu.Unlock()
+	return r.Lookup(ctx, d)
+}
+
 func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bool) (entry, error) {
 	now := r.now()
 	e := entry{}
@@ -254,16 +309,21 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 	// and section 3.3 that a cached policy that has not run out is still
 	// applied when no new one can be found. So a failed or forged TXT answer
 	// (an error or "no such name") keeps the cached policy until its max_age
-	// ends. Without a cached policy, mail goes as before.
-	sigID, err := r.signal(ctx, domain)
+	// ends.
+	sigID, validated, err := r.signal(ctx, domain)
+	// Without a cached policy, the TXT answer is unknown when the lookup
+	// failed or when it says "no record" without DNSSEC validation. Unknown
+	// is never taken as "no policy": the DANE records below decide.
+	unknown := err != nil || sigID == "" && !validated
 	cached := had && old.policy != nil && now.Before(old.stale)
 	var pol *Policy
+	var replaced *Policy // a kept policy that a fetched one with another Line key replaces
 	switch {
 	case err != nil && cached:
 		r.log().Warn("pipe: TXT lookup failed, using the cached policy", "domain", domain, "err", err)
 		e.signalID, pol, e.stale = old.signalID, old.policy, old.stale
 	case err != nil:
-		return e, err
+		// Nothing kept: the DANE records below decide.
 	case sigID == "" && cached:
 		r.log().Warn("pipe: no _aliaszero TXT record, using the cached policy until it runs out", "domain", domain)
 		e.signalID, pol, e.stale = old.signalID, old.policy, old.stale
@@ -275,6 +335,9 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 			p, body, ferr := r.fetchPolicy(ctx, domain)
 			switch {
 			case ferr == nil:
+				if had && old.policy != nil && now.Before(old.stale) && old.policy.LinePin() != p.LinePin() {
+					replaced = old.policy
+				}
 				pol = p
 				e.stale = now.Add(p.MaxAge)
 				r.saveKept(ctx, domain, sigID, body, now)
@@ -301,8 +364,49 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 		e.err, e.until = ErrDANEUnavailable, now.Add(5*time.Minute)
 		return e, nil
 	}
+	if unknown && pol == nil {
+		switch {
+		case daneErr != nil && r.Pinned[domain] == "":
+			// Neither the TXT record nor the DANE records can be read, so
+			// nothing shows that the domain has no internal encryption.
+			// Its mail waits. Like any lookup error this is not cached, so
+			// the next try asks again.
+			r.log().Warn("pipe: the domain's TXT and DANE records can't be checked now, mail to it waits",
+				"domain", domain, "txt_err", err, "dane_err", daneErr)
+			e.err, e.until = ErrDANEUnavailable, now
+			return e, nil
+		case len(danePins) > 0:
+			// The domain's signed SRV and TLSA records show it runs
+			// AliasZero, so an unknown TXT answer (a SERVFAIL, or "no
+			// record" that was not validated, as a forger would send) means
+			// its keys are unknown, not absent. Its mail waits.
+			r.log().Warn("pipe: the domain publishes signed DANE records but its TXT answer is unknown, mail to it waits",
+				"domain", domain, "validated", validated, "err", err)
+		case err != nil:
+			// No signed records and nothing kept: mail goes as before this
+			// feature (RFC 8461 section 3.3 for a first contact).
+			return e, err
+		}
+	}
 
-	t := Trust{Domain: domain, Note: note}
+	if replaced != nil && len(danePins) == 0 && r.Pinned[domain] == "" {
+		// A kept policy that has not run out is replaced by one with
+		// another Line key, and no DANE record vouches for it. As in
+		// MTA-STS (RFC 8461 section 3.3) the new policy is taken, so a real
+		// key change goes through, but the change rests on the HTTPS
+		// certificate of the policy host alone: someone who controls the
+		// domain's DNS can get one. The owner is told.
+		r.log().Warn("pipe: a kept policy's Line key changed without DANE, the new key is trusted on the HTTPS certificate alone",
+			"domain", domain, "old_pin", replaced.LinePin(), "new_pin", pol.LinePin())
+		if r.Notify != nil {
+			r.Notify(ctx, "pipe-key-change "+domain, "Internal encryption: "+domain+" changed its key",
+				domain+" published a new Line key for internal encryption, and this server now seals mail to it with the new key.\n\n"+
+					domain+" publishes no DANE record, so the change was checked only by the HTTPS certificate of its policy host. "+
+					"If "+domain+" did not change its key, someone may have taken over its DNS. Ask its owner to publish a DNSSEC-signed TLSA record.\n")
+		}
+	}
+
+	t := Trust{Domain: domain, Note: note, Signed: len(danePins) > 0}
 	switch {
 	case r.Pinned[domain] != "":
 		t.Pin, t.Source = r.Pinned[domain], SourcePinned
@@ -337,7 +441,7 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 			t.Note = joinNote(t.Note, fmt.Sprintf("the policy's line-key (%s) is not the %s pin, its sealing keys are not used", pol.LinePin(), t.Source))
 		}
 	}
-	t.PolicyMissing = pol == nil && e.signalID != ""
+	t.PolicyMissing = pol == nil && (e.signalID != "" || unknown && t.Signed)
 	if t.Pin == "" && t.PolicyMissing {
 		// RFC 8461 section 3.3: try again no sooner than five minutes.
 		e.err, e.until = ErrPolicyUnavailable, now.Add(5*time.Minute)
@@ -345,6 +449,13 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 	}
 	if t.Pin == "" {
 		e.err = ErrNotPublished
+		if unknown {
+			// A "no record" that no validating resolver vouched for is not
+			// kept as "no policy", so one forged answer can't keep mail
+			// plain once DNS answers again.
+			e.until = now
+			return e, nil
+		}
 		ttl := r.NegativeTTL
 		if ttl == 0 {
 			ttl = time.Hour
@@ -373,6 +484,11 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 		ttl = e.stale.Sub(now)
 	}
 	e.until = now.Add(ttl)
+	if unknown && pol == nil {
+		// The TXT answer was unknown: it is asked again on the next try, so
+		// the mail that waits goes out as soon as DNS answers.
+		e.until = now
+	}
 	return e, nil
 }
 
@@ -383,27 +499,43 @@ func joinNote(a, b string) string {
 	return a + "; " + b
 }
 
+// txtValidator is a DANE resolver that also asks for TXT records and says
+// whether the answer was DNSSEC validated. *DNSSEC is one.
+type txtValidator interface {
+	TXT(ctx context.Context, name string) ([]string, bool, error)
+}
+
 // signal returns the id in the domain's _aliaszero TXT record, "" when it
-// has none.
-func (r *Resolver) signal(ctx context.Context, domain string) (string, error) {
-	look := r.LookupTXT
-	if look == nil {
-		look = net.DefaultResolver.LookupTXT
+// has none, and whether the answer was validated. Only a validated "no
+// record" says the domain has no policy.
+func (r *Resolver) signal(ctx context.Context, domain string) (string, bool, error) {
+	name := SignalName(domain)
+	var txts []string
+	var validated bool
+	var err error
+	v, ok := r.DANE.(txtValidator)
+	switch {
+	case r.LookupTXT != nil:
+		txts, err = r.LookupTXT(ctx, name)
+		validated = true
+	case ok:
+		txts, validated, err = v.TXT(ctx, name)
+	default:
+		txts, err = net.DefaultResolver.LookupTXT(ctx, name)
 	}
-	txts, err := look(ctx, SignalName(domain))
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
-		return "", nil
+		return "", validated, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("pipe: TXT lookup for %s: %w", SignalName(domain), err)
+		return "", false, fmt.Errorf("pipe: TXT lookup for %s: %w", name, err)
 	}
 	for _, t := range txts {
 		if id, ok := ParseSignal(t); ok {
-			return id, nil
+			return id, validated, nil
 		}
 	}
-	return "", nil
+	return "", validated, nil
 }
 
 func (r *Resolver) fetchPolicy(ctx context.Context, domain string) (*Policy, []byte, error) {

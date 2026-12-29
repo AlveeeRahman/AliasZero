@@ -30,6 +30,21 @@ type lineRun struct {
 	id     *line.Identity
 	client *line.Client
 	stats  *line.Stats
+	// done is closed when the status writer started by start has written
+	// its last file and stopped.
+	done chan struct{}
+}
+
+// wait blocks until the status writer has stopped, or ctx ends. It returns
+// at once when start was not called.
+func (r *lineRun) wait(ctx context.Context) {
+	if r == nil || r.done == nil {
+		return
+	}
+	select {
+	case <-r.done:
+	case <-ctx.Done():
+	}
 }
 
 // lineSender wraps the SMTP sender in a Line sender when ALIASZERO_LINE is
@@ -69,7 +84,7 @@ func lineSender(cfg config.Config, smtp relay.Sender, pr *pipeRun, log *slog.Log
 }
 
 // start runs the Line listener, if one is set, and writes the status file
-// every minute and when ctx ends.
+// every minute and when ctx ends. wait waits for that last write.
 // accept, when set, takes Line keys that a sender domain publishes.
 func (r *lineRun) start(ctx context.Context, cfg config.Config, h line.Handler, accept func(context.Context, string, string) bool, log *slog.Logger) <-chan error {
 	errc := make(chan error, 1)
@@ -97,7 +112,9 @@ func (r *lineRun) start(ctx context.Context, cfg config.Config, h line.Handler, 
 		log.Info("line: listening", "addr", cfg.LineListen, "pin", r.id.Pin)
 	}
 	path := lineStatusFile(cfg)
+	r.done = make(chan struct{})
 	go func() {
+		defer close(r.done)
 		t := time.NewTicker(time.Minute)
 		defer t.Stop()
 		for {

@@ -63,6 +63,14 @@ func (s *Sealer) Send(ctx context.Context, from, rcpt string, raw []byte) error 
 		s.log().Warn("pipe: lookup failed, sending unsealed", "domain", d, "err", err)
 		s.Stats.add(statPlainLookupError)
 		return s.Next.Send(ctx, from, rcpt, raw)
+	case t.Seal == nil && t.PolicyMissing && t.Signed:
+		// The domain's DNSSEC signed records show it runs AliasZero, but its
+		// sealing key can't be learned now (its TXT answer is unknown or its
+		// policy can't be fetched). Its keys are unknown, not absent, so the
+		// message waits and is tried again rather than going plain.
+		s.log().Warn("pipe: the domain's sealing key is unknown now, mail to it waits", "domain", d)
+		s.Stats.add(statRefused)
+		return fmt.Errorf("%w: %v", ErrSealFailed, ErrPolicyUnavailable)
 	case t.Seal == nil:
 		s.Stats.add(statPlainNoKey)
 		return s.Next.Send(ctx, from, rcpt, raw)
