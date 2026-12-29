@@ -564,7 +564,8 @@ func TestNotesWhenFullAndDaily(t *testing.T) {
 }
 
 func TestSignMatchesTheSpecExample(t *testing.T) {
-	// The example in the Standard Webhooks spec.
+	// The test vector of the Standard Webhooks reference libraries
+	// (libraries/go/webhook_test.go TestWebhookSign, and the PHP tests).
 	key, err := ParseSecret("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw")
 	if err != nil {
 		t.Fatal(err)

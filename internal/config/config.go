@@ -290,8 +290,8 @@ type Config struct {
 	PipeDir string
 	// PipeResolver is ALIASZERO_PIPE_RESOLVER, a DNSSEC validating
 	// resolver (host:port) for DANE, or a comma list of up to three. Empty
-	// uses the resolvers on this host from /etc/resolv.conf if there are
-	// any, and otherwise DANE is off.
+	// uses the first loopback resolver in /etc/resolv.conf if there is
+	// one, and otherwise DANE is off.
 	PipeResolver string
 }
 
