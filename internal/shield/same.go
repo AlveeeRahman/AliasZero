@@ -170,6 +170,10 @@ func pageAttrs(n *html.Node) []string {
 				continue
 			case n.DataAtom == atom.Html && (a.Key == "lang" || a.Key == "dir" || strings.HasPrefix(a.Key, "xmlns")):
 				continue
+			case quietAttr[a.Key] && len(v) <= 200 && !orderRe.MatchString(strings.NewReplacer("-", " ", "_", " ").Replace(v)):
+				// Without a style sheet, which is a change of its own, these
+				// show nothing; an AI reads them, so they must give no orders.
+				continue
 			case a.Key == "style":
 				v = pageStyle(v, n.DataAtom == atom.Body)
 				if v == "" {
@@ -188,6 +192,11 @@ func pageAttrs(n *html.Node) []string {
 	sort.Strings(out)
 	return out
 }
+
+// quietAttr are attributes the cleaner leaves out that change nothing a
+// reader sees: names for style sheets, the role a screen reader announces,
+// where a link opens.
+var quietAttr = map[string]bool{"class": true, "id": true, "role": true, "target": true, "lang": true, "aria-hidden": true}
 
 // pageStyle is a style attribute in one written form: each declaration in
 // lower case and colours as the cleaner writes them, in order of name. The
