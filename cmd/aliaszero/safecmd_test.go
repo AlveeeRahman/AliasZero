@@ -40,7 +40,8 @@ func TestSafeCopyCommands(t *testing.T) {
 	secret := strings.Repeat("a", 64)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		want := server.Sign([]byte(secret), r.Header.Get("X-AliasZero-Timestamp"), r.Header.Get("X-AliasZero-From"), r.Header.Get("X-AliasZero-To"), body)
+		// A resend is signed with its own nonce (server.ResendHeader).
+		want := server.SignResend([]byte(secret), r.Header.Get("X-AliasZero-Timestamp"), r.Header.Get(server.ResendHeader), r.Header.Get("X-AliasZero-From"), r.Header.Get("X-AliasZero-To"), body)
 		if r.URL.Path != "/inbound" || r.Header.Get("X-AliasZero-Signature") != want {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
