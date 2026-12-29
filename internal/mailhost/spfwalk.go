@@ -1,10 +1,12 @@
 package mailhost
 
 import (
+	"cmp"
 	"context"
 	"math/big"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -272,22 +274,26 @@ func (w *spfWalk) hosts(mech, host string, v4len, v6len int) {
 	one(!found4, !found6)
 }
 
-// size adds up the addresses the walk found, each counted once.
+// size adds up the addresses the walk found, each counted once. Two CIDR
+// ranges are either disjoint or one holds the other, so after sorting by
+// address, and by prefix length for one address, a range is held by
+// another exactly when the last range counted holds it. Sorting keeps a
+// record with thousands of ranges cheap to check.
 func (w *spfWalk) size() (v4, v6 *big.Int) {
 	v4, v6 = new(big.Int).Set(w.extraV4), new(big.Int).Set(w.extraV6)
-	// Two CIDR ranges are either disjoint or one holds the other, so
-	// counting every range not held by another counts each address once.
-	for i, p := range w.ranges {
-		held := false
-		for j, o := range w.ranges {
-			if i != j && o.Bits() <= p.Bits() && o.Contains(p.Addr()) && (o.Bits() < p.Bits() || j < i) {
-				held = true
-				break
-			}
+	rs := slices.Clone(w.ranges)
+	slices.SortFunc(rs, func(a, b netip.Prefix) int {
+		if c := a.Addr().Compare(b.Addr()); c != 0 {
+			return c
 		}
-		if held {
+		return cmp.Compare(a.Bits(), b.Bits())
+	})
+	var last netip.Prefix
+	for _, p := range rs {
+		if last.IsValid() && last.Addr().BitLen() == p.Addr().BitLen() && last.Bits() <= p.Bits() && last.Contains(p.Addr()) {
 			continue
 		}
+		last = p
 		n := new(big.Int).Lsh(big.NewInt(1), uint(p.Addr().BitLen()-p.Bits()))
 		if p.Addr().Is4() {
 			v4.Add(v4, n)

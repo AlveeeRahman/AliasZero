@@ -2,10 +2,13 @@ package mailhost
 
 import (
 	"context"
+	"math/big"
 	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ipDNS is fakeDNS with address lookups, as net.Resolver has.
@@ -141,4 +144,32 @@ func (f *brokenTXT) LookupTXT(ctx context.Context, n string) ([]string, error) {
 		return nil, &net.DNSError{Err: "server misbehaving", Name: n, IsTemporary: true}
 	}
 	return f.fakeDNS.LookupTXT(ctx, n)
+}
+
+// Ranges are counted once each, nested or repeated, and a record with
+// thousands of them is checked quickly: the panel and the daily check run
+// it on records the customer writes.
+func TestSPFWalkCountsRangesOnceAndStaysCheap(t *testing.T) {
+	w := &spfWalk{}
+	for _, p := range []string{"10.0.0.0/9", "10.1.0.0/16", "10.0.0.0/9", "10.2.3.4/32", "11.0.0.0/24", "2001:db8::/32", "2001:db8:1::/48"} {
+		w.ranges = append(w.ranges, netip.MustParsePrefix(p))
+	}
+	w.extraV4, w.extraV6 = new(big.Int), new(big.Int)
+	v4, v6 := w.size()
+	if v4.Int64() != 1<<23+256 || v6.Cmp(new(big.Int).Lsh(big.NewInt(1), 96)) != 0 {
+		t.Fatalf("v4 %v v6 %v", v4, v6)
+	}
+	rec := "v=spf1 mx"
+	for i := 0; i < 20000; i++ {
+		rec += " ip4:198.51." + strconv.Itoa(i/256%256) + "." + strconv.Itoa(i%256)
+	}
+	rec += " -all"
+	dns := &fakeDNS{txt: map[string][]string{"example.test": {rec}}, mx: map[string][]*net.MX{}}
+	start := time.Now()
+	if c := checkSPF(context.Background(), dns, Record{Name: "example.test", Type: "TXT", Value: "v=spf1 mx -all"}); !c.OK {
+		t.Fatalf("refused: %q", c.Warn)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("took %v", d)
+	}
 }
