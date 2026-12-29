@@ -15,8 +15,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"golang.org/x/net/idna"
 )
 
 //go:embed panel.css
@@ -261,7 +259,8 @@ var domainRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]
 // letters, digits and hyphens, at least two labels, punycode for other
 // scripts. A label with "--" in its third and fourth places is reserved for
 // A-labels (RFC 5890 section 2.3.1), so it must start xn-- and decode to a
-// valid name under IDNA2008, the same name Stalwart stores for it.
+// valid name under IDNA2008 (idnaNames), the same name Stalwart stores for
+// it, and its letters must be in one script (oneScript).
 func ValidDomain(name string) bool {
 	if len(name) > 253 || !domainRE.MatchString(name) {
 		return false
@@ -273,11 +272,14 @@ func ValidDomain(name string) bool {
 		if !strings.HasPrefix(label, "xn--") {
 			return false
 		}
-		u, err := idna.Lookup.ToUnicode(label)
+		u, err := idnaNames.ToUnicode(label)
 		if err != nil || u == label {
 			return false
 		}
-		if a, err := idna.Lookup.ToASCII(u); err != nil || a != label {
+		if a, err := idnaNames.ToASCII(u); err != nil || a != label {
+			return false
+		}
+		if !oneScript(u) {
 			return false
 		}
 	}

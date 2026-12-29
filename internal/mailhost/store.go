@@ -349,11 +349,9 @@ func (s *Store) AddDomain(ctx context.Context, c Customer, name string) (Domain,
 	if n >= c.MaxDomains {
 		return Domain{}, ErrLimit
 	}
-	var held int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM domains WHERE name = ? AND proven_at <> '' AND customer_id <> ?`, name, c.ID).Scan(&held); err != nil {
+	if held, err := heldElsewhere(ctx, tx, name, c.ID); err != nil {
 		return Domain{}, err
-	}
-	if held > 0 {
+	} else if held {
 		return Domain{}, ErrHeld
 	}
 	d := Domain{CustomerID: c.ID, Name: name, VerifyToken: newToken(18), CreatedAt: now.Truncate(time.Second)}
@@ -369,6 +367,27 @@ func (s *Store) AddDomain(ctx context.Context, c Customer, name string) (Domain,
 	return d, tx.Commit()
 }
 
+// heldElsewhere reports whether another account has proven the name, or a
+// name it only looks like (lookAlike).
+func heldElsewhere(ctx context.Context, tx *sql.Tx, name string, customerID int64) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT name FROM domains WHERE proven_at <> '' AND customer_id <> ?`, customerID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	looksLike := lookAlikeOf(name)
+	for rows.Next() {
+		var other string
+		if err := rows.Scan(&other); err != nil {
+			return false, err
+		}
+		if other == name || looksLike(other) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
 // Prove marks a claim as proven once its ownership record is published, and
 // drops every other customer's claim on the same name. It must run before
 // the domain is added to the mail server. If someone else proved the name
@@ -379,6 +398,13 @@ func (s *Store) Prove(ctx context.Context, d Domain, at time.Time) error {
 		return err
 	}
 	defer tx.Rollback()
+	// A look-alike claimed before the name it looks like was proven stays
+	// a claim, and so does a claim on the same name.
+	if held, err := heldElsewhere(ctx, tx, d.Name, d.CustomerID); err != nil {
+		return err
+	} else if held {
+		return ErrTaken
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE domains SET proven_at = ?, lost_at = '', owner_missing = 0 WHERE id = ? AND proven_at = ''
 		AND NOT EXISTS (SELECT 1 FROM domains WHERE name = ? AND proven_at <> '')`, at.UTC().Format(stamp), d.ID, d.Name)
 	if isUnique(err) {
