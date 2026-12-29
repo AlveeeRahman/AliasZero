@@ -409,11 +409,29 @@ func (c *cleaner) mailLink(u *url.URL) (string, bool) {
 	return out, true
 }
 
+// urlPrep is what a URL reader makes of s before it looks for the scheme:
+// control characters and spaces at both ends are taken off, and tabs and
+// line breaks anywhere (WHATWG URL Standard, the basic URL parser). A
+// browser, pdf.js and the readers built on them turn "\x01mai\tlto:x" into
+// a mail link.
+func urlPrep(s string) string {
+	s = strings.TrimFunc(s, func(r rune) bool { return r <= ' ' })
+	if strings.ContainsAny(s, "\t\n\r") {
+		s = strings.Map(func(r rune) rune {
+			if r == '\t' || r == '\n' || r == '\r' {
+				return -1
+			}
+			return r
+		}, s)
+	}
+	return s
+}
+
 // mailText is mailLink for a link written as text, such as the target of a
 // document's hyperlink. It returns the new target, or "" when the link
 // loses it. A target that is not a mail link comes back as it is.
 func (c *cleaner) mailText(t string) (string, bool) {
-	v := strings.TrimSpace(t)
+	v := urlPrep(t)
 	if len(v) < 7 || !strings.EqualFold(v[:7], "mailto:") || c.opt.Start == nil {
 		return t, false
 	}

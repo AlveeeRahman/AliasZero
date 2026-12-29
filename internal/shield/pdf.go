@@ -883,7 +883,7 @@ func mailURI(b []byte, i int) bool {
 			}
 			v = o
 		}
-		v = bytes.TrimLeft(v, "\x00\t\n\f\r ")
+		v = []byte(urlPrep(string(v)))
 		return len(v) >= 7 && bytes.EqualFold(v[:7], []byte("mailto:"))
 	case tWord:
 		k2, _, e2 := lexPDF(b, e)
