@@ -95,6 +95,11 @@ type scrubber struct {
 	// fileNamesOwner.
 	fileBudget    int
 	fileBudgetSet bool
+	// organizerRe finds the conversation's reply address as an invitation's
+	// organizer, which an answer to an invitation names; organizer is the
+	// customer it stands for. See withOrganizer.
+	organizerRe *regexp.Regexp
+	organizer   string
 }
 
 // nameRule rewrites the owner's name in one context. Every pattern has five
@@ -258,6 +263,29 @@ func (s *scrubber) withNames(names []string, replaceName string) {
 		s.names = append(s.names, nameRule{regexp.MustCompile(`(?i)((?:^|\n)N(?:;[^:\r\n]*)?:)()(` + strings.Join(nAlts, "|") + `)()(;|[ \t]*(?:\r?\n|$))`), repl})
 	}
 	s.bareName = regexp.MustCompile(`(?i)(^|[^\pL\pN])` + name + `($|[^\pL\pN])`)
+}
+
+// withOrganizer has a calendar part name the customer, not the reply
+// address, as the organizer. The forward of an invitation names the reply
+// address there, so that Accept answers the relay (RFC 5546 section 3.2.3:
+// a REPLY repeats the ORGANIZER of the request).
+func (s *scrubber) withOrganizer(replyAddr, customer string) {
+	if replyAddr == "" || customer == "" || strings.ContainsAny(customer, "\r\n\";:,") {
+		return
+	}
+	s.organizerRe = regexp.MustCompile(`(?im)^(ORGANIZER[;:].*?mailto:)` + regexp.QuoteMeta(replyAddr) + `($|[^a-z0-9.@+_%-])`)
+	s.organizer = customer
+}
+
+// calendarOrganizer is withOrganizer for one unfolded calendar part.
+func (s *scrubber) calendarOrganizer(b []byte) ([]byte, bool) {
+	if s.organizerRe == nil || !s.organizerRe.Match(b) {
+		return b, false
+	}
+	for range 4 { // a line may name it as SENT-BY too
+		b = s.organizerRe.ReplaceAll(b, []byte("${1}"+strings.ReplaceAll(s.organizer, "$", "$$")+"${2}"))
+	}
+	return b, true
 }
 
 func (s *scrubber) text(b []byte) []byte {
@@ -515,10 +543,14 @@ func (s *scrubber) part(h textproto.MIMEHeader, body []byte, depth int) ([]byte,
 		if s.base64Leak(flat) {
 			return nil, encodedLeak{}
 		}
-		if !s.has(flat) {
+		flat, organizer := s.calendarOrganizer(flat)
+		if !s.has(flat) && !organizer {
 			return body, nil
 		}
-		return encode(cte, body, back(fold75(s.text(flat)))), nil
+		if s.has(flat) {
+			flat = s.text(flat)
+		}
+		return encode(cte, body, back(fold75(flat))), nil
 	case "text":
 		mt, _, _ := mime.ParseMediaType(ext2231(h.Get("Content-Type")))
 		return s.leaf(params, cte, body, isHTML(mt, partName(h, params)))

@@ -178,7 +178,7 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		if len(raw) > maxText {
 			return tooLong()
 		}
-		s, active := calendar(c.text(text))
+		s, active := c.calendar(c.text(text))
 		if active > 0 {
 			c.rep.Active += active
 			c.rep.note(Cleaned, shown, "alarms, attachments and web content in the invitation were removed")

@@ -427,7 +427,7 @@ func FuzzReviewPieces(f *testing.F) {
 	f.Add([]byte("--b\r\nContent-Type: text/html\r\n\r\n<body>x\r\n--b--\r\n"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		_, _, _ = svg(string(b))
-		_, _ = calendar(string(b))
+		_, _ = (&cleaner{rep: &Report{}, opt: Options{Start: startReply}}).calendar(string(b))
 		_ = orientation(b)
 		_ = frames(b)
 		_ = sniff(b)

@@ -1676,7 +1676,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	if err != nil {
 		return "", err
 	}
-	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token, alias.Address))
+	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token, alias.Address), t.CustomerAddr)
 	if err != nil {
 		return "", err
 	}
@@ -2079,7 +2079,7 @@ func signatureTooOld(v *dkim.Verification, now time.Time) bool {
 // values copied from it: the owner's own addresses, and this domain's reply
 // addresses, become the support address, and the owner's display name in a
 // quote line or a file name becomes the support name.
-func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr string) (textproto.MIMEHeader, []byte, error) {
+func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr, customer string) (textproto.MIMEHeader, []byte, error) {
 	if r.cfg.LeakPolicy == LeakOff {
 		return msg.Header, msg.Body, nil
 	}
@@ -2092,6 +2092,7 @@ func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr string) 
 	// which takes mail there from the owner's own mailbox alone.
 	s.signedOnly(owners)
 	s.withNames(append(ownerNames(msg), r.cfg.OwnerNames...), aliasName(alias))
+	s.withOrganizer(replyAddr, customer)
 	// A signed reply is sent on unsigned, see unwrapSigned.
 	top, topBody, _ := unwrapSigned(msg.Header, msg.Body)
 	body, err := s.Scrub(top, topBody)

@@ -66,6 +66,9 @@ type Options struct {
 type Start struct {
 	Prefix, Domain, As string
 	Ours               []string
+	// Reply is the conversation's reply address. An invitation's answer
+	// goes there, so it comes back through the relay as the owner's reply.
+	Reply string
 }
 
 // What happened to a part.
