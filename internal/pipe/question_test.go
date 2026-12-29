@@ -54,8 +54,8 @@ func TestSRVAnswerMustEchoTheQuestion(t *testing.T) {
 		t.Fatalf("names compare without case (RFC 4343): %v %v", got, err)
 	}
 	for what, ans := range map[string][]byte{
-		"other name": answerFor(t, 7, "_aliaszero-line._udp.evil.example.", dnsmessage.TypeSRV, srvRecord("_aliaszero-line._udp.evil.example.", "evil.example.")),
-		"other type": answerFor(t, 7, name, dnsmessage.TypeTXT, srvRecord(name, "evil.example.")),
+		"other name":  answerFor(t, 7, "_aliaszero-line._udp.evil.example.", dnsmessage.TypeSRV, srvRecord("_aliaszero-line._udp.evil.example.", "evil.example.")),
+		"other type":  answerFor(t, 7, name, dnsmessage.TypeTXT, srvRecord(name, "evil.example.")),
 		"no question": answerFor(t, 7, "", dnsmessage.TypeSRV, srvRecord(name, "evil.example.")),
 	} {
 		if _, err := parseSRV(ans, 7, name); !errors.Is(err, errWrongQuestion) {
