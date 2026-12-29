@@ -164,7 +164,7 @@ func TestNoContainerIsLeftBehind(t *testing.T) {
 		if how == "time" {
 			cmd.Env = append(cmd.Env, "SCANROOM_TEST_BATCH=1")
 		}
-		cmd.Stdin = bytes.NewReader(append([]byte{3}, "pdf\x00\x00\x00\x01x"...))
+		cmd.Stdin = bytes.NewReader([]byte("12345678\x03pdf\x00\x00\x00\x01x"))
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}

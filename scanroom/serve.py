@@ -3,10 +3,13 @@
 document gets a container of its own that is thrown away afterwards: no
 network, no secrets, nothing it can write to but its own memory.
 
-Request:  kind length (1 byte), kind, size (4 bytes), the document.
-Answer:   1 byte: 0 for done, then the pages from convert.py, 1 when the
-document can't be opened, 2 when it crashed or jammed the room, 3 when the
-time for the whole batch ran out while it was read. After 3 the session ends.
+Request:  id (8 bytes), kind length (1 byte), kind, size (4 bytes), the
+document.
+Answer:   the id of the request, then 1 byte: 0 for done, then the pages from
+convert.py, 1 when the document can't be opened, 2 when it crashed or jammed
+the room, 3 when the time for the whole batch ran out while it was read.
+After 3 the session ends. The mail server takes an answer that does not
+start with the id of the document it sent as a room taken over.
 """
 import os
 import secrets
@@ -80,9 +83,12 @@ def main():
     end = time.monotonic() + BATCH
     inp, out = sys.stdin.buffer, sys.stdout.buffer
     while True:
-        k = inp.read(1)
-        if not k:
+        rid = inp.read(8)
+        if not rid:
             return
+        if len(rid) != 8:
+            sys.exit(0)
+        k = exactly(inp, 1)
         kind = exactly(inp, k[0]).decode("ascii", "replace")
         size = struct.unpack(">I", exactly(inp, 4))[0]
         if kind not in KINDS or size > MOST_IN:
@@ -98,7 +104,8 @@ def main():
         except subprocess.TimeoutExpired:
             remove(name)
             if left < EACH:
-                out.write(b"\3")
+                out.write(rid + b"\3")
+                out.flush()
                 return
             b, code = b"", 4
         except SystemExit:  # told to stop: leave no container behind
@@ -106,6 +113,7 @@ def main():
             raise
         except OSError:
             b, code = b"", 125
+        out.write(rid)
         if code == 0 and len(b) <= MOST_OUT and whole(b):
             out.write(b"\0" + b)
         elif code in (3, 125, 126, 127):  # can't be opened, or Docker itself has a problem

@@ -49,7 +49,10 @@ func (r *Relay) VisitScanRoom(ctx context.Context) (int, error) {
 		return r.roomDown(ctx, jobs, err)
 	}
 	defer func() {
-		if err := room.Close(); err != nil {
+		if err := room.Close(); errors.Is(err, scanroom.ErrDesync) {
+			r.log.Error("ALARM: the scan room sent more than it was asked for", "err", redact.Err(err))
+			r.sent(ctx, eventRoomAlarm)
+		} else if err != nil {
 			r.log.Warn("scan room ended with an error", "err", redact.Err(err))
 		}
 	}()
@@ -190,6 +193,21 @@ func (r *Relay) copies(ctx context.Context, room *scanroom.Room, raw []byte) (re
 			r.log.Error("ALARM: a document crashed or jammed its reader in the scan room", "kind", d.Kind)
 			r.sent(ctx, eventRoomAlarm)
 			res.jammed = append(res.jammed, d.Name)
+		case errors.Is(err, scanroom.ErrDesync):
+			// The room answered out of turn, so it was taken over, and no
+			// answer it gave for this mail can be trusted: one may be the
+			// picture of another document. Nothing of this mail is mailed.
+			r.log.Error("ALARM: the scan room answered for another document, its answers are not used")
+			r.sent(ctx, eventRoomAlarm)
+			for _, c := range res.ok {
+				res.lost = append(res.lost, c.name)
+			}
+			res.ok = nil
+			res.lost = append(res.lost, d.Name)
+			for _, d := range docs[i+1:] {
+				res.gone = append(res.gone, d.Name)
+			}
+			return res, err
 		case err != nil:
 			// The room went away while it read this document, which may be
 			// what broke it. Neither it nor the ones after it come as they

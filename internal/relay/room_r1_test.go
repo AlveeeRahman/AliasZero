@@ -23,6 +23,8 @@ import (
 //	kill    like ok, but a document holding KILL is answered with a byte
 //	        that makes no sense, and the session ends
 //	huge    two pages of noise for every document
+//	twice   one white page as wide as the W=nn the document holds, and a
+//	        document holding EXTRA is answered twice
 func TestRoomDouble(t *testing.T) {
 	mode := os.Getenv("SCANROOM_DOUBLE")
 	if mode == "" {
@@ -31,6 +33,10 @@ func TestRoomDouble(t *testing.T) {
 	in, out := bufio.NewReader(os.Stdin), bufio.NewWriter(os.Stdout)
 	rnd := rand.New(rand.NewSource(1))
 	for {
+		id := make([]byte, 8)
+		if _, err := io.ReadFull(in, id); err != nil {
+			break
+		}
 		k, err := in.ReadByte()
 		if err != nil {
 			break
@@ -48,6 +54,7 @@ func TestRoomDouble(t *testing.T) {
 			break
 		}
 		if mode == "kill" && bytes.Contains(doc, []byte("KILL")) {
+			out.Write(id)
 			out.WriteByte(7)
 			out.Flush()
 			os.Exit(0)
@@ -56,19 +63,31 @@ func TestRoomDouble(t *testing.T) {
 		if mode == "huge" {
 			pages, w, h = 2, 300, 300
 		}
-		out.WriteByte(0)
-		_ = binary.Write(out, binary.BigEndian, uint16(pages))
-		for p := 0; p < pages; p++ {
-			_ = binary.Write(out, binary.BigEndian, [2]uint16{uint16(w), uint16(h)})
-			row := make([]byte, 3*w)
-			for y := 0; y < h; y++ {
-				for i := range row {
-					row[i] = 255
-					if mode == "huge" {
-						row[i] = byte(rnd.Intn(256))
+		times := 1
+		if mode == "twice" {
+			if i := bytes.Index(doc, []byte("W=")); i >= 0 && i+4 <= len(doc) {
+				w = int(doc[i+2]-'0')*10 + int(doc[i+3]-'0')
+			}
+			if bytes.Contains(doc, []byte("EXTRA")) {
+				times = 2
+			}
+		}
+		for ; times > 0; times-- {
+			out.Write(id)
+			out.WriteByte(0)
+			_ = binary.Write(out, binary.BigEndian, uint16(pages))
+			for p := 0; p < pages; p++ {
+				_ = binary.Write(out, binary.BigEndian, [2]uint16{uint16(w), uint16(h)})
+				row := make([]byte, 3*w)
+				for y := 0; y < h; y++ {
+					for i := range row {
+						row[i] = 255
+						if mode == "huge" {
+							row[i] = byte(rnd.Intn(256))
+						}
 					}
+					out.Write(row)
 				}
-				out.Write(row)
 			}
 		}
 		out.Flush()
