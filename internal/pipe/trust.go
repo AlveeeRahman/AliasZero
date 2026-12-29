@@ -110,6 +110,9 @@ type Resolver struct {
 	// Keep is a folder where fetched policies are kept, so they still count
 	// after a restart. Empty keeps them in memory only.
 	Keep string
+	// Notify, when set, sends the owner a short note (relay.NoteOwner). The
+	// text holds no address.
+	Notify func(ctx context.Context, kind, subject, text string)
 
 	mu        sync.Mutex
 	cache     map[string]entry
@@ -314,6 +317,7 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 	unknown := err != nil || sigID == "" && !validated
 	cached := had && old.policy != nil && now.Before(old.stale)
 	var pol *Policy
+	var replaced *Policy // a kept policy that a fetched one with another Line key replaces
 	switch {
 	case err != nil && cached:
 		r.log().Warn("pipe: TXT lookup failed, using the cached policy", "domain", domain, "err", err)
@@ -331,6 +335,9 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 			p, body, ferr := r.fetchPolicy(ctx, domain)
 			switch {
 			case ferr == nil:
+				if had && old.policy != nil && now.Before(old.stale) && old.policy.LinePin() != p.LinePin() {
+					replaced = old.policy
+				}
 				pol = p
 				e.stale = now.Add(p.MaxAge)
 				r.saveKept(ctx, domain, sigID, body, now)
@@ -378,6 +385,23 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 			// No signed records and nothing kept: mail goes as before this
 			// feature (RFC 8461 section 3.3 for a first contact).
 			return e, err
+		}
+	}
+
+	if replaced != nil && len(danePins) == 0 && r.Pinned[domain] == "" {
+		// A kept policy that has not run out is replaced by one with
+		// another Line key, and no DANE record vouches for it. As in
+		// MTA-STS (RFC 8461 section 3.3) the new policy is taken, so a real
+		// key change goes through, but the change rests on the HTTPS
+		// certificate of the policy host alone: someone who controls the
+		// domain's DNS can get one. The owner is told.
+		r.log().Warn("pipe: a kept policy's Line key changed without DANE, the new key is trusted on the HTTPS certificate alone",
+			"domain", domain, "old_pin", replaced.LinePin(), "new_pin", pol.LinePin())
+		if r.Notify != nil {
+			r.Notify(ctx, "pipe-key-change "+domain, "Internal encryption: "+domain+" changed its key",
+				domain+" published a new Line key for internal encryption, and this server now seals mail to it with the new key.\n\n"+
+					domain+" publishes no DANE record, so the change was checked only by the HTTPS certificate of its policy host. "+
+					"If "+domain+" did not change its key, someone may have taken over its DNS. Ask its owner to publish a DNSSEC-signed TLSA record.\n")
 		}
 	}
 

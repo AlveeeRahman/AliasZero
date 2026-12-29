@@ -593,6 +593,11 @@ func serve(log *slog.Logger) error {
 		return err
 	}
 	inbound, rl, lr := wm.inbound, wm.relay, wm.line
+	if pr != nil {
+		// A kept policy whose key changes without DANE is told to the owner.
+		// Set before any mail or Line traffic uses the resolver.
+		pr.res.Notify = rl.NoteOwner
+	}
 	if safe != nil {
 		// The keeper tells the owner through the relay, so it starts once
 		// the relay is there.

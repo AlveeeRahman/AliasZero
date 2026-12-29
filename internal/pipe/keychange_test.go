@@ -1,9 +1,13 @@
 package pipe
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
 	"errors"
+	"log/slog"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,5 +87,48 @@ func TestRecheckIsRateLimited(t *testing.T) {
 	now = t0.Add(61 * time.Second)
 	if _, err := r.Recheck(context.Background(), "a.example"); err != nil || asked != 3 {
 		t.Fatalf("a minute later: %v, asked %d", err, asked)
+	}
+}
+
+// Without DANE a kept policy is replaced by a new one whose Line key is
+// different, as in MTA-STS (RFC 8461): a real key change must go through.
+// The change then rests on the HTTPS certificate alone, so it is logged as
+// a warning and the owner gets one note. With DANE vouching for the new
+// key, nothing is said.
+func TestPolicyKeyChangeWithoutDANEIsReported(t *testing.T) {
+	for _, withDANE := range []bool{false, true} {
+		now := t0
+		oldKey, newKey := lineKey(t), lineKey(t)
+		w := &world{txt: map[string][]string{}, policy: map[string][]byte{}, srv: map[string][]*net.SRV{}}
+		publish(w, "b.example", NewPolicy("b.example", oldKey, []*SealPublic{sealKey(t, t0).Public}, 24*time.Hour))
+		r := w.resolver(&now)
+		var logs bytes.Buffer
+		r.Log = slog.New(slog.NewTextHandler(&logs, nil))
+		var notes []string
+		r.Notify = func(_ context.Context, kind, subject, text string) {
+			notes = append(notes, kind+"|"+subject+"|"+text)
+		}
+		if _, err := r.Lookup(context.Background(), "b.example"); err != nil {
+			t.Fatal(err)
+		}
+		publish(w, "b.example", NewPolicy("b.example", newKey, []*SealPublic{sealKey(t, t0).Public}, 24*time.Hour))
+		if withDANE {
+			r.DANE = &DNSSEC{Server: splitDNS(t, true, true, "line.b.example.", tlsaData(t, PinOfKey(newKey.Public().(ed25519.PublicKey))))}
+		}
+		now = t0.Add(2 * time.Hour)
+		tr, err := r.Lookup(context.Background(), "b.example")
+		if err != nil || tr.Seal == nil || !tr.LineKey.Equal(newKey.Public()) {
+			t.Fatalf("DANE %v: the real key change did not go through: %+v %v", withDANE, tr, err)
+		}
+		warned := strings.Contains(logs.String(), "level=WARN") && strings.Contains(logs.String(), "without DANE")
+		switch {
+		case !withDANE && (!warned || len(notes) != 1 || !strings.Contains(notes[0], "b.example")):
+			t.Fatalf("no DANE: warned %v, notes %q\n%s", warned, notes, logs.String())
+		case withDANE && (warned || len(notes) != 0):
+			t.Fatalf("with DANE: warned %v, notes %q", warned, notes)
+		}
+		if !withDANE && strings.Contains(notes[0], "@") {
+			t.Fatalf("the note holds an address: %q", notes[0])
+		}
 	}
 }
