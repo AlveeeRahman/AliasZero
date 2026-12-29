@@ -948,7 +948,7 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </section>
 <section id="optional-hold-mail-that-fails-dmarc">
 <h2>Optional: hold mail that fails DMARC<a class="headerlink" href="#optional-hold-mail-that-fails-dmarc" title="Link to this heading">#</a></h2>
-<p>By default a customer mail whose From domain failed DMARC still reaches you, with <code class="docutils literal notranslate"><span class="pre">Unverified:</span></code> in front of the sender’s name. You can have it held or refused instead:</p>
+<p>By default a customer mail whose From domain failed DMARC still reaches you, with <code class="docutils literal notranslate"><span class="pre">Unverified:</span></code> in front of the sender’s name. When earlier mail from the same address in that conversation was verified, the unverified one comes as a conversation of its own, marked <code class="docutils literal notranslate"><span class="pre">Unverified,</span> <span class="pre">earlier</span> <span class="pre">mail</span> <span class="pre">from</span> <span class="pre">this</span> <span class="pre">address</span> <span class="pre">was</span> <span class="pre">verified:</span></code>, and your answer to it goes only to that address. You can have it held or refused instead:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ALIASZERO_DMARC_ACTION</span><span class="o">=</span><span class="n">hold</span>
 </pre></div>
 </div>
@@ -1038,7 +1038,7 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class=
 </section>
 <section id="optional-counts-and-failed-sends">
 <h2>Optional: counts and failed sends<a class="headerlink" href="#optional-counts-and-failed-sends" title="Link to this heading">#</a></h2>
-<p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">failures</span></code> lists the last 50 sends the mail provider did not take, with the address masked and the provider’s answer. They are kept 30 days.</p>
+<p><code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">failures</span></code> lists the last 50 sends the mail provider did not take, with the address masked and the provider’s answer. They are kept 30 days. A delivery report about one of your replies that your own mail provider did not take shows as <code class="docutils literal notranslate"><span class="pre">report</span></code>, with the conversation it is about, so you still learn that the reply bounced.</p>
 <p>For a dashboard, set a token and read <code class="docutils literal notranslate"><span class="pre">/metrics</span></code> in the Prometheus text format:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span>ALIASZERO_METRICS_TOKEN=$(openssl rand -hex 32)
 curl -H "Authorization: Bearer $ALIASZERO_METRICS_TOKEN" http://127.0.0.1:8090/metrics
@@ -1046,12 +1046,37 @@ curl -H "Authorization: Bearer $ALIASZERO_METRICS_TOKEN" http://127.0.0.1:8090/m
 </div>
 <p>It shows counts only: what the relay did in the last 24 hours by kind, held mail and stopped addresses. No address or subject. Without the token <code class="docutils literal notranslate"><span class="pre">/metrics</span></code> doesn’t exist.</p>
 </section>
-<section id="update">
-<h2>Update<a class="headerlink" href="#update" title="Link to this heading">#</a></h2>
-<p>Pull the new code and run the installer again. It keeps <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> and the database, and only rebuilds:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>AliasZero<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>git<span class="w"> </span>pull<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>./deploy/install.sh
+<section id="optional-a-dnssec-validating-resolver">
+<h2>Optional: a DNSSEC-validating resolver<a class="headerlink" href="#optional-a-dnssec-validating-resolver" title="Link to this heading">#</a></h2>
+<p>Internal encryption and DANE checks trust DNS answers only from a resolver on this machine that checks DNSSEC. Many servers’ default resolver doesn’t. Unbound does once it’s installed:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>apt-get<span class="w"> </span>install<span class="w"> </span>-y<span class="w"> </span>unbound<span class="w"> </span>bind9-dnsutils
+<span class="nb">printf</span><span class="w"> </span><span class="s1">'server:\n  interface: 127.0.0.1\n  port: 53\n'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sudo<span class="w"> </span>tee<span class="w"> </span>/etc/unbound/unbound.conf.d/aliaszero.conf
+sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>unbound
+dig<span class="w"> </span>@127.0.0.1<span class="w"> </span>isc.org<span class="w"> </span>+dnssec<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>flags
 </pre></div>
 </div>
+<p>The flags line should show <code class="docutils literal notranslate"><span class="pre">ad</span></code>. Then add these two lines to <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code>:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ALIASZERO_PIPE_RESOLVER</span><span class="o">=</span><span class="mf">127.0.0.1</span><span class="p">:</span><span class="mi">53</span>
+<span class="n">ALIASZERO_DANE_RESOLVER</span><span class="o">=</span><span class="mf">127.0.0.1</span><span class="p">:</span><span class="mi">53</span>
+</pre></div>
+</div>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aliaszero
+sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+</pre></div>
+</div>
+<p>If something else already uses port 53 on 127.0.0.1, use another port such as 5335 in all three places.</p>
+</section>
+<section id="update">
+<h2>Update<a class="headerlink" href="#update" title="Link to this heading">#</a></h2>
+<p>The installer keeps <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> and the database, and only rebuilds. Fetch the release you want, check it out, then run the installer pinned to that commit:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>AliasZero
+git<span class="w"> </span>fetch<span class="w"> </span>--force<span class="w"> </span>--tags<span class="w"> </span>origin
+git<span class="w"> </span>checkout<span class="w"> </span>--detach<span class="w"> </span>v2.2.3
+sudo<span class="w"> </span><span class="nv">ALIASZERO_COMMIT</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>git<span class="w"> </span>rev-parse<span class="w"> </span>HEAD<span class="k">)</span><span class="s2">"</span><span class="w"> </span>./deploy/install.sh
+sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
+</pre></div>
+</div>
+<p>Use the tag of the release you want, or a full commit id. A checkout that follows <code class="docutils literal notranslate"><span class="pre">main</span></code> can run <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">pull</span> <span class="pre">--ff-only</span></code> in place of the two git commands. If <code class="docutils literal notranslate"><span class="pre">doctor</span></code> says a resolver answers without checking DNSSEC, set up the resolver in “Optional: a DNSSEC-validating resolver” above.</p>
 </section>
 <section id="roll-back">
 <h2>Roll back<a class="headerlink" href="#roll-back" title="Link to this heading">#</a></h2>
@@ -1146,6 +1171,7 @@ sudo<span class="w"> </span>userdel<span class="w"> </span>aliaszero
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#optional-counts-and-failed-sends">Optional: counts and failed sends</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#optional-a-dnssec-validating-resolver">Optional: a DNSSEC-validating resolver</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#update">Update</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#roll-back">Roll back</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#uninstall">Uninstall</a></li>
