@@ -481,7 +481,11 @@ func (c *cleaner) chunk(kind, shown string, d []byte, what map[string]bool) ([]b
 			what["built-in files"] = true
 			return []byte(`{\rtf1 }`), nil
 		}
-		return d, nil
+		if out, ok := c.rtf(d, what); ok {
+			return out, nil
+		}
+		what["web content that loads or runs something"] = true
+		return []byte(`{\rtf1 }`), nil
 	}
 	// A web archive is a mail in all but name (RFC 2557).
 	m, err := mail.ReadMessage(bytes.NewReader(d))

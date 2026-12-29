@@ -165,7 +165,16 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 			}
 			return withhold("the RTF file has another program's file built in")
 		}
-		return keep(".rtf", "application/rtf", raw)
+		what := map[string]bool{}
+		data, ok := c.rtf(raw, what)
+		if !ok {
+			return withhold("the RTF file is broken, or was built to confuse the program that opens it")
+		}
+		if len(what) > 0 {
+			c.rep.Active += len(what)
+			c.rep.note(Cleaned, safeName(name, "document", ".rtf"), "removed from the document: "+list(what))
+		}
+		return keep(".rtf", "application/rtf", data)
 	case "disk":
 		return withhold("it is a disk image, which can hold programs that skip the usual warnings")
 	}
@@ -507,7 +516,7 @@ func plainXML(b []byte) bool {
 
 var (
 	pageRe    = regexp.MustCompile(`<!doctype html|<html|<script|<iframe|<body|<meta http-equiv`)
-	rtfObject = regexp.MustCompile(`(?i)\\(obj(ect|data|embed|link|autlink|ocx|update|class)|\*\\generator\s*riched20.{0,40}\\objdata|template|field.{0,60}dde)`)
+	rtfObject = regexp.MustCompile(`(?i)\\(obj(ect|data|embed|link|autlink|ocx|update|class)|\*\\generator\s*riched20.{0,40}\\objdata|template)`)
 )
 
 func plainMedia(mt string) bool {
