@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"log/slog"
 	"net"
@@ -343,7 +344,18 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b.Bytes())
 }
 
+var quotesBack = strings.NewReplacer("&#39;", "'", "&#34;", `"`)
+
 func (s *Server) reply(w http.ResponseWriter, code int, v map[string]string) {
+	// A reason can carry text from the mail, so <, > and & in it are
+	// escaped as HTML as well as JSON: no browser can read the answer as a
+	// page, whatever the client does with the Content-Type. Quotes are put
+	// back, since JSON escapes them and reasons such as "can't" use them.
+	safe := make(map[string]string, len(v))
+	for k, x := range v {
+		safe[k] = quotesBack.Replace(html.EscapeString(x))
+	}
+	v = safe
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
