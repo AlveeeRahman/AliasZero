@@ -4,16 +4,26 @@ Changes that matter to someone running AliasZero. Every release is built from `m
 
 ## 2.2.3 (2026-12-28)
 
-Version 2.2.3 adds new optional features, all off by default, so a 2.2.2 settings file forwards mail exactly as before. Subject start, `reply+` addresses and encrypted mail work as in 2.2.2.
+2.2.3 is the stable release. The stable release before it is 2.1.1, and this list compares the two. Every new feature is off until you turn it on.
 
-- New: the [mail shield](docs-src/mail-shield.md). With `ALIASZERO_SHIELD=on`, AliasZero forwards a rebuilt, clean copy of every customer mail and its attachments. Install the new `aliaszero.service` unit file too.
-- New: a scan room on a second machine, with `ALIASZERO_SCANROOM_CMD`, for documents that can't be made safe on the AliasZero server. After you update AliasZero, run `scanroom/setup.sh` again on the scan machine.
-- New: [safe copy](docs-src/safe-copy.md). With `ALIASZERO_SAFE_COPY`, mail that could not be delivered is kept sealed to your offline recovery key, and `aliaszero safe` opens it and sends it again.
-- New: `aliaszero dmarc FOLDER` reads your DMARC reports in plain words.
-- `ALIASZERO_DANE_RESOLVER` and `ALIASZERO_PIPE_RESOLVER` take a list of validating resolvers on this machine, asked in order.
-- Security and reliability fixes in the relay, the mail shield, internal encryption (designs A and B) and mail hosting with Stalwart. Hosted mailboxes can no longer share folders with other customers, so JMAP mail apps can't create or rename folders there. IMAP, CalDAV and CardDAV work as before.
-- The database gets new tables and columns. Versions 2.2.1 and 2.2.2 can still read it, so you can go back.
-- The Python, PHP, Ruby, Go, JavaScript and WordPress clients read 2.2.3.
+New features:
+
+- The [mail shield](docs-src/mail-shield.md) forwards a new copy of each customer mail, made from its harmless parts only. An optional scan room on a second machine handles documents that can't be made safe on the AliasZero server.
+- You get a kept original back by answering the note about it.
+- [Safe copy](docs-src/safe-copy.md) keeps mail that could not be delivered, sealed to your offline recovery key. `aliaszero safe` opens it and sends it again.
+- [Mail hosting](docs-src/mail-hosting.md) runs mailboxes for customers on a Stalwart server you own.
+- AliasZero knows the SMTP settings and DNS records of more [sending services](docs-src/sending.md). Resend, Postmark, Mailgun and SendGrid can report bounces and complaints to it.
+- `aliaszero dmarc FOLDER` reads your DMARC reports in plain words, and `aliaszero doctor --json` prints its checks for a script.
+- With direct delivery, you can rotate the DKIM key with two selectors and send TLS reports to other domains.
+
+What works differently from 2.1.1:
+
+- Calendar invitations and mail links answer through the relay, so Accept and Decline come from the support address. This is the same with the shield on or off.
+- `ALIASZERO_DAILY_SEND_LIMIT` is one total for forwards, replies and first mails together. Check that your number fits both.
+- A Subject start you send from Outlook.com or Microsoft 365 waits until you answer a confirmation note.
+- A reply that bounces later reaches you, with the report attached.
+- When your sending service refuses the relay itself, mail waits and is tried again.
+- `ALIASZERO_PIPE_RESOLVER` and `ALIASZERO_DANE_RESOLVER` take a list of resolvers, asked in order.
 
 ## 2.2.2 (2026-12-25)
 

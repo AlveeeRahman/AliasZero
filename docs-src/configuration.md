@@ -33,8 +33,8 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_ALIAS_INBOXES` | empty | Gives any support address an inbox of its own: `founder@example.com=you@mail.example`, entries separated by `;`, more mailboxes for one address separated by `,`. The first mailbox gets that address's mail, and only the listed mailboxes answer as it. Addresses not listed use `ALIASZERO_FORWARD_TO` and `ALIASZERO_OWNERS`. A mailbox may be in one place only. When every address is listed, `ALIASZERO_OWNERS` may be empty. |
 | `ALIASZERO_LISTEN` | `127.0.0.1:8090` | Where the server listens. Keep it on localhost behind your web server. |
 | `ALIASZERO_DB_PATH` | `aliaszero.db` | The SQLite file. The installer sets `/var/lib/aliaszero/aliaszero.db`, so the command line finds the same file. |
-| `ALIASZERO_DATA_KEY` | empty | The database key, a 1.x key as 64 hex characters or a version 2 key ring. Any process that can read the service's environment can read it, so prefer the encrypted credential. |
-| `ALIASZERO_DATA_KEY_FILE` | empty | A key file of your choice. When empty, the key comes from the encrypted credential `/etc/aliaszero/data-key.cred`, then `/etc/aliaszero/data.key`, then `aliaszero.key` next to the database (1.x). |
+| `ALIASZERO_DATA_KEY` | empty | The database key: a key ring, or a single key as 64 hex characters. Any process that can read the service's environment can read it, so prefer the encrypted credential. |
+| `ALIASZERO_DATA_KEY_FILE` | empty | A key file of your choice. When empty, the key comes from the encrypted credential `/etc/aliaszero/data-key.cred`, then `/etc/aliaszero/data.key`, then `aliaszero.key` next to the database. |
 | `ALIASZERO_RECOVERY_PUBLIC_KEY` | empty | Your offline recovery key's public half. Turns on backups and the recovery copy of the key. |
 | `ALIASZERO_BACKUP_DIR` | `backups` next to the database | Where backups go. |
 | `ALIASZERO_BACKUP_EVERY` | `24h` | How often to back up. `0` turns timed backups off. At least `1m`. |
@@ -57,12 +57,12 @@ The server checks every setting at start. If one is wrong, it prints every probl
 | `ALIASZERO_RATE_PER_HOUR` | `20` | New messages one customer can send in an hour, counted by the From address, so a new Reply-To on each message gives no fresh hour. Only forwarded messages count. Over the limit, the sender's server is asked to try again later. `0` turns it off. |
 | `ALIASZERO_DOMAIN_RATE_PER_HOUR` | `60` | New messages from all addresses at one sender domain in an hour, so many made-up addresses at one domain can't get round the per-customer limit. The domain is the From domain when DMARC passed, or the envelope sender's domain when SPF passed for it, so a sender can't use up another domain's hour by naming it. Subdomains count with the domain they belong to (`mail.shop.example` with `shop.example`), so making up subdomains gives no fresh hour. Over the limit, the sender's server is asked to try again later. `0` turns it off. |
 | `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR` | `5` | The same, for mail that passed neither DMARC nor SPF. Such mail is counted by the network its server connected from, as Cloudflare's own Received line shows it, because the domain it claims costs nothing to change. All such mail together also stays under `ALIASZERO_DOMAIN_RATE_PER_HOUR`. `0` turns it off. |
-| `ALIASZERO_DAILY_SEND_LIMIT` | `90` | Sends in 24 hours, forwards to you and your own replies and starts together. Forwards stop a little before the total, so part of it is always kept for your replies, and mail that passed neither DMARC nor SPF has its own smaller part, so it can't use up the day for customers whose domain checks out. One sender domain, subdomains included, gets only part of the forwards, and mail that starts a conversation stops a little before them, so the people you are already talking with still get through. Over the limit, mail waits at the sender's server and you get one note a day saying so. Keep it within your sending service's daily allowance. `0` turns it off. |
+| `ALIASZERO_DAILY_SEND_LIMIT` | `90` | Sends in 24 hours, forwards to you and your own replies and starts together. Forwards stop a little before the total, so part of it is always kept for your replies. Mail that passed neither DMARC nor SPF has its own smaller part, so it can't use up the day for customers whose domain checks out. One sender domain, subdomains included, gets only part of the forwards, and mail that starts a conversation stops a little before them, so the people you are already talking with still get through. Over the limit, mail waits at the sender's server and you get one note a day saying so. Keep it within your sending service's daily allowance. `0` turns it off. |
 | `ALIASZERO_CONFIRM_DAILY_LIMIT` | `20` | Confirmation notes for held Outlook start mail in 24 hours. `0` turns the cap off. |
 
 ## Delivery events
 
-These turn on `POST /events/{service}` for one sending service's webhook, so a bounce, a spam complaint or a suppression it reports after it took a message stops later replies to that customer address. With none of them set the endpoint does not exist. [HTTP API](http-api.md) says what the endpoint answers. `ALIASZERO_EVENTS_SECRET` from earlier 2.0 builds turns nothing on. Behind Caddy or another proxy on the same host, set `ALIASZERO_TRUSTED_PROXIES` too, or the limit on failed requests counts every sender as the proxy.
+These turn on `POST /events/{service}` for one sending service's webhook, so a bounce, a spam complaint or a suppression it reports after it took a message stops later replies to that customer address. With none of them set the endpoint does not exist. [HTTP API](http-api.md) says what the endpoint answers. Behind Caddy or another proxy on the same host, set `ALIASZERO_TRUSTED_PROXIES` too, or the limit on failed requests counts every sender as the proxy.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ These turn on `POST /events/{service}` for one sending service's webhook, so a b
 | `ALIASZERO_SPAM_URL` | empty | A self-hosted rspamd, for example `http://127.0.0.1:11333`. When set, customer mail is scored before it is forwarded. Plain `http` only to this machine. Empty turns this off. See the setup guide. |
 | `ALIASZERO_SPAM_ACTION` | `label` | `label` forwards spam with `X-Spam: Yes` and `[Spam]` before the Subject. `reject` refuses mail rspamd would reject, so the sender gets a bounce, and labels the rest. |
 | `ALIASZERO_SPAM_SENDER_IP` | `off` | `on` passes the sending server's IP address and HELO name to rspamd, read from the `Received` line Cloudflare's mail server adds, so SPF and IP blocklist rules run. Check one real mail's top `Received` line first. |
-| `ALIASZERO_SPAM_SPAMHAUS` | `on` | Lets rspamd's Spamhaus rules run (ZEN for the addresses in `Received` lines, DBL for the domains in the mail). On by default since 2.1.0. `off` makes the relay ask rspamd to skip them. Spamhaus's free lists are for non-commercial, low-volume use through your own DNS resolver, so turn it off if your use doesn't fit. See the setup guide. |
+| `ALIASZERO_SPAM_SPAMHAUS` | `on` | Lets rspamd's Spamhaus rules run (ZEN for the addresses in `Received` lines, DBL for the domains in the mail). On by default. `off` makes the relay ask rspamd to skip them. Spamhaus's free lists are for non-commercial, low-volume use through your own DNS resolver, so turn it off if your use doesn't fit. See the setup guide. |
 
 ## Mail that fails DMARC
 
@@ -111,11 +111,11 @@ Off by default. See [Safe copy](safe-copy.md).
 | `ALIASZERO_SAFE_SECRET` | empty | The secret that signs each post, `whsec_` and the base64 of 24 to 64 random bytes. `aliaszero safe secret` makes one. |
 | `ALIASZERO_SAFE_URL_PRIVATE` | `off` | `on` lets the URL lead to a private or local address. |
 
-## Sending a forward once
+## Sending mail
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ALIASZERO_SEND` | `auto` | `auto` uses whichever way is set up. With both an SMTP relay and `ALIASZERO_DKIM_KEY`, it delivers mail itself when port 25 answers at start (through `ALIASZERO_SOCKS5` if set) and falls back to the SMTP relay when it does not. `relay` always sends through the SMTP relay in `ALIASZERO_SMTP_HOST`, as 1.x did. `direct` delivers to each recipient's mail servers on port 25 (own server or exit server), always over STARTTLS, honouring MTA-STS and DANE, signed with `ALIASZERO_DKIM_KEY`, and keeps mail that can't go out yet in the queue. See [Sending mail](sending.md). |
+| `ALIASZERO_SEND` | `auto` | `auto` uses whichever way is set up. With both an SMTP relay and `ALIASZERO_DKIM_KEY`, it delivers mail itself when port 25 answers at start (through `ALIASZERO_SOCKS5` if set) and falls back to the SMTP relay when it does not. `relay` always sends through the SMTP relay in `ALIASZERO_SMTP_HOST`. `direct` delivers to each recipient's mail servers on port 25 (own server or exit server), always over STARTTLS, honouring MTA-STS and DANE, signed with `ALIASZERO_DKIM_KEY`, and keeps mail that can't go out yet in the queue. See [Sending mail](sending.md). |
 | `ALIASZERO_SMTP_PORT` | `587` | Relay only. Any port your service names. `465` and `2465`, and the other TLS ports of the services in [Sending mail](sending.md#other-sending-services), are TLS from the start. Every other port, such as `587` or `2525`, is STARTTLS. The relay is never used without TLS. |
 | `ALIASZERO_SMTP_PQ` | `prefer` | Relay only. `require` refuses a relay that does not agree on a post-quantum key exchange (TLS 1.3 with X25519MLKEM768 or another hybrid group). The doctor shows which one it agreed. |
 | `ALIASZERO_EHLO_NAME` | `ALIASZERO_DOMAIN` | Direct only. The name given in EHLO. Set it to the reverse DNS name of the IP mail leaves from. |
@@ -143,11 +143,11 @@ Off by default. See [Safe copy](safe-copy.md).
 | `ALIASZERO_ALLOW_UNSIGNED_TO` | `0` | `1` accepts replies from any other provider that doesn't sign To, with the same risk. |
 | `ALIASZERO_OUTLOOK_START` | `confirm` | Mail to a start address whose signature doesn't cover To. `confirm` holds it until you answer a note. `refuse` refuses it. |
 
-The risk behind the two "allow" settings: anyone holding a recent signed mail of yours from such a provider, and one of your reply addresses, could send that mail on while its Date is less than 7 days old. [Security](security.md#3-proving-a-reply-is-yours) explains the check.
+The two "allow" settings carry a risk. Anyone who holds a recent signed mail of yours from such a provider, and one of your reply addresses, could send that mail on while its Date is less than 7 days old. [Security](security.md#3-proving-a-reply-is-yours) explains the check.
 
 ## Version 2: A, B and Line
 
-Since 2.1.0, when neither `ALIASZERO_LINE` nor `ALIASZERO_PIPE` is set and `ALIASZERO_DB_PATH` is a full path, Line runs in `prefer` mode and the pipe is on: mail to a domain that publishes AliasZero records goes over Line, its keys checked through DNS (A) and sealed (B), and all other mail takes the normal path. The service makes the Line key next to the database on first start. If it can't, both turn off with a warning in the log and mail still goes out. Set `ALIASZERO_LINE=off` to turn this off. To receive over Line and get sealed mail yourself, publish your records with `sudo aliaszero pipe setup`. [Version 2: A, B and Line](version-2.md) explains them, and [V2-LINE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md) and [V2-OWNER-PIPE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-OWNER-PIPE.md) list every Line and pipe setting.
+When neither `ALIASZERO_LINE` nor `ALIASZERO_PIPE` is set and `ALIASZERO_DB_PATH` is a full path, Line runs in `prefer` mode and the pipe is on. Mail to a domain that publishes AliasZero records then goes over Line, with its keys checked through DNS (A) and the mail sealed (B). All other mail takes the normal path. The service makes the Line key next to the database on first start. If it can't, both turn off with a warning in the log and mail still goes out. Set `ALIASZERO_LINE=off` to turn this off. To receive over Line and get sealed mail yourself, publish your records with `sudo aliaszero pipe setup`. [Version 2: A, B and Line](version-2.md) explains them, and [V2-LINE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-LINE.md) and [V2-OWNER-PIPE.md](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/V2-OWNER-PIPE.md) list every Line and pipe setting.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -159,7 +159,7 @@ Since 2.1.0, when neither `ALIASZERO_LINE` nor `ALIASZERO_PIPE` is set and `ALIA
 
 ## PGP
 
-Version 2 dropped PGP forwarding and the relay key. The code is still in the server and stays off unless you turn it on, so this section is here for anyone who still uses it. For new setups, see [Version 2: A, B and Line](version-2.md).
+PGP forwarding and the relay key are optional and off by default. For a new setup, look first at [Version 2: A, B and Line](version-2.md).
 
 All three are off by default. [Encryption](encryption.md) covers them in full.
 
@@ -172,7 +172,7 @@ All three are off by default. [Encryption](encryption.md) covers them in full.
 | `ALIASZERO_PGP_RELAY_KEY` | `off` | Gives the relay its own key, published in a Web Key Directory for each support and reply address. Mail encrypted to it is opened, cleaned and passed on. The relay can read that mail, so this is not end-to-end encryption. See [Encryption](encryption.md). |
 | `ALIASZERO_PGP_ROTATE_DAYS` | `10` | Days each subkey of the relay key is used, from 2 to 365. Its secret part is deleted the same number of days after it runs out. |
 | `ALIASZERO_PGP_REPLY_FALLBACK` | `plain` | A reply that reached the relay encrypted, for a customer with no known key. `plain` sends it unencrypted. `refuse` bounces it back to you. |
-| `ALIASZERO_ENCRYPTED_REPLIES` | `refuse` | An encrypted reply the relay can't open, such as S/MIME. `refuse` bounces it back to you with the reason, because the relay can't check it for your private address. `pass` sends it on unchanged, as version 1 did. This applies with PGP on or off. |
+| `ALIASZERO_ENCRYPTED_REPLIES` | `refuse` | An encrypted reply the relay can't open, such as S/MIME. `refuse` bounces it back to you with the reason, because the relay can't check it for your private address. `pass` sends it on unchanged. This applies with PGP on or off. |
 
 ## Mail hosting
 

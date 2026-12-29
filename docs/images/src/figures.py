@@ -15,7 +15,7 @@ W = 1200
 
 
 def reply_flow():
-    f = Figure(W, 1382)
+    f = Figure(W, 1698)
     f.heading("How a reply moves through AliasZero",
               "A customer writes to support@. AliasZero passes the mail to your own mailbox from a reply "
               "address. You press Reply, AliasZero checks that you wrote it, takes your address out, and "
@@ -23,56 +23,65 @@ def reply_flow():
     f.lanes(194, [("Customer", "orange"), ("Cloudflare", "purple"), ("Your server", "blue"),
                   ("Your mailbox", "green")])
     f.off_line(272, "red dashed = a reply that fails a check is refused, and the reason goes to your mailbox")
+    f.optional(300, "grey dashed = optional, off until you turn it on")
 
     # row 1
-    x, y, w = f.card(1, 60, 312, 380, 180, "orange", "A customer writes", "Customer")
+    x, y, w = f.card(1, 60, 340, 380, 180, "orange", "A customer writes", "Customer")
     f.body(x, y, "Jane writes to support@example.com from any mail app.", w)
-    x, y, w = f.card(2, 480, 312, 660, 180, "purple", "Cloudflare takes the mail", "Cloudflare",
+    x, y, w = f.card(2, 480, 340, 660, 180, "purple", "Cloudflare takes the mail", "Cloudflare",
                      ref="workers/inbound/worker.js")
     f.bullets(x, y, ["Email Routing receives it for your domain.",
                      "The Email Worker posts it to your server, signed with your secret."], w,
               color="purple")
-    f.line([(440, 402), (474, 402)])
+    f.line([(440, 430), (474, 430)])
 
     # row 2
-    f.line([(785, 498), (785, 516), (330, 516), (330, 536)])
-    f.label(800, 512, "HTTPS post, HMAC-SHA256 signed")
-    x, y, w = f.card(3, 60, 540, 660, 236, "blue", "AliasZero opens the conversation", "Your server",
+    f.line([(785, 526), (785, 544), (330, 544), (330, 564)])
+    f.label(800, 540, "HTTPS post, HMAC-SHA256 signed")
+    x, y, w = f.card(3, 60, 568, 540, 290, "blue", "AliasZero opens the conversation", "Your server",
                      ref="internal/server/server.go, internal/relay/relay.go")
     f.bullets(x, y, ["Checks the signature, and that it was made in the last 5 minutes.",
                      "Drops bounces, loops and repeats of a mail it already passed on.",
                      "Finds Jane's open conversation, or opens one with its own reply address."], w,
               color="blue")
-    x, y, w = f.card(4, 760, 540, 380, 236, "green", "It reaches your mailbox", "Your mailbox",
-                     ref="internal/smtpout/smtp.go")
-    y = f.body(x, y, "From: Jane via Support, at reply+<token>@example.com", w, color="green", weight=600)
-    f.body(x, y, "Your SMTP provider sends it over TLS 1.2 or later.", w)
-    f.line([(720, 660), (754, 660)])
+    x, y, w = f.card(0, 640, 568, 500, 290, "blue", "The mail shield cleans the mail",
+                     "Your server, optional", ref="internal/shield/, ALIASZERO_SHIELD=on", dash=True)
+    f.bullets(x, y, ["Builds the mail and its files again from their harmless parts.",
+                     "Keeps the original when something was left out. You get it by answering the note.",
+                     "With it off, the mail goes straight on."], w,
+              color="blue")
+    f.line([(600, 713), (634, 713)])
 
     # row 3
-    f.line([(950, 782), (950, 800), (220, 800), (220, 826)])
-    f.label(965, 796, "you press Reply")
-    x, y, w = f.card(5, 60, 830, 330, 350, "green", "You answer", "Your mailbox")
-    y = f.body(x, y, "Your mail provider signs the reply with DKIM.", w)
+    f.line([(890, 864), (890, 884), (330, 884), (330, 904)])
+    f.label(905, 880, "TLS 1.2 or later")
+    x, y, w = f.card(4, 60, 908, 520, 210, "green", "It reaches your mailbox", "Your mailbox",
+                     ref="internal/smtpout/smtp.go")
+    y = f.body(x, y, "From: Jane via Support, at reply+<token>@example.com", w, color="green", weight=600)
+    f.body(x, y, "Sent by your SMTP provider, or by AliasZero itself.", w)
+    x, y, w = f.card(5, 620, 908, 520, 210, "green", "You answer", "Your mailbox")
+    y = f.body(x, y, "Press Reply. Your mail provider signs the reply with DKIM.", w)
     f.body(x, y, "It goes to the reply address, so it comes back through Cloudflare (step 2).", w)
-    x, y, w = f.card(6, 430, 830, 710, 350, "blue", "AliasZero checks the reply", "Your server",
-                     ref="internal/relay/relay.go: checkOwnerMail()")
-    f.box(x - 4, y - 14, w + 8, 124, "blue", "Sent on when all of these hold",
-          ["From is in ALIASZERO_OWNERS, DKIM passes and signs Date and Message-ID, the reply "
-           "address is in a signed To or Cc (or Microsoft signed it), and it is dated at most "
-           "7 days back and 1 day ahead."])
-    f.box(x - 4, y + 122, w + 8, 80, "red", "Refused otherwise",
-          ["An auto-reply is dropped. Anything else bounces, and a signed one sends you a note."], dash=True)
-    f.line([(390, 1000), (424, 1000)])
+    f.line([(580, 1013), (614, 1013)])
 
     # row 4
-    f.line([(785, 1186), (785, 1202), (380, 1202), (380, 1216)])
-    x, y, w = f.card(7, 60, 1220, 620, 130, "blue", "Your address is taken out", None,
+    f.line([(880, 1124), (880, 1144), (600, 1144), (600, 1164)])
+    x, y, w = f.card(6, 60, 1168, 1080, 324, "blue", "AliasZero checks the reply", "Your server",
+                     ref="internal/relay/relay.go: checkOwnerMail()")
+    f.box(x - 4, y - 14, w + 8, 106, "blue", "Sent on when all of these hold",
+          ["From is in ALIASZERO_OWNERS, DKIM passes and signs Date and Message-ID, the reply address is in a "
+           "signed To or Cc (or Microsoft signed it), and it is dated at most 7 days back and 1 day ahead."])
+    f.box(x - 4, y + 102, w + 8, 82, "red", "Refused otherwise",
+          ["An auto-reply is dropped. Anything else bounces, and a signed one sends you a note."], dash=True)
+
+    # row 5
+    f.line([(600, 1498), (600, 1516), (380, 1516), (380, 1532)])
+    x, y, w = f.card(7, 60, 1536, 620, 130, "blue", "Your address is taken out", None,
                      ref="internal/relay/relay.go: scrubLeaks()")
     f.body(x, y - 6, "Your address becomes support@, and your name the support name.", w)
-    x, y, w = f.card(8, 720, 1220, 420, 130, "orange", "Jane gets the answer", None)
+    x, y, w = f.card(8, 720, 1536, 420, 130, "orange", "Jane gets the answer", None)
     f.body(x, y - 6, "From support@example.com, in the same thread.", w)
-    f.line([(680, 1285), (714, 1285)])
+    f.line([(680, 1601), (714, 1601)])
     f.save(os.path.join(OUT, "reply-flow.png"))
 
 
@@ -125,52 +134,67 @@ def start_confirm():
 
 
 def trust_boundaries():
-    f = Figure(W, 1236)
+    f = Figure(W, 1622)
     f.heading("Where each check happens",
               "Mail crosses four zones. Each arrow names the check made before the mail goes on. Your mail "
               "accounts and your server are yours to keep safe.")
     f.lanes(194, [("The internet", "orange"), ("Cloudflare", "purple"), ("Your server", "blue"),
                   ("Your mail accounts", "green")])
     f.off_line(272, "red dashed = what AliasZero can't protect")
+    f.optional(300, "grey dashed = optional, off until you turn it on")
 
-    x, y, w = f.card(1, 60, 312, 1080, 150, "orange", "Anyone can write to support@", "The internet")
+    x, y, w = f.card(1, 60, 340, 1080, 150, "orange", "Anyone can write to support@", "The internet")
     f.body(x, y, "A customer, or a stranger sending spam. Nothing here is trusted.", w)
 
-    f.line([(600, 468), (600, 504)])
-    f.label(615, 492, "MX records point to Cloudflare Email Routing")
-    x, y, w = f.card(2, 60, 508, 1080, 180, "purple", "Cloudflare", "Cloudflare",
+    f.line([(600, 496), (600, 532)])
+    f.label(615, 520, "MX records point to Cloudflare Email Routing")
+    x, y, w = f.card(2, 60, 536, 1080, 180, "purple", "Cloudflare", "Cloudflare",
                      ref="workers/inbound/worker.js")
     f.bullets(x, y, ["Email Routing checks spam and DMARC, then hands the mail to the Email Worker.",
                      "The Worker posts only to an https:// address, with a secret of at least 32 characters."],
               w, color="purple")
 
-    f.line([(600, 694), (600, 742)])
-    f.label(615, 716, "HMAC-SHA256 with your secret, made in the last 5 minutes, each signature")
-    f.label(615, 736, "used once, and Caddy lets in Cloudflare's addresses only")
-    x, y, w = f.card(3, 60, 746, 1080, 210, "blue", "Your server", "Your server",
-                     ref="internal/server/server.go, internal/seal/, internal/keystore/")
-    f.bullets(x, y, ["AliasZero listens on 127.0.0.1:8090. Only /aliaszero/inbound is open to the web.",
-                     "The database is sealed with AES-256-GCM. Its key is in an encrypted system credential, away from it.",
-                     "Settings and the secret are in /etc/aliaszero/env, mode 0640."], w, color="blue")
+    f.line([(600, 722), (600, 770)])
+    f.label(615, 744, "HMAC-SHA256 with your secret, made in the last 5 minutes, each signature")
+    f.label(615, 764, "used once, and Caddy lets in Cloudflare's addresses only")
+    x, y, w = f.card(3, 60, 774, 1080, 336, "blue", "Your server", "Your server",
+                     ref="internal/server/server.go, internal/seal/, internal/keystore/, internal/shield/box/")
+    y = f.bullets(x, y, ["AliasZero listens on 127.0.0.1:8090. Only /aliaszero/inbound is open to the web.",
+                         "The database is sealed with AES-256-GCM. Its key is in an encrypted system credential, away from it.",
+                         "Settings and the secret are in /etc/aliaszero/env, mode 0640."], w, color="blue")
+    f.box(x - 4, y - 14, w + 8, 110, "soft", "The mail shield, in a locked process of its own",
+          ["It gets one mail, no settings and no keys. It has a time limit and a fixed amount of memory. On "
+           "Linux 5.13 and newer it can't open files, and from Linux 6.7 it can't open network connections. "
+           "A mail that makes it crash ends that process and nothing else."], dash=True)
 
-    f.line([(600, 962), (600, 1010)])
-    f.label(615, 992, "SMTP over TLS 1.2 or later, and a reply needs aligned DKIM")
-    x, y, w = f.card(4, 60, 1014, 520, 200, "green", "Your mail accounts", "Your mail accounts")
-    y = f.body(x, y, "Your SMTP provider sends as your domain.", w)
+    f.line([(320, 1116), (320, 1174)])
+    f.label(335, 1140, "SMTP over TLS 1.2 or later,")
+    f.label(335, 1162, "and a reply needs aligned DKIM")
+    f.line([(800, 1116), (800, 1174)], color="soft", dash=True, both=True)
+    f.label(815, 1140, "SSH, from your server only:")
+    f.label(815, 1162, "a document goes, pixels come back")
+    x, y, w = f.card(4, 60, 1178, 520, 262, "green", "Your mail accounts", "Your mail accounts")
+    y = f.body(x, y, "Your SMTP provider sends as your domain, or AliasZero delivers the mail itself.", w)
     f.body(x, y, "Only your owner mailboxes can write as support@.", w)
-    x, y, w = f.card(0, 620, 1014, 520, 200, "red", "Out of reach", None, dash=True)
-    f.body(x, y, "A taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in "
-                 "on each.", w)
+    x, y, w = f.card(0, 620, 1178, 520, 262, "blue", "The scan room", "A second machine of yours, optional",
+                     ref="scanroom/, ALIASZERO_SCANROOM_CMD", dash=True)
+    f.bullets(x, y, ["Opens documents the shield can't build again.",
+                     "Each one gets a container of its own in gVisor, with no network and no key, thrown away afterwards.",
+                     "AliasZero makes a new PDF from the pixels."], w, color="blue")
+    x, y, w = f.card(0, 60, 1474, 1080, 116, "red", "Out of reach", None, dash=True)
+    f.body(x, y - 4, "A taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in "
+                     "on each.", w)
     f.save(os.path.join(OUT, "trust-boundaries.png"))
 
 
 def install_deploy():
-    f = Figure(W, 1010)
+    f = Figure(W, 1262)
     f.heading("Install and deploy in eight steps",
               "One command sets up your server. Then you make four changes in Cloudflare yourself. The "
               "installer never touches Cloudflare, DNS or your web server.")
     f.lanes(194, [("On your server", "blue"), ("In Cloudflare", "purple"), ("Your mailbox", "green")])
     f.off_line(272, "red dashed = a FAIL line from the doctor stops the service")
+    f.optional(300, "grey dashed = optional")
 
     cw, ch, gap = 250, 232, 26
     xs = [60 + i * (cw + gap) for i in range(4)]
@@ -187,7 +211,7 @@ def install_deploy():
         ("Switch support@", "purple", "Add Subaddressing and a reply@ rule, then point support@ at the Worker.",
          None),
     ]
-    y1, y2 = 312, 312 + ch + 60
+    y1, y2 = 340, 340 + ch + 60
     for i, (title, color, text, ref) in enumerate(steps):
         row = i // 4
         col = i % 4 if row == 0 else 3 - i % 4
@@ -203,9 +227,17 @@ def install_deploy():
     f.line([(xs[3] + cw / 2, y1 + ch + 6), (xs[3] + cw / 2, y2 - 6)])
     f.label(xs[3] + cw / 2 + 14, y1 + ch + 36, "now in Cloudflare")
 
-    x, y, w = f.card(0, 60, y2 + ch + 30, 1080, 104, "black", "Updating later", None)
-    f.body(x, y - 6, "Pull the new code and run install.sh again. It keeps /etc/aliaszero/env and the "
-                     "database, and only rebuilds.", w)
+    y3 = y2 + ch + 30
+    x, y, w = f.card(0, 60, y3, 1080, 146, "blue", "A resolver on your server that checks DNSSEC", None,
+                     ref="docs: Full setup, Optional: a DNSSEC-validating resolver", dash=True)
+    f.body(x, y - 6, "For internal encryption and DANE. Install Unbound on 127.0.0.1:53, then set "
+                     "ALIASZERO_PIPE_RESOLVER and ALIASZERO_DANE_RESOLVER to it.", w)
+
+    x, y, w = f.card(0, 60, y3 + 172, 1080, 164, "black", "To update, pin the release", None)
+    y = f.body(x, y - 6, "git fetch --force --tags origin, then git checkout --detach and the release's tag", w, gap=2)
+    y = f.body(x, y, 'sudo ALIASZERO_COMMIT="$(git rev-parse HEAD)" ./deploy/install.sh, then sudo aliaszero doctor',
+               w, gap=2)
+    f.body(x, y, "It keeps /etc/aliaszero/env and the database, and installs the new program and service file.", w, color="soft")
     f.save(os.path.join(OUT, "install-deploy.png"))
 
 

@@ -637,14 +637,14 @@
 <ul class="simple">
 <li><p>Cloudflare Email Routing receives mail for your domain and hands it to the Email Worker.</p></li>
 <li><p>The Email Worker posts the raw message to your server over HTTPS, signed with a shared secret.</p></li>
-<li><p>The AliasZero server checks the signature, decides what the mail is, and signs the result with your domain’s DKIM key and delivers it.</p></li>
-<li><p>Outgoing mail is signed with your domain’s DKIM key, so it passes DMARC. AliasZero delivers it itself on port 25, from your server or through an exit server (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>).</p></li>
+<li><p>The AliasZero server checks the signature, decides what the mail is, and builds the message that goes out.</p></li>
+<li><p>Outgoing mail is signed for your domain, so it passes DMARC. It leaves through an SMTP relay, or AliasZero signs and delivers it itself on port 25 (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>).</p></li>
 <li><p>One SQLite file on your server holds the conversations, with customer details sealed.</p></li>
 </ul>
 </section>
 <section id="a-customer-writes-in-and-you-reply">
 <h2>A customer writes in, and you reply<a class="headerlink" href="#a-customer-writes-in-and-you-reply" title="Link to this heading">#</a></h2>
-<a class="reference internal image-reference" href="_images/reply-flow.png"><img alt="How a reply moves through AliasZero, in eight steps. 1, Jane writes to support&#64;example.com from any mail app. 2, Cloudflare Email Routing receives it and the Email Worker posts it to your server, signed with your secret. 3, AliasZero checks the signature and its age, drops bounces, loops and repeats, and finds or opens Jane's conversation with its own reply address. 4, the mail reaches your mailbox from Jane via Support, at a reply+ address, sent over TLS 1.2 or later. 5, you answer, and your mail provider signs the reply with DKIM. 6, AliasZero checks the reply: From is an owner, DKIM passes and signs Date and Message-ID, the reply address is in a signed To or Cc or Microsoft signed it, and the date is at most 7 days back and 1 day ahead. An auto-reply is dropped and anything else that fails bounces, and when your provider signed it the reason goes to your own mailbox in a note. 7, your address becomes support&#64; and your name the support name. 8, Jane gets the answer from support&#64;example.com in the same thread." src="_images/reply-flow.png" style="width: 100%;" />
+<a class="reference internal image-reference" href="_images/reply-flow.png"><img alt="How a reply moves through AliasZero, in eight steps with one optional step. 1, Jane writes to support&#64;example.com from any mail app. 2, Cloudflare Email Routing receives it and the Email Worker posts it to your server, signed with your secret. 3, AliasZero checks the signature and its age, drops bounces, loops and repeats, and finds or opens Jane's conversation with its own reply address. Optional and off until you turn it on: the mail shield builds the mail and its files again from their harmless parts, and keeps the original when something was left out, which you get by answering the note. With the shield off, the mail goes straight on. 4, the mail reaches your mailbox from Jane via Support, at a reply+ address, sent over TLS 1.2 or later by your SMTP provider or by AliasZero itself. 5, you answer, your mail provider signs the reply with DKIM, and it comes back through Cloudflare. 6, AliasZero checks the reply: From is an owner, DKIM passes and signs Date and Message-ID, the reply address is in a signed To or Cc or Microsoft signed it, and the date is at most 7 days back and 1 day ahead. An auto-reply is dropped and anything else that fails bounces, and when your provider signed it the reason goes to your own mailbox in a note. 7, your address becomes support&#64; and your name the support name. 8, Jane gets the answer from support&#64;example.com in the same thread." src="_images/reply-flow.png" style="width: 100%;" />
 </a>
 <ol class="arabic simple">
 <li><p>A customer writes to <code class="docutils literal notranslate"><span class="pre">support&#64;example.com</span></code>. The Worker posts the raw message to AliasZero with an HMAC signature.</p></li>
@@ -652,7 +652,7 @@
 <li><p>You press Reply. Your provider sends the answer to the reply address, so Cloudflare hands it back to the Worker.</p></li>
 <li><p>AliasZero checks that the answer came from one of your owner mailboxes, with a valid DKIM signature from that mailbox’s own domain.</p></li>
 <li><p>It builds a new message from the support address to the customer, threaded onto the mails the customer already has. Your addresses are removed from the quoted text. The body and attachments otherwise go through as written.</p></li>
-<li><p>AliasZero signs it for your domain and delivers it, over TLS. The customer’s next mail joins the same conversation.</p></li>
+<li><p>The mail is signed for your domain and goes out over TLS. The customer’s next mail joins the same conversation.</p></li>
 </ol>
 <p>The forward’s From and Reply-To are both the <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address. Some mail apps answer to From and others to Reply-To, so plain Reply goes back through AliasZero either way.</p>
 </section>
@@ -712,7 +712,7 @@ Subject: jane@customer.example: Your listing is live
 </section>
 <section id="outlook-and-start-addresses">
 <h2>Outlook and start addresses<a class="headerlink" href="#outlook-and-start-addresses" title="Link to this heading">#</a></h2>
-<p>Outlook.com and Microsoft 365 sign From, Date, Subject and Message-ID, but never To. So their signature can’t show that you sent a mail to a given start address. Someone holding a recent Outlook mail of yours could change its To to any start address. Since 1.7, AliasZero holds such a mail and asks you first.</p>
+<p>Outlook.com and Microsoft 365 sign From, Date, Subject and Message-ID, but never To. So their signature can’t show that you sent a mail to a given start address. Someone holding a recent Outlook mail of yours could change its To to any start address. So AliasZero holds such a mail and asks you first.</p>
 <a class="reference internal image-reference" href="_images/start-confirm.png"><img alt="How an Outlook start mail is confirmed. You write from Outlook to a start address. AliasZero sees that Microsoft's signature does not cover To, so it holds the mail and sends you a note from the support name with confirmation after it. You reply to the note within 24 hours, and AliasZero sends your held mail to the customer from support&#64;. If you did not write that mail, you ignore the note and nothing is sent." src="_images/start-confirm.png" style="width: 100%;" />
 </a>
 <ol class="arabic simple">
@@ -732,7 +732,7 @@ Subject: jane@customer.example: Your listing is live
 </section>
 <section id="what-the-server-keeps">
 <h2>What the server keeps<a class="headerlink" href="#what-the-server-keeps" title="Link to this heading">#</a></h2>
-<p>One SQLite file, <code class="docutils literal notranslate"><span class="pre">/var/lib/aliaszero/aliaszero.db</span></code>, and its key next to it:</p>
+<p>One SQLite file, <code class="docutils literal notranslate"><span class="pre">/var/lib/aliaszero/aliaszero.db</span></code>. Its key is kept apart from it, in the encrypted credential <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/data-key.cred</span></code>. The file holds:</p>
 <ul class="simple">
 <li><p>Conversations: the reply token, the support address, the customer’s name and address, and when the conversation started and last moved. The token, name and address are sealed.</p></li>
 <li><p>Message ids: the ids each side has seen, so replies thread correctly.</p></li>
@@ -740,7 +740,7 @@ Subject: jane@customer.example: Your listing is live
 <li><p>Customer PGP keys, when WKD lookup is on.</p></li>
 <li><p>Held start mails: the sealed owner, customer and start address of each held mail, kept 30 days. The mail itself is removed sooner, as the next paragraph says.</p></li>
 </ul>
-<p>Message bodies and subjects are stored only for mail that is held or waiting, and always sealed: a start mail held for your confirmation (until it is sent, or the next daily clean-up after its 24 hour hold ends), a customer’s mail held for your decision and an original the <a class="reference internal" href="mail-shield.html"><span class="std std-doc">mail shield</span></a> kept (30 days), and mail in the queue when AliasZero delivers it itself (until it is delivered or given up).</p>
+<p>Message bodies and subjects are stored only for mail that is held or waiting, and always sealed. A start mail held for your confirmation goes once it is sent, or at the next daily clean-up after its 24 hour hold ends. A customer’s mail held for your decision and an original the <a class="reference internal" href="mail-shield.html"><span class="std std-doc">mail shield</span></a> kept go after 30 days. Mail in the queue, when AliasZero delivers it itself, goes once it is delivered or given up.</p>
 <p>Quiet conversations are deleted once a day after <code class="docutils literal notranslate"><span class="pre">ALIASZERO_KEEP_DAYS</span></code>, 180 days by default. The record that a reply or start was sent is kept 30 days, even when the conversation goes sooner, so an old copy can’t be sent twice.</p>
 <p>Logs mask customer and owner addresses and tokens. The support address is shown as it is. <code class="docutils literal notranslate"><span class="pre">journalctl</span> <span class="pre">-u</span> <span class="pre">aliaszero</span></code> shows at least one line per message with its outcome, such as <code class="docutils literal notranslate"><span class="pre">forwarded</span></code>, <code class="docutils literal notranslate"><span class="pre">replied</span></code> or <code class="docutils literal notranslate"><span class="pre">started</span></code>.</p>
 </section>

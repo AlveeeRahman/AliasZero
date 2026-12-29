@@ -639,9 +639,9 @@
 <li><p>Customer data stays private at rest. Addresses and names are sealed in the database.</p></li>
 </ol>
 <p>This page says how the code keeps each promise, and where it stops. The repository’s <code class="docutils literal notranslate"><span class="pre">SECURITY.md</span></code> says how to report a problem privately.</p>
-<a class="reference internal image-reference" href="_images/trust-boundaries.png"><img alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support&#64;, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare's addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support&#64;. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each." src="_images/trust-boundaries.png" style="width: 100%;" />
+<a class="reference internal image-reference" href="_images/trust-boundaries.png"><img alt="Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support&#64;, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare's addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key is in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. Inside your server, optional: the mail shield runs in a locked process of its own that gets one mail, no settings and no keys, has a time limit and a fixed amount of memory, can't open files on Linux 5.13 and newer, and can't open network connections from Linux 6.7. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, or AliasZero delivers the mail itself, and only your owner mailboxes can write as support&#64;. Beside them, optional: the scan room, a second machine of yours reached over SSH from your server only. It opens documents the shield can't build again, each in a gVisor container of its own with no network and no key, thrown away afterwards. Only pixels come back, and AliasZero makes a new PDF from them. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each." src="_images/trust-boundaries.png" style="width: 100%;" />
 </a>
-<p>The picture still shows the SMTP provider of 1.x. From 2.0 that SMTP relay is still the default, and AliasZero can instead sign and deliver mail itself on port 25, over TLS, from your server or through your exit server (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>).</p>
+<p>An SMTP relay is the default way to send. AliasZero can instead sign and deliver mail itself on port 25, over TLS, from your server or through your exit server (<a class="reference internal" href="sending.html"><span class="std std-doc">Sending mail</span></a>). <a class="reference internal" href="mail-shield.html"><span class="std std-doc">Mail shield</span></a> explains the two optional parts, the shield’s locked process and the scan room.</p>
 <section id="who-it-plans-for">
 <h2>Who it plans for<a class="headerlink" href="#who-it-plans-for" title="Link to this heading">#</a></h2>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -692,7 +692,7 @@
 <li><p>A signed reply goes out unsigned. That covers PGP/MIME, inline PGP and S/MIME with a separate signature. The signature, its certificate and any attached public key are left out, because they would tie the reply to your address. The signed text is checked and rewritten like any other. Proton Mail’s “Attach public key” file is left out the same way.</p></li>
 <li><p>A reply is refused when an attached file, or a block of encoded text in it, shows your private address: in the file’s text or properties, a picture’s text fields, or the text a PDF prints. A file can’t be rewritten without breaking it.</p></li>
 <li><p>An opaque S/MIME message (<code class="docutils literal notranslate"><span class="pre">smime.p7m</span></code>) can’t be taken apart, so it is refused when it names your private address.</p></li>
-<li><p>A reply with a part AliasZero can’t decode, or with Outlook’s <code class="docutils literal notranslate"><span class="pre">winmail.dat</span></code>, is refused. An encrypted reply the relay can’t open is refused too, since version 2, because it can’t be checked. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENCRYPTED_REPLIES=pass</span></code> lets it through unchanged. A reply encrypted to the relay’s own key is opened and checked like any other. See <a class="reference internal" href="encryption.html"><span class="std std-doc">Encryption</span></a>.</p></li>
+<li><p>A reply with a part AliasZero can’t decode, or with Outlook’s <code class="docutils literal notranslate"><span class="pre">winmail.dat</span></code>, is refused. An encrypted reply the relay can’t open is refused too, because it can’t be checked. <code class="docutils literal notranslate"><span class="pre">ALIASZERO_ENCRYPTED_REPLIES=pass</span></code> lets it through unchanged. A reply encrypted to the relay’s own key is opened and checked like any other. See <a class="reference internal" href="encryption.html"><span class="std std-doc">Encryption</span></a>.</p></li>
 </ul>
 </section>
 <section id="every-hop-is-checked">
@@ -702,7 +702,7 @@
 <li><p>The Worker signs each post with HMAC-SHA256 over a timestamp, the envelope and a hash of the body. The server accepts it only within 5 minutes and remembers each signature, so a captured post can’t be sent again.</p></li>
 <li><p>The Worker posts only to an <code class="docutils literal notranslate"><span class="pre">https</span></code> address, with a secret of 32 characters or more. It never follows a redirect.</p></li>
 <li><p>When the server can’t be reached, the Worker by default tells the sender’s server to try again later. No copy reaches your inbox without a <code class="docutils literal notranslate"><span class="pre">reply+</span></code> address unless you choose <code class="docutils literal notranslate"><span class="pre">forward-unsafe</span></code>.</p></li>
-<li><p>Outgoing mail needs STARTTLS with TLS 1.2 or later and a certificate that passes the checks (MTA-STS and DANE where published). Without it, the mail waits in the queue and is never sent in clear.</p></li>
+<li><p>Outgoing mail needs TLS 1.2 or later and a certificate that passes the checks (MTA-STS and DANE where published, with direct delivery). Without it, the mail waits and is never sent in clear.</p></li>
 <li><p>Posts that are too large or badly formed are refused before or while the body is read.</p></li>
 <li><p>A per-customer hourly limit and a daily send cap stop floods.</p></li>
 </ul>
@@ -712,7 +712,7 @@
 <p>In <code class="docutils literal notranslate"><span class="pre">internal/seal</span></code>, <code class="docutils literal notranslate"><span class="pre">internal/store</span></code> and <code class="docutils literal notranslate"><span class="pre">internal/redact</span></code>:</p>
 <ul class="simple">
 <li><p>Customer addresses, names and reply tokens are sealed in SQLite with AES-256-GCM, using keys made with HKDF, and found again by a blind index.</p></li>
-<li><p>Message bodies and subjects are stored only for mail that is held or waiting, and always sealed: a start mail held for your confirmation (until it is sent, or the next daily clean-up after its 24 hour hold ends), a customer’s mail held for your decision and an original the <a class="reference internal" href="mail-shield.html"><span class="std std-doc">mail shield</span></a> kept (30 days), and mail in the queue when AliasZero delivers it itself (until it is delivered or given up).</p></li>
+<li><p>Message bodies and subjects are stored only for mail that is held or waiting, and always sealed. A start mail held for your confirmation goes once it is sent, or at the next daily clean-up after its 24 hour hold ends. A customer’s mail held for your decision and an original the <a class="reference internal" href="mail-shield.html"><span class="std std-doc">mail shield</span></a> kept go after 30 days. Mail in the queue, when AliasZero delivers it itself, goes once it is delivered or given up.</p></li>
 <li><p>Logs mask addresses and tokens.</p></li>
 </ul>
 </section>
@@ -731,7 +731,7 @@
 <ul class="simple">
 <li><p>Every GitHub Action is pinned to a commit. Dependabot watches the Go modules, the client packages and the Actions. CodeQL and the OpenSSF Scorecard run on every push to <code class="docutils literal notranslate"><span class="pre">main</span></code>.</p></li>
 <li><p>gitleaks scans the whole git history. Go fuzz tests cover the relay, the PGP code and log masking.</p></li>
-<li><p>Releases carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code>. From 2.0 that file is signed with ML-DSA-87 (<code class="docutils literal notranslate"><span class="pre">SHA256SUMS.sig</span></code>), and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">verify-release</span> <span class="pre">--pub</span> <span class="pre">release-signing.pub</span> <span class="pre">SHA256SUMS</span></code> checks it against the public key in the repository. Releases 1.0 to 1.5 carry signed build provenance instead. The 1.6 and 1.7 downloads have checksums only.</p></li>
+<li><p>Releases carry <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code>, signed with ML-DSA-87 (<code class="docutils literal notranslate"><span class="pre">SHA256SUMS.sig</span></code>), and <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">verify-release</span> <span class="pre">--pub</span> <span class="pre">release-signing.pub</span> <span class="pre">SHA256SUMS</span></code> checks it against the public key in the repository.</p></li>
 </ul>
 <p>The <a class="reference external" href="https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/AliasZero">OpenSSF Scorecard</a> grades how safely a project is built and kept. For today’s score and each check, open the viewer. Checks that stay at 0 need project history rather than code: the repository’s age, reviewed pull requests, and an OpenSSF Best Practices badge.</p>
 </section>
@@ -808,7 +808,7 @@
 <section id="sealing-the-database">
 <span id="5-sealing-the-database"></span><h3>5. Sealing the database<a class="headerlink" href="#sealing-the-database" title="Link to this heading">#</a></h3>
 <p>Files: <code class="docutils literal notranslate"><span class="pre">internal/seal/seal.go</span></code> and <code class="docutils literal notranslate"><span class="pre">internal/store/store.go</span></code></p>
-<p>One 32 byte master key <span class="math notranslate nohighlight">\(M\)</span> sits in a file that only the server’s user can read, or in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY</span></code>. It gives two keys through HKDF (<a class="reference external" href="https://www.rfc-editor.org/rfc/rfc5869">RFC 5869</a>) with SHA-256. No salt is passed, which HKDF treats as 32 zero bytes:</p>
+<p>One 32 byte master key <span class="math notranslate nohighlight">\(M\)</span> is kept apart from the database, in the encrypted system credential <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/data-key.cred</span></code>. Without <code class="docutils literal notranslate"><span class="pre">systemd-creds</span></code> it is in <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/data.key</span></code>, and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DATA_KEY</span></code> can hold it too. It gives two keys through HKDF (<a class="reference external" href="https://www.rfc-editor.org/rfc/rfc5869">RFC 5869</a>) with SHA-256. No salt is passed, which HKDF treats as 32 zero bytes:</p>
 <div class="math notranslate nohighlight">
 \[K_{\text{enc}} = \text{HKDF}\big(M,\ \text{&quot;aliaszero column encryption v1&quot;}\big), \qquad K_{\text{idx}} = \text{HKDF}\big(M,\ \text{&quot;aliaszero blind index v1&quot;}\big)\]</div>
 <p>The two labels give two independent 32 byte keys, so the encryption key and the index key are never the same. Reply tokens, customer names, customer addresses and outgoing Message-IDs are each stored as</p>
@@ -890,7 +890,7 @@
 <td><p>In place</p></td>
 </tr>
 <tr class="row-even"><td><p>T1114.002 Email Collection: Remote Email Collection</p></td>
-<td><p>Optional PGP/MIME, so a copy taken from a provider is ciphertext. Dropped in version 2, code off by default</p></td>
+<td><p>Optional PGP/MIME, so a copy taken from a provider is ciphertext. Off by default</p></td>
 <td><p>D3-MENCR</p></td>
 <td><p>In place, opt-in</p></td>
 </tr>
@@ -915,7 +915,7 @@
 <td><p>In place</p></td>
 </tr>
 <tr class="row-odd"><td><p>T1195.001 Supply Chain Compromise: Software Dependencies</p></td>
-<td><p>Pinned dependencies and Actions, clean pinned builds, release checksums, release provenance up to 1.5</p></td>
+<td><p>Pinned dependencies and Actions, clean pinned builds, signed release checksums</p></td>
 <td><p>D3-SU</p></td>
 <td><p>In place</p></td>
 </tr>
@@ -987,7 +987,7 @@
 <td><p>Blocks, and the bounce says which</p></td>
 <td><p>On unless <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY=off</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>Per-customer (by From address) and per-sender-domain hourly limits (keyed on the domain DMARC or SPF proved, and on the sending network, lower, for mail that proved neither) and the daily send cap, with its own smaller part for mail that proved no domain, a part for each sender domain (subdomains counted with their domain), and room kept for open conversations</p></td>
+<tr class="row-odd"><td><p>Hourly limits per customer and per sender domain, and a daily limit on all sending. Mail that proved no domain has lower limits of its own, and part of the day is kept for open conversations</p></td>
 <td><p>Asks the sender to try again later</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DMARC_FAIL_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code></p></td>
 </tr>

@@ -8,7 +8,7 @@ This page gets your support addresses working from start to finish, as many as y
 - A Linux server with systemd, git and Go 1.27 or newer. Any host works. A small VM you already run is enough.
 - Node 22.12 or newer on the same server, to deploy the Email Worker with wrangler.
 - A web server in front of AliasZero. The examples use Caddy.
-- A way to send mail. The default is an SMTP relay such as Resend, as in 1.x. Or AliasZero sends mail itself on port 25, with no outside sending service, and where your host blocks port 25 (most large clouds do) a small VPS that allows it carries port 25 over WireGuard. [Sending mail](sending.md) has both ways.
+- A way to send mail. The default is an SMTP relay such as Resend. Or AliasZero sends mail itself on port 25, with no outside sending service, and where your host blocks port 25 (most large clouds do) a small VPS that allows it carries port 25 over WireGuard. [Sending mail](sending.md) has both ways.
 - The mailboxes you reply from. Outlook.com, Microsoft 365, Proton and iCloud all work.
 
 Cloudflare Email Routing and Email Workers are part of Cloudflare's Free plan. Cloudflare only brings mail in. Replies leave from your own server or exit server.
@@ -33,10 +33,10 @@ The installer then does this:
 
 1. Builds AliasZero into `/usr/local/bin/aliaszero` and stamps it with the release it was built from.
 2. Makes an `aliaszero` system user, `/etc/aliaszero` and `/var/lib/aliaszero`.
-3. Makes the DKIM key that signs outgoing mail and prints its DNS record.
+3. With `--send direct`, makes the DKIM key that signs outgoing mail and prints its DNS record.
 4. Writes `/etc/aliaszero/env` with a new shared secret. The file is readable only by root and the `aliaszero` group.
 5. Checks the settings, installs the systemd service, starts it and runs the doctor. A `FAIL` line from the doctor stops the service again.
-6. Prints what is left for you: the DKIM, SPF and reverse DNS records, the Caddy block, the Worker steps and the Email Routing rules.
+6. Prints what is left for you: the DNS records, the Caddy block, the Worker steps and the Email Routing rules.
 
 It never changes Cloudflare, DNS or your web server. Run it again later to update. It keeps your settings and database. `./deploy/install.sh --help` lists every option.
 
