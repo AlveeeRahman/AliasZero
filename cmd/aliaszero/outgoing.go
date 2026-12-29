@@ -168,7 +168,7 @@ func directDoctor(cfg config.Config, domains []string, lookup dnsLookup, say fun
 	}
 	if cfg.DANEResolver != "" {
 		say("ok", "DANE TLSA records are checked through %s, which must be DNSSEC-validating resolvers on this machine", cfg.DANEResolver)
-		resolverDoctor("ALIASZERO_DANE_RESOLVER", cfg.DANEResolver, "the DANE check", say)
+		resolverDoctor("ALIASZERO_DANE_RESOLVER", cfg.DANEResolver, "the DANE check", true, say)
 	}
 	if cfg.ForwardTo == "" {
 		return

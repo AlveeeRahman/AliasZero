@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -18,6 +19,7 @@ type SafeCopy struct {
 	Kind   string // forward, reply, start or queued
 	Reason string // refused, waiting or given-up
 	Size   int64  // bytes of the sealed file
+	Here   bool   // the file is on this server, not only at the endpoint
 	Tries  int    // failed sends seen for this mail
 	// MaybeSent: a send of the mail may have arrived, since its answer was
 	// lost. Once set it stays set, so a resend asks for --force.
@@ -52,12 +54,12 @@ func NewSafeID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-const safeCols = `id, kind, reason, size, tries, maybe_sent, post, post_tries, post_next, created_at, updated_at`
+const safeCols = `id, kind, reason, size, here, tries, maybe_sent, post, post_tries, post_next, created_at, updated_at`
 
 func scanSafe(sc interface{ Scan(...any) error }) (SafeCopy, error) {
 	var c SafeCopy
 	var next, created, updated string
-	if err := sc.Scan(&c.ID, &c.Kind, &c.Reason, &c.Size, &c.Tries, &c.MaybeSent, &c.Post, &c.PostTry, &next, &created, &updated); err != nil {
+	if err := sc.Scan(&c.ID, &c.Kind, &c.Reason, &c.Size, &c.Here, &c.Tries, &c.MaybeSent, &c.Post, &c.PostTry, &next, &created, &updated); err != nil {
 		return c, err
 	}
 	if next != "" {
@@ -86,18 +88,28 @@ func (s *Store) SafeCopyByID(ctx context.Context, id string) (SafeCopy, error) {
 	return c, err
 }
 
+// SafePostedSize is what a copy whose file was posted away still counts
+// toward the size limit, so the rows stay bounded too.
+const SafePostedSize = 8 << 10
+
 // SafeFits reports whether a new copy of size bytes fits under maxBytes for
-// all copies together, and within the share of the other side's domain.
-// A domain's share is as much as is still free, as in the quarantine
-// (fits), so one sender can't fill the folder.
+// all copies together, within the share of the other side's domain and
+// within the share of its address. A domain's share is as much as is still
+// free, as in the quarantine (fits), and one address may hold at most a
+// tenth of maxBytes, so one sender can't fill the folder.
 func (s *Store) SafeFits(ctx context.Context, other string, size, maxBytes int64) (bool, error) {
-	var bytes, own int64
-	err := s.db.QueryRowContext(ctx, `SELECT coalesce(sum(size), 0), coalesce(sum(CASE WHEN domain_key = ? THEN size END), 0) FROM safe_copies`,
-		s.shareKey(other)).Scan(&bytes, &own)
+	var bytes, own, addr int64
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce(sum(w), 0), coalesce(sum(CASE WHEN domain_key = ?1 THEN w END), 0), coalesce(sum(CASE WHEN sender_key = ?2 THEN w END), 0)
+		FROM (SELECT domain_key, sender_key, CASE WHEN here = 1 THEN size ELSE ?3 END AS w FROM safe_copies)`,
+		s.shareKey(other), s.safeSender(other), SafePostedSize).Scan(&bytes, &own, &addr)
 	if err != nil {
 		return false, err
 	}
-	return own+size <= maxBytes-bytes, nil
+	return own+size <= maxBytes-bytes && addr+size <= maxBytes/10, nil
+}
+
+func (s *Store) safeSender(addr string) string {
+	return s.seal.Index("safe-sender", strings.ToLower(strings.TrimSpace(addr)))
 }
 
 // AddSafeCopy records a new safe copy for the mail with this key. other is
@@ -118,8 +130,8 @@ func (s *Store) AddSafeCopy(ctx context.Context, key, other string, c SafeCopy) 
 	if c.Content != "" {
 		content = s.seal.Index("safe-content", c.Content)
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO safe_copies (id, mail_key, domain_key, kind, reason, size, tries, maybe_sent, content_key, post, post_tries, post_next, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0, ?, ?, ?)`, c.ID, s.safeKey(key), s.shareKey(other), c.Kind, c.Reason, c.Size, c.MaybeSent, content, c.Post, next, created, t)
+	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO safe_copies (id, mail_key, domain_key, sender_key, kind, reason, size, tries, maybe_sent, content_key, post, post_tries, post_next, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0, ?, ?, ?)`, c.ID, s.safeKey(key), s.shareKey(other), s.safeSender(other), c.Kind, c.Reason, c.Size, c.MaybeSent, content, c.Post, next, created, t)
 	if err != nil {
 		return err
 	}
@@ -153,7 +165,7 @@ func (s *Store) SafeContentIs(ctx context.Context, id, content string) (bool, er
 // RepostSafeCopies sets every copy whose post stopped back to pending, due
 // now, with a fresh schedule. It returns how many.
 func (s *Store) RepostSafeCopies(ctx context.Context) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE safe_copies SET post = ?, post_tries = 0, post_next = ? WHERE post = ? AND size > 0`, SafePostPending, now(), SafePostStopped)
+	res, err := s.db.ExecContext(ctx, `UPDATE safe_copies SET post = ?, post_tries = 0, post_next = ? WHERE post = ? AND here = 1`, SafePostPending, now(), SafePostStopped)
 	if err != nil {
 		return 0, err
 	}
@@ -224,10 +236,10 @@ func (s *Store) DropSafeCopy(ctx context.Context, id string) error {
 }
 
 // SafeLocalGone records that a copy's file is no longer on this server,
-// after it was posted with ALIASZERO_SAFE_COPY=post, so it no longer counts
-// toward the folder's size.
+// after it was posted with ALIASZERO_SAFE_COPY=post. It then counts only
+// SafePostedSize toward the size limit.
 func (s *Store) SafeLocalGone(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE safe_copies SET size = 0 WHERE id = ?`, id)
+	_, err := s.db.ExecContext(ctx, `UPDATE safe_copies SET here = 0 WHERE id = ?`, id)
 	return err
 }
 
@@ -235,7 +247,7 @@ func (s *Store) SafeLocalGone(ctx context.Context, id string) error {
 // on this server and when the oldest was made.
 func (s *Store) SafeTotals(ctx context.Context) (n int, bytes int64, oldest time.Time, err error) {
 	var o sql.NullString
-	err = s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(size), 0), min(created_at) FROM safe_copies`).Scan(&n, &bytes, &o)
+	err = s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(CASE WHEN here = 1 THEN size END), 0), min(created_at) FROM safe_copies`).Scan(&n, &bytes, &o)
 	if o.Valid {
 		oldest = parseTime(o.String)
 	}

@@ -22,7 +22,7 @@ func TestResolverDoctor(t *testing.T) {
 	}
 	var lines []string
 	say := func(level, msg string, a ...any) { lines = append(lines, level+" "+fmt.Sprintf(msg, a...)) }
-	resolverDoctor("ALIASZERO_PIPE_RESOLVER", "127.0.0.1:53,127.0.0.1:5353,127.0.0.1:5300", "pipe mail", say)
+	resolverDoctor("ALIASZERO_PIPE_RESOLVER", "127.0.0.1:53,127.0.0.1:5353,127.0.0.1:5300", "pipe mail", true, say)
 	out := strings.Join(lines, "\n")
 	for _, want := range []string{
 		"ok ALIASZERO_PIPE_RESOLVER: 127.0.0.1:53 checks DNSSEC",
@@ -35,8 +35,16 @@ func TestResolverDoctor(t *testing.T) {
 		}
 	}
 	lines = nil
-	resolverDoctor("ALIASZERO_DANE_RESOLVER", "127.0.0.1:53", "the DANE check", say)
+	resolverDoctor("ALIASZERO_DANE_RESOLVER", "127.0.0.1:53", "the DANE check", true, say)
 	if out := strings.Join(lines, "\n"); !strings.Contains(out, "note ALIASZERO_DANE_RESOLVER names one resolver") {
 		t.Errorf("one resolver gives no note:\n%s", out)
+	}
+	// The pipe resolver picked from /etc/resolv.conf, not named: a stub
+	// that does not validate is a warning, not a failure, on a default
+	// install.
+	lines = nil
+	resolverDoctor("ALIASZERO_PIPE_RESOLVER", "127.0.0.1:5353", "pipe mail", false, say)
+	if out := strings.Join(lines, "\n"); !strings.HasPrefix(out, "WARN ALIASZERO_PIPE_RESOLVER is not set") || strings.Contains(out, "FAIL") || strings.Contains(out, "note") {
+		t.Errorf("default resolver:\n%s", out)
 	}
 }

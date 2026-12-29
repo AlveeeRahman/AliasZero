@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -291,7 +292,13 @@ func safeCmd(args []string, out io.Writer, log *slog.Logger) error {
 		safeSay(out, c, name, "")
 		return nil
 	}
-	return safeResend(ctx, cfg, st, k, c, *force, out)
+	if err := safeResend(ctx, cfg, st, k, c, *force, out); err != nil {
+		return err
+	}
+	if given != nil && !bytes.HasPrefix(given, []byte("aliaszero safe copy")) {
+		fmt.Fprintf(out, "%s holds the mail in the clear. Delete it from this server now: rm %s\n", arg, arg)
+	}
+	return nil
 }
 
 // givenFile reports whether arg names a file rather than an id.
@@ -381,8 +388,18 @@ func safeResend(ctx context.Context, cfg config.Config, st *store.Store, k *safe
 	if (c.MaybeSent || (listed && row.MaybeSent)) && !force {
 		return errors.New("a send of this mail may have arrived, since the answer to it was lost. Check with the person first, then add --force to send it again")
 	}
-	if (c.Kind == safecopy.KindReply || c.Kind == safecopy.KindStart) && time.Since(c.Created) > relay.MaxReplyAge-time.Hour {
-		return fmt.Errorf("safe copy %s is your own mail from %s, and the relay takes your own mail only for %d days after you wrote it. Open it with aliaszero safe open and send it again from your mail app", c.ID, c.Created.Local().Format("2006-01-02"), int(relay.MaxReplyAge.Hours()/24))
+	if c.Kind == safecopy.KindReply || c.Kind == safecopy.KindStart {
+		// The relay takes the owner's own mail only for MaxReplyAge after
+		// its Date (relay.go), so a resend after that would only be refused.
+		written := c.Created
+		if m, err := mail.ReadMessage(bytes.NewReader(c.Raw)); err == nil {
+			if d, err := m.Header.Date(); err == nil {
+				written = d
+			}
+		}
+		if time.Since(written) > relay.MaxReplyAge-time.Hour {
+			return fmt.Errorf("safe copy %s is your own mail from %s, and the relay takes your own mail only for %d days after you wrote it. Open it with aliaszero safe open and send it again from your mail app", c.ID, written.Local().Format("2006-01-02"), int(relay.MaxReplyAge.Hours()/24))
+		}
 	}
 	switch c.Stage {
 	case safecopy.StageReceived:
@@ -415,6 +432,19 @@ func safeResend(ctx context.Context, cfg config.Config, st *store.Store, k *safe
 			if !took && !force {
 				return fmt.Errorf("safe copy %s was put back in the queue before. Check with the person first, then add --force", c.ID)
 			}
+		}
+		// The queue does not check the list of stopped addresses, so it is
+		// checked here, as the relay checks it before a reply.
+		if sup, err := st.Suppressed(ctx, c.Rcpt); err == nil && !force {
+			if listed {
+				st.GiveBackSafeResend(ctx, c.ID)
+			}
+			return fmt.Errorf("the address of safe copy %s gets no more mail since %s (%s, see aliaszero suppressed). Add --force to send it anyway", c.ID, sup.At.Local().Format("2006-01-02"), sup.Reason)
+		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+			if listed {
+				st.GiveBackSafeResend(ctx, c.ID)
+			}
+			return err
 		}
 		qid, err := st.Enqueue(ctx, c.EnvFrom, c.Rcpt, c.Raw, "sent again by aliaszero safe resend", time.Now())
 		if err != nil {
@@ -503,7 +533,7 @@ func safeList(ctx context.Context, st *store.Store, out io.Writer) error {
 			post = "-"
 		}
 		size := strconv.FormatInt(c.Size/1024+1, 10) + " KB"
-		if c.Size == 0 {
+		if !c.Here {
 			size = "posted, not here"
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\t%s\n", c.ID, c.Kind, c.Reason, c.Tries, size, c.Created.Local().Format("2006-01-02 15:04"), post)

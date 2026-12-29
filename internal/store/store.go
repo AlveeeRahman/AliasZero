@@ -254,6 +254,7 @@ CREATE TABLE IF NOT EXISTS safe_copies (
 	id TEXT PRIMARY KEY,           -- random id, also the name of the sealed file
 	mail_key TEXT NOT NULL UNIQUE, -- blind index of the mail's key, so a retry finds its copy
 	domain_key TEXT NOT NULL,      -- blind index of the other side's domain, for its share
+	sender_key TEXT NOT NULL DEFAULT '', -- blind index of the other side's address, for its share
 	kind TEXT NOT NULL,            -- forward, reply, start or queued
 	reason TEXT NOT NULL,          -- refused, waiting or given-up
 	size INTEGER NOT NULL,         -- bytes of the sealed file on this server
@@ -261,6 +262,7 @@ CREATE TABLE IF NOT EXISTS safe_copies (
 	maybe_sent INTEGER NOT NULL DEFAULT 0, -- a send of it may have arrived, set once and never cleared
 	content_key TEXT NOT NULL DEFAULT '',  -- blind index of the sealed mail's content, to check a resend file
 	resent INTEGER NOT NULL DEFAULT 0,     -- a queued copy was put back in the queue
+	here INTEGER NOT NULL DEFAULT 1,       -- 0 once the file was posted away (ALIASZERO_SAFE_COPY=post)
 	post TEXT NOT NULL DEFAULT '', -- '', pending, posted or stopped
 	post_tries INTEGER NOT NULL DEFAULT 0,
 	post_next TEXT NOT NULL DEFAULT '',
@@ -373,6 +375,31 @@ func addMessageColumns(ctx context.Context, db queryExecer) error {
 	if n == 0 {
 		if _, err := db.ExecContext(ctx, `ALTER TABLE messages ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''`); err != nil {
 			return fmt.Errorf("add owner_id: %w", err)
+		}
+	}
+	return addSafeColumns(ctx, db)
+}
+
+// addSafeColumns adds the columns of pipe_seen and safe_copies that the
+// first test builds of 2.2.3 made their tables without. A released
+// database has neither table before 2.2.3, so it gets them whole.
+func addSafeColumns(ctx context.Context, db queryExecer) error {
+	for _, c := range []struct{ table, col, def string }{
+		{"pipe_seen", "domain_key", "TEXT NOT NULL DEFAULT ''"},
+		{"safe_copies", "maybe_sent", "INTEGER NOT NULL DEFAULT 0"},
+		{"safe_copies", "content_key", "TEXT NOT NULL DEFAULT ''"},
+		{"safe_copies", "resent", "INTEGER NOT NULL DEFAULT 0"},
+		{"safe_copies", "here", "INTEGER NOT NULL DEFAULT 1"},
+		{"safe_copies", "sender_key", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		var n int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('`+c.table+`') WHERE name = ?`, c.col).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.ExecContext(ctx, `ALTER TABLE `+c.table+` ADD COLUMN `+c.col+` `+c.def); err != nil {
+				return fmt.Errorf("add %s.%s: %w", c.table, c.col, err)
+			}
 		}
 	}
 	return nil

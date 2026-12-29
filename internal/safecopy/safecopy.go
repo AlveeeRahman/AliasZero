@@ -1,6 +1,6 @@
 // Package safecopy keeps a sealed copy of mail AliasZero had in hand and
-// could not deliver, so the owner never loses it. It is off unless
-// ALIASZERO_SAFE_COPY is set.
+// could not deliver, so the owner can open it and send it again later. It
+// is off unless ALIASZERO_SAFE_COPY is set.
 //
 // A copy is sealed with internal/pqc to the owner's offline recovery key,
 // the same key backups use, and signed with the server's ML-DSA key. The
@@ -141,6 +141,9 @@ type Keeper struct {
 
 	kick chan struct{}
 	once sync.Once
+	// mu makes the size check and the new row one step, so copies saved
+	// at the same time can't together go past the size limit.
+	mu sync.Mutex
 }
 
 func (k *Keeper) now() time.Time {
@@ -191,15 +194,21 @@ func other(c Copy) string {
 }
 
 // Save keeps c for the mail with this key and returns the copy's id. A copy
-// already kept for the key is written again only when the reason changed,
-// and otherwise only counted.
+// already kept for the key is never written again: the try is only counted
+// in its row.
 func (k *Keeper) Save(ctx context.Context, c Copy, key string) (string, error) {
 	k.init()
 	if k.To == nil || k.Signer == nil {
 		return "", errors.New("safe copy: no recovery key or no signing key")
 	}
-	// The relay's private result field is for its own sender only.
-	_, c.Raw = authctx.Take(c.Raw)
+	if c.Stage != StageBuilt {
+		// The relay's private result field is for its own sender only. A
+		// built mail from the queue keeps it, sealed like the rest, so a
+		// resend gets its ARC set as the first send did.
+		_, c.Raw = authctx.Take(c.Raw)
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	old, err := k.Index.SafeCopyFor(ctx, key)
 	switch {
 	case err == nil:
@@ -220,7 +229,7 @@ func (k *Keeper) Save(ctx context.Context, c Copy, key string) (string, error) {
 		return "", err
 	}
 	size := int64(len(file))
-	if err := os.MkdirAll(k.Dir, 0o700); err != nil {
+	if err := k.dirs(); err != nil {
 		return "", err
 	}
 	if ok, err := k.Index.SafeFits(ctx, other(c), size, k.maxBytes()); err != nil {
@@ -566,11 +575,10 @@ func (k *Keeper) seal(c Copy) ([]byte, error) {
 	return Encode(sig, env), nil
 }
 
-// write stores a file the maildir way.
-func (k *Keeper) write(id string, file []byte) error {
-	tmpDir, newDir := filepath.Join(k.Dir, "tmp"), filepath.Join(k.Dir, "new")
+// dirs makes the folder with its tmp/ and new/ when they are missing.
+func (k *Keeper) dirs() error {
 	made := false
-	for _, d := range []string{k.Dir, tmpDir, newDir} {
+	for _, d := range []string{k.Dir, filepath.Join(k.Dir, "tmp"), filepath.Join(k.Dir, "new")} {
 		if _, err := os.Stat(d); err == nil {
 			continue
 		}
@@ -584,6 +592,15 @@ func (k *Keeper) write(id string, file []byte) error {
 		// fsynced (fsync(2)).
 		syncDir(filepath.Dir(k.Dir))
 		syncDir(k.Dir)
+	}
+	return nil
+}
+
+// write stores a file the maildir way.
+func (k *Keeper) write(id string, file []byte) error {
+	tmpDir, newDir := filepath.Join(k.Dir, "tmp"), filepath.Join(k.Dir, "new")
+	if err := k.dirs(); err != nil {
+		return err
 	}
 	tmp := filepath.Join(tmpDir, fmt.Sprintf("%s.%d", id, k.now().UnixNano()))
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

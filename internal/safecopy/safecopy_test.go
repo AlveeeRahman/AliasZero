@@ -567,3 +567,46 @@ func TestSignMatchesTheSpecExample(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Copies saved at the same time stay under the size limit together.
+func TestSavesAtOnceStayUnderTheLimit(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	one, _ := r.k.Save(ctx, forward(), "probe")
+	fi, _ := os.Stat(r.k.Path(one))
+	r.k.Drop(ctx, one)
+	r.k.MaxBytes = 30 * fi.Size() // a tenth fits three for one address
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			c := forward()
+			c.EnvFrom = fmt.Sprintf("c%d@customer.example", i%2)
+			r.k.Save(ctx, c, fmt.Sprint("k", i))
+		}(i)
+	}
+	wg.Wait()
+	_, b, _, _ := r.st.SafeTotals(ctx)
+	if b > r.k.MaxBytes/10*2 {
+		t.Fatalf("%d bytes kept for two addresses, each may hold %d", b, r.k.MaxBytes/10)
+	}
+}
+
+// A copy from the delivery queue keeps the relay's result field, which
+// the direct sender turns into an ARC set when the mail is sent again.
+func TestQueuedCopyKeepsTheResultField(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	c := forward()
+	c.Kind, c.Stage, c.Reason = KindQueued, StageBuilt, ReasonGivenUp
+	id, err := r.k.Save(ctx, c, "queued 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, _ := os.ReadFile(r.k.Path(id))
+	got, err := Open(file, id, r.rec, r.signer.Public())
+	if err != nil || !bytes.Contains(got.Raw, []byte("X-AliasZero-Auth-Results")) {
+		t.Fatalf("queued copy: %v", err)
+	}
+}

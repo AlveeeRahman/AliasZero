@@ -133,18 +133,20 @@ func TestAReusedMessageIDDoesNotRemoveACopy(t *testing.T) {
 	}
 }
 
-// A forward the owner's provider refuses as spam or by policy (5.7.x) gets
-// no copy: the sender has the bounce and the owner a note.
-func TestNoSafeCopyOfAForwardRefusedAsSpam(t *testing.T) {
+// A forward the owner's provider refuses as spam or by policy (5.7.x) is
+// kept too: with a forward, AliasZero is the sender, so such a code can also
+// mean that AliasZero's own sending setup failed (RFC 7372 codes such as
+// 5.7.26). The size shares keep junk from taking the folder.
+func TestSafeCopyOfAForwardRefusedByPolicy(t *testing.T) {
 	f := newFixture(t)
 	safe := &fakeSafe{}
 	f.relay.cfg.Safe = safe
-	f.sender.err = fmt.Errorf("smtp data: %w", &textproto.Error{Code: 550, Msg: "5.7.1 message looks like spam"})
+	f.sender.err = fmt.Errorf("smtp data: %w", &textproto.Error{Code: 550, Msg: "5.7.26 Unauthenticated email is not accepted"})
 	if _, err := f.relay.Handle(context.Background(), envFrom, "support@example.com", []byte(crlf(customerMail))); !errors.As(err, new(Rejected)) {
 		t.Fatalf("want a refusal, got %v", err)
 	}
-	if len(safe.saved) != 0 {
-		t.Fatalf("copy of a spam refusal: %+v", safe.saved)
+	if len(safe.saved) != 1 || safe.saved[0].Reason != safecopy.ReasonRefused {
+		t.Fatalf("copies %+v", safe.saved)
 	}
 }
 
@@ -184,5 +186,25 @@ func TestSafeCopyOfAConfirmedStartKeepsTheHeldMail(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("the held mail's copy was not removed: %v", safe.delivered)
+	}
+}
+
+// A note to the owner goes out at most once a day per kind, in the
+// background, and holds only what the caller wrote.
+func TestNoteOwnerOncePerKind(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	for i := 0; i < 3; i++ {
+		f.relay.NoteOwner(ctx, "safe-full", "A copy could not be kept", "counts only")
+	}
+	f.relay.NoteOwner(ctx, "safe-gone", "Posts stopped", "counts only")
+	f.relay.WaitNotes(ctx)
+	if len(f.sender.out) != 2 {
+		t.Fatalf("%d notes", len(f.sender.out))
+	}
+	for _, m := range f.sender.out {
+		if m.rcpt != "owner@gmail.example" || m.from != "support@example.com" {
+			t.Fatalf("note %s -> %s", m.from, m.rcpt)
+		}
 	}
 }

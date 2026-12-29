@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/mail"
-	"net/textproto"
 	"strings"
 	"time"
 
@@ -68,20 +67,6 @@ func safeKey(key, envFrom string, msg *Message) string {
 // heldSafeKey is the key of the safe copy of a held start.
 func heldSafeKey(rcpt, dedupe string) string { return "held " + strings.ToLower(rcpt) + " " + dedupe }
 
-// policyRefusal reports whether a provider's refusal is for the mail's
-// content or the sender's standing: an RFC 3463 code 5.7.x, such as spam
-// or a virus. The sender gets the bounce and the owner a note
-// (noteRefusedForward), so no copy is kept, and junk mail that the owner's
-// provider refuses can't fill the folder.
-func policyRefusal(err error) bool {
-	var te *textproto.Error
-	if !errors.As(err, &te) || te.Code < 500 {
-		return false
-	}
-	f := strings.Fields(te.Msg)
-	return len(f) > 0 && enhancedStatus(f[0]) && strings.HasPrefix(f[0], "5.7.")
-}
-
 // keepSafe keeps a safe copy of a message whose send failed, as received,
 // and removes the copy once a later try of it was forwarded or sent. key is
 // the copy's key (safeKey), the same for every retry of the mail. A retry
@@ -105,10 +90,6 @@ func (r *Relay) keepSafe(ctx context.Context, from, rcpt string, raw []byte, key
 	reason := safecopy.ReasonWaiting
 	if errors.As(err, new(Rejected)) {
 		reason = safecopy.ReasonRefused
-	}
-	if sf.kind == FailedForward && reason == safecopy.ReasonRefused && policyRefusal(sf.cause) {
-		r.log.Info("no safe copy of a forward refused as spam or by policy: the sender got a bounce and you a note", "reason", failureReason(sf.cause))
-		return
 	}
 	if h := sf.held; h != nil {
 		from, rcpt, raw, key = h.from, h.rcpt, h.raw, h.key
@@ -137,7 +118,9 @@ func (r *Relay) safeDelivered(ctx context.Context, key string) {
 
 // NoteOwner sends the owner of the first support address a short note from
 // that address, at most once a day for each kind. Other parts of the
-// service, such as safe copy, use it. text must not hold an address.
+// service, such as safe copy, use it. text must not hold an address. The
+// note goes out in the background, so the caller, which may be handling a
+// mail, does not wait for it.
 func (r *Relay) NoteOwner(ctx context.Context, kind, subject, text string) {
 	as := r.aliases()
 	if len(as) == 0 {
@@ -148,16 +131,27 @@ func (r *Relay) NoteOwner(ctx context.Context, kind, subject, text string) {
 	if owner == "" {
 		return
 	}
+	ctx = context.WithoutCancel(ctx)
+	r.noteMu.Lock()
 	n, err := r.store.CountEvents(ctx, eventNoteOwner, kind, r.now().Add(-24*time.Hour))
+	if err == nil && n == 0 {
+		err = r.store.AddEvent(ctx, eventNoteOwner, kind)
+		if err != nil {
+			r.log.Error("count owner note", "err", redact.Err(err))
+		}
+	}
+	r.noteMu.Unlock()
 	if err != nil || n > 0 {
 		return
 	}
-	if err := r.store.AddEvent(ctx, eventNoteOwner, kind); err != nil {
-		r.log.Error("count owner note", "err", redact.Err(err))
-		return
-	}
-	if err := r.send.Send(ctx, alias.Address, owner, r.plainNote(alias, owner, subject, text)); err != nil {
-		r.failed(ctx, FailedNote, owner, err)
-		r.log.Error("send owner note", "kind", kind, "err", redact.Err(err))
-	}
+	r.notes.Add(1)
+	go func() {
+		defer r.notes.Done()
+		nctx, cancel := context.WithTimeout(ctx, noteTime)
+		defer cancel()
+		if err := r.send.Send(nctx, alias.Address, owner, r.plainNote(alias, owner, subject, text)); err != nil {
+			r.failed(nctx, FailedNote, owner, err)
+			r.log.Error("send owner note", "kind", kind, "err", redact.Err(err))
+		}
+	}()
 }

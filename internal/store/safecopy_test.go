@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -100,30 +101,93 @@ func TestSafeCopyIndex(t *testing.T) {
 func TestSafeFitsSharesTheFolder(t *testing.T) {
 	ctx := context.Background()
 	s := open(t, filepath.Join(t.TempDir(), "s.db"))
-	const max = 1000
-	add := func(key, other string, size int64) {
+	const max = 10000
+	add := func(other string, size int64) string {
 		t.Helper()
 		id, _ := NewSafeID()
-		if err := s.AddSafeCopy(ctx, key, other, SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: size}); err != nil {
+		if err := s.AddSafeCopy(ctx, id, other, SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: size}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	fits := func(other string, size int64) bool {
+		t.Helper()
+		ok, err := s.SafeFits(ctx, other, size, max)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	add("a@spam.example", 900)
+	// One address holds at most a tenth of the folder.
+	if fits("A@spam.example", 200) {
+		t.Fatal("one address past its tenth")
+	}
+	// A domain gets at most what is still free, subdomains included.
+	for _, a := range []string{"b@spam.example", "c@mail.spam.example", "d@spam.example", "e@spam.example", "f@spam.example"} {
+		if !fits(a, 900) {
+			t.Fatalf("%s within the domain's share", a)
+		}
+		add(a, 900)
+	}
+	if fits("g@spam.example", 900) {
+		t.Fatal("spam.example past its share")
+	}
+	if !fits("x@other.example", 900) {
+		t.Fatal("another domain still fits")
+	}
+}
+
+// A copy whose file was posted away still counts a little, so the rows stay
+// bounded.
+func TestSafePostedCopiesStillCount(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "s.db"))
+	const max = 1 << 20
+	id, _ := NewSafeID()
+	s.AddSafeCopy(ctx, id, "a@x.example", SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: 90000})
+	if err := s.SafeLocalGone(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, b, _, _ := s.SafeTotals(ctx); b != 0 {
+		t.Fatalf("bytes here %d", b)
+	}
+	if ok, _ := s.SafeFits(ctx, "a@x.example", max/10-SafePostedSize, max); !ok {
+		t.Fatal("the posted copy counts more than SafePostedSize")
+	}
+	if ok, _ := s.SafeFits(ctx, "a@x.example", max/10-SafePostedSize+1, max); ok {
+		t.Fatal("the posted copy counts nothing")
+	}
+	if c, _ := s.SafeCopyByID(ctx, id); c.Here {
+		t.Fatal("still here")
+	}
+}
+
+// A database made by a first test build of 2.2.3 had these tables without
+// the later columns. Opening it adds them.
+func TestSafeTablesGetTheirNewColumns(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "old.db")
+	s := open(t, path)
+	for _, q := range []string{
+		`DROP TABLE pipe_seen`, `DROP TABLE safe_copies`,
+		`CREATE TABLE pipe_seen (key TEXT PRIMARY KEY, state TEXT NOT NULL, until TEXT NOT NULL, taken_at TEXT NOT NULL)`,
+		`CREATE TABLE safe_copies (id TEXT PRIMARY KEY, mail_key TEXT NOT NULL UNIQUE, domain_key TEXT NOT NULL, kind TEXT NOT NULL, reason TEXT NOT NULL, size INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 1, post TEXT NOT NULL DEFAULT '', post_tries INTEGER NOT NULL DEFAULT 0, post_next TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+	} {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if ok, _ := s.SafeFits(ctx, "a@spam.example", 400, max); !ok {
-		t.Fatal("an empty folder takes 400 of 1000")
+	s.Close()
+	s = open(t, path)
+	id, _ := NewSafeID()
+	if err := s.AddSafeCopy(ctx, "k", "a@x.example", SafeCopy{ID: id, Kind: "forward", Reason: "waiting", Size: 10, MaybeSent: true}); err != nil {
+		t.Fatal(err)
 	}
-	add("1", "a@spam.example", 400)
-	// A domain gets at most what is still free, so one sender can't fill it.
-	if ok, _ := s.SafeFits(ctx, "b@spam.example", 300, max); ok {
-		t.Fatal("spam.example would hold 700 of 1000 with 600 free")
+	if c, err := s.SafeCopyFor(ctx, "k"); err != nil || !c.MaybeSent || !c.Here {
+		t.Fatalf("%+v %v", c, err)
 	}
-	if ok, _ := s.SafeFits(ctx, "c@mail.spam.example", 300, max); ok {
-		t.Fatal("a subdomain counts toward the same share")
-	}
-	if ok, _ := s.SafeFits(ctx, "x@other.example", 300, max); !ok {
-		t.Fatal("another domain still fits")
-	}
-	add("2", "x@other.example", 500)
-	if ok, _ := s.SafeFits(ctx, "y@third.example", 200, max); ok {
-		t.Fatal("only 100 bytes are left")
+	if st, err := s.ClaimSealed(ctx, sha256.Sum256([]byte("x")), "a@x.example", time.Now().Add(time.Hour), time.Now()); err != nil || st != "" {
+		t.Fatalf("claim: %q %v", st, err)
 	}
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/safecopy"
 	"github.com/AlveeeRahman/AliasZero/internal/server"
+	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
 // The commands an owner runs on safe copies: list, open with the offline
@@ -170,6 +171,19 @@ func TestSafeCopyCommands(t *testing.T) {
 	qfile := filepath.Join(off, queued+safecopy.Ext)
 	b, _ = os.ReadFile(filepath.Join(cfg.SafeDir, "new", queued+safecopy.Ext))
 	os.WriteFile(qfile, b, 0o600)
+	// An address that gets no more mail is not sent to again.
+	sst, _, err := openStoreRing(cfg, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sst.Suppress(ctx, "jane@customer.example", store.SuppressBounced)
+	sst.Close()
+	if _, err := safe("resend", "--recovery-key", recKey, queued); err == nil || !strings.Contains(err.Error(), "no more mail") {
+		t.Fatalf("resend to a stopped address: %v", err)
+	}
+	sst, _, _ = openStoreRing(cfg, quiet)
+	sst.Unsuppress(ctx, "jane@customer.example")
+	sst.Close()
 	if out, err = safe("resend", "--recovery-key", recKey, queued); err != nil || !strings.Contains(out, "delivery queue") {
 		t.Fatalf("queued: %v %s", err, out)
 	}
