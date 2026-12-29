@@ -610,7 +610,7 @@ func TestKeptPolicySurvivesRestart(t *testing.T) {
 		t.Fatalf("kept policy past max_age: sealed %v, %v", sealed, err)
 	}
 	// A clock that is far behind at boot does not throw kept files away.
-	p := filepath.Join(dir, "b.example.txt")
+	p := r3.keptPath("b.example")
 	if _, ok := restart().Resolver.(*Resolver).loadKept("b.example", t0.Add(-48*time.Hour)); ok {
 		t.Fatal("a kept policy from the future was used")
 	}

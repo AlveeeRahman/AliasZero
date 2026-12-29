@@ -41,13 +41,10 @@ func WithKeep(ctx context.Context) context.Context { return context.WithValue(ct
 func keeping(ctx context.Context) bool { v, _ := ctx.Value(keepKey{}).(bool); return v }
 
 func (r *Resolver) keptPath(domain string) string {
-	// domain passed hostName, so it is a safe file name. A name too long
-	// for a file name is kept under its hash.
-	if len(domain) > 200 {
-		s := sha256.Sum256([]byte(domain))
-		domain = "h-" + hex.EncodeToString(s[:16])
-	}
-	return filepath.Join(r.Keep, domain+".txt")
+	// The file is named by a hash of the domain, so no name a sender's
+	// domain can take reaches the file system, whatever checks it passed.
+	s := sha256.Sum256([]byte(strings.ToLower(domain)))
+	return filepath.Join(r.Keep, "h-"+hex.EncodeToString(s[:16])+".txt")
 }
 
 // loadKept returns the policy kept on disk for domain as a cache entry, if
