@@ -663,7 +663,7 @@
 <li><p>a policy file served over HTTPS at <code class="docutils literal notranslate"><span class="pre">https://aliaszero.&lt;domain&gt;/.well-known/aliaszero.txt</span></code>, which names the server’s Line key and its sealing keys</p></li>
 <li><p>a TLSA record (DANE), if the zone is signed with DNSSEC</p></li>
 </ul>
-<p>The sender trusts a key through one of three routes, in this order: a pin you set by hand, then DANE, then the policy file. A pin needs nobody else. DANE rests on DNSSEC signatures, and the policy file rests on the HTTPS certificate of its host, as MTA-STS does (RFC 8461).</p>
+<p>The sender trusts a key through one of three routes, in this order: a pin you set by hand, then DANE, then the policy file. A pin needs nobody else. DANE rests on DNSSEC signatures, and the policy file rests on the HTTPS certificate of its host, as MTA-STS does (RFC 8461). So DANE is what protects a domain against someone who takes over its DNS and gets a certificate for its policy host. Without DANE, a new key in the policy is taken, so a real key change works, and the sender logs a warning and tells its owner.</p>
 </section>
 <section id="b-the-sealed-envelope">
 <h2>B, the sealed envelope<a class="headerlink" href="#b-the-sealed-envelope" title="Link to this heading">#</a></h2>
