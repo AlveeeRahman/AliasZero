@@ -66,6 +66,9 @@ type Options struct {
 type Start struct {
 	Prefix, Domain, As string
 	Ours               []string
+	// Reply is the conversation's reply address. An invitation's answer
+	// goes there, so it comes back through the relay as the owner's reply.
+	Reply string
 }
 
 // What happened to a part.
@@ -305,6 +308,15 @@ func (c *cleaner) part(h textproto.MIMEHeader, body []byte, depth int) (*out, er
 		return c.rebuildPart(h, body, depth)
 	}
 	before := c.rep.Changed
+	// A field that a part has twice, such as two Content-Type fields, is
+	// read one way here and may be read the other way by a mail app (RFC
+	// 2045 allows each once). The copy has each once, so it differs.
+	for k, v := range h {
+		if len(v) > 1 && strings.HasPrefix(strings.ToLower(k), "content-") || len(v) > 1 && strings.EqualFold(k, "MIME-Version") {
+			c.rep.Changed++
+			break
+		}
+	}
 	p, err := c.rebuildPart(h, body, depth)
 	if err == nil && c.rep.Changed == before && differs(h, body, p) {
 		c.rep.Changed++

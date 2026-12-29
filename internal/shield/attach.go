@@ -121,6 +121,18 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		return keep(map[string]string{"png": ".png", "jpeg": ".jpg", "gif": ".gif"}[what], "image/"+what, data)
 	case "pdf":
 		data, st, mailOnly := pdfMail(raw)
+		if st == pdfLocked {
+			// Like a zip with a password: nobody can look for scripts in its
+			// encrypted streams, so it is not passed on.
+			return withhold("the PDF has a password, so nobody could look inside")
+		}
+		var cut bool
+		if data, cut = pdfEnd(data); isZip(data) {
+			return withhold("it is built to open both as a PDF and as another kind of file")
+		}
+		if cut {
+			c.rep.note(Cleaned, shown, "data after the end of the PDF, which PDF readers don't show, was left out")
+		}
 		switch {
 		case st == pdfBroken:
 			if room("pdf") {
@@ -133,8 +145,6 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		case st == pdfCleaned:
 			c.rep.Active++
 			c.rep.note(Cleaned, shown, "scripts and automatic actions in the PDF were switched off")
-		case st == pdfLocked:
-			c.rep.note(Unchecked, shown, "the PDF is locked, so it could only be checked in part")
 		}
 		return keep(".pdf", "application/pdf", data)
 	case "zip":
@@ -155,7 +165,16 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 			}
 			return withhold("the RTF file has another program's file built in")
 		}
-		return keep(".rtf", "application/rtf", raw)
+		what := map[string]bool{}
+		data, ok := c.rtf(raw, what)
+		if !ok {
+			return withhold("the RTF file is broken, or was built to confuse the program that opens it")
+		}
+		if len(what) > 0 {
+			c.rep.Active += len(what)
+			c.rep.note(Cleaned, safeName(name, "document", ".rtf"), "removed from the document: "+list(what))
+		}
+		return keep(".rtf", "application/rtf", data)
 	case "disk":
 		return withhold("it is a disk image, which can hold programs that skip the usual warnings")
 	}
@@ -178,12 +197,27 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		if len(raw) > maxText {
 			return tooLong()
 		}
-		s, active := calendar(c.text(text))
+		s, active := c.calendar(c.text(text))
 		if active > 0 {
 			c.rep.Active += active
 			c.rep.note(Cleaned, shown, "alarms, attachments and web content in the invitation were removed")
 		}
 		f, err := keep(".ics", "text/calendar", []byte(crlf(s)))
+		f.charset = "utf-8"
+		return f, err
+	case isText && (ext == "vcf" || ext == "vcard" || mt == "text/vcard" || mt == "text/x-vcard" || mt == "text/directory" || strings.HasPrefix(head, "begin:vcard")):
+		if len(raw) > maxText {
+			return tooLong()
+		}
+		text = c.text(text)
+		s, active := vcard(text)
+		if active > 0 {
+			c.rep.Active += active
+			c.rep.note(Cleaned, shown, "pictures, sounds and other things the contact card loads from the internet were removed")
+		} else {
+			s = text
+		}
+		f, err := keep(".vcf", "text/vcard", []byte(s))
 		f.charset = "utf-8"
 		return f, err
 	case ext == "svg" || isText && (mt == "image/svg+xml" || strings.Contains(head, "<svg")) && !strings.Contains(head, "<html"):
@@ -259,6 +293,39 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		c.rep.note(Unchecked, shown, "this kind of file can't be checked here")
 	}
 	return keep("", mt, raw)
+}
+
+// pdfEnd cuts a PDF after its last %%EOF and the line end after it. PDF
+// readers stop there (ISO 32000-1, 7.5.5), but an archive program reads what
+// comes after, such as a zip, whose directory is at the end of the file.
+// cut reports that something more than white space or zero bytes went.
+func pdfEnd(b []byte) ([]byte, bool) {
+	i := bytes.LastIndex(b, []byte("%%EOF"))
+	if i < 0 {
+		return b, false
+	}
+	end := i + 5
+	if end < len(b) && b[end] == '\r' {
+		end++
+	}
+	if end < len(b) && b[end] == '\n' {
+		end++
+	}
+	if end == len(b) {
+		return b, false
+	}
+	rest := b[end:]
+	return b[:end], len(bytes.Trim(rest, "\x00\t\n\f\r ")) > 0
+}
+
+// isZip reports a file that a zip program opens: one with an end of central
+// directory record that leads to a directory it can read.
+func isZip(b []byte) bool {
+	if !bytes.Contains(b[max(0, len(b)-66000):], []byte("PK\x05\x06")) {
+		return false
+	}
+	_, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	return err == nil
 }
 
 // trueEnding is the ending and type a file passed on unread gets when its
@@ -464,7 +531,7 @@ func plainXML(b []byte) bool {
 
 var (
 	pageRe    = regexp.MustCompile(`<!doctype html|<html|<script|<iframe|<body|<meta http-equiv`)
-	rtfObject = regexp.MustCompile(`(?i)\\(obj(ect|data|embed|link|autlink|ocx|update|class)|\*\\generator\s*riched20.{0,40}\\objdata|template|field.{0,60}dde)`)
+	rtfObject = regexp.MustCompile(`(?i)\\(obj(ect|data|embed|link|autlink|ocx|update|class)|\*\\generator\s*riched20.{0,40}\\objdata|template)`)
 )
 
 func plainMedia(mt string) bool {
@@ -496,15 +563,17 @@ func sniff(b []byte) string {
 	if len(b) >= 10 && string(b[:3]) == "BZh" && b[3] >= '1' && b[3] <= '9' && (string(b[4:10]) == "1AY&SY" || string(b[4:10]) == "\x17rE8P\x90") {
 		return "bzip2"
 	}
+	// A tar whose first file is a PDF has the PDF's mark in its first
+	// kilobyte too. It is read as the tar it is, and written again.
+	if len(b) > 262 && string(b[257:262]) == "ustar" || tarHeader(b) {
+		return "tar"
+	}
 	// Readers accept a PDF whose mark starts anywhere in the first kilobyte.
 	if bytes.Contains(b[:min(len(b), 1024)], []byte("%PDF-")) {
 		return "pdf"
 	}
 	if len(b) > 0x8006 && string(b[0x8001:0x8006]) == "CD001" {
 		return "disk"
-	}
-	if len(b) > 262 && string(b[257:262]) == "ustar" || tarHeader(b) {
-		return "tar"
 	}
 	// A zip with something in front of it still opens as a zip.
 	if !looksText(b) && bytes.Contains(b[max(0, len(b)-66000):], []byte("PK\x05\x06")) {

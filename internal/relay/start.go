@@ -240,7 +240,7 @@ func (r *Relay) sendStart(ctx context.Context, alias *mail.Address, customer, na
 		}
 	}
 
-	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token, alias.Address))
+	head, body, err := r.scrubLeaks(msg, alias, r.replyAddress(token, alias.Address), customer)
 	if err != nil {
 		return "", err
 	}

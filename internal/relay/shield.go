@@ -84,6 +84,10 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 	// write from the owner's own address, so it goes to the start address.
 	if local, _, ok := strings.Cut(alias.Address, "@"); ok && r.cfg.ReplyPrefix != "" {
 		opt.Start = &shield.Start{Prefix: r.cfg.ReplyPrefix, Domain: r.domainOf(alias.Address), As: local, Ours: r.domains()}
+		// An invitation's Accept goes to the conversation, like Reply.
+		if out.ReplyTo != nil {
+			opt.Start.Reply = out.ReplyTo.Address
+		}
 	}
 	// The scan room works from the kept original, so a mail that arrived
 	// encrypted to the relay and was opened here never goes there.

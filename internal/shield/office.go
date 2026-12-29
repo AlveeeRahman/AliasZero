@@ -348,6 +348,9 @@ func (c *cleaner) ooxml(name, shown string, ms []member, withhold func(string) (
 				return withhold("the document is broken, or was built to confuse the program that opens it")
 			}
 			m.data = c.officeXML(low, m.data, what)
+			if strings.HasPrefix(low, "xl/") {
+				m.data = dataSources(m.data, what)
+			}
 		default:
 			if k := sniff(m.data); k == "exe" || k == "disk" {
 				return withhold("the document has a program built in")
@@ -481,7 +484,11 @@ func (c *cleaner) chunk(kind, shown string, d []byte, what map[string]bool) ([]b
 			what["built-in files"] = true
 			return []byte(`{\rtf1 }`), nil
 		}
-		return d, nil
+		if out, ok := c.rtf(d, what); ok {
+			return out, nil
+		}
+		what["web content that loads or runs something"] = true
+		return []byte(`{\rtf1 }`), nil
 	}
 	// A web archive is a mail in all but name (RFC 2557).
 	m, err := mail.ReadMessage(bytes.NewReader(d))
@@ -587,6 +594,28 @@ func (c *cleaner) officeXML(low string, b []byte, what map[string]bool) []byte {
 		}
 	}
 	return []byte(s)
+}
+
+var (
+	refreshRe = regexp.MustCompile(`(\srefreshOnLoad\s*=\s*)(?:"\s*(?:1|true)\s*"|'\s*(?:1|true)\s*')`)
+	sourceRe  = regexp.MustCompile(`(\s(?:url|odcFile|sourceFile|connection|command)\s*=\s*)(?:"[^"]+"|'[^']+')`)
+)
+
+// dataSources keeps a workbook from loading data by itself when it opens:
+// a web query, a database or text file connection, an ODC file, or a pivot
+// table that refreshes on load (ECMA-376 part 1, 18.13 and 18.10). The
+// sources are emptied and nothing refreshes on its own. The sheets keep the
+// values they last showed.
+func dataSources(b []byte, what map[string]bool) []byte {
+	if refreshRe.Match(b) {
+		what["data that loads from elsewhere when the file opens"] = true
+		b = refreshRe.ReplaceAll(b, []byte(`${1}"0"`))
+	}
+	if (bytes.Contains(b, []byte("<connection")) || bytes.Contains(b, []byte(":connection"))) && sourceRe.Match(b) {
+		what["data that loads from elsewhere when the file opens"] = true
+		b = sourceRe.ReplaceAll(b, []byte(`${1}""`))
+	}
+	return b
 }
 
 // badField leaves alone what nearly every document has, such as page numbers
@@ -888,7 +917,10 @@ func (c *cleaner) odfXML(b []byte, what map[string]bool) ([]byte, error) {
 				if uri, _ := resolve(a.Name.Space); uri != nsXlink && a.Name.Space != "xlink" {
 					continue
 				}
-				if v, ok := c.odfLink(a.Value, what); !ok {
+				// A link is followed when someone clicks it. Any other element
+				// loads what it names: a section, an object, a picture.
+				link := t.Name.Local == "a" || strings.HasPrefix(t.Name.Local, "area-")
+				if v, ok := c.odfLink(a.Value, link, what); !ok {
 					t.Attr[i].Value, changed = v, true
 				}
 			}
@@ -930,7 +962,7 @@ func (c *cleaner) odfXML(b []byte, what map[string]bool) ([]byte, error) {
 
 // odfLink judges the target of an xlink:href. ok is true when it stays,
 // otherwise v is what it becomes.
-func (c *cleaner) odfLink(href string, what map[string]bool) (string, bool) {
+func (c *cleaner) odfLink(href string, link bool, what map[string]bool) (string, bool) {
 	v := strings.ToLower(urlPrep(href))
 	if strings.HasPrefix(v, "mailto:") {
 		if nt, mail := c.mailText(href); mail {
@@ -941,6 +973,12 @@ func (c *cleaner) odfLink(href string, what map[string]bool) (string, bool) {
 			return nt, nt == href
 		}
 		return href, true
+	}
+	if (strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://")) && !link && v != nowhere {
+		// A section, object or picture from another site loads when the
+		// document opens (ODF 1.3 part 3, xlink:show="embed").
+		what["links that load files from elsewhere"] = true
+		return nowhere, false
 	}
 	if strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") || !strings.Contains(v, ":") && !strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "..") && !strings.HasPrefix(v, `\\`) {
 		return href, true
