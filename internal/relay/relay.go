@@ -1079,8 +1079,8 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// From proved itself in that conversation before (fromProven), mail
 	// that proves nothing is not put among it as if from the same person:
 	// a receiver may treat mail that fails DMARC as local policy says (RFC
-	// 9989 section 5.4), and Gmail warns in the same case that a message
-	// "may not have been sent by" an address whose mail is always signed.
+	// 9989 section 5.4), and Gmail shows "This message may not have been
+	// sent by" on mail from a Gmail address that lacks Gmail's own proof.
 	// It is still forwarded, so a real customer writing through a path that
 	// breaks the signature loses nothing: it goes in a conversation of its
 	// own (apart), named as such, with no ids that thread it under the
