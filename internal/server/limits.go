@@ -1,10 +1,15 @@
 package server
 
 import (
+	"context"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -43,22 +48,162 @@ const MaxEnvelopeAddress = 1024
 // NewHTTPServer is the HTTP server for Routes with every timeout set, so a
 // client that sends its headers or body slowly, or keeps a connection idle,
 // is cut off (net/http Server docs: ReadHeaderTimeout, ReadTimeout,
-// WriteTimeout, IdleTimeout, MaxHeaderBytes). Errors net/http logs itself,
+// WriteTimeout, IdleTimeout, MaxHeaderBytes). Serve it on Listen, which caps
+// the connections open at once. Errors net/http logs itself,
 // such as a recovered panic, go to log and never to the client.
 func NewHTTPServer(addr string, h http.Handler, log *slog.Logger) *http.Server {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           h,
-		ReadHeaderTimeout: 10 * time.Second,
+		Handler:           agedConns(h),
+		ConnContext:       withConnInfo,
+		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
-		IdleTimeout:       60 * time.Second,
+		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    MaxHeaderBytes,
 	}
 	if log != nil {
 		srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelWarn)
 	}
 	return srv
+}
+
+// A keep-alive connection is closed after MaxConnAge or MaxRequestsPerConn
+// requests, whichever comes first, so a client that sends a request now
+// and then can't hold a place for ever. The client opens a new one, as
+// RFC 9112 section 9.6 lets a server close a persistent connection.
+var (
+	MaxConnAge         = 2 * time.Minute
+	MaxRequestsPerConn = 1000
+)
+
+type connInfoKey struct{}
+
+type connInfo struct {
+	start time.Time
+	n     atomic.Int64
+}
+
+func withConnInfo(ctx context.Context, _ net.Conn) context.Context {
+	return context.WithValue(ctx, connInfoKey{}, &connInfo{start: time.Now()})
+}
+
+// agedConns asks net/http to close a connection after this answer once it
+// is too old or has served too many requests. Every request's body also has
+// BodyReadTime to arrive, on every route.
+func agedConns(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ci, ok := r.Context().Value(connInfoKey{}).(*connInfo); ok {
+			if n := ci.n.Add(1); n >= int64(MaxRequestsPerConn) || time.Since(ci.start) >= MaxConnAge {
+				w.Header().Set("Connection", "close")
+			}
+		}
+		rc := http.NewResponseController(w)
+		_ = rc.SetReadDeadline(time.Now().Add(BodyReadTime))
+		var body *trackedBody
+		if r.Body != nil && r.Body != http.NoBody {
+			body = &trackedBody{ReadCloser: r.Body}
+			r.Body = body
+			// An answer that comes before the body was read, as for a
+			// refused post, says Connection: close. net/http then sends the
+			// whole answer and closes the connection instead of waiting for
+			// the rest of the body, so the place is free at once and the
+			// client still gets a complete answer.
+			w = &closeIfUnread{ResponseWriter: w, body: body}
+		}
+		h.ServeHTTP(w, r)
+		if body != nil && !body.eof {
+			// net/http writes the whole answer first and then reads what
+			// is left of a small body before it closes. Ending the read
+			// time now makes that read stop at once.
+			_ = rc.SetReadDeadline(time.Now())
+		}
+	})
+}
+
+// closeIfUnread adds Connection: close to an answer whose request body was
+// not read to its end when the answer started.
+type closeIfUnread struct {
+	http.ResponseWriter
+	body  *trackedBody
+	wrote bool
+}
+
+func (c *closeIfUnread) mark() {
+	if !c.wrote {
+		c.wrote = true
+		if !c.body.eof {
+			c.ResponseWriter.Header().Set("Connection", "close")
+		}
+	}
+}
+
+func (c *closeIfUnread) WriteHeader(code int) {
+	c.mark()
+	c.ResponseWriter.WriteHeader(code)
+}
+
+func (c *closeIfUnread) Write(b []byte) (int, error) {
+	c.mark()
+	return c.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the connection's own writer.
+func (c *closeIfUnread) Unwrap() http.ResponseWriter { return c.ResponseWriter }
+
+// trackedBody notes whether a request body was read to its end.
+type trackedBody struct {
+	io.ReadCloser
+	eof bool
+}
+
+func (b *trackedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF {
+		b.eof = true
+	}
+	return n, err
+}
+
+// MaxRequestsPerClient is how many requests one client may have under way
+// at once. A trusted proxy brings every client over its own connections,
+// which have no cap per source, so without this one client behind it that
+// sends its bodies slowly could take every place, the proxy's reserve too.
+// Past it the client is told to come back later and the connection is
+// closed, so the place is free again at once.
+const MaxRequestsPerClient = 32
+
+// perClient holds a client of the limits to MaxRequestsPerClient requests
+// under way. This host and a proxy that names no client are not held.
+func (s *Server) perClient(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key, limited := s.source(r)
+		if !limited {
+			h.ServeHTTP(w, r)
+			return
+		}
+		s.mu.Lock()
+		if s.inFlight == nil {
+			s.inFlight = map[string]int{}
+		}
+		over := s.inFlight[key] >= MaxRequestsPerClient
+		if !over {
+			s.inFlight[key]++
+		}
+		s.mu.Unlock()
+		if over {
+			refuseBusy(w)
+			return
+		}
+		defer func() {
+			s.mu.Lock()
+			if s.inFlight[key]--; s.inFlight[key] <= 0 {
+				delete(s.inFlight, key)
+			}
+			s.mu.Unlock()
+		}()
+		h.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) initLimits() {
@@ -76,29 +221,36 @@ func (s *Server) initLimits() {
 // comes from 127.0.0.1, so the proxy must be listed in TrustedProxies for
 // limits per client to apply. X-Forwarded-For is read only from a trusted
 // proxy, from the right, and the first address that is not a trusted proxy
-// is the client, so a client cannot pick its own key.
+// is the client, so a client cannot pick its own key. That client is
+// limited even when it is a loopback address. An entry that is not an
+// address (with a port, as some proxies write it, is fine) ends the search
+// before any client is found: everything to its left may be the client's
+// own words, so the request is limited under the proxy's own key rather
+// than not at all.
 func (s *Server) source(r *http.Request) (string, bool) {
 	a, ok := remoteAddr(r.RemoteAddr)
 	if !ok {
 		return "", false
 	}
 	if s.trusted(a) {
+		proxy := a
 		var list []string
 		for _, v := range r.Header.Values("X-Forwarded-For") {
 			list = append(list, strings.Split(v, ",")...)
 		}
 		for i := len(list) - 1; i >= 0; i-- {
-			p, err := netip.ParseAddr(strings.TrimSpace(list[i]))
-			if err != nil {
-				break
+			p, ok := remoteAddr(strings.TrimSpace(list[i]))
+			if !ok || p.Zone() != "" {
+				return ratelimit.Key(proxy), true
 			}
-			a = p.Unmap()
-			if !s.trusted(a) {
-				break
+			if !s.trusted(p) {
+				return ratelimit.Key(p), true
 			}
 		}
+		// The proxy named no client but itself and other trusted proxies.
+		return "", false
 	}
-	if a.IsLoopback() || s.trusted(a) {
+	if a.IsLoopback() {
 		return "", false
 	}
 	return ratelimit.Key(a), true
@@ -171,4 +323,24 @@ func envelopeAddress(v string) bool {
 		}
 	}
 	return true
+}
+
+// refuseBusy answers 503 and closes the connection at once. The request's
+// body is not read, so net/http would otherwise wait for it, and then wait
+// again before closing (its RST avoidance), holding the place all along.
+func refuseBusy(w http.ResponseWriter) {
+	const msg = "{\"error\":\"busy\"}\n"
+	conn, buf, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		w.Header().Set("Connection", "close")
+		w.Header().Set("Retry-After", "60")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(msg))
+		return
+	}
+	defer conn.Close()
+	_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+	_, _ = buf.WriteString("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 60\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Type: application/json\r\nContent-Length: " + strconv.Itoa(len(msg)) + "\r\n\r\n" + msg)
+	_ = buf.Flush()
 }

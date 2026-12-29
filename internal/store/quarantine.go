@@ -110,26 +110,60 @@ func (s *Store) shareKey(sender string) string {
 // alone gets at most half, several share the rest, and there is always room
 // left for a domain that has nothing here yet.
 func (s *Store) fits(ctx context.Context, which, domain string, size, maxMails, maxBytes int64) (bool, error) {
-	var mails, bytes, ownMails, ownBytes int64
-	err := s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(octet_length(q.raw)), 0),
-		count(CASE WHEN d.domain_key = ?1 THEN 1 END), coalesce(sum(CASE WHEN d.domain_key = ?1 THEN octet_length(q.raw) END), 0)
-		FROM quarantine q LEFT JOIN quarantine_domains d ON d.quarantine_id = q.id WHERE `+which, domain).Scan(&mails, &bytes, &ownMails, &ownBytes)
+	u, err := s.usage(ctx, which, domain)
 	if err != nil {
 		return false, err
 	}
-	return ownMails < maxMails-mails && ownBytes+size <= maxBytes-bytes, nil
+	return u.ownMails < maxMails-u.mails && u.ownBytes+size <= maxBytes-u.bytes, nil
 }
+
+type usage struct{ mails, bytes, ownMails, ownBytes int64 }
+
+// usage counts the mails that match which, in all and of one domain.
+func (s *Store) usage(ctx context.Context, which, domain string) (usage, error) {
+	var u usage
+	err := s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(octet_length(q.raw)), 0),
+		count(CASE WHEN d.domain_key = ?1 THEN 1 END), coalesce(sum(CASE WHEN d.domain_key = ?1 THEN octet_length(q.raw) END), 0)
+		FROM quarantine q LEFT JOIN quarantine_domains d ON d.quarantine_id = q.id WHERE `+which, domain).Scan(&u.mails, &u.bytes, &u.ownMails, &u.ownBytes)
+	return u, err
+}
+
+// The keep folder's floor and the share of one domain, as parts of its
+// limit. The floor is room that only a domain with nothing kept may use.
+const (
+	keepFloor = 8 // an eighth
+	keepShare = 4 // a quarter
+)
 
 // KeepFits reports whether the original of a mail can be kept within limit
 // bytes for all of them, and within the share of its sender's domain. One
 // that is kept already always fits.
+//
+// The domains share the folder as fits shares the quarantine, with two
+// more rules, so that domains taking turns can't fill it for everyone: no
+// domain keeps more than a quarter, and an eighth is a floor kept for
+// domains with nothing kept yet. A newcomer may take at most half of what
+// is free in it, so a burst of new domains can't use it all at once either.
 func (s *Store) KeepFits(ctx context.Context, mailID, sender string, size, limit int64) (bool, error) {
 	if _, err := s.QuarantineID(ctx, mailID); err == nil {
 		return true, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	return s.fits(ctx, `q.reason = 'shield'`, s.shareKey(sender), size, 1<<40, limit)
+	u, err := s.usage(ctx, `q.reason = 'shield'`, s.shareKey(sender))
+	if err != nil {
+		return false, err
+	}
+	shared := limit - limit/keepFloor
+	switch {
+	case u.ownBytes+size > limit/keepShare:
+		return false, nil
+	case u.ownBytes+size <= shared-u.bytes:
+		return true, nil // within the domain's share of the shared part
+	case u.ownMails == 0:
+		return 2*size <= limit-u.bytes, nil // the floor, for a domain new here
+	}
+	return false, nil
 }
 
 // Quarantined loads a held mail, or ErrNotFound.

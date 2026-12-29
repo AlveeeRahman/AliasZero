@@ -201,3 +201,38 @@ def test_subject_start_matches_the_go_client():
     assert subject_start("!@!." + "!." * 100_000 + "@", "Hi") == ""
     assert subject_start("j@" + "a." * 150 + "example", "Hi") == ""
     assert subject_start("", "Hi") == ""
+
+
+# Shared with the Go, TypeScript and PHP tests: RFC 5321 section 4.5.3.1
+# limits a local part to 64 octets and an address to 254, in octets.
+def test_start_address_keeps_rfc5321_octet_limits():
+    from aliaszero import start_address, subject_start
+
+    x = lambda n: "x" * n  # noqa: E731
+    assert start_address("reply+", "example.com", "jane@" + x(41) + ".example") == "reply+new.jane=" + x(41) + ".example@example.com"
+    assert start_address("reply+", "example.com", "jane@" + x(42) + ".example") == ""
+    assert start_address("reply+", "example.com", "ö" * 20 + "@" + x(15) + ".example") == ""
+    assert start_address("reply+", "example.com", "jane@" + x(36) + ".example") == "reply+new.jane=" + x(36) + ".example@example.com"
+    assert start_address("reply+", "example.com", "jane@" + x(36) + ".example", as_local="founder") == ""
+    assert start_address("reply+", "example.com", "a" * 60 + "@" + "b" * 61 + ".example") == ""
+    assert subject_start("e" * 64 + "@x.example", "Hi") == "e" * 64 + "@x.example: Hi"
+    assert subject_start("e" * 65 + "@x.example", "Hi") == ""
+    assert subject_start("ö" * 130 + "@x.example", "Hi") == ""
+    assert subject_start("jane@" + "ö" * 130 + ".example", "Hi") == ""
+
+
+def test_verify_signature_returns_false_on_odd_input(vector):
+    kw = dict(envelope_from=vector["from"], envelope_to=vector["to"], body=vector["body"], now=1_800_000_000)
+    for ts in ["²", "1800000000\n", "+1800000000", "１８００"]:
+        assert verify_signature(vector["secret"], timestamp=ts, signature="0" * 64, **kw) is False
+    assert verify_signature(vector["secret"], timestamp=vector["ts"], signature="é" * 64, **kw) is False
+
+
+def test_a_contact_from_the_support_domain_is_refused():
+    from aliaszero import AliasZeroValidationError
+
+    c = AliasZeroClient("http://127.0.0.1:1/inbound", SECRET, support_address="support@example.com")
+    for email in ["support@example.com", "anyone@EXAMPLE.COM", "x@example.com."]:
+        with pytest.raises(AliasZeroValidationError) as e:
+            c.submit_contact({"name": "Eve", "email": email, "message": "m"})
+        assert e.value.errors["email"] == "Please enter your own email address."

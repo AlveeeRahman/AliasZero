@@ -80,6 +80,11 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		return h, body, nil, nil
 	}
 	opt := shield.Options{KeepRemoteImages: r.cfg.ShieldKeepImages}
+	// A mail link in the customer's mail would make the owner's mail app
+	// write from the owner's own address, so it goes to the start address.
+	if local, _, ok := strings.Cut(alias.Address, "@"); ok && r.cfg.ReplyPrefix != "" {
+		opt.Start = &shield.Start{Prefix: r.cfg.ReplyPrefix, Domain: r.domainOf(alias.Address), As: local, Ours: r.domains()}
+	}
 	// The scan room works from the kept original, so a mail that arrived
 	// encrypted to the relay and was opened here never goes there.
 	opt.Room = mode == ShieldOn && r.cfg.ScanRoom != "" && len(body) > 0 && len(msg.Body) > 0 && &body[0] == &msg.Body[0]
@@ -115,6 +120,11 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		r.sent(ctx, eventShieldFailed)
 		rep.Notes = append(rep.Notes, shield.Note{Action: shield.Withheld, Name: "message", Why: why})
 	}
+	// The Subject loses invisible characters as the text does. Mail apps
+	// show it above the text, and an AI reads it first.
+	if v, changed := shield.Header(out.Subject, rep); changed && mode == ShieldOn {
+		out.Subject = v
+	}
 	sh, odd := r.unusual(ctx, from, customer, msg, rep)
 	if odd != "" {
 		r.sent(ctx, eventUnusual)
@@ -139,6 +149,7 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		if full, err := r.keepFull(ctx, dedupe, from, raw); err != nil {
 			return nil, nil, nil, err
 		} else if full && (failed || len(rep.Withheld()) > 0 || len(rep.Room) > 0) {
+			r.noteKeepFull(ctx, alias, from)
 			return nil, nil, nil, ErrCleanerBusy
 		} else if full {
 			out.Extra = append(out.Extra, [2]string{shieldHeader, "over the keep limit, original not kept; " + summary(rep)})
@@ -194,6 +205,45 @@ func (r *Relay) keepFull(ctx context.Context, dedupe string, from *mail.Address,
 		r.log.Warn("the mail shield's keep folder is full, or one sender's domain used up its share. Mail that lost a file waits at the sender's server", "from", redact.Email(from.Address))
 	}
 	return true, nil
+}
+
+// eventKeepNote counts the notes that tell an owner the keep folder turns
+// mail away.
+const eventKeepNote = "keep-note"
+
+// noteKeepFull tells the owner, once a day, that mail which lost a file
+// waits at its sender's server because there is no room to keep its
+// original. Without it the only sign is a log line, and the mail could wait
+// until the sender's server gives up.
+func (r *Relay) noteKeepFull(ctx context.Context, alias, from *mail.Address) {
+	n, err := r.store.CountEvents(ctx, eventKeepNote, "", r.now().Add(-24*time.Hour))
+	if err != nil || n > 0 {
+		return
+	}
+	owner := r.groupFor(alias.Address).forwardTo
+	if owner == "" {
+		return
+	}
+	// Counted before it is sent, so a failing send can't turn every mail
+	// that waits into another note.
+	if err := r.store.AddEvent(ctx, eventKeepNote, ""); err != nil {
+		r.log.Error("count keep folder note", "err", redact.Err(err))
+		return
+	}
+	text := "The mail shield keeps the original of every mail it had to take a file out of, so " +
+		"you can get it back. The space for those kept originals is full, or the sender's " +
+		"domain has used up its share of it.\n\n" +
+		"So a mail to " + alias.Address + " from " + redact.Email(from.Address) + " that lost a file " +
+		"in cleaning is not forwarded yet. It is not lost: it waits at the sender's server, " +
+		"which tries again for a few days. Mail of other senders that needs no kept original " +
+		"still reaches you.\n\n" +
+		"Room comes free when kept originals reach 30 days, or when you release or drop them. " +
+		"aliaszero held lists them, aliaszero release sends one to you, and aliaszero drop " +
+		"deletes one.\n\nYou get this note at most once a day.\n"
+	if err := r.send.Send(ctx, alias.Address, owner, r.plainNote(alias, owner, "AliasZero is holding back mail: the space for kept originals is full", text)); err != nil {
+		r.failed(ctx, FailedNote, owner, err)
+		r.log.Error("send keep folder note", "err", redact.Err(err))
+	}
 }
 
 // originalID is the key a mail's original is kept under.

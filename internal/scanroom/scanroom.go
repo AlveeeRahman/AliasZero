@@ -43,6 +43,16 @@ var ErrFailed = errors.New("the document could not be opened")
 // room answer nonsense. Ordinary documents do not do that.
 var ErrJammed = errors.New("the document crashed or jammed its reader")
 
+// ErrTooBig means the pictures of one document came to more than a mail
+// can carry. The room's answer was read to its end, so the session goes on.
+// Ordinary documents stay far below it; a room that a document took over
+// can answer with the largest pages it may.
+var ErrTooBig = errors.New("the safe copy of this document is too large")
+
+// maxPDF bounds the safe copy of one document, so a room that answers with
+// the largest pages it may can't make this side hold hundreds of megabytes.
+var maxPDF = 32 << 20
+
 // ErrLate means the time for the whole batch ran out while the room read
 // this document. The session is over.
 var ErrLate = errors.New("the time for this batch of documents ran out")
@@ -158,6 +168,7 @@ func pdf(in io.Reader) ([]byte, error) {
 	}
 	w.obj(1, "<</Type/Catalog/Pages 2 0 R>>")
 	w.obj(2, fmt.Sprintf("<</Type/Pages/Count %d/Kids[%s]>>", n, strings.Join(kids, " ")))
+	size, tooBig := 0, false
 	for i := 0; i < n; i++ {
 		if _, err := io.ReadFull(in, b[:4]); err != nil {
 			return nil, fmt.Errorf("scan room: %w", err)
@@ -166,16 +177,31 @@ func pdf(in io.Reader) ([]byte, error) {
 		if wd < 1 || wd > maxSide || ht < 1 || ht > maxSide {
 			return nil, errors.New("scan room: an answer that makes no sense")
 		}
+		if tooBig {
+			// Read the rest of the answer without keeping it, so the next
+			// document starts at the right byte.
+			if _, err := io.CopyN(io.Discard, in, int64(3*wd*ht)); err != nil {
+				return nil, fmt.Errorf("scan room: %w", err)
+			}
+			continue
+		}
 		j, err := page(in, wd, ht)
 		if err != nil {
 			return nil, err
 		}
 		// 110 pixels to the inch, 72 points to the inch.
+		if size += len(j); size > maxPDF {
+			tooBig, w = true, nil
+			continue
+		}
 		pw, ph := float64(wd)*72/110, float64(ht)*72/110
 		id := 3 + 3*i
 		w.obj(id, fmt.Sprintf("<</Type/Page/Parent 2 0 R/MediaBox[0 0 %.2f %.2f]/Resources<</XObject<</P %d 0 R>>>>/Contents %d 0 R>>", pw, ph, id+1, id+2))
 		w.stream(id+1, fmt.Sprintf("/Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode", wd, ht), j)
 		w.stream(id+2, "", []byte(fmt.Sprintf("q %.2f 0 0 %.2f 0 0 cm /P Do Q", pw, ph)))
+	}
+	if tooBig {
+		return nil, ErrTooBig
 	}
 	return w.end(), nil
 }

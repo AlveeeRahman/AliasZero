@@ -8,7 +8,22 @@ from typing import Any, Mapping
 
 LIMITS = {"name": 100, "email": 254, "subject": 200, "message": 20000, "fields": 20, "field_value": 500}
 
-_EMAIL = re.compile(r'^[^\s@<>()\[\]",;:\\]+@[^\s@<>()\[\]",;:\\]+\.[^\s@<>()\[\]",;:\\]+$')
+# What no address character may be: ASCII controls and space, DEL, the C1
+# controls, the Unicode spaces and the specials. The domain has no empty
+# label (RFC 5321 section 4.1.2). The same rule as every other client.
+_NOT_ADDR = "\x00-\x20\x7f-\x9f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff@<>()\\[\\]\",;:\\\\"
+_EMAIL = re.compile(f"^[^{_NOT_ADDR}]+@[^.{_NOT_ADDR}]+(?:\\.[^.{_NOT_ADDR}]+)+\\Z")
+_AS_LOCAL = re.compile(f"^[^={_NOT_ADDR}]+\\Z")
+
+
+def ascii_lower(s: str) -> str:
+    """Lower A to Z and nothing else, as the relay compares addresses. Python's
+    str.lower would turn U+0130 into "i" with a combining dot and so name
+    another mailbox."""
+    return s.translate(_ASCII_LOWER)
+
+
+_ASCII_LOWER = {c: c + 32 for c in range(ord("A"), ord("Z") + 1)}
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 # Unicode line breaks the email package refuses in a header, and lone
 # surrogates, which cannot be encoded as UTF-8 at all.
@@ -86,18 +101,29 @@ def start_address(prefix: str, support_domain: str, customer: str, as_local: str
     local part ("founder" gives reply+new.jane=example.org=founder@example.com),
     for a mailbox that answers for more than one. Matches StartAddress and
     StartAddressAs in the Go client."""
-    addr = clean_line(customer).lower()
+    addr = ascii_lower(clean_line(customer))
     i = addr.rfind("<")
     if i >= 0 and addr.endswith(">"):
         addr = addr[i + 1 : -1]
     if len(addr) > LIMITS["email"] or not _EMAIL.match(addr) or "@" in prefix + support_domain or " " in prefix + support_domain or not support_domain:
         return ""
     local, _, dom = addr.partition("@")
-    as_local = as_local.strip().lower()
-    if any(c in as_local for c in "@=<> \t\r\n\""):
+    as_local = ascii_lower(as_local.strip(" \t"))
+    if as_local and not _AS_LOCAL.match(as_local):
         return ""
     chosen = f"={as_local}" if as_local else ""
-    return f"{prefix.lower()}new.{local}={dom}{chosen}@{support_domain.lower()}"
+    return _fit_smtp(f"{ascii_lower(prefix)}new.{local}={dom}{chosen}@{ascii_lower(support_domain)}")
+
+
+def _fit_smtp(addr: str) -> str:
+    """``addr`` when it keeps the limits of RFC 5321 section 4.5.3.1, counted
+    in octets: 64 for the local part and 254 for the address. Otherwise "".
+    Matches fitSMTP in the Go client."""
+    raw = addr.encode("utf-8")
+    at = raw.rfind(b"@")
+    if at < 1 or at > 64 or len(raw) > 254:
+        return ""
+    return addr
 
 
 def subject_start(customer: str, subject: str) -> str:
@@ -107,10 +133,10 @@ def subject_start(customer: str, subject: str) -> str:
     the Subject ``subject``. For example "jane@example.org: Your listing is
     live". Empty when ``customer`` is not a plain address. Matches
     SubjectStart in the Go client."""
-    addr = clean_line(customer).lower()
+    addr = ascii_lower(clean_line(customer))
     i = addr.rfind("<")
     if i >= 0 and addr.endswith(">"):
         addr = addr[i + 1 : -1]
-    if len(addr) > LIMITS["email"] or not _EMAIL.match(addr):
+    if len(addr) > LIMITS["email"] or not _EMAIL.match(addr) or not _fit_smtp(addr):
         return ""
     return f"{addr}: {clean_line(subject)}"

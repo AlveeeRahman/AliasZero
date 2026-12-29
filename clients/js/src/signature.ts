@@ -49,8 +49,11 @@ export async function verifySignature(
   body: Body,
   opts: { now?: () => number; maxSkewSeconds?: number } = {},
 ): Promise<boolean> {
+  // 1 to 20 ASCII digits and lower-case hex of the right length, as every
+  // client and the server check them.
   const sec = Number(headers.timestamp);
-  if (!/^[0-9]+$/.test(headers.timestamp) || !Number.isSafeInteger(sec) || !headers.to) return false;
+  if (!/^[0-9]{1,20}$/.test(headers.timestamp) || !Number.isSafeInteger(sec) || !headers.to) return false;
+  if (typeof headers.signature !== "string" || !/^[0-9a-f]{64}$/.test(headers.signature)) return false;
   const nowSec = Math.floor((opts.now ?? Date.now)() / 1000);
   if (Math.abs(nowSec - sec) > (opts.maxSkewSeconds ?? 300)) return false;
   const want = await sign(secret, headers.timestamp, headers.from, headers.to, body);

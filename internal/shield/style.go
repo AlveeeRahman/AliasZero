@@ -1,6 +1,8 @@
 package shield
 
 import (
+	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -79,9 +81,13 @@ func parseStyle(s string) style {
 // of its place, cover the mail app or load a file.
 var okStyle = map[string]func(string) bool{}
 
+// colourKey are the properties whose value is one colour.
+var colourKey = map[string]bool{}
+
 func init() {
 	for _, k := range []string{"color", "background-color", "border-color", "border-top-color", "border-bottom-color", "border-left-color", "border-right-color"} {
 		okStyle[k] = func(v string) bool { return colour(v) != "" }
+		colourKey[k] = true
 	}
 	for _, k := range []string{"width", "height", "max-width", "min-width", "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "padding", "padding-top", "padding-right",
 		"padding-bottom", "padding-left", "font-size", "line-height", "letter-spacing", "border-radius", "border-width", "border-spacing", "border-top-width", "border-bottom-width"} {
@@ -138,9 +144,50 @@ func (s style) write() string {
 		if i > 0 {
 			b.WriteByte(';')
 		}
-		b.WriteString(k + ":" + s[k])
+		v := s[k]
+		if colourKey[k] {
+			v = colour(v)
+		}
+		b.WriteString(k + ":" + v)
 	}
 	return b.String()
+}
+
+// dropsStyle reports whether the rebuilt style of an element leaves out a
+// declaration of raw, its style attribute, or writes another colour. In a
+// signed mail that is a change: the original would bring it back.
+func dropsStyle(raw string, st style) bool {
+	if strings.TrimSpace(raw) == "" {
+		return false
+	}
+	kept := map[string]bool{}
+	for _, k := range st.kept() {
+		kept[k] = true
+	}
+	n := 0
+	for _, d := range strings.Split(raw, ";") {
+		k, v, ok := strings.Cut(d, ":")
+		k = strings.ToLower(strings.TrimSpace(k))
+		if !ok || k == "" || strings.TrimSpace(v) == "" {
+			continue
+		}
+		n++
+		if !kept[k] && !(k == "background" && kept["background-color"]) {
+			return true
+		}
+	}
+	return n > len(parseStyle(raw))
+}
+
+// kept are the properties write writes.
+func (s style) kept() []string {
+	var keys []string
+	for k := range s {
+		if f := okStyle[k]; f != nil && f(s[k]) {
+			keys = append(keys, k)
+		}
+	}
+	return keys
 }
 
 // fields splits at spaces outside parentheses.
@@ -226,7 +273,11 @@ func fontList(v string) bool {
 	return strings.Count(v, `"`)%2 == 0 && strings.Count(v, `'`)%2 == 0
 }
 
-// colour returns a colour that is safe to write, or "".
+// colour returns a colour that is safe to write, or "". A colour given by a
+// function is written again as the #rrggbb or #rrggbbaa it stands for, so
+// the mail app paints exactly the colour the hidden text check judged. A
+// function this package can't work out, such as color-mix() or lab(), is
+// left out, and the text keeps the colour around it.
 func colour(v string) string {
 	v = strings.ToLower(strings.TrimSpace(v))
 	if h, ok := strings.CutPrefix(v, "#"); ok {
@@ -241,47 +292,59 @@ func colour(v string) string {
 		return v
 	}
 	if i := strings.IndexByte(v, '('); i > 0 {
-		switch v[:i] {
-		case "rgb", "rgba", "hsl", "hsla":
-		default:
+		c, ok := rgb(v)
+		if !ok {
 			return ""
 		}
-		if !strings.HasSuffix(v, ")") || len(v) > 60 {
-			return ""
+		hex := func(f float64) string { return fmt.Sprintf("%02x", int(math.Round(min(max(f, 0), 255)))) }
+		out := "#" + hex(c[0]) + hex(c[1]) + hex(c[2])
+		if c[3] < 1 {
+			out += hex(c[3] * 255)
 		}
-		for _, c := range v[i+1 : len(v)-1] {
-			if !(c >= '0' && c <= '9' || strings.ContainsRune(" .,%/", c)) {
-				return ""
-			}
-		}
-		return v
+		return out
 	}
-	if colourNames[v] {
+	if _, ok := namedRGB[v]; ok || v == "transparent" || v == "currentcolor" || v == "inherit" {
 		return v
 	}
 	return ""
 }
 
-// The names of CSS Color Module Level 4, section 6.1, and the two keywords.
-var colourNames = set(`transparent currentcolor inherit aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue
-	chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange
-	darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick
-	floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen
-	lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey
-	lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen
-	mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise
-	palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue
-	slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen`)
+// namedRGB are the named colours of CSS Color Module Level 4, section 6.1.
+var namedRGB = map[string][3]float64{}
 
-// rgb gives the red, green, blue and alpha of a colour it understands.
+func init() {
+	f := strings.Fields(`aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige f5f5dc bisque ffe4c4 black 000000 blanchedalmond ffebcd blue 0000ff
+	blueviolet 8a2be2 brown a52a2a burlywood deb887 cadetblue 5f9ea0 chartreuse 7fff00 chocolate d2691e coral ff7f50 cornflowerblue 6495ed cornsilk fff8dc crimson dc143c
+	cyan 00ffff darkblue 00008b darkcyan 008b8b darkgoldenrod b8860b darkgray a9a9a9 darkgreen 006400 darkgrey a9a9a9 darkkhaki bdb76b darkmagenta 8b008b darkolivegreen 556b2f
+	darkorange ff8c00 darkorchid 9932cc darkred 8b0000 darksalmon e9967a darkseagreen 8fbc8f darkslateblue 483d8b darkslategray 2f4f4f darkslategrey 2f4f4f
+	darkturquoise 00ced1 darkviolet 9400d3 deeppink ff1493 deepskyblue 00bfff dimgray 696969 dimgrey 696969 dodgerblue 1e90ff firebrick b22222 floralwhite fffaf0
+	forestgreen 228b22 fuchsia ff00ff gainsboro dcdcdc ghostwhite f8f8ff gold ffd700 goldenrod daa520 gray 808080 green 008000 greenyellow adff2f grey 808080
+	honeydew f0fff0 hotpink ff69b4 indianred cd5c5c indigo 4b0082 ivory fffff0 khaki f0e68c lavender e6e6fa lavenderblush fff0f5 lawngreen 7cfc00 lemonchiffon fffacd
+	lightblue add8e6 lightcoral f08080 lightcyan e0ffff lightgoldenrodyellow fafad2 lightgray d3d3d3 lightgreen 90ee90 lightgrey d3d3d3 lightpink ffb6c1 lightsalmon ffa07a
+	lightseagreen 20b2aa lightskyblue 87cefa lightslategray 778899 lightslategrey 778899 lightsteelblue b0c4de lightyellow ffffe0 lime 00ff00 limegreen 32cd32
+	linen faf0e6 magenta ff00ff maroon 800000 mediumaquamarine 66cdaa mediumblue 0000cd mediumorchid ba55d3 mediumpurple 9370db mediumseagreen 3cb371 mediumslateblue 7b68ee
+	mediumspringgreen 00fa9a mediumturquoise 48d1cc mediumvioletred c71585 midnightblue 191970 mintcream f5fffa mistyrose ffe4e1 moccasin ffe4b5 navajowhite ffdead
+	navy 000080 oldlace fdf5e6 olive 808000 olivedrab 6b8e23 orange ffa500 orangered ff4500 orchid da70d6 palegoldenrod eee8aa palegreen 98fb98 paleturquoise afeeee
+	palevioletred db7093 papayawhip ffefd5 peachpuff ffdab9 peru cd853f pink ffc0cb plum dda0dd powderblue b0e0e6 purple 800080 rebeccapurple 663399 red ff0000
+	rosybrown bc8f8f royalblue 4169e1 saddlebrown 8b4513 salmon fa8072 sandybrown f4a460 seagreen 2e8b57 seashell fff5ee sienna a0522d silver c0c0c0 skyblue 87ceeb
+	slateblue 6a5acd slategray 708090 slategrey 708090 snow fffafa springgreen 00ff7f steelblue 4682b4 tan d2b48c teal 008080 thistle d8bfd8 tomato ff6347 turquoise 40e0d0
+	violet ee82ee wheat f5deb3 white ffffff whitesmoke f5f5f5 yellow ffff00 yellowgreen 9acd32`)
+	for i := 0; i+1 < len(f); i += 2 {
+		n, _ := strconv.ParseUint(f[i+1], 16, 32)
+		namedRGB[f[i]] = [3]float64{float64(n >> 16 & 255), float64(n >> 8 & 255), float64(n & 255)}
+	}
+}
+
+// rgb gives the red, green, blue and alpha of a colour it understands: a
+// name, #hex, rgb(), rgba(), hsl() and hsla() in the legacy and the modern
+// syntax (CSS Color 4, sections 5 and 7). currentcolor and inherit depend
+// on the element, so look resolves them.
 func rgb(v string) ([4]float64, bool) {
-	switch v {
-	case "white":
-		return [4]float64{255, 255, 255, 1}, true
-	case "black":
-		return [4]float64{0, 0, 0, 1}, true
-	case "transparent":
+	if v == "transparent" {
 		return [4]float64{0, 0, 0, 0}, true
+	}
+	if c, ok := namedRGB[v]; ok {
+		return [4]float64{c[0], c[1], c[2], 1}, true
 	}
 	if h, ok := strings.CutPrefix(v, "#"); ok {
 		if len(h) <= 4 {
@@ -303,37 +366,134 @@ func rgb(v string) ([4]float64, bool) {
 		}
 		return [4]float64{float64(n >> 16 & 255), float64(n >> 8 & 255), float64(n & 255), a}, true
 	}
-	if !strings.HasPrefix(v, "rgb") {
+	i := strings.IndexByte(v, '(')
+	if i <= 0 || !strings.HasSuffix(v, ")") || len(v) > 80 {
 		return [4]float64{}, false
 	}
-	fs := strings.FieldsFunc(v[strings.IndexByte(v, '(')+1:len(v)-1], func(r rune) bool { return r == ',' || r == ' ' || r == '/' })
-	if len(fs) < 3 {
+	fn := v[:i]
+	fs := strings.FieldsFunc(v[i+1:len(v)-1], func(r rune) bool { return r == ',' || r == ' ' || r == '/' || r == '\t' })
+	if len(fs) != 3 && len(fs) != 4 {
 		return [4]float64{}, false
 	}
 	o := [4]float64{0, 0, 0, 1}
-	for i := 0; i < len(fs) && i < 4; i++ {
-		t, pc := strings.CutSuffix(fs[i], "%")
-		n, err := strconv.ParseFloat(t, 64)
-		if err != nil {
+	if len(fs) == 4 {
+		t, pc := strings.CutSuffix(fs[3], "%")
+		a, ok := cssNumber(t)
+		if !ok {
 			return o, false
 		}
 		if pc {
-			n /= 100
-			if i < 3 {
-				n *= 255
-			}
+			a /= 100
 		}
-		o[i] = n
+		o[3] = min(max(a, 0), 1)
 	}
-	return o, true
+	switch fn {
+	case "rgb", "rgba":
+		for k := 0; k < 3; k++ {
+			t, pc := strings.CutSuffix(fs[k], "%")
+			n, ok := cssNumber(t)
+			if !ok {
+				return o, false
+			}
+			if pc {
+				n = n * 255 / 100
+			}
+			o[k] = min(max(n, 0), 255)
+		}
+		return o, true
+	case "hsl", "hsla":
+		h, ok := hue(fs[0])
+		if !ok {
+			return o, false
+		}
+		var sl [2]float64
+		for k := 0; k < 2; k++ {
+			n, ok := cssNumber(strings.TrimSuffix(fs[k+1], "%"))
+			if !ok {
+				return o, false
+			}
+			sl[k] = min(max(n, 0), 100) / 100
+		}
+		// CSS Color 4, section 7.1: hsl to rgb.
+		f := func(n float64) float64 {
+			k := math.Mod(n+h/30, 12)
+			a := sl[0] * min(sl[1], 1-sl[1])
+			return 255 * (sl[1] - a*max(-1, min(k-3, 9-k, 1)))
+		}
+		o[0], o[1], o[2] = f(0), f(8), f(4)
+		return o, true
+	}
+	return o, false
+}
+
+// cssNumber reads a plain CSS number: digits, a point, a sign.
+func cssNumber(s string) (float64, bool) {
+	if s == "" || len(s) > 12 || strings.ContainsAny(s, "xXnNiIpP_eE") {
+		return 0, false
+	}
+	n, err := strconv.ParseFloat(s, 64)
+	return n, err == nil && !math.IsNaN(n) && !math.IsInf(n, 0)
+}
+
+// hue reads an angle in degrees, with deg, grad, rad or turn, or none.
+func hue(s string) (float64, bool) {
+	m := 1.0
+	for _, u := range []struct {
+		s string
+		m float64
+	}{{"deg", 1}, {"grad", 0.9}, {"rad", 180 / math.Pi}, {"turn", 360}} {
+		if t, ok := strings.CutSuffix(s, u.s); ok {
+			s, m = t, u.m
+			break
+		}
+	}
+	n, ok := cssNumber(s)
+	if !ok {
+		return 0, false
+	}
+	n = math.Mod(n*m, 360)
+	if n < 0 {
+		n += 360
+	}
+	return n, true
 }
 
 // look is what text inside an element looks like. bg is "" when nothing is
 // known about the background, for example because a picture or a style sheet
-// sets it. out is the background the rebuilt page really has.
-type look struct{ fg, bg, out string }
+// sets it. out is the background the rebuilt page really has. font is the
+// font size in pixels, 0 for the usual 16, and fade how much of the colour
+// opacity takes away, 0 for none.
+type look struct {
+	fg, bg, out string
+	font, fade  float64
+}
+
+// size is the font size in pixels.
+func (l look) size() float64 {
+	if l.font == 0 {
+		return 16
+	}
+	return l.font
+}
 
 func (l look) with(n *html.Node, st style) look {
+	if f, ok := fontSize(st["font-size"], l.size()); ok {
+		l.font = max(f, 0.001)
+	}
+	if n.DataAtom == atom.Font {
+		if f, ok := fontAttr(attr(n, "size"), l.size()); ok {
+			l.font = max(f, 0.001)
+		}
+	}
+	if v, ok := st["opacity"]; ok {
+		t, pc := strings.CutSuffix(v, "%")
+		if f, err := strconv.ParseFloat(t, 64); err == nil {
+			if pc {
+				f /= 100
+			}
+			l.fade = 1 - (1-l.fade)*min(max(f, 0), 1)
+		}
+	}
 	if attr(n, "class") != "" && l.bg == "#ffffff" {
 		l.bg = "" // a style sheet may have painted it
 	}
@@ -366,29 +526,116 @@ func (l look) with(n *html.Node, st style) look {
 	if strings.Contains(st["background-image"], "(") {
 		l.bg = ""
 	}
-	if c := colour(st["color"]); c != "" && c != "inherit" {
-		l.fg = c
+	if c := colour(st["color"]); c != "" && c != "inherit" && c != "currentcolor" {
+		l.fg = c // currentcolor as a colour is the colour around it (CSS Color 4, 6.4)
+	}
+	// A background in currentcolor is painted in the text's own colour.
+	if colour(st["background-color"]) == "currentcolor" || strings.Contains(" "+st["background"]+" ", " currentcolor ") {
+		l.bg, l.out = l.fg, l.fg
 	}
 	return l
 }
 
-// faint reports text that can hardly be told from its background. ok is false
-// when one of the colours is not known.
-func faint(fg, bg string) (yes, ok bool) {
+// minContrast is the contrast ratio below which text is too faint to read.
+// WCAG 2.2 asks 4.5 for body text and 3 for large text (1.4.3); light grey
+// footers have about 2.8, and text that blends into its background less
+// than 1.5.
+const minContrast = 1.5
+
+// faint reports text that can hardly be told from its background: its
+// colour, with what opacity takes away, has a WCAG contrast ratio below
+// minContrast. ok is false when one of the colours is not known.
+func faint(fg, bg string, fade float64) (yes, ok bool) {
 	f, ok1 := rgb(fg)
-	if ok1 && f[3] < 0.1 {
+	if ok1 && f[3]*(1-fade) < 0.1 {
 		return true, true
 	}
 	b, ok2 := rgb(bg)
 	if !ok1 || !ok2 || b[3] < 1 {
 		return false, false
 	}
-	d := 0.0
-	for i := 0; i < 3; i++ {
-		x := f[i] - b[i]
-		d += x * x
+	a := min(max(f[3], 0), 1) * (1 - fade)
+	var mix [3]float64
+	for i := range mix {
+		mix[i] = f[i]*a + b[i]*(1-a)
 	}
-	return d < 200, true // about 8 steps of 255 in every channel
+	l1, l2 := luminance(mix[0], mix[1], mix[2]), luminance(b[0], b[1], b[2])
+	return (max(l1, l2)+0.05)/(min(l1, l2)+0.05) < minContrast, true
+}
+
+// luminance is the relative luminance of an sRGB colour (WCAG 2.2, the
+// definition under 1.4.3).
+func luminance(r, g, b float64) float64 {
+	lin := func(c float64) float64 {
+		c = min(max(c, 0), 255) / 255
+		if c <= 0.04045 {
+			return c / 12.92
+		}
+		return math.Pow((c+0.055)/1.055, 2.4)
+	}
+	return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+}
+
+// minFont is the font size in pixels below which nobody reads text.
+const minFont = 4
+
+// fontSize reads a CSS font size, relative to the size of the element
+// around it (CSS Fonts 4, 2.5). rem and the size keywords count from 16
+// pixels, the usual default.
+func fontSize(v string, parent float64) (float64, bool) {
+	switch v {
+	case "xx-small":
+		return 9, true
+	case "x-small":
+		return 10, true
+	case "small":
+		return 13, true
+	case "medium":
+		return 16, true
+	case "large":
+		return 18, true
+	case "x-large":
+		return 24, true
+	case "xx-large":
+		return 32, true
+	case "xxx-large":
+		return 48, true
+	case "smaller":
+		return parent / 1.2, true
+	case "larger":
+		return parent * 1.2, true
+	}
+	for _, u := range []struct {
+		s string
+		m float64
+	}{{"rem", 16}, {"em", parent}, {"%", parent / 100}, {"px", 1}, {"pt", 4.0 / 3}, {"pc", 16}, {"in", 96}, {"cm", 96 / 2.54}, {"mm", 96 / 25.4},
+		{"q", 96 / 101.6}, {"ex", parent / 2}, {"ch", parent / 2}, {"vw", 10}, {"vh", 10}, {"vmin", 10}, {"vmax", 10}} {
+		if t, ok := strings.CutSuffix(v, u.s); ok {
+			n, err := strconv.ParseFloat(t, 64)
+			if err != nil || t == "" || strings.ContainsAny(t, "xXnNiIpP_eE") {
+				return 0, false
+			}
+			return n * u.m, true
+		}
+	}
+	if n, err := strconv.ParseFloat(v, 64); err == nil && n == 0 {
+		return 0, true // 0 needs no unit
+	}
+	return 0, false
+}
+
+// fontAttr reads the size of a font element: 1 to 7, or a step up or down
+// from 3 (HTML, the legacy font size).
+func fontAttr(v string, parent float64) (float64, bool) {
+	v = strings.TrimSpace(v)
+	n, err := strconv.Atoi(strings.TrimPrefix(v, "+"))
+	if err != nil {
+		return 0, false
+	}
+	if strings.HasPrefix(v, "+") || strings.HasPrefix(v, "-") {
+		n += 3
+	}
+	return []float64{10, 10, 13, 16, 18, 24, 32, 48}[min(max(n, 1), 7)], true
 }
 
 // hidden reports whether the reader could not have seen n. Hidden text is
@@ -402,24 +649,18 @@ func hidden(n *html.Node, st style, l look) bool {
 	if st["display"] == "none" || st["visibility"] == "hidden" || st["visibility"] == "collapse" || st["content-visibility"] == "hidden" {
 		return true
 	}
-	if v, ok := st["opacity"]; ok {
-		t, pc := strings.CutSuffix(v, "%")
-		if f, err := strconv.ParseFloat(t, 64); err == nil {
-			if pc {
-				f /= 100
-			}
-			if f < 0.1 {
-				return true
-			}
-		}
+	own := l.with(n, st)
+	if own.fade > 0.9 {
+		return true
 	}
 	small := func(k string, max float64) bool {
 		f, ok := length(st[k])
 		return ok && f <= max
 	}
 	// A wrapper with font-size 0 is an old layout trick: its children set
-	// their own size. Only text right inside it is hidden.
-	if small("font-size", 1.4) && !resized(n, 0) {
+	// their own size. Only text right inside it is hidden, which the text
+	// itself checks.
+	if own.size() < minFont && !resized(n, own.size(), 0) {
 		return true
 	}
 	if v := st["overflow"]; v == "hidden" || v == "clip" {
@@ -449,8 +690,7 @@ func hidden(n *html.Node, st style, l look) bool {
 	if !directText(n) {
 		return false
 	}
-	l = l.with(n, st)
-	yes, ok := faint(l.fg, l.bg)
+	yes, ok := faint(own.fg, own.bg, own.fade)
 	return ok && yes
 }
 
@@ -463,7 +703,9 @@ func directText(n *html.Node) bool {
 	return false
 }
 
-func resized(n *html.Node, d int) bool {
+// resized reports an element inside n that sets a size people can read,
+// or a picture.
+func resized(n *html.Node, size float64, d int) bool {
 	if d > 40 {
 		return true
 	}
@@ -471,7 +713,11 @@ func resized(n *html.Node, d int) bool {
 		if k.Type != html.ElementNode {
 			continue
 		}
-		if f, ok := length(parseStyle(attr(k, "style"))["font-size"]); ok && f > 1.4 || resized(k, d+1) || k.DataAtom == atom.Img {
+		f, ok := fontSize(parseStyle(attr(k, "style"))["font-size"], size)
+		if !ok {
+			f = size
+		}
+		if f >= minFont || resized(k, f, d+1) || k.DataAtom == atom.Img {
 			return true
 		}
 	}

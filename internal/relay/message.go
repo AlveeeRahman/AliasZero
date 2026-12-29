@@ -428,7 +428,7 @@ func clean(v string) string {
 
 // fold breaks a header line at spaces so no line passes 78 characters where
 // it can be helped. RFC 5322 allows 998, so a long word is left whole up to
-// maxWord characters and cut there.
+// maxWord characters; past that its middle is taken out, see cutMiddle.
 func fold(line string) string {
 	if len(line) <= 78 {
 		return line
@@ -437,11 +437,7 @@ func fold(line string) string {
 	n := 0
 	for i, w := range strings.Split(line, " ") {
 		if len(w) > maxWord {
-			cut := maxWord
-			for cut > 0 && !utf8.RuneStart(w[cut]) {
-				cut--
-			}
-			w = w[:cut]
+			w = cutMiddle(w)
 		}
 		if i > 0 {
 			if n+1+len(w) > 78 {
@@ -456,6 +452,26 @@ func fold(line string) string {
 		n += len(w)
 	}
 	return b.String()
+}
+
+// keepTail is how much of the end of an over-long word fold keeps: a whole
+// domain (RFC 1035 section 2.3.4 allows 253 octets) and the characters
+// around it.
+const keepTail = 260
+
+// cutMiddle shortens a word over maxWord by taking out its middle, so its
+// end stays: in an address that is the "@domain" the owner needs to see who
+// wrote, whatever the local part's length.
+func cutMiddle(w string) string {
+	head := maxWord - keepTail - 3
+	for head > 0 && !utf8.RuneStart(w[head]) {
+		head--
+	}
+	tail := len(w) - keepTail
+	for tail < len(w) && !utf8.RuneStart(w[tail]) {
+		tail++
+	}
+	return w[:head] + "..." + w[tail:]
 }
 
 // maxNameRunes caps a display name shown to the owner.

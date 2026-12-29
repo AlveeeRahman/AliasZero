@@ -105,7 +105,7 @@ func TestADocumentThatUsesUpTheTimeIsHeld(t *testing.T) {
 }
 
 // A room that never answers costs three tries, with longer waits between
-// them, then the owner gets the document as it came, labelled.
+// them, then the owner is told that the document stays held.
 func TestDeadScanRoom(t *testing.T) {
 	f := newFixture(t)
 	f.relay.cfg.Clean = inProcess
@@ -135,7 +135,8 @@ func TestDeadScanRoom(t *testing.T) {
 	if !strings.Contains(got, "Subject: No safe copy of an attachment") || strings.Contains(got, "NOT CHECKED") {
 		t.Fatal(got[:min(len(got), 1500)])
 	}
-	// A room that can't be opened at all never saw the document.
+	// A room that can't be opened at all never saw the document, but it may
+	// be down because a document stopped it: the document stays held too.
 	f = newFixture(t)
 	f.relay.cfg.Clean = inProcess
 	f.relay.cfg.Shield, f.relay.cfg.ScanRoom = ShieldOn, "/nonexistent/scanroom"
@@ -145,7 +146,7 @@ func TestDeadScanRoom(t *testing.T) {
 		at = at.Add(time.Hour)
 		_, _ = f.relay.VisitScanRoom(ctx)
 	}
-	if got := f.last(); !strings.Contains(got, "Subject: Not checked: an attachment") || !strings.Contains(got, "NOT CHECKED contract.rtf") {
+	if got := f.last(); !strings.Contains(got, "Subject: No safe copy of an attachment") || strings.Contains(got, "NOT CHECKED") || !strings.Contains(roomNote(t, got), "Held: no safe copy could be made of contract.rtf") {
 		t.Fatal(got[:min(len(got), 1500)])
 	}
 	if j, _ := f.relay.store.RoomJobs(ctx); len(j) != 0 {

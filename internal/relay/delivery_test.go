@@ -54,10 +54,28 @@ func TestBouncesAndReadReceiptsAreDroppedWithoutAForward(t *testing.T) {
 		check(fmt.Sprintf("bounce %d", i), envFrom, []byte(providerBounce(i)))
 	}
 	plain := strings.Replace(crlf(customerMail), "<c1@customer.example>", "<n1@customer.example>", 1)
-	check("empty envelope sender", "", []byte(plain))
-	check("null envelope sender", "<>", []byte(plain))
-	check("mailer-daemon From", envFrom, []byte(strings.Replace(plain, "Jane Doe <jane@customer.example>", "<MAILER-DAEMON@customer.example>", 1)))
-	check("postmaster From", envFrom, []byte(strings.Replace(plain, "Jane Doe <jane@customer.example>", "<postmaster@customer.example>", 1)))
+	// Mail that is no report but comes from a null sender or a mailer
+	// daemon is refused during the SMTP session, so nothing is lost without
+	// a word and no bounce is sent: the sending server tells its sender.
+	refuse := func(name, from string, raw []byte) {
+		t.Helper()
+		res, err := f.relay.Handle(ctx, from, "support@example.com", raw)
+		var rej Rejected
+		if !errors.As(err, &rej) {
+			t.Errorf("%s: got %v %v, want refused", name, res, err)
+		}
+	}
+	refuse("empty envelope sender", "", []byte(plain))
+	refuse("null envelope sender", "<>", []byte(plain))
+	refuse("mailer-daemon From", envFrom, []byte(strings.Replace(plain, "Jane Doe <jane@customer.example>", "<MAILER-DAEMON@customer.example>", 1)))
+	refuse("postmaster From", envFrom, []byte(strings.Replace(plain, "Jane Doe <jane@customer.example>", "<postmaster@customer.example>", 1)))
+	refuse("quoted postmaster From", envFrom, []byte(strings.Replace(plain, "Jane Doe <jane@customer.example>", `<"Postmaster"@customer.example>`, 1)))
+	// A loop from our own domain is still dropped quietly, null sender or
+	// not: a refusal would only make one more mail.
+	check("null-sender loop from our domain", "<>", []byte(strings.Replace(plain, "Jane Doe <jane@customer.example>", "<support@example.com>", 1)))
+	// A report from a null sender that names no conversation is still
+	// dropped: there is nobody to tell.
+	check("null-sender report", "<>", []byte(providerBounce(4)))
 	receipt := strings.Replace(plain, "Content-Type: text/plain; charset=utf-8", `Content-Type: multipart/report; report-type=disposition-notification; boundary="r"`, 1)
 	check("read receipt", envFrom, []byte(receipt))
 	if len(f.sender.out) != 0 {

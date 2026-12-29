@@ -185,3 +185,32 @@ func TestNoContainerIsLeftBehind(t *testing.T) {
 		}
 	}
 }
+
+// A room that a document took over can answer with the largest pages it
+// may. The safe copy is refused as too big once it passes maxPDF, the rest of
+// that answer is read and thrown away, and the next document still reads.
+func TestTooBigAnswerKeepsTheSession(t *testing.T) {
+	old := maxPDF
+	maxPDF = 1 << 10
+	defer func() { maxPDF = old }()
+	noise := func(w, h int) []byte {
+		b := []byte{0, 0, 2}
+		for p := 0; p < 2; p++ {
+			b = append(b, byte(w>>8), byte(w), byte(h>>8), byte(h))
+			px := make([]byte, 3*w*h)
+			for i := range px {
+				px[i] = byte(i*7919 + p*31 + i/3)
+			}
+			b = append(b, px...)
+		}
+		return b
+	}
+	stream := bytes.NewReader(append(noise(120, 120), answer([2]int{4, 4})...))
+	if _, err := pdf(stream); !errors.Is(err, ErrTooBig) {
+		t.Fatalf("got %v, want ErrTooBig", err)
+	}
+	maxPDF = old
+	if b, err := pdf(stream); err != nil || !bytes.HasPrefix(b, []byte("%PDF-1.4")) {
+		t.Fatalf("the next document did not read: %v", err)
+	}
+}

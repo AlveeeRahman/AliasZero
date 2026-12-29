@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"html"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -33,11 +34,26 @@ func TestFirstToProveWinsADomain(t *testing.T) {
 	if _, body := f.post(base+"/domains/example.test/check", nil); !strings.Contains(body, "Some records are missing") {
 		t.Fatal("owner's proof was not accepted")
 	}
-	if _, body := f.post("/c/"+squatter+"/domains/example.test/check", nil); !strings.Contains(body, "Another account proved this domain first") {
-		t.Fatal("losing claim was not told the domain is taken")
+	if _, body := f.post("/c/"+squatter+"/domains/example.test/check", nil); !strings.Contains(body, "in your list. Add it") {
+		t.Fatal("losing claim was not dropped")
 	}
-	if _, body := f.post("/c/"+squatter+"/domains", url.Values{"domain": {"example.test"}}); !strings.Contains(body, "already set up") {
-		t.Fatal("a proven name could be claimed again")
+	// Claiming the name again records a claim, as for any name, but it can
+	// never be proven while the owner holds it, even with the squatter's own
+	// record published.
+	if _, body := f.post("/c/"+squatter+"/domains", url.Values{"domain": {"example.test"}}); strings.Contains(body, "already set up") {
+		t.Fatal("adding a proven name says it is hosted here")
+	}
+	sq, err := f.store.CustomerByToken(ctx, squatter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := f.store.Domain(ctx, sq.ID, "example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.dns.txt[VerifyName("example.test")] = append(f.dns.txt[VerifyName("example.test")], VerifyValue(again.VerifyToken))
+	if _, body := f.post("/c/"+squatter+"/domains/example.test/check", nil); !strings.Contains(body, html.EscapeString(takenMsg)) {
+		t.Fatal("a proven name could be proven again by another account")
 	}
 	if len(f.be.domains) != 1 {
 		t.Fatalf("mail server got %d domains, want 1", len(f.be.domains))
@@ -109,7 +125,13 @@ func TestOldDomainsTableIsMigrated(t *testing.T) {
 	if _, err := st.AddDomain(ctx, cs[1], "pending.test"); err != nil {
 		t.Fatalf("old pending claim still locks the name: %v", err)
 	}
-	if _, err := st.AddDomain(ctx, cs[1], "live.test"); !errors.Is(err, ErrTaken) {
+	// Another customer may record a claim (the panel never says a name is
+	// hosted here), but the proven name can't be proven again.
+	claim, err := st.AddDomain(ctx, cs[1], "live.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Prove(ctx, claim, time.Now()); !errors.Is(err, ErrTaken) {
 		t.Fatalf("proven name could be claimed: %v", err)
 	}
 	var fk int

@@ -134,16 +134,42 @@ final class Client
             return ['status' => 'ignored', 'message_id' => ''];
         }
         $errors = $c->errors();
+        $to = $to !== '' ? $to : $this->supportAddress;
+        // The relay takes mail from its own domain for its own, so a visitor
+        // who types an address there would never be heard. This message wins
+        // over the others for the email field, also for "x@support.domain."
+        $d = self::domainOf($c->email);
+        if ($to !== '' && $d !== '' && $d === self::domainOf($to)) {
+            $errors['email'] = self::OWN_ADDRESS_ERROR;
+        }
         if ($errors !== []) {
             throw new ValidationException($errors);
         }
-        $to = $to !== '' ? $to : $this->supportAddress;
         if ($to === '') {
             throw new \LogicException('aliaszero: no support address: pass one to the constructor or to submitContact');
         }
         $m = Message::fromContact($c, $to, $defaultSubject, ($this->clock)());
         $status = $this->send($m->raw, $m->envelopeTo, $m->envelopeFrom);
         return ['status' => $status, 'message_id' => $m->messageId];
+    }
+
+    /** The message for a contact form sender on the support address's own domain. It matches the other clients. */
+    public const OWN_ADDRESS_ERROR = 'Please enter your own email address.';
+
+    /** The domain of an address ("Name <a@b>" too), A to Z in lower case, without one final dot. */
+    private static function domainOf(string $addr): string
+    {
+        $a = trim($addr);
+        $i = strrpos($a, '<');
+        if ($i !== false && str_ends_with($a, '>')) {
+            $a = substr($a, $i + 1, -1);
+        }
+        $at = strrpos($a, '@');
+        if ($at === false) {
+            return '';
+        }
+        $d = strtr(substr($a, $at + 1), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');
+        return str_ends_with($d, '.') ? substr($d, 0, -1) : $d;
     }
 
     /** Reports whether GET /healthz answers "ok". The relay answers it only on its own host. */

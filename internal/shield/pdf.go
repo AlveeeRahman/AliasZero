@@ -50,13 +50,20 @@ const (
 // stream keyword the tokens did not reach, for example after a stray "(",
 // is read again from the start of its object, as a reader would.
 func pdf(raw []byte) ([]byte, int) {
+	b, st, _ := pdfMail(raw)
+	return b, st
+}
+
+// pdfMail is pdf, and also reports whether mail links were all that was
+// switched off.
+func pdfMail(raw []byte) ([]byte, int, bool) {
 	b := bytes.Clone(raw)
 	sc := scanPDF(b)
 	if sc.broken {
-		return raw, pdfBroken
+		return raw, pdfBroken, false
 	}
 	budget := pdfBudget
-	found := false
+	found, other := false, false
 	var key *pdfKey
 	if sc.locked {
 		// An empty password locks nothing: every reader opens the file, so it
@@ -67,19 +74,21 @@ func pdf(raw []byte) ([]byte, int) {
 	}
 
 	// Plain names everywhere, except in the data of proven streams that are
-	// encoded: there they are bytes of something else.
+	// encoded: there they are bytes of something else. One actor for the
+	// whole file, so its lookups have one budget.
+	file := &actor{whole: b}
 	at := 0
 	for _, s := range sc.proven {
 		if len(s.filters) == 0 {
 			continue
 		}
 		if s.start > at {
-			found = disarm(b[at:s.start]) || found
+			found = file.disarm(b[at:s.start]) || found
 		}
 		at = max(at, s.end)
 	}
 	if at < len(b) {
-		found = disarm(b[at:]) || found
+		found = file.disarm(b[at:]) || found
 	}
 
 	for _, s := range sc.streams {
@@ -91,18 +100,19 @@ func pdf(raw []byte) ([]byte, int) {
 		}
 		switch st {
 		case pdfBroken:
-			return raw, pdfBroken
+			return raw, pdfBroken, false
 		case pdfCleaned:
-			found = true
+			found, other = true, true
 		}
 	}
+	other = other || file.other
 	switch {
 	case sc.locked:
-		return b, pdfLocked
+		return b, pdfLocked, file.mail && !other
 	case found:
-		return b, pdfCleaned
+		return b, pdfCleaned, file.mail && !other
 	}
-	return b, pdfClean
+	return b, pdfClean, false
 }
 
 // judgeOpened judges an encrypted stream by what it decrypts to. What was
@@ -249,12 +259,15 @@ func inflate(z []byte, budget *int) (p []byte, err error, over bool) {
 
 // dryRun reports whether b holds an active name, without changing it.
 func dryRun(b []byte) bool {
+	// Where nothing can be switched off, an object an open action points
+	// to, which can't be looked up, is not taken as an action.
+	a := actor{lenient: true}
 	for i := 0; i < len(b); i++ {
 		if b[i] != '/' {
 			continue
 		}
 		n, end := name(b, i)
-		if pdfActs[n] {
+		if a.active(b, i, end, n) {
 			return true
 		}
 		i = end - 1
@@ -779,15 +792,24 @@ func name(b []byte, i int) (string, int) {
 	return string(n), j
 }
 
-// disarm renames active names in b in place.
-func disarm(b []byte) (changed bool) {
+// disarm renames active names in b, the data of a stream, in place. An
+// open action there that points to an object is switched off: objects in a
+// stream have no "obj" to be found by.
+func disarm(b []byte) bool { return (&actor{}).disarm(b) }
+
+// disarm renames active names in b, a piece of a.whole, in place.
+func (a *actor) disarm(b []byte) (changed bool) {
+	a.prev, a.prevEnd = "", 0
 	for i := 0; i < len(b); i++ {
 		if b[i] != '/' {
 			continue
 		}
 		n, end := name(b, i)
-		if pdfActs[n] {
+		if a.active(b, i, end, n) {
 			changed = true
+			if n != "URI" {
+				a.other = true
+			}
 			for k := i + 1; k < end; k++ {
 				b[k] = 'z'
 			}
@@ -795,6 +817,185 @@ func disarm(b []byte) (changed bool) {
 		i = end - 1
 	}
 	return changed
+}
+
+// actor decides which names make a PDF act. Besides the names in pdfActs,
+// that is an open action that does more than choose the page and view the
+// file opens at, a thread action, which can open another file, and a file
+// named by a web address (ISO 32000-1, 12.6.4.6 and 7.11.5). A link a person
+// clicks stays.
+type actor struct {
+	whole    []byte // the file, where objects are looked up; nil for none
+	prev     string // the name before the one being judged
+	prevEnd  int
+	resolved int // objects looked up, for all open actions together
+	lenient  bool
+	mail     bool // a mail link was switched off
+	other    bool // something else was
+}
+
+func (a *actor) active(b []byte, i, end int, n string) bool {
+	prev := ""
+	if a.prevEnd <= i && onlySpace(b, a.prevEnd, i) {
+		prev = a.prev
+	}
+	a.prev, a.prevEnd = n, end
+	switch {
+	case pdfActs[n]:
+		return true
+	case n == "OpenAction":
+		return !a.viewOnly(b, end)
+	case n == "Thread":
+		return prev == "S"
+	case n == "URL":
+		return prev == "FS"
+	case n == "URI" && prev != "S":
+		// The target of a URI action. A mail link would make the owner's mail
+		// app write from the owner's own address, and the target can't be
+		// written again in place, so the action is switched off.
+		if mailURI(b, end) {
+			a.mail = true
+			return true
+		}
+	}
+	return false
+}
+
+// mailURI reports whether the value at b[i:] is a mail link, or a reference
+// to an object, which can't be told without looking it up (ISO 32000-1,
+// 12.6.4.7: the URI is a string).
+func mailURI(b []byte, i int) bool {
+	k, s, e := lexPDF(b, i)
+	switch k {
+	case tString:
+		v := pdfString(b[s:e])
+		if v == nil && e-s > 2 && b[s] == '<' {
+			return true // hex readers disagree on, so it can't be told
+		}
+		if len(v) >= 2 && v[0] == 0xfe && v[1] == 0xff {
+			var o []byte
+			for j := 2; j+1 < len(v); j += 2 {
+				if v[j] == 0 {
+					o = append(o, v[j+1])
+				} else {
+					o = append(o, '?')
+				}
+			}
+			v = o
+		}
+		v = bytes.TrimLeft(v, "\x00\t\n\f\r ")
+		return len(v) >= 7 && bytes.EqualFold(v[:7], []byte("mailto:"))
+	case tWord:
+		k2, _, e2 := lexPDF(b, e)
+		k3, s3, e3 := lexPDF(b, e2)
+		return k2 == tWord && k3 == tWord && string(b[s3:e3]) == "R"
+	}
+	return false
+}
+
+// viewOnly reports whether the open action at b[i:] is a destination, or a
+// GoTo action with no action after it (ISO 32000-1, 12.3.2 and 12.6.4.2).
+// One that can't be told is switched off: the file then opens at its first
+// page.
+func (a *actor) viewOnly(b []byte, i int) bool {
+	k, s, e := lexPDF(b, i)
+	switch k {
+	case tArrOpen:
+		return true
+	case tDictOpen:
+		return goTo(b, s)
+	case tWord:
+		k2, s2, e2 := lexPDF(b, e)
+		k3, s3, e3 := lexPDF(b, e2)
+		if k2 != tWord || k3 != tWord || string(b[s3:e3]) != "R" || !isInt(string(b[s:e])) || !isInt(string(b[s2:e2])) {
+			return false
+		}
+		if a.whole == nil {
+			return a.lenient
+		}
+		if a.resolved++; a.resolved > 16 {
+			return false
+		}
+		re, err := regexp.Compile(`(?:^|[^0-9])` + regexp.QuoteMeta(string(b[s:e])) + `[\x00\t\n\f\r ]+` + regexp.QuoteMeta(string(b[s2:e2])) + `[\x00\t\n\f\r ]+obj`)
+		if err != nil {
+			return false
+		}
+		// Every definition of the object, since readers differ in which
+		// one they take.
+		found := re.FindAllIndex(a.whole, 64)
+		for _, m := range found {
+			switch k, s, _ := lexPDF(a.whole, m[1]); k {
+			case tArrOpen:
+			case tDictOpen:
+				if !goTo(a.whole, s) {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+		return len(found) > 0 && len(found) < 64
+	}
+	return false
+}
+
+// goTo reports whether the dictionary at b[i] is a GoTo action without a
+// Next entry.
+func goTo(b []byte, i int) bool {
+	depth, key, number := 0, "", false
+	isGoTo, next := false, false
+	for n := 0; n < 4096; n++ {
+		k, s, e := lexPDF(b, i)
+		if k == tEOF {
+			return false
+		}
+		i = e
+		switch k {
+		case tDictOpen, tArrOpen:
+			if depth++; depth == 2 && key == "" {
+				return false // a value without a key
+			}
+			continue
+		case tDictClose, tArrClose:
+			if depth--; depth == 0 {
+				return isGoTo && !next
+			}
+			if depth == 1 {
+				key, number = "", false
+			}
+			continue
+		}
+		if depth != 1 {
+			continue
+		}
+		w := ""
+		if k == tWord {
+			w = string(b[s:e])
+		}
+		switch {
+		case k == tName && (key == "" || number):
+			key, number = "", false
+			key, _ = name(b, s)
+			if key == "Next" {
+				next = true
+			}
+		case key == "":
+			return false
+		case k == tName:
+			v, _ := name(b, s)
+			if key == "S" {
+				isGoTo = v == "GoTo"
+			}
+			key = ""
+		case w == "R":
+			key, number = "", false
+		case k == tWord:
+			number = true
+		default:
+			key = ""
+		}
+	}
+	return false
 }
 
 // disarmStream writes p, which z unpacks to, again with its actions switched

@@ -10,18 +10,21 @@ You get the clean mail right away. When something was left out, AliasZero keeps 
 
 | Part of the mail | What you get |
 | --- | --- |
-| The text | The same text without scripts, forms, hidden words and invisible characters. A link whose text names another site shows where it goes. |
+| The text and the Subject | The same text without scripts, forms, hidden words and invisible characters. Words too small, too faint or too see-through to read count as hidden. A link whose text names another site shows where it goes, also when the text uses look-alike letters. A mail link writes to the sender's start address, so your answer leaves from the support address. Text in a colour too close to its background counts as hidden, however the colour is written. |
 | Pictures from the internet | Left out, because they tell the sender that you opened the mail. `ALIASZERO_SHIELD_IMAGES=keep` keeps all but the tiny ones. |
 | PNG, JPEG and GIF files | The same picture, drawn again from its pixels. |
 | WEBP, BMP and TIFF files | The same picture, drawn again from its pixels as a PNG. A TIFF with several pages is treated like a document. |
-| Word, Excel, PowerPoint and LibreOffice files | The same document without macros, built-in files and links that load something. |
-| PDF files | The same pages with scripts and automatic actions switched off, also when the file is encrypted with an empty password. |
+| Word, Excel, PowerPoint and LibreOffice files | The same document without macros, built-in files and links that load something. Web pages and other content the program imports into the document are cleaned too. A mail link writes to the sender's start address, as in the text. |
+| PDF files | The same pages with scripts, automatic actions, links to files elsewhere and mail links switched off, also when the file is encrypted with an empty password. A mail link in a PDF can't be turned into a start address, so it stops working. A file that opens both as a PDF and as another kind of file is taken out. |
 | SVG, HTML and calendar files | The same content without code. Invitations can still be answered. A file whose name opens it as a web page is always rebuilt as one, or comes as a plain text file. |
-| Programs, scripts, shortcuts and disk images | Taken out. |
-| Old Office files and documents that can't be made safe | Documents with macros or built-in files are taken out, and with a scan room a picture copy of their pages follows in a few minutes. Old Office files without them arrive with a note, and with a scan room a picture copy follows too. |
-| Archives with a password, RAR and 7z | Passed on with a note, because nobody can look inside. |
-| Encrypted mail | Passed on as it came. Only you can read it. |
-| Signed mail | Passed on as it came when nothing had to change. When anything was cleaned or drawn again, you get the clean copy without the signature, because anyone can label a mail as signed. |
+| Programs, scripts, shortcuts and disk images | Taken out. So are text files that make Office, Windows or macOS fetch, build or set something when they are opened, such as web queries, project files and configuration profiles. |
+| Table files (CSV) | The same table. A cell that a table program would run as a formula starts with `'`, so it shows as text. |
+| Old Office files and documents that can't be made safe | Documents with macros, old Excel 4 macro sheets or built-in files are taken out, and with a scan room a picture copy of their pages follows in a few minutes. Workbooks with a password and Outlook items that hold files are taken out. Old Office files without any of these arrive with a note, and with a scan room a picture copy follows too. |
+| Zip, tar, gzip and bzip2 archives | Rebuilt file by file with the same rules as attachments. A file with a password is taken out, because nobody can look inside. Links in a tar archive are left out. An archive that different programs would read differently, or that can't be read to its end, is taken out. |
+| RAR, 7z and other archives | Passed on with a note, because they can't be opened here. |
+| A file whose name or type says it is another kind of file | It gets the ending of what it really is. |
+| Encrypted mail | Passed on as it came. Only you can read it. An S/MIME part passes only when all of it is a real encrypted message, and then under the standard name `smime.p7m`. A part that only says it is encrypted is cleaned like any other. |
+| Signed mail | Passed on as it came when nothing had to change. When anything was cleaned, drawn again, marked or turned to a start address, you get the clean copy without the signature: the signature can't fit a changed mail, and anyone can label a mail as signed. |
 | A part that can't be read | Taken out with a note. The rest of the mail arrives as usual. |
 
 ## Turn it on
@@ -31,7 +34,7 @@ You get the clean mail right away. When something was left out, AliasZero keeps 
 
 `aliaszero held` lists the kept originals, and `aliaszero release ID` sends you one as it came. If your sending service refuses that file type, as Amazon SES does with programs, the original stays kept.
 
-The kept originals have a space of their own, shared fairly between the domains of the senders. When it is full, or a domain has used up its share, a mail that lost a file waits at the sender's server, which tries again later. A mail that only lost parts of its text arrives clean, with "over the keep limit, original not kept" in the `X-AliasZero-Shield` header. The log says so at most once an hour. Nothing harmful passes and nothing is lost.
+The kept originals have a space of their own, shared fairly between the domains of the senders. No domain gets more than a part of it, and part of it is kept for senders who have nothing kept yet, so domains that take turns can't fill it for everyone. When it is full, or a domain has used up its share, a mail that lost a file waits at the sender's server, which tries again later. You get a note about it at most once a day, and the log says so at most once an hour. A mail that only lost parts of its text arrives clean, with "over the keep limit, original not kept" in the `X-AliasZero-Shield` header. Nothing harmful passes and nothing is lost.
 
 `sudo aliaszero check` cleans a small test mail and says whether the shield works on your server.
 
@@ -61,7 +64,7 @@ The room is locked:
 - The key of the AliasZero server opens three commands on that machine and no shell, and only from the AliasZero server's address.
 - A document that crashes or jams its reader rings an alarm: you get a warning that names the file, because ordinary documents do not do that.
 - Every document has a time limit, and so has the whole batch of documents that wait together. When the time for the batch runs out, the room removes its container, the mail stays kept, and you get a note that names the document. It is never sent as it came.
-- When the room can't be reached, AliasZero tries again later and waits longer each time. After a few tries you get the document as it came, labelled "Not checked", so nothing waits for good. A document the room did open but could not turn into pictures stays kept, and you get it with `aliaszero release`.
+- When the room can't be reached or stops, AliasZero tries again later and waits longer each time. After a few tries you get a note that names the document, so nothing waits for good. A document that needed the room is never sent as it came: it stays kept, and you get it with `aliaszero release`. So does a document whose picture copy is too large to mail.
 
 You need a second machine with 4 GB of memory or more. On that machine, run `sudo bash scanroom/setup.sh 'PUBLIC-SSH-KEY' ADDRESS` with the public SSH key and the address of the AliasZero server. The script stops with an error if the room can reach the network. It builds the room again every week, so the document reader stays up to date. If another job shares that machine, set `SCANROOM_BUSY_CHECK` to a command that succeeds while that job runs, and AliasZero leaves the machine on for it.
 

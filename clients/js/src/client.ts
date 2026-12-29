@@ -2,6 +2,7 @@
 // secret, so it refuses to run in a browser.
 
 import { buildContactMessage } from "./message.js";
+import { asciiLower } from "./fold.js";
 import { normalizeContact, validateContact, type ContactErrors, type ContactInput } from "./contact.js";
 import { headerValue, sign, toBytes, type Body } from "./signature.js";
 
@@ -150,8 +151,12 @@ export class AliasZeroClient {
     const c = normalizeContact(input as Record<string, unknown>);
     if (c.website) return { status: "ignored" };
     const errors = validateContact(c);
-    if (Object.keys(errors).length) throw new AliasZeroValidationError(errors);
     const to = o.to ?? this.opts.supportAddress;
+    // The relay takes mail from its own domain for its own, so a visitor
+    // who types an address there would never be heard. This message wins
+    // over the others for the email field, also for "x@support.domain."
+    if (to && domainOf(c.email) && domainOf(c.email) === domainOf(to)) errors.email = OWN_ADDRESS_ERROR;
+    if (Object.keys(errors).length) throw new AliasZeroValidationError(errors);
     if (!to) throw new AliasZeroError("no support address: pass supportAddress to the client or `to` here");
     const msg = buildContactMessage(c, { to, defaultSubject: o.defaultSubject });
     const res = await this.send(msg.raw, { to: msg.envelopeTo, from: msg.envelopeFrom, signal: o.signal });
@@ -168,4 +173,16 @@ export class AliasZeroClient {
       return false;
     }
   }
+}
+
+/** The message for a contact form sender on the support address's own domain. It matches the other clients. */
+export const OWN_ADDRESS_ERROR = "Please enter your own email address.";
+
+/** The domain of `addr` ("Name <a@b>" too), lower case, without a final dot. */
+function domainOf(addr: string): string {
+  let a = addr.trim();
+  const i = a.lastIndexOf("<");
+  if (i >= 0 && a.endsWith(">")) a = a.slice(i + 1, -1);
+  const at = a.lastIndexOf("@");
+  return at < 0 ? "" : asciiLower(a.slice(at + 1)).replace(/\.$/, "");
 }

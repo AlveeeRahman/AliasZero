@@ -7,8 +7,11 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"net/mail"
+	"net/textproto"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -34,9 +37,12 @@ func (c *cleaner) zip(name, shown string, raw []byte, depth int, withhold func(s
 	if len(zr.File) > maxMembers {
 		return withhold("the archive holds too many files to check")
 	}
+	if !zipAgrees(raw, zr) {
+		return withhold("the archive lists its files in two ways that don't agree, so different programs would see different files in it")
+	}
 	seen := map[string]bool{}
 	var ms []member
-	locked := false
+	var locked []string // members with a password, which nobody can look into
 	total := 0
 	for _, f := range zr.File {
 		n := strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(f.Name, "\\", "/")), "/")
@@ -50,10 +56,7 @@ func (c *cleaner) zip(name, shown string, raw []byte, depth int, withhold func(s
 		}
 		seen[strings.ToLower(n)] = true
 		if f.Flags&1 != 0 {
-			locked = true
-			if e := ending(n); runs[e] || macroEnding[e] {
-				return withhold("the archive has a password and holds a ." + e + " file, which runs as a program")
-			}
+			locked = append(locked, n)
 			continue
 		}
 		data, err := unpack(f)
@@ -68,9 +71,15 @@ func (c *cleaner) zip(name, shown string, raw []byte, depth int, withhold func(s
 		}
 		ms = append(ms, member{n, data})
 	}
-	if locked {
-		c.rep.note(Unchecked, shown, "the archive has a password, so nobody could look inside")
-		return &file{name: safeName(name, "attachment", ".zip"), mime: "application/zip", data: raw}, nil
+	// A file with a password is taken out, and the others are read as usual:
+	// one locked file must not carry the rest past the checks.
+	office := seen["[content_types].xml"] || len(ms) > 0 && ms[0].name == "mimetype"
+	if len(locked) > 0 && (len(ms) == 0 || office) {
+		return withhold("the archive has a password, so nobody could look inside")
+	}
+	for _, n := range locked {
+		c.rep.Active++
+		c.rep.note(Withheld, or(path.Base(n), "file"), "it is in the archive "+shown+" with a password, so nobody could look inside")
 	}
 	if seen["[content_types].xml"] {
 		return c.ooxml(name, shown, ms, withhold)
@@ -81,22 +90,13 @@ func (c *cleaner) zip(name, shown string, raw []byte, depth int, withhold func(s
 	if seen["androidmanifest.xml"] || seen["meta-inf/manifest.mf"] {
 		return withhold("it is an app or a Java program")
 	}
-	var clean []member
-	before := len(c.rep.Notes)
-	for _, m := range ms {
-		if c.parts++; c.parts > maxParts || depth >= maxDepth {
-			return withhold("the archive holds too many files to check")
-		}
-		f, err := c.rebuild(path.Base(m.name), "application/octet-stream", "", m.data, depth+1)
-		if err != nil {
-			return nil, err
-		}
-		if f != nil {
-			clean = append(clean, member{path.Join(path.Dir(m.name), or(f.name, "file")), f.data})
-		}
-	}
-	if len(clean) == 0 && len(ms) > 0 {
-		c.rep.Notes = c.rep.Notes[:before]
+	clean, all, tooMany, err := c.members(ms, depth)
+	switch {
+	case err != nil:
+		return nil, err
+	case tooMany:
+		return withhold("the archive holds too many files to check")
+	case !all:
 		return withhold("every file in the archive runs as a program or could not be checked")
 	}
 	b, err := pack(clean)
@@ -105,6 +105,76 @@ func (c *cleaner) zip(name, shown string, raw []byte, depth int, withhold func(s
 	}
 	return &file{name: safeName(name, "attachment", ".zip"), mime: "application/zip", data: b}, nil
 }
+
+// zipAgrees checks every member's local header against the central
+// directory (APPNOTE.TXT 4.3.7 and 4.3.12): the same name, password flag and
+// method. Programs that read the local headers one after the other then see
+// the same files as this reader. A local header in the bytes between the
+// members would be a file only those programs see.
+func zipAgrees(raw []byte, zr *zip.Reader) bool {
+	type span struct{ from, to int64 }
+	spans := make([]span, 0, len(zr.File))
+	budget := int64(16 << 20) // bytes searched for local headers, for all members
+	size := int64(len(raw))
+	for _, f := range zr.File {
+		data, err := f.DataOffset()
+		n := int64(len(f.Name))
+		if err != nil || data < 30+n || data > size {
+			return false
+		}
+		// The local header is 30 bytes, the name and extra fields of up to
+		// 65535 bytes, so it starts at most that far before the data.
+		at, lo, hi := int64(-1), max(0, data-30-n-65535), data-30-n+4
+		for hi > lo && at < 0 {
+			if budget -= hi - lo; budget < 0 {
+				return false
+			}
+			k := int64(bytes.LastIndex(raw[lo:hi], []byte("PK\x03\x04")))
+			if k < 0 {
+				break
+			}
+			k += lo
+			if k+30 <= size && int64(le16(raw[k+26:])) == n && k+30+n+int64(le16(raw[k+28:])) == data {
+				at = k
+			}
+			hi = k + 3
+		}
+		if at < 0 || le16(raw[at+6:])&1 != f.Flags&1 || le16(raw[at+8:]) != f.Method || string(raw[at+30:at+30+n]) != f.Name {
+			return false
+		}
+		end := data + int64(f.CompressedSize64)
+		if f.CompressedSize64 > uint64(size) || end > size {
+			return false
+		}
+		if f.Flags&8 != 0 {
+			end = min(size, end+24) // a data descriptor follows the data
+		}
+		spans = append(spans, span{at, end})
+	}
+	// The central directory starts where the end record says, counted back
+	// from the end record itself, as Go and other readers do with a prefix.
+	stop := size
+	if e := int64(bytes.LastIndex(raw[max(0, size-65557):], []byte("PK\x05\x06"))); e >= 0 {
+		e += max(0, size-65557)
+		if e+22 <= size {
+			if cd := e - int64(le32(raw[e+12:])); cd >= 0 && le32(raw[e+12:]) != 0xffffffff {
+				stop = cd
+			}
+		}
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].from < spans[j].from })
+	at := int64(0)
+	for _, s := range append(spans, span{stop, stop}) {
+		if s.from > at && s.from <= size && bytes.Contains(raw[at:s.from], []byte("PK\x03\x04")) {
+			return false
+		}
+		at = max(at, s.to)
+	}
+	return true
+}
+
+func le16(b []byte) uint16 { return uint16(b[0]) | uint16(b[1])<<8 }
+func le32(b []byte) uint32 { return uint32(le16(b)) | uint32(le16(b[2:]))<<16 }
 
 func unpack(f *zip.File) ([]byte, error) {
 	if f.UncompressedSize64 > maxMember {
@@ -184,11 +254,20 @@ func (c *cleaner) ooxml(name, shown string, ms []member, withhold func(string) (
 	if macroSheets(ms, types) {
 		return withhold("the workbook has old Excel 4 macros, which are small programs")
 	}
+	chunks := importedParts(ms)
 	var kept []member
 	for _, m := range ms {
 		low := strings.ToLower(m.name)
 		base := path.Base(low)
 		switch ct := types.of(low); {
+		case chunks[low] || shownKind(ct, base) != "":
+			// Word imports these and shows them in the document, so they are
+			// cleaned like attachments of their kind.
+			d, err := c.chunk(shownKind(ct, base), shown, m.data, what)
+			if err != nil {
+				return nil, err
+			}
+			m.data = d
 		case strings.Contains(ct, "vbaproject"):
 			gone[low] = true
 			what["macros"] = true
@@ -250,7 +329,7 @@ func (c *cleaner) ooxml(name, shown string, ms []member, withhold func(string) (
 		low := strings.ToLower(m.name)
 		switch {
 		case strings.HasSuffix(low, ".rels"):
-			kept[i].data = rels(m.name, m.data, gone, what)
+			kept[i].data = c.rels(m.name, m.data, gone, what)
 		case low == "[content_types].xml":
 			s := plainMain.Replace(string(m.data))
 			s = typeRe.ReplaceAllStringFunc(s, func(t string) string {
@@ -288,6 +367,123 @@ func (c *cleaner) ooxml(name, shown string, ms []member, withhold func(string) (
 	return &file{name: safeName(name, "document", "."+ext), mime: "application/octet-stream", data: b}, nil
 }
 
+// importedParts are the parts an altChunk relationship names (ECMA-376
+// part 1, 17.17.2.1): content Word imports from another format.
+func importedParts(ms []member) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range ms {
+		low := strings.ToLower(m.name)
+		if !strings.HasSuffix(low, ".rels") {
+			continue
+		}
+		dir := path.Dir(path.Dir(m.name))
+		for _, r := range relRe.FindAllString(string(m.data), -1) {
+			a := attrs(r)
+			if !strings.EqualFold(path.Base(a["Type"]), "aFChunk") || strings.EqualFold(a["TargetMode"], "External") {
+				continue
+			}
+			t := a["Target"]
+			full := strings.TrimPrefix(path.Clean(path.Join("/", dir, t)), "/")
+			if strings.HasPrefix(t, "/") {
+				full = strings.TrimPrefix(path.Clean(t), "/")
+			}
+			out[strings.ToLower(full)] = true
+		}
+	}
+	return out
+}
+
+// shownKind is the kind of a part that an Office program shows as a page:
+// "html", "mht" or "rtf", by its content type or name, or "".
+func shownKind(ct, base string) string {
+	ct, _, _ = strings.Cut(ct, ";")
+	switch ct = strings.TrimSpace(ct); {
+	case ct == "text/html" || ct == "application/xhtml+xml":
+		return "html"
+	case ct == "message/rfc822" || ct == "multipart/related" || ct == "application/x-mimearchive":
+		return "mht"
+	case ct == "application/rtf" || ct == "text/rtf":
+		return "rtf"
+	}
+	switch ending(base) {
+	case "htm", "html", "xhtml", "xht":
+		return "html"
+	case "mht", "mhtml":
+		return "mht"
+	case "rtf":
+		return "rtf"
+	}
+	return ""
+}
+
+// chunk cleans a part that is shown as a page inside a document. kind ""
+// is a part an altChunk names whose format is not one of those: it is
+// judged by its content.
+func (c *cleaner) chunk(kind, shown string, d []byte, what map[string]bool) ([]byte, error) {
+	if kind == "" {
+		switch k := sniff(d); {
+		case k == "rtf":
+			kind = "rtf"
+		case k == "" && looksText(d) && pageRe.MatchString(strings.ToLower(string(d[:min(len(d), 4096)]))):
+			kind = "html"
+		case k == "" && looksText(d) && bytes.Contains(bytes.ToLower(d[:min(len(d), 4096)]), []byte("content-type:")):
+			kind = "mht"
+		case k == "" && looksText(d):
+			return d, nil // plain text
+		default:
+			what["built-in files"] = true
+			return nil, nil
+		}
+	}
+	// An imported page is part of the document, not the text of the mail.
+	c.attached++
+	defer func() { c.attached-- }()
+	switch kind {
+	case "html":
+		before := c.rep.Active + c.rep.Remote + c.rep.Sheets
+		s := c.html(toUTF8(d, "", true), shown)
+		if c.rep.Active+c.rep.Remote+c.rep.Sheets > before {
+			what["web content that loads or runs something"] = true
+		}
+		return append([]byte("\xef\xbb\xbf"), s...), nil // the mark tells Word the text is UTF-8
+	case "rtf":
+		if rtfObject.Match(d) {
+			what["built-in files"] = true
+			return []byte(`{\rtf1 }`), nil
+		}
+		return d, nil
+	}
+	// A web archive is a mail in all but name (RFC 2557).
+	m, err := mail.ReadMessage(bytes.NewReader(d))
+	if err == nil {
+		var body []byte
+		if body, err = io.ReadAll(m.Body); err == nil {
+			before := c.rep.Active + c.rep.Remote + c.rep.Sheets + len(c.rep.Notes)
+			p, err := c.part(textproto.MIMEHeader(m.Header), body, maxDepth-2)
+			if err != nil {
+				return nil, err
+			}
+			if p != nil {
+				if c.rep.Active+c.rep.Remote+c.rep.Sheets+len(c.rep.Notes) > before {
+					what["web content that loads or runs something"] = true
+				}
+				var b bytes.Buffer
+				b.WriteString("MIME-Version: 1.0\r\n")
+				for _, f := range contentFields {
+					if v := p.head.Get(f); v != "" {
+						b.WriteString(f + ": " + v + "\r\n")
+					}
+				}
+				b.WriteString("\r\n")
+				b.Write(p.body)
+				return b.Bytes(), nil
+			}
+		}
+	}
+	what["web content that loads or runs something"] = true
+	return []byte("MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><body></body></html>\r\n"), nil
+}
+
 // blank is a 1 by 1 picture that stands in for a broken one.
 var blank = []byte("GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
 
@@ -318,12 +514,19 @@ func (c *cleaner) officeXML(low string, b []byte, what map[string]bool) []byte {
 		if badField(tight.String()) || badField(spaced.String()) {
 			what["fields that load or start something"] = true
 			s = instrRe.ReplaceAllString(s, "$1$3")
+		} else if c.mailField(tight.String()) || c.mailField(spaced.String()) {
+			what["mail links that would write from your own address"] = true
+			s = instrRe.ReplaceAllString(s, "$1$3")
 		}
 	}
 	s = simpleRe.ReplaceAllStringFunc(s, func(m string) string {
 		p := simpleRe.FindStringSubmatch(m)
 		if badField(unesc(p[2][1 : len(p[2])-1])) {
 			what["fields that load or start something"] = true
+			return p[1] + `""`
+		}
+		if c.mailField(unesc(p[2][1 : len(p[2])-1])) {
+			what["mail links that would write from your own address"] = true
 			return p[1] + `""`
 		}
 		return m
@@ -333,6 +536,10 @@ func (c *cleaner) officeXML(low string, b []byte, what map[string]bool) []byte {
 			p := formulaRe.FindStringSubmatch(m)
 			if callRe.MatchString(unesc(p[2])) {
 				what["formulas that load or start something"] = true
+				return ""
+			}
+			if c.mailField(unesc(p[2])) {
+				what["mail links that would write from your own address"] = true
 				return ""
 			}
 			return m
@@ -361,7 +568,7 @@ func badField(s string) bool {
 	return false
 }
 
-func rels(name string, b []byte, gone, what map[string]bool) []byte {
+func (c *cleaner) rels(name string, b []byte, gone, what map[string]bool) []byte {
 	dir := path.Dir(path.Dir(name))
 	return []byte(relRe.ReplaceAllStringFunc(string(b), func(r string) string {
 		a := attrs(r)
@@ -378,6 +585,18 @@ func rels(name string, b []byte, gone, what map[string]bool) []byte {
 			return r
 		}
 		low := strings.ToLower(strings.TrimSpace(t))
+		if kind == "hyperlink" && strings.HasPrefix(low, "mailto:") {
+			// A mail link would make the owner's mail app write from the
+			// owner's own address, as in a page.
+			if nt, mail := c.mailText(t); mail && nt != t {
+				if nt == "" {
+					what["mail links that would write from your own address"] = true
+					nt = nowhere
+				}
+				return setTarget(r, nt)
+			}
+			return r
+		}
 		if kind == "hyperlink" && (strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "mailto:") || strings.HasPrefix(low, "#")) {
 			return r
 		}
@@ -385,13 +604,27 @@ func rels(name string, b []byte, gone, what map[string]bool) []byte {
 			return r
 		}
 		what["links that load files from elsewhere"] = true
-		return xattrRe.ReplaceAllStringFunc(r, func(m string) string {
-			if k, _, _ := strings.Cut(m, "="); strings.TrimSpace(k) == "Target" {
-				return `Target="` + nowhere + `"`
-			}
-			return m
-		})
+		return setTarget(r, nowhere)
 	}))
+}
+
+var xmlAttr = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
+
+// setTarget writes t as the Target of a Relationship element.
+func setTarget(r, t string) string {
+	return xattrRe.ReplaceAllStringFunc(r, func(m string) string {
+		if k, _, _ := strings.Cut(m, "="); strings.TrimSpace(k) == "Target" {
+			return `Target="` + xmlAttr.Replace(t) + `"`
+		}
+		return m
+	})
+}
+
+// mailField reports a HYPERLINK field or formula that writes mail, which
+// with a start address would write from the owner's own address.
+func (c *cleaner) mailField(s string) bool {
+	low := strings.ToLower(s)
+	return c.opt.Start != nil && strings.Contains(low, "hyperlink") && strings.Contains(low, "mailto:")
 }
 
 // odf rebuilds a LibreOffice document without its macros.
@@ -415,6 +648,13 @@ func (c *cleaner) odf(name, shown string, ms []member, withhold func(string) (*f
 			s = odfLink.ReplaceAllStringFunc(s, func(l string) string {
 				p := odfLink.FindStringSubmatch(l)
 				v := strings.ToLower(p[2][1 : len(p[2])-1])
+				if nt, mail := c.mailText(unesc(p[2][1 : len(p[2])-1])); mail && strings.HasPrefix(strings.TrimSpace(v), "mailto:") {
+					if nt == "" {
+						what["mail links that would write from your own address"] = true
+						nt = nowhere
+					}
+					return p[1] + `"` + xmlAttr.Replace(nt) + `"`
+				}
 				if strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") || strings.HasPrefix(v, "mailto:") || !strings.Contains(v, ":") && !strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "..") {
 					return l
 				}
@@ -602,7 +842,7 @@ func utf16Text(b []byte) []byte {
 
 func list(m map[string]bool) string {
 	var ks []string
-	for _, k := range []string{"macros", "controls", "built-in files", "broken pictures", "fields that load or start something", "formulas that load or start something", "links to other programs", "links that load files from elsewhere", "links that start something", "automatic actions"} {
+	for _, k := range []string{"macros", "controls", "built-in files", "web content that loads or runs something", "broken pictures", "fields that load or start something", "formulas that load or start something", "links to other programs", "links that load files from elsewhere", "links that start something", "automatic actions"} {
 		if m[k] {
 			ks = append(ks, k)
 		}

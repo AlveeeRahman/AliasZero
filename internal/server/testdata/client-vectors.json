@@ -1,0 +1,332 @@
+{
+ "note": "Shared vectors for every AliasZero client (Go, TypeScript, Python, PHP, Ruby). start: prefix reply+ and support domain example.com. own: the contact form sender check against support@example.com, for valid addresses. verify: the secret, envelope and body of signature.json, checked at now.",
+ "prefix": "reply+",
+ "support_domain": "example.com",
+ "support": "support@example.com",
+ "now": 1800000000,
+ "start": [
+  {
+   "customer": "Jane@Example.ORG",
+   "as": "",
+   "want": "reply+new.jane=example.org@example.com"
+  },
+  {
+   "customer": "Jane Doe <jane@example.org>",
+   "as": "",
+   "want": "reply+new.jane=example.org@example.com"
+  },
+  {
+   "customer": "jane@example.org.",
+   "as": "",
+   "want": ""
+  },
+  {
+   "customer": "jane@example..org",
+   "as": "",
+   "want": ""
+  },
+  {
+   "customer": "jane@.example.org",
+   "as": "",
+   "want": ""
+  },
+  {
+   "customer": "\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130@x.test",
+   "as": "",
+   "want": "reply+new.\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130=x.test@example.com"
+  },
+  {
+   "customer": "\u212aate@X.test",
+   "as": "",
+   "want": "reply+new.\u212aate=x.test@example.com"
+  },
+  {
+   "customer": "\u017fupport@x.test",
+   "as": "",
+   "want": "reply+new.\u017fupport=x.test@example.com"
+  },
+  {
+   "customer": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb@x.test",
+   "as": "",
+   "want": "reply+new.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb=x.test@example.com"
+  },
+  {
+   "customer": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb@x.test",
+   "as": "",
+   "want": ""
+  },
+  {
+   "customer": "\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6@x.test",
+   "as": "",
+   "want": "reply+new.\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6=x.test@example.com"
+  },
+  {
+   "customer": "\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6\u00f6@x.test",
+   "as": "",
+   "want": ""
+  },
+  {
+   "customer": "jane@example.org\u0085",
+   "as": "",
+   "want": "reply+new.jane=example.org@example.com"
+  },
+  {
+   "customer": "ja\u0080ne@example.org",
+   "as": "",
+   "want": ""
+  },
+  {
+   "customer": "jane\u00a0x@example.org",
+   "as": "",
+   "want": ""
+  },
+  {
+   "customer": "jane@\uff42\uff46\uff50.test",
+   "as": "",
+   "want": "reply+new.jane=\uff42\uff46\uff50.test@example.com"
+  },
+  {
+   "customer": "jane@example.org",
+   "as": "Founder",
+   "want": "reply+new.jane=example.org=founder@example.com"
+  },
+  {
+   "customer": "jane@example.org",
+   "as": " founder ",
+   "want": "reply+new.jane=example.org=founder@example.com"
+  },
+  {
+   "customer": "jane@example.org",
+   "as": "founder\u0085",
+   "want": ""
+  },
+  {
+   "customer": "jane@example.org",
+   "as": "foun\u0085der",
+   "want": ""
+  },
+  {
+   "customer": "jane@example.org",
+   "as": "\u0085founder",
+   "want": ""
+  },
+  {
+   "customer": "jane@example.org",
+   "as": "f\u0001",
+   "want": ""
+  },
+  {
+   "customer": "jane@example.org",
+   "as": "f\u009f",
+   "want": ""
+  },
+  {
+   "customer": "jane@example.org",
+   "as": "a=b",
+   "want": ""
+  },
+  {
+   "customer": "jane@example.org",
+   "as": "\u212aate",
+   "want": "reply+new.jane=example.org=\u212aate@example.com"
+  }
+ ],
+ "email": [
+  {
+   "email": "jane@example.org",
+   "valid": true
+  },
+  {
+   "email": "jane@example.org.",
+   "valid": false
+  },
+  {
+   "email": "jane@example..org",
+   "valid": false
+  },
+  {
+   "email": "jane@.example.org",
+   "valid": false
+  },
+  {
+   "email": "jane@example",
+   "valid": false
+  },
+  {
+   "email": "ja\u0080ne@example.org",
+   "valid": false
+  },
+  {
+   "email": "jane\u00a0x@example.org",
+   "valid": false
+  },
+  {
+   "email": "jane\u2003x@example.org",
+   "valid": false
+  },
+  {
+   "email": "j.a.n.e@sub.example.org",
+   "valid": true
+  }
+ ],
+ "own": [
+  {
+   "email": "jane@example.org",
+   "own": false
+  },
+  {
+   "email": "support@example.com",
+   "own": true
+  },
+  {
+   "email": "SUPPORT@EXAMPLE.COM",
+   "own": true
+  },
+  {
+   "email": "Name <support@example.com>",
+   "own": true
+  },
+  {
+   "email": "x@Example.Com",
+   "own": true
+  },
+  {
+   "email": "x@sub.example.com",
+   "own": false
+  },
+  {
+   "email": "x@example.com.evil.example",
+   "own": false
+  }
+ ],
+ "verify": [
+  {
+   "name": "lower-case hex",
+   "ts": "1800000000",
+   "signature": "62e88d3efd3df827264c39ab8c9dc3b038d53fd1e9924cc67c62b2add78973fa",
+   "want": true
+  },
+  {
+   "name": "upper-case hex",
+   "ts": "1800000000",
+   "signature": "62E88D3EFD3DF827264C39AB8C9DC3B038D53FD1E9924CC67C62B2ADD78973FA",
+   "want": false
+  },
+  {
+   "name": "63 digits",
+   "ts": "1800000000",
+   "signature": "62e88d3efd3df827264c39ab8c9dc3b038d53fd1e9924cc67c62b2add78973f",
+   "want": false
+  },
+  {
+   "name": "65 digits",
+   "ts": "1800000000",
+   "signature": "62e88d3efd3df827264c39ab8c9dc3b038d53fd1e9924cc67c62b2add78973fa0",
+   "want": false
+  },
+  {
+   "name": "trailing newline",
+   "ts": "1800000000",
+   "signature": "62e88d3efd3df827264c39ab8c9dc3b038d53fd1e9924cc67c62b2add78973fa\n",
+   "want": false
+  },
+  {
+   "name": "leading space",
+   "ts": "1800000000",
+   "signature": " 62e88d3efd3df827264c39ab8c9dc3b038d53fd1e9924cc67c62b2add78973fa",
+   "want": false
+  },
+  {
+   "name": "plus sign",
+   "ts": "+1800000000",
+   "signature": "0be21df618b6237127daab1d97bc25d58f4d979738642bc9f96e2557b45f9f43",
+   "want": false
+  },
+  {
+   "name": "minus zero",
+   "ts": "-0",
+   "signature": "c8fef986b8f10d3bc5bbec21f47b3069ed5b99ead20f6a18c9aef5a42783b206",
+   "want": false
+  },
+  {
+   "name": "space before",
+   "ts": " 1800000000",
+   "signature": "1d49edfbe0e59775e03e4c8cdeb792d60fe046eed8cb5ecd662f2ce70df1b8c3",
+   "want": false
+  },
+  {
+   "name": "newline after",
+   "ts": "1800000000\n",
+   "signature": "bcecb69ad2adfb9a652ab9baf8e8019f703cf59443ae16e847a58924a0adb09d",
+   "want": false
+  },
+  {
+   "name": "full-width digits",
+   "ts": "\uff11\uff18\uff10\uff10000000",
+   "signature": "f661d12cbf1ed0abb3df68e6f81225b367c7bc0e619379d5646655a3e51d6211",
+   "want": false
+  },
+  {
+   "name": "arabic-indic digit",
+   "ts": "180000000\u0663",
+   "signature": "45abf6a4f0871e58a06bfd9dd6eed25533966b3e46064234bd5451ed9f961bc8",
+   "want": false
+  },
+  {
+   "name": "13 digits",
+   "ts": "0001800000000",
+   "signature": "bbb845cd4e902b72ec0beb425409ccd7f67f3092b1532b3643c66ec1d1367eaf",
+   "want": true
+  },
+  {
+   "name": "20 digits",
+   "ts": "00000000001800000000",
+   "signature": "890f193116b25b613379e3dca6f36f06dbf85c4e49458ab4e9c72dce55455c86",
+   "want": true
+  },
+  {
+   "name": "21 digits",
+   "ts": "000000000001800000000",
+   "signature": "32260ffa93329d0884b7262a24063511e461f9cc590d49aa7b5459138c819c88",
+   "want": false
+  },
+  {
+   "name": "20 nines",
+   "ts": "99999999999999999999",
+   "signature": "da75f533454cbdc349105b9451cd9a7f3f877ee946d6b86b2139ff2724099ace",
+   "want": false
+  },
+  {
+   "name": "300 s behind",
+   "ts": "1799999700",
+   "signature": "78be32267ae3ad5b9f5db09d45eb0b1bd7db834d8b43511f7bf62470ba6cc5ee",
+   "want": true
+  },
+  {
+   "name": "301 s ahead",
+   "ts": "1800000301",
+   "signature": "864458a5a4288c59491271f92d24d356dd3d55bf2e44dbb4225a355f8677c8af",
+   "want": false
+  },
+  {
+   "name": "empty",
+   "ts": "",
+   "signature": "de485afda9d074f9884112133a7ce4fe4ebf4e14f8ca51594eccb73088b4f844",
+   "want": false
+  },
+  {
+   "name": "non-ASCII signature",
+   "ts": "1800000000",
+   "signature": "62e88d3efd3df827264c39ab8c9dc3b038d53fd1e9924cc67c62b2add78973f\u00e9",
+   "want": false
+  }
+ ],
+ "case": [
+  {
+   "prefix": "Reply+",
+   "support_domain": "Example.COM",
+   "customer": "jane@example.org",
+   "want": "reply+new.jane=example.org@example.com"
+  }
+ ]
+}

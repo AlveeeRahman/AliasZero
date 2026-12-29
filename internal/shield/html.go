@@ -1,6 +1,7 @@
 package shield
 
 import (
+	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+	"golang.org/x/text/unicode/norm"
 )
 
 const maxHTMLDepth = 200
@@ -104,6 +106,13 @@ func (p *page) kids(n *html.Node, l look, depth int) {
 func (p *page) node(n *html.Node, l look, depth int) {
 	switch n.Type {
 	case html.TextNode:
+		if l.size() < minFont && strings.TrimSpace(n.Data) != "" {
+			// Words right inside a wrapper too small to read.
+			p.c.rep.Hidden++
+			plain, _, tags := visible(n.Data)
+			p.c.orders(plain + " " + tags)
+			return
+		}
 		p.b.WriteString(html.EscapeString(p.c.text(n.Data)))
 		return
 	case html.ElementNode:
@@ -129,10 +138,11 @@ func (p *page) node(n *html.Node, l look, depth int) {
 	l = l.with(n, st)
 	// The style sheet that gave a button its dark background is gone, so its
 	// white text goes back to the normal colour.
-	if yes, ok := faint(l.fg, l.out); ok && yes {
+	if yes, ok := faint(l.fg, l.out, 0); ok && yes {
+		p.c.rep.Changed++
 		delete(st, "color")
 		l.fg = "#000000"
-		if y, _ := faint(l.fg, l.out); y {
+		if y, _ := faint(l.fg, l.out, 0); y {
 			l.fg = "#ffffff"
 		}
 		st["color"] = l.fg
@@ -163,6 +173,9 @@ func (p *page) node(n *html.Node, l look, depth int) {
 			p.c.rep.Active++
 			p.embedded()
 		}
+	}
+	if dropsStyle(attr(n, "style"), st) {
+		p.c.rep.Changed++
 	}
 	if s := st.write(); s != "" {
 		p.b.WriteString(` style="` + html.EscapeString(s) + `"`)
@@ -203,8 +216,12 @@ func (p *page) gone(n *html.Node, depth int) {
 	}
 	switch {
 	case n.DataAtom == atom.Style:
-		if riskyCSS(textOf(n, 200000)) {
+		css := textOf(n, 200000)
+		if riskyCSS(css) {
 			p.c.rep.Sheets++
+		}
+		if strings.TrimSpace(css) != "" {
+			p.c.rep.Changed++ // a style sheet can hide text as well as a style can
 		}
 		return
 	case n.DataAtom == atom.Script && strings.EqualFold(strings.TrimSpace(attr(n, "type")), "application/ld+json"):
@@ -242,11 +259,14 @@ func (p *page) link(v string) (string, string) {
 		}
 		// https://bank.example@evil.example reads as the bank.
 		u.User = nil
+		host := hostForm(u.Hostname())
 		if len(p.c.rep.Links) < 500 {
-			p.c.rep.Links = append(p.c.rep.Links, strings.ToLower(u.Hostname()))
+			p.c.rep.Links = append(p.c.rep.Links, host)
 		}
-		return u.String(), strings.ToLower(u.Hostname())
-	case "mailto", "tel":
+		return u.String(), host
+	case "mailto":
+		return p.mailto(u), ""
+	case "tel":
 		return u.String(), ""
 	case "":
 		return "", "" // a link inside the page, which has no names to go to
@@ -254,6 +274,126 @@ func (p *page) link(v string) (string, string) {
 	p.c.rep.Active++
 	p.c.rep.note(Cleaned, p.name, "it had a link that starts a program instead of opening a web page")
 	return "", ""
+}
+
+// mailto writes a mail link again (RFC 6068). With Options.Start it goes to
+// the start address of the one address it writes to, with its subject and
+// body. A link to more than one address, or to something that is not an
+// address, can't be one start address, so it loses its target.
+func (p *page) mailto(u *url.URL) string {
+	out, ok := p.c.mailLink(u)
+	if !ok {
+		p.c.rep.Active++
+		p.c.rep.note(Cleaned, p.name, "a mail link that would have written from your own address lost its target")
+	}
+	return out
+}
+
+// mailLink is a mail link written again for Options.Start, wherever it was
+// found: in a page, a document or a PDF. ok is false when the link can't
+// be one start address and must lose its target.
+func (c *cleaner) mailLink(u *url.URL) (string, bool) {
+	st := c.opt.Start
+	if st == nil {
+		return u.String(), true
+	}
+	to, err := url.PathUnescape(u.Opaque)
+	if err != nil {
+		return "", false
+	}
+	raw, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return "", false
+	}
+	q := url.Values{} // field names are case-insensitive (RFC 6068 section 2)
+	for k, v := range raw {
+		q[strings.ToLower(k)] = append(q[strings.ToLower(k)], v...)
+	}
+	var rcpts []string
+	for _, v := range append(strings.Split(to, ","), q["to"]...) {
+		if v = strings.TrimSpace(v); v != "" {
+			rcpts = append(rcpts, v)
+		}
+	}
+	// Cc and Bcc are left out: an answer through the support address goes
+	// to the one customer (AGENTS.md, "Sending mail for the owner").
+	if len(rcpts) != 1 {
+		return "", false
+	}
+	addr := rcpts[0]
+	if !st.ours(addr) {
+		if addr = st.address(addr); addr == "" {
+			return "", false
+		}
+	}
+	for k := range q {
+		if k != "subject" && k != "body" {
+			c.rep.Changed++ // cc, bcc and the like are left out
+			break
+		}
+	}
+	if addr != rcpts[0] {
+		c.rep.Changed++
+	}
+	out := "mailto:" + addr
+	var keep []string
+	for _, k := range []string{"subject", "body"} {
+		if v := q.Get(k); v != "" {
+			keep = append(keep, k+"="+strings.ReplaceAll(url.QueryEscape(v), "+", "%20"))
+		}
+	}
+	if len(keep) > 0 {
+		out += "?" + strings.Join(keep, "&")
+	}
+	return out, true
+}
+
+// mailText is mailLink for a link written as text, such as the target of a
+// document's hyperlink. It returns the new target, or "" when the link
+// loses it. A target that is not a mail link comes back as it is.
+func (c *cleaner) mailText(t string) (string, bool) {
+	v := strings.TrimSpace(t)
+	if len(v) < 7 || !strings.EqualFold(v[:7], "mailto:") || c.opt.Start == nil {
+		return t, false
+	}
+	u, err := url.Parse("mailto:" + v[7:])
+	if err != nil || u.Opaque == "" && u.RawQuery == "" {
+		return "", true
+	}
+	out, ok := c.mailLink(u)
+	if !ok {
+		return "", true
+	}
+	return out, true
+}
+
+// ours reports an address on one of the support domains.
+func (s *Start) ours(addr string) bool {
+	_, dom, ok := strings.Cut(strings.ToLower(addr), "@")
+	for _, o := range s.Ours {
+		if ok && strings.EqualFold(dom, o) {
+			return true
+		}
+	}
+	return false
+}
+
+// address is the start address for addr, or "" when addr is not one plain
+// address, as the relay reads a start address back.
+func (s *Start) address(addr string) string {
+	a, err := mail.ParseAddress(addr)
+	if err != nil || !strings.EqualFold(a.Address, addr) {
+		return ""
+	}
+	local, dom, ok := strings.Cut(strings.ToLower(a.Address), "@")
+	if !ok || local == "" || !strings.Contains(dom, ".") || strings.ContainsAny(local, " \"") || strings.ContainsAny(dom, "=[]") {
+		return ""
+	}
+	out := strings.ToLower(s.Prefix) + "new." + local + "=" + dom
+	if s.As != "" {
+		out += "=" + strings.ToLower(s.As)
+	}
+	return out + "@" + strings.ToLower(s.Domain)
 }
 
 func (p *page) img(n *html.Node, st style) {
@@ -306,6 +446,9 @@ func (p *page) img(n *html.Node, st style) {
 	}
 	delete(st, "width")
 	delete(st, "height")
+	if dropsStyle(attr(n, "style"), st) {
+		p.c.rep.Changed++
+	}
 	if s := st.write(); s != "" {
 		p.b.WriteString(` style="` + html.EscapeString(s) + `"`)
 	}
@@ -394,10 +537,19 @@ func textOf(n *html.Node, limit int) string {
 	return s
 }
 
+// hostForm writes a host name the way a browser reads it: compatibility
+// characters such as fullwidth letters folded (NFKC) and the dots UTS #46
+// maps to a full stop turned into one, in lower case.
+func hostForm(s string) string {
+	return strings.ToLower(dots.Replace(norm.NFKC.String(s)))
+}
+
+var dots = strings.NewReplacer("\u3002", ".", "\uff0e", ".", "\uff61", ".")
+
 // namedSite is the web address a link's text claims, or "".
 func namedSite(s string) string {
 	s, _, _ = visible(s)
-	s = strings.ToLower(strings.TrimSpace(s))
+	s = hostForm(strings.TrimSpace(s))
 	if s == "" || strings.ContainsAny(s, " \n\t@") || utf8.RuneCountInString(s) > 200 {
 		return ""
 	}

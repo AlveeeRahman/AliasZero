@@ -210,12 +210,22 @@ func (c *Client) SubmitContact(ctx context.Context, in Contact, o SubmitOptions)
 	if ct.Website != "" {
 		return SubmitResult{Status: "ignored"}, nil
 	}
-	if errs := ct.Errors(); errs != nil {
-		return SubmitResult{}, &ValidationError{Errors: errs}
-	}
 	to := o.To
 	if to == "" {
 		to = c.support
+	}
+	errs := ct.Errors()
+	// The relay takes mail from its own domain for its own, so a visitor
+	// who types an address there would never be heard. This message wins
+	// over the others for the email field, also for "x@support.domain."
+	if to != "" && domainOfAddr(ct.Email) != "" && domainOfAddr(ct.Email) == domainOfAddr(to) {
+		if errs == nil {
+			errs = map[string]string{}
+		}
+		errs["email"] = OwnAddressError
+	}
+	if errs != nil {
+		return SubmitResult{}, &ValidationError{Errors: errs}
 	}
 	if to == "" {
 		return SubmitResult{}, errors.New("aliaszero: no support address: set Config.SupportAddress or SubmitOptions.To")
@@ -245,4 +255,22 @@ func (c *Client) Health(ctx context.Context) bool {
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 64))
 	return res.StatusCode == http.StatusOK && strings.TrimSpace(string(b)) == "ok"
+}
+
+// OwnAddressError is the message for a contact form sender on the support
+// address's own domain. It matches the other clients.
+const OwnAddressError = "Please enter your own email address."
+
+// domainOfAddr is the domain of addr ("Name <a@b>" too), lower case,
+// without a final dot.
+func domainOfAddr(addr string) string {
+	addr = strings.TrimSpace(addr)
+	if i := strings.LastIndexByte(addr, '<'); i >= 0 && strings.HasSuffix(addr, ">") {
+		addr = addr[i+1 : len(addr)-1]
+	}
+	at := strings.LastIndexByte(addr, '@')
+	if at < 0 {
+		return ""
+	}
+	return strings.TrimSuffix(asciiLower(addr[at+1:]), ".")
 }

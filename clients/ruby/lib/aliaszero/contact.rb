@@ -44,7 +44,15 @@ module AliasZero
   end
 
   LIMITS = { name: 100, email: 254, subject: 200, message: 20_000, fields: 20, field_value: 500, field_key: 100 }.freeze
-  EMAIL_RE = /\A[^\s@<>()\[\]",;:\\]+@[^\s@<>()\[\]",;:\\]+\.[^\s@<>()\[\]",;:\\]+\z/
+  # What no address character may be: ASCII controls and space, DEL, the C1
+  # controls, the Unicode spaces and the specials. The domain has no empty
+  # label (RFC 5321 section 4.1.2). The same rule as every other client.
+  NOT_ADDR = '\u0000-\u0020\u007f-\u009f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff@<>()\[\]",;:\\\\'
+  EMAIL_RE = Regexp.new("\\A[^#{NOT_ADDR}]+@[^.#{NOT_ADDR}]+(?:\\.[^.#{NOT_ADDR}]+)+\\z")
+  AS_RE = Regexp.new("\\A[^=#{NOT_ADDR}]+\\z")
+  # The message for a contact form sender on the support address's own
+  # domain. It matches the other clients.
+  OWN_ADDRESS_ERROR = "Please enter your own email address."
   CONTROL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/
   EDGE_SPACE = /\A[[:space:]]+|[[:space:]]+\z/
 
@@ -65,8 +73,35 @@ module AliasZero
     valid_utf8(v).gsub("\r\n", "\n").tr("\r", "\n").gsub(CONTROL_RE, "").gsub(EDGE_SPACE, "")
   end
 
+  # Lowers A to Z and nothing else, as the relay compares addresses: Unicode
+  # folding would turn U+0130 into i and U+212A KELVIN SIGN into k.
+  def ascii_lower(v)
+    v.to_s.tr("A-Z", "a-z")
+  end
+
+  # The address when it keeps the limits of RFC 5321 section 4.5.3.1,
+  # counted in octets: 64 for the local part and 254 for the address.
+  # Otherwise "". Matches fitSMTP in the Go client.
+  def fit_smtp(addr)
+    at = addr.b.rindex("@")
+    at.nil? || at < 1 || at > 64 || addr.bytesize > 254 ? "" : addr
+  end
+
+  # The domain of an address ("Name <a@b>" too), A to Z in lower case,
+  # without one final dot.
+  def domain_of(addr)
+    a = addr.to_s.strip
+    i = a.rindex("<")
+    a = a[(i + 1)...-1] if i && a.end_with?(">")
+    at = a.rindex("@")
+    return "" unless at
+
+    d = ascii_lower(a[(at + 1)..])
+    d.end_with?(".") ? d[0...-1] : d
+  end
+
   def plain_address(customer)
-    addr = clean_line(customer).downcase
+    addr = ascii_lower(clean_line(customer))
     i = addr.rindex("<")
     addr = addr[(i + 1)...-1] if i && addr.end_with?(">")
     addr.length <= LIMITS[:email] && EMAIL_RE.match?(addr) ? addr : ""
@@ -82,13 +117,13 @@ module AliasZero
     return "" if addr.empty? || support_domain.to_s.empty? || "#{prefix}#{support_domain}".match?(/[@ ]/)
 
     local, dom = addr.split("@", 2)
-    s = "#{prefix.downcase}new.#{local}=#{dom}@#{support_domain.downcase}"
-    as = as.to_s.strip.downcase
-    return s if as.empty?
-    return "" if as.match?(/[@=<> \t\r\n"]/)
+    s = "#{ascii_lower(prefix)}new.#{local}=#{dom}@#{ascii_lower(support_domain)}"
+    as = ascii_lower(as.to_s.gsub(/\A[ \t]+|[ \t]+\z/, ""))
+    return fit_smtp(s) if as.empty?
+    return "" unless AS_RE.match?(as)
 
     at = s.rindex("@")
-    "#{s[0...at]}=#{as}#{s[at..]}"
+    fit_smtp("#{s[0...at]}=#{as}#{s[at..]}")
   end
 
   # The Subject for a Subject start, for example
@@ -96,6 +131,6 @@ module AliasZero
   # plain address.
   def subject_start(customer, subject)
     addr = plain_address(customer)
-    addr.empty? ? "" : "#{addr}: #{clean_line(subject)}"
+    addr.empty? || fit_smtp(addr).empty? ? "" : "#{addr}: #{clean_line(subject)}"
   end
 end

@@ -90,7 +90,14 @@ func (s *Server) wkd(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	local = strings.ToLower(local)
+	// Only ASCII letters fold, as in the hash (WKD draft section 3.1):
+	// strings.ToLower would turn U+212A KELVIN SIGN into k.
+	local = strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, local)
 	if !k.Serve(local, domain) {
 		notFound()
 		return

@@ -694,10 +694,16 @@ func serve(log *slog.Logger) error {
 		}()
 	}
 
+	// The listener caps how many connections are open at once, see
+	// server.Listen.
+	ln, err := server.Listen(cfg.Listen, cfg.TrustedProxies)
+	if err != nil {
+		return err
+	}
 	stopMailhost := startMailhost(ctx, os.Getenv, cfg.DBPath, log)
 
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	go func() { errc <- srv.Serve(ln) }()
 	log.Info("aliaszero listening", "addr", cfg.Listen, "version", version)
 	select {
 	case err := <-errc:

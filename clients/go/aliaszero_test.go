@@ -382,3 +382,58 @@ func TestSubjectStartMatchesTheOtherClients(t *testing.T) {
 		}
 	}
 }
+
+// Shared with the TypeScript, Python and PHP tests: RFC 5321 section
+// 4.5.3.1 limits a local part to 64 octets and an address to 254, in octets,
+// not characters.
+func TestStartAddressKeepsRFC5321OctetLimits(t *testing.T) {
+	x := func(n int) string { return strings.Repeat("x", n) }
+	cases := []struct{ customer, as, want string }{
+		{"jane@" + x(41) + ".example", "", "reply+new.jane=" + x(41) + ".example@example.com"}, // local part 64 octets
+		{"jane@" + x(42) + ".example", "", ""},                                                 // 65
+		{strings.Repeat("ö", 20) + "@" + x(15) + ".example", "", ""},                           // 54 characters, 74 octets
+		{"jane@" + x(36) + ".example", "", "reply+new.jane=" + x(36) + ".example@example.com"},
+		{"jane@" + x(36) + ".example", "founder", ""}, // "=founder" makes it 67
+		{strings.Repeat("a", 60) + "@" + strings.Repeat("b", 61) + ".example", "", ""},
+	}
+	for _, c := range cases {
+		if got := StartAddressAs("reply+", "example.com", c.customer, c.as); got != c.want {
+			t.Errorf("StartAddressAs(%q, %q) = %q, want %q", c.customer, c.as, got, c.want)
+		}
+	}
+	for in, want := range map[string]string{
+		strings.Repeat("e", 64) + "@x.example":          strings.Repeat("e", 64) + "@x.example: Hi",
+		strings.Repeat("e", 65) + "@x.example":          "",
+		strings.Repeat("ö", 130) + "@x.example":         "", // 140 characters, 270 octets
+		"jane@" + strings.Repeat("ö", 130) + ".example": "", // 143 characters, 273 octets
+	} {
+		if got := SubjectStart(in, "Hi"); got != want {
+			t.Errorf("SubjectStart(%.30q...) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A contact form must not send as the support domain itself: the relay
+// takes such mail for its own and drops it, so the visitor would lose it.
+func TestAContactFromTheSupportDomainIsRefused(t *testing.T) {
+	c := newClient(t, "http://127.0.0.1:1/inbound")
+	for _, email := range []string{"support@example.com", "anyone@EXAMPLE.COM", "x@example.com."} {
+		_, err := c.SubmitContact(context.Background(), Contact{Name: "Eve", Email: email, Message: "m"}, SubmitOptions{To: "support@example.com"})
+		var ve *ValidationError
+		if !errors.As(err, &ve) || ve.Errors["email"] != "Please enter your own email address." {
+			t.Errorf("%s: got %v", email, err)
+		}
+	}
+}
+
+func TestVerifySignatureRefusesOddInput(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	for _, ts := range []string{"²", "1800000000\n", "+1800000000", "１８００"} {
+		if VerifySignature("k", ts, "a@x.test", "s@x.test", strings.Repeat("0", 64), []byte("x"), now) {
+			t.Errorf("timestamp %q accepted", ts)
+		}
+	}
+	if VerifySignature("k", "1800000000", "a@x.test", "s@x.test", strings.Repeat("é", 64), []byte("x"), now) {
+		t.Error("a non-ASCII signature accepted")
+	}
+}

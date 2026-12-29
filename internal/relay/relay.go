@@ -31,6 +31,7 @@ import (
 	"unicode"
 
 	"golang.org/x/net/idna"
+	"golang.org/x/net/publicsuffix"
 
 	"github.com/AlveeeRahman/AliasZero/internal/authctx"
 	"github.com/AlveeeRahman/AliasZero/internal/pgp"
@@ -299,6 +300,16 @@ func (r *Relay) end(key string) {
 
 var tokenEnc = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
 
+// asciiOnly reports whether v holds only ASCII bytes.
+func asciiOnly(v string) bool {
+	for i := 0; i < len(v); i++ {
+		if v[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
 // newToken is 100 random bits in lower-case base32, because mail systems may
 // change the case of a local part.
 func newToken() string {
@@ -339,6 +350,8 @@ const (
 	eventDMARCFail    = "inbound-dmarc-fail" // a forwarded message that proved no domain, keyed by its network
 	eventUnproven     = "inbound-unproven"   // a forwarded message that proved no domain, one count for all
 	eventSentUnproven = "sent-unproven"      // a forward of mail that proved no domain, for the daily share
+	eventSentDomain   = "sent-domain"        // a forward, by the registrable domain the mail proved, for the daily share
+	eventSentReserve  = "sent-reserve"       // a forward counted against the open-conversation reserve, by conversation
 )
 
 // ownerReserve is the share of the daily cap kept for the owner's replies
@@ -353,6 +366,106 @@ func ownerReserve(limit int) int { return limit / 5 }
 // use up only this half, and customers whose domain checks out keep the
 // rest.
 func unprovenShare(limit int) int { return (limit - ownerReserve(limit) + 1) / 2 }
+
+// domainShare is how many forwards of mail from one registrable domain fit
+// in a day: half of the forwards' share, like unprovenShare. One sender with
+// one domain, however many subdomains it makes up, then leaves the other
+// half to everyone else.
+func domainShare(limit int) int { return (limit - ownerReserve(limit) + 1) / 2 }
+
+// openReserve is the part of the forwards' share kept for customers already
+// in a conversation: mail that starts one stops that far below the
+// forwards' share, as forwards stop ownerReserve below the cap. However many
+// new senders write, the people the owner is talking with still get
+// through. A forwards' share under 10 keeps no reserve.
+func openReserve(limit int) int {
+	if share := limit - ownerReserve(limit); share >= 10 {
+		return share / 5
+	}
+	return 0
+}
+
+// underForwardShares reports whether one more forward fits the daily parts
+// of the forward share: the one for the registrable domain the mail proved
+// (org, "" for unproven mail, which has its own part), and, for mail that
+// starts a conversation, the forwards' share less openReserve. Like the cap
+// it is temporary, and the owner gets one note a day.
+//
+// Once the share for new conversations is used up, the rest is the
+// reserve for conversations already open. Anyone can make up a
+// conversation of their own and cite ids that continue it, so only mail
+// that answers an id the relay itself made for that conversation (a reply
+// the owner sent, or the forward the owner got) can use all of the
+// reserve: only the customer the owner is talking with sees those ids.
+// Other follow-ups get half of it. And one conversation takes at most a
+// quarter of the reserve a day, so one customer can't use it all up.
+// inReserve reports that this forward is counted against the reserve.
+func (r *Relay) underForwardShares(ctx context.Context, alias *mail.Address, org, token string, newThread, answered bool) (inReserve bool, err error) {
+	limit := r.cfg.DailySendLimit
+	if limit <= 0 {
+		return false, nil
+	}
+	since := r.now().Add(-24 * time.Hour)
+	if org != "" {
+		n, err := r.store.CountEvents(ctx, eventSentDomain, r.store.Index("sent-domain", org), since)
+		if err != nil {
+			return false, err
+		}
+		if share := domainShare(limit); n >= share {
+			r.log.Warn("daily share for one sender domain reached", "share", share, "sent", n)
+			r.noteLimit(ctx, alias, eventSentDomain)
+			return false, ErrQuota
+		}
+	}
+	keep := openReserve(limit)
+	if keep <= 0 {
+		return false, nil
+	}
+	n, err := r.store.CountEvents(ctx, eventSent, "", since)
+	if err != nil {
+		return false, err
+	}
+	stop := limit - ownerReserve(limit) - keep
+	if n < stop {
+		return false, nil
+	}
+	if newThread {
+		r.log.Warn("daily share for new conversations reached", "share", stop, "sent", n)
+		r.noteLimit(ctx, alias, eventSentDomain)
+		return false, ErrQuota
+	}
+	if !answered && n >= stop+keep/2 {
+		r.log.Warn("daily share for unanswered conversations reached", "share", stop+keep/2, "sent", n)
+		r.noteLimit(ctx, alias, eventSentDomain)
+		return false, ErrQuota
+	}
+	used, err := r.store.CountEvents(ctx, eventSentReserve, r.store.Index("sent-reserve", token), since)
+	if err != nil {
+		return false, err
+	}
+	if per := max(1, keep/4); used >= per {
+		r.log.Warn("daily share for one conversation reached", "share", per, "sent", used)
+		r.noteLimit(ctx, alias, eventSentDomain)
+		return false, ErrQuota
+	}
+	return true, nil
+}
+
+// answersRelayID reports whether msg cites an id the relay made for the
+// conversation token: the id a reply or start of the owner went out with,
+// or a forward's own id. Strangers never see these, see RelayMadeThread.
+func (r *Relay) answersRelayID(ctx context.Context, msg *Message, token string) bool {
+	ids := append(MessageIDs(msg.Header.Get("In-Reply-To")), reverse(MessageIDs(msg.Header.Get("References")))...)
+	if len(ids) > maxThreadIDs {
+		ids = ids[:maxThreadIDs]
+	}
+	for _, id := range ids {
+		if t, err := r.store.RelayMadeThread(ctx, id); err == nil && t == token {
+			return true
+		}
+	}
+	return false
+}
 
 // underDailyLimit reports whether one more send of this kind (eventSent or
 // eventOwnerSent) fits in the daily cap. The cap is one total shared by
@@ -470,7 +583,7 @@ func (r *Relay) Handle(ctx context.Context, from, rcpt string, raw []byte) (Resu
 }
 
 func (r *Relay) handle(ctx context.Context, from, rcpt string, raw []byte) (Result, error) {
-	rcpt = strings.ToLower(strings.TrimSpace(rcpt))
+	rcpt = lowerAddr(strings.TrimSpace(rcpt))
 	r.refresh(ctx)
 	local, domain, ok := strings.Cut(rcpt, "@")
 	if !ok || !r.ourDomain(domain) {
@@ -512,7 +625,7 @@ func (r *Relay) route(ctx context.Context, from, rcpt, local, domain string, msg
 		return r.ownerReply(ctx, token, domain, msg, raw)
 	}
 	for _, a := range r.aliases() {
-		if strings.EqualFold(a.Address, rcpt) {
+		if sameAddr(a.Address, rcpt) {
 			if r.subjectStartFor(msg) {
 				res, err := r.subjectStart(ctx, a, rcpt, msg, raw)
 				if !errors.Is(err, errNotOwnerStart) {
@@ -603,11 +716,11 @@ func (r *Relay) siteMailer(from string, msg *Message, raw []byte, customer *mail
 			return false, "repeated " + k
 		}
 	}
-	local, _, _ := strings.Cut(strings.ToLower(from), "@")
-	if p := strings.ToLower(r.cfg.ReplyPrefix); p != "" && strings.HasPrefix(local, p) {
+	local, _, _ := strings.Cut(asciiLower(from), "@")
+	if p := asciiLower(r.cfg.ReplyPrefix); p != "" && strings.HasPrefix(local, p) {
 		return false, "reply address"
 	}
-	if r.isOwner(from) || strings.EqualFold(r.cfg.ForwardTo, from) {
+	if r.isOwner(from) || sameAddr(r.cfg.ForwardTo, from) {
 		return false, "owner mailbox"
 	}
 	if dmarcFailed(msg) {
@@ -622,31 +735,62 @@ func (r *Relay) siteMailer(from string, msg *Message, raw []byte, customer *mail
 	return true, ""
 }
 
-// seenAt reports whether a customer's message was already forwarded for
-// alias: under its key, or under the plain id an older version recorded,
-// in a conversation of the same support address.
-func (r *Relay) seenAt(ctx context.Context, alias *mail.Address, dedupe, plain string) (bool, error) {
-	if _, _, err := r.store.Lookup(ctx, dedupe); err == nil {
-		return true, nil
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return false, err
+// seenAt reports whether a customer's message was already forwarded: under
+// its key, or under the key 2.2.2 and older wrote (support address and
+// Message-ID), so a delivery retried across an upgrade is not forwarded
+// twice. That older key is never written again. The bare Message-ID is no
+// longer looked up for a customer's own id: it matched any earlier mail
+// that carried the same id, from anyone. An id the relay made itself
+// (NewMessageID) still is, so the relay's own answer that comes back, with
+// anything added on top, is known again and not forwarded.
+func (r *Relay) seenAt(ctx context.Context, dedupe, legacy, msgID string) (bool, error) {
+	keys := []string{dedupe, legacy}
+	if r.ownMessageID(msgID) {
+		keys = append(keys, msgID)
 	}
-	tok, _, err := r.store.Lookup(ctx, plain)
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
+	for _, k := range keys {
+		if _, _, err := r.store.Lookup(ctx, k); err == nil {
+			return true, nil
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return false, err
+		}
 	}
-	if err != nil {
-		return false, err
+	return false, nil
+}
+
+// ownMessageID reports whether id has the form NewMessageID gives it: 32
+// hex digits at one of the relay's domains.
+func (r *Relay) ownMessageID(id string) bool {
+	id = strings.Trim(id, "<>")
+	at := strings.LastIndexByte(id, '@')
+	if at != 32 || !r.ourDomain(id[at+1:]) {
+		return false
 	}
-	t, err := r.store.Thread(ctx, tok)
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
+	_, err := hex.DecodeString(id[:at])
+	return err == nil
+}
+
+// contentKey ties a delivery to its envelope sender, its From address, the
+// headers the owner sees, its authentication results and its body, for the
+// dedupe key.
+func contentKey(envFrom, from string, msg *Message) string {
+	h := sha256.New()
+	h.Write([]byte(asciiLower(strings.Trim(strings.TrimSpace(envFrom), "<>")) + "\n" + addrKey(from) + "\n"))
+	// The headers that change what the owner sees and where an answer goes.
+	// A copy with another Subject, Reply-To or Cc is another mail.
+	for _, k := range []string{"From", "Reply-To", "To", "Cc", "Subject"} {
+		for _, v := range msg.Header.Values(k) {
+			h.Write([]byte(k + ":" + strings.TrimSpace(v) + "\n"))
+		}
 	}
-	if err != nil {
-		return false, err
+	// How the mail proved its sender: a copy without the DKIM signature, or
+	// one that failed DMARC, never stands for the signed mail.
+	for _, m := range []string{"dkim", "dmarc"} {
+		v, d := edgeResult(msg, m, "header.d")
+		h.Write([]byte(m + "=" + v + " " + d + "\n"))
 	}
-	a, err := mail.ParseAddress(t.Alias)
-	return err == nil && strings.EqualFold(a.Address, alias.Address), nil
+	h.Write(msg.Body)
+	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 // customerMail forwards a customer's message to the owner. envFrom is the
@@ -660,15 +804,11 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	// A report on an owner's reply that came back to the support address,
 	// because the receiving server ignored the envelope sender, is matched
 	// by the Message-ID it quotes and passed on to the owner.
-	if deliveryReport(msg) {
+	if aReport(envFrom, msg) {
 		if tok := r.reportThread(ctx, msg); tok != "" {
 			return r.ownerBounce(ctx, "", tok, "", msg, raw)
 		}
 		r.warnOwnMailbox(ctx, msg)
-	}
-	if e := strings.TrimSpace(envFrom); e == "" || e == "<>" {
-		r.log.Info("mail with an empty envelope sender dropped", "alias", alias.Address)
-		return Dropped, nil
 	}
 	if deliveryReport(msg) {
 		r.log.Info("delivery or read report dropped", "alias", alias.Address)
@@ -694,14 +834,16 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	if err != nil || !plainAddress(from.Address) {
 		return "", Rejected{"no valid From address"}
 	}
-	if local, _, _ := strings.Cut(strings.ToLower(from.Address), "@"); local == "mailer-daemon" || local == "postmaster" {
-		r.log.Info("mail from a mailer daemon dropped", "alias", alias.Address)
-		return Dropped, nil
-	}
-	// Answers go to Reply-To when the customer set one.
+	// Answers go to Reply-To when the customer set one. A Reply-To that
+	// names an owner mailbox, or reads like one, is ignored, as for Cc: the
+	// support answers would go to the owner's private mailbox.
 	customer := from
 	if rt, err := mail.ParseAddress(msg.Header.Get("Reply-To")); err == nil && plainAddress(rt.Address) && !r.isOurs(rt.Address) {
-		customer = rt
+		if r.privateLookAlike(rt.Address) {
+			r.log.Info("Reply-To naming an owner mailbox ignored", "alias", alias.Address)
+		} else {
+			customer = rt
+		}
 	}
 	if hit, err := r.senderBlocked(ctx, alias, from.Address, customer.Address, strings.Trim(strings.TrimSpace(envFrom), "<>")); err != nil || hit {
 		if err != nil {
@@ -722,6 +864,22 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		r.log.Info("site form mail forwarded", "from", redact.Email(from.Address))
 	}
+	// Mail from the null sender that is no report can't be forwarded with a
+	// sender of its own (RFC 5321 section 4.5.5 forbids answering it), and
+	// dropping it would lose it without a word. It is refused during the
+	// session, so the sending server, not the relay, tells whoever sent it.
+	// A loop from our own domain was dropped quietly above: refusing it
+	// would only make one more mail.
+	if e := strings.TrimSpace(envFrom); e == "" || e == "<>" {
+		r.log.Info("mail with an empty envelope sender refused", "alias", alias.Address)
+		return "", Rejected{"mail from the null sender is accepted only as a delivery report"}
+	}
+	// The same for a mailer daemon's mail that is no report: forwarding it
+	// could loop with the daemon's own answers.
+	if local, _, _ := strings.Cut(asciiLower(from.Address), "@"); local == "mailer-daemon" || local == "postmaster" {
+		r.log.Info("mail from a mailer daemon refused", "alias", alias.Address)
+		return "", Rejected{"mail from a mailer daemon is accepted only as a delivery report"}
+	}
 	// RFC 5322 section 3.6 allows exactly one From. With two, the edge may
 	// check one and a reader see the other, so the domain the limits and
 	// the reply go by could not be told for sure. Mail From our own
@@ -738,16 +896,23 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		plain = rawKey(raw)
 	}
 	// One message sent to two support addresses is two deliveries, and each
-	// address's owner gets it, so the key holds the support address too.
-	dedupe := strings.ToLower(alias.Address) + " " + plain
+	// address's owner gets it, so the key holds the support address too. A
+	// Message-ID is only the sender's word (RFC 5322 section 3.6.4), and
+	// anyone who learns a customer's can write it on a mail of their own, so
+	// the key also holds who sent the mail, the headers that decide what the
+	// owner sees and where an answer goes, how the mail proved its sender
+	// and a hash of its body. A retried delivery has all of them the same
+	// and is still known again.
+	dedupe := strings.ToLower(alias.Address) + " " + plain + " " + contentKey(envFrom, from.Address, msg)
+	legacy := strings.ToLower(alias.Address) + " " + plain
 	if original(ctx) {
 		// The clean copy went out under the usual key. The original the
 		// owner asked for is a delivery of its own, so the mail's plain id,
 		// which the clean copy recorded, does not make it a duplicate.
 		dedupe += " original"
-		plain = dedupe
+		legacy += " original"
 	}
-	if dup, err := r.seenAt(ctx, alias, dedupe, plain); err != nil {
+	if dup, err := r.seenAt(ctx, dedupe, legacy, msgID); err != nil {
 		return "", err
 	} else if dup {
 		// The same message again, for example a retried delivery. It was
@@ -772,7 +937,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			return "", ErrBusy
 		}
 	}
-	domainKey, unproven := r.senderKey(msg, envFrom, from.Address)
+	domainKey, org, unproven := r.senderKey(msg, envFrom, from.Address)
 	if err := r.underDomainLimit(ctx, domainKey, unproven); err != nil {
 		return "", err
 	}
@@ -824,6 +989,11 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		token = t
 	}
 	newThread := token == ""
+	answered := !newThread && r.answersRelayID(ctx, msg, token)
+	inReserve, err := r.underForwardShares(ctx, alias, org, token, newThread, answered)
+	if err != nil {
+		return "", err
+	}
 	if newThread {
 		token = newToken()
 	}
@@ -854,15 +1024,15 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 			return "", err
 		}
 		threadCustomer = t.CustomerAddr
-		if !strings.EqualFold(threadCustomer, customer.Address) {
-			others = append(others, strings.ToLower(threadCustomer))
+		if !sameAddr(threadCustomer, customer.Address) {
+			others = append(others, lowerAddr(threadCustomer))
 		}
 		kept, err := r.store.ThreadCc(ctx, token)
 		if err != nil {
 			return "", err
 		}
 		for _, a := range kept {
-			if !strings.EqualFold(a, customer.Address) {
+			if !sameAddr(a, customer.Address) {
 				others = append(others, a)
 			}
 		}
@@ -951,7 +1121,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		// A key is learnt only from mail whose sender Cloudflare's DMARC
 		// check proved, and only when replies go to that same address.
-		if dmarcPassed(msg) && strings.EqualFold(from.Address, customer.Address) {
+		if dmarcPassed(msg) && sameAddr(from.Address, customer.Address) {
 			if n := r.cfg.PGP.Learn(ctx, from.Address, msg.Header); n != "" {
 				r.log.Info("customer key", "thread", redact.Token(token), "result", n)
 			}
@@ -980,7 +1150,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	var created *store.Thread
 	if newThread {
 		created = &store.Thread{
-			Token: token, Alias: alias.String(), CustomerName: DisplayName(customer), CustomerAddr: strings.ToLower(customer.Address),
+			Token: token, Alias: alias.String(), CustomerName: DisplayName(customer), CustomerAddr: lowerAddr(customer.Address),
 		}
 	}
 	if held, err := r.heldAfterMaybe(ctx, "forward", dedupe); err != nil {
@@ -1017,6 +1187,18 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	if unproven && r.cfg.DailySendLimit > 0 {
 		r.sent(ctx, eventSentUnproven)
 	}
+	if r.cfg.DailySendLimit > 0 {
+		if org != "" {
+			if err := r.store.AddEvent(ctx, eventSentDomain, r.store.Index("sent-domain", org)); err != nil {
+				r.log.Error("count send", "err", redact.Err(err))
+			}
+		}
+		if inReserve {
+			if err := r.store.AddEvent(ctx, eventSentReserve, r.store.Index("sent-reserve", token)); err != nil {
+				r.log.Error("count send", "err", redact.Err(err))
+			}
+		}
+	}
 	if r.cfg.RatePerHour > 0 {
 		if err := r.store.AddEvent(ctx, eventInbound, customerKey); err != nil {
 			r.log.Error("count customer message", "err", redact.Err(err))
@@ -1046,7 +1228,7 @@ func (r *Relay) senderName(from, customer *mail.Address, msg *Message) string {
 	if !strings.EqualFold(name, from.Address) {
 		name += " (" + from.Address + ")"
 	}
-	if !strings.EqualFold(customer.Address, from.Address) {
+	if !sameAddr(customer.Address, from.Address) {
 		name += ", replies go to " + customer.Address
 	}
 	if dmarcFailed(msg) {
@@ -1305,7 +1487,7 @@ func addressedTo(msg *Message, addr string, withCc bool) bool {
 				continue
 			}
 			for _, a := range list {
-				if strings.EqualFold(a.Address, addr) {
+				if sameAddr(a.Address, addr) {
 					return true
 				}
 			}
@@ -1316,6 +1498,10 @@ func addressedTo(msg *Message, addr string, withCc bool) bool {
 
 // ownerReply sends the owner's reply to the customer as the support address.
 func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Message, raw []byte) (Result, error) {
+	if !asciiOnly(token) {
+		// Tokens are lower-case base32, see newToken.
+		return "", Rejected{"unknown or expired conversation"}
+	}
 	t, err := r.store.Thread(ctx, token)
 	if errors.Is(err, store.ErrNotFound) {
 		return "", Rejected{"unknown or expired conversation"}
@@ -1329,7 +1515,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 	}
 	// A conversation's token is only good at its own domain, so the same
 	// token on another of our domains looks like any unknown address.
-	if !strings.EqualFold(domain, r.domainOf(alias.Address)) {
+	if domainKey(domain) != domainKey(r.domainOf(alias.Address)) {
 		return "", Rejected{"unknown or expired conversation"}
 	}
 	// Only the mailboxes of the conversation's own support address may
@@ -1627,16 +1813,23 @@ func (r *Relay) checkOwnerMail(ctx context.Context, msg *Message, raw []byte, rc
 		return ownerCheck{}, Rejected{"no valid From address"}
 	}
 	// A stranger and a failed signature get the same answer, so the answer
-	// does not tell whether a guessed address is the owner's.
+	// does not tell whether a guessed address is the owner's. The signature
+	// is checked before the From is compared with the owners, whoever the
+	// From is, so the time taken and the key lookups the signer's name
+	// server sees don't tell it either.
+	var v *dkim.Verification
+	var verr error
+	if r.cfg.RequireDKIM {
+		_, fromDomain, _ := strings.Cut(from.Address, "@")
+		v, verr = verifyOwner(raw, fromDomain, r.cfg.LookupTXT)
+	}
 	if !(group{owners: owners}).has(from.Address) {
 		r.log.Warn("reply from a stranger refused", "thread", logID)
 		return ownerCheck{}, Rejected{notOwner}
 	}
 	if r.cfg.RequireDKIM {
-		_, fromDomain, _ := strings.Cut(from.Address, "@")
-		v, err := verifyOwner(raw, fromDomain, r.cfg.LookupTXT)
-		if err != nil {
-			r.log.Warn("reply failed sender check", "thread", logID, "err", redact.Err(err))
+		if verr != nil {
+			r.log.Warn("reply failed sender check", "thread", logID, "err", redact.Err(verr))
 			return ownerCheck{}, Rejected{notOwner}
 		}
 		// The Date window is what stops an old signed mail from being sent
@@ -1656,6 +1849,7 @@ func (r *Relay) checkOwnerMail(ctx context.Context, msg *Message, raw []byte, rc
 		// so their replies are let through by the Outlook exception below,
 		// which checks that Microsoft really made the signature.
 		subjectSigned = signs(v.HeaderKeys, "subject")
+		var err error
 		if toSigned, err = r.checkSignedRecipient(msg, raw, rcpt, v, logID); err != nil {
 			var rej Rejected
 			if errors.As(err, &rej) {
@@ -1927,19 +2121,35 @@ func deliveryReport(msg *Message) bool {
 // This follows M3AAWG practice of limiting inbound mail by connecting
 // address, and Stalwart's inbound throttle keys (RemoteIp for any mail,
 // SenderDomain for a named domain), crates/common/src/config/smtp/queue.rs.
-func (r *Relay) senderKey(msg *Message, envFrom, from string) (string, bool) {
+func (r *Relay) senderKey(msg *Message, envFrom, from string) (key, org string, unproven bool) {
 	if dmarc, checked := edgeResult(msg, "dmarc", "header.from"); dmarc == "pass" {
 		if d := domainOf(from); d != "" && domainOf(checked) == d {
-			return r.store.Index("sender-domain", d), false
+			org = registrable(d)
+			return r.store.Index("sender-domain", org), org, false
 		}
 	}
 	env := domainOf(strings.Trim(strings.TrimSpace(envFrom), "<>"))
 	if spf, checked := edgeResult(msg, "spf", "smtp.mailfrom"); spf == "pass" && env != "" {
 		if domainOf(checked) == env {
-			return r.store.Index("sender-domain", env), false
+			org = registrable(env)
+			return r.store.Index("sender-domain", org), org, false
 		}
 	}
-	return r.store.Index("sender-net", senderNet(msg)), true
+	return r.store.Index("sender-net", senderNet(msg)), "", true
+}
+
+// registrable is the domain one party registered, the public suffix and one
+// label more (golang.org/x/net/publicsuffix, the organizational domain of
+// RFC 7489 section 3.2): mail.shop.example and x.shop.example are both
+// shop.example. Anyone can make up subdomains of their own domain, so the
+// limits that count senders count this. A domain that is itself a public
+// suffix, or doesn't convert, stands for itself.
+func registrable(d string) string {
+	d = domainKey(d)
+	if o, err := publicsuffix.EffectiveTLDPlusOne(d); err == nil {
+		return o
+	}
+	return d
 }
 
 // senderNet is the network the sending server connected from, as
