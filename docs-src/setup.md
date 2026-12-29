@@ -288,7 +288,7 @@ What happens to customer mail:
 
 ## Optional: hold mail that fails DMARC
 
-By default a customer mail whose From domain failed DMARC still reaches you, with `Unverified:` in front of the sender's name. You can have it held or refused instead:
+By default a customer mail whose From domain failed DMARC still reaches you, with `Unverified:` in front of the sender's name. When earlier mail from the same address in that conversation was verified, the unverified one comes as a conversation of its own, marked `Unverified, earlier mail from this address was verified:`, and your answer to it goes only to that address. You can have it held or refused instead:
 
 ```
 ALIASZERO_DMARC_ACTION=hold

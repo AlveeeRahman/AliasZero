@@ -708,7 +708,7 @@ func (r *Relay) route(ctx context.Context, from, rcpt, local, domain string, msg
 		if b, ok := strings.CutPrefix(token, BounceMarker); ok {
 			return r.bounceTo(ctx, from, b, msg, raw)
 		}
-		return r.ownerReply(ctx, token, domain, msg, raw)
+		return r.ownerReply(ctx, rcpt, token, domain, msg, raw)
 	}
 	for _, a := range r.aliases() {
 		if sameAddr(a.Address, rcpt) {
@@ -1074,12 +1074,35 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		token = t
 	}
+	// Anyone can write as a customer and cite a made-up id, which
+	// continues the customer's latest conversation. When mail from this
+	// From proved itself in that conversation before (fromProven), mail
+	// that proves nothing is not put among it as if from the same person:
+	// a receiver may treat mail that fails DMARC as local policy says (RFC
+	// 9989 section 5.4), and Gmail shows "This message may not have been
+	// sent by" on mail from a Gmail address that lacks Gmail's own proof.
+	// It is still forwarded, so a real customer writing through a path that
+	// breaks the signature loses nothing: it goes in a conversation of its
+	// own (apart), named as such, with no ids that thread it under the
+	// proven mail, and its answers go only to the From it claims. It counts
+	// against the first conversation's unproven quarter, as before.
+	proven := fromProven(msg)
+	apart := false
+	if token != "" && !proven {
+		if apart, err = r.store.ProvenSender(ctx, token, from.Address); err != nil {
+			return "", err
+		}
+	}
 	newThread := token == ""
-	answered := !newThread && r.answersRelayID(ctx, msg, token)
-	reserveKey := r.reserveIndex(token, fromProven(msg))
+	answered := !newThread && !apart && r.answersRelayID(ctx, msg, token)
+	reserveKey := r.reserveIndex(token, proven)
 	inReserve, err := r.underForwardShares(ctx, alias, org, reserveKey, newThread, answered)
 	if err != nil {
 		return "", err
+	}
+	if apart {
+		r.log.Info("unproven mail from a sender proven in its conversation kept apart", "thread", redact.Token(token))
+		token, newThread, customer = "", true, from
 	}
 	if newThread {
 		token = newToken()
@@ -1131,20 +1154,23 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 		others = append(others, a)
 	}
-	shown := r.senderName(from, customer, msg)
+	shown := r.senderName(from, customer, msg, apart)
 	if len(others) > 0 {
 		shown += ", " + alsoTo(others)
 	}
 	shown += " via " + aliasName(alias)
 	forwardID := NewMessageID(r.domainOf(alias.Address))
 	refs := MessageIDs(msg.Header.Get("References"))
+	inReplyTo := msg.Header.Get("In-Reply-To")
+	if apart {
+		refs, inReplyTo = nil, ""
+	}
 	if !newThread {
 		refs = r.ownerIDs(ctx, token, refs)
 	}
 	if !slices.Contains(refs, msgID) {
 		refs = append(refs, msgID)
 	}
-	inReplyTo := msg.Header.Get("In-Reply-To")
 	if !newThread {
 		if ids := r.ownerIDs(ctx, token, MessageIDs(inReplyTo)); len(ids) > 0 {
 			inReplyTo = strings.Join(ids, " ")
@@ -1237,7 +1263,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	var created *store.Thread
 	if newThread {
 		created = &store.Thread{
-			Token: token, Alias: alias.String(), CustomerName: DisplayName(customer), CustomerAddr: lowerAddr(customer.Address),
+			Token: token, Alias: alias.String(), CustomerName: DisplayName(customer), CustomerAddr: lowerAddr(customer.Address), Apart: apart,
 		}
 	}
 	if held, err := r.heldAfterMaybe(ctx, "forward", dedupe); err != nil {
@@ -1292,6 +1318,11 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 		}
 	}
 	r.countDomain(ctx, domainKey, unproven)
+	if proven {
+		if err := r.store.MarkProvenSender(ctx, token, from.Address); err != nil {
+			r.log.Error("forward sent but its proven sender not noted", "thread", redact.Token(token), "err", redact.Err(err))
+		}
+	}
 	if len(newCc) > 0 {
 		if _, err := r.store.AddThreadCc(ctx, token, newCc, maxCc); err != nil {
 			r.log.Error("forward sent but its Cc not kept", "thread", redact.Token(token), "err", redact.Err(err))
@@ -1306,8 +1337,9 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 // name can say anything, so it shows the real address too, and the reply
 // address when it differs. When Cloudflare's own check says the sender's
 // domain did not pass DMARC, it starts with "Unverified:". This only warns:
-// the mail is still forwarded.
-func (r *Relay) senderName(from, customer *mail.Address, msg *Message) string {
+// the mail is still forwarded. apart is an unproven mail whose From proved
+// itself earlier in the conversation it would have joined, and says so.
+func (r *Relay) senderName(from, customer *mail.Address, msg *Message, apart bool) string {
 	if r.cfg.PlainSender {
 		return DisplayName(from)
 	}
@@ -1323,7 +1355,10 @@ func (r *Relay) senderName(from, customer *mail.Address, msg *Message) string {
 	if !sameAddr(customer.Address, from.Address) {
 		name += ", replies go to " + displayAddress(customer.Address)
 	}
-	if dmarcFailed(msg) {
+	switch {
+	case apart:
+		name = "Unverified, earlier mail from this address was verified: " + name
+	case dmarcFailed(msg):
 		name = "Unverified: " + name
 	}
 	return name
@@ -1589,34 +1624,52 @@ func addressedTo(msg *Message, addr string, withCc bool) bool {
 }
 
 // ownerReply sends the owner's reply to the customer as the support address.
-func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Message, raw []byte) (Result, error) {
-	if !asciiOnly(token) {
-		// Tokens are lower-case base32, see newToken.
-		return "", Rejected{"unknown or expired conversation"}
+// The sender is checked before anything about the conversation is told, as
+// for start and confirm addresses: an outsider's mail to a real reply
+// address and to a made-up one gets the same answer after the same work,
+// so the answer tells no real token from a guess (OWASP Authentication
+// Cheat Sheet, "Authentication and Error Messages"). Only mail that passes
+// the owner check learns that a conversation is unknown.
+func (r *Relay) ownerReply(ctx context.Context, rcpt, token, domain string, msg *Message, raw []byte) (Result, error) {
+	var t store.Thread
+	var alias *mail.Address
+	known := false
+	// Tokens are lower-case base32, see newToken.
+	if asciiOnly(token) {
+		var err error
+		t, err = r.store.Thread(ctx, token)
+		switch {
+		case err == nil:
+			known = true
+		case !errors.Is(err, store.ErrNotFound):
+			return "", err
+		}
 	}
-	t, err := r.store.Thread(ctx, token)
-	if errors.Is(err, store.ErrNotFound) {
-		return "", Rejected{"unknown or expired conversation"}
-	}
-	if err != nil {
-		return "", err
-	}
-	alias, err := mail.ParseAddress(t.Alias)
-	if err != nil {
-		return "", fmt.Errorf("stored alias: %w", err)
-	}
-	// A conversation's token is only good at its own domain, so the same
-	// token on another of our domains looks like any unknown address.
-	if domainKey(domain) != domainKey(r.domainOf(alias.Address)) {
-		return "", Rejected{"unknown or expired conversation"}
+	if known {
+		var err error
+		if alias, err = mail.ParseAddress(t.Alias); err != nil {
+			return "", fmt.Errorf("stored alias: %w", err)
+		}
+		// A conversation's token is only good at its own domain, so the
+		// same token on another of our domains looks like any unknown
+		// address.
+		known = domainKey(domain) == domainKey(r.domainOf(alias.Address))
 	}
 	// Only the mailboxes of the conversation's own support address may
-	// answer it, so one address's mailbox can never write as another.
-	owners := r.groupFor(alias.Address).owners
-	if _, err := r.checkOwnerMail(ctx, msg, raw, r.replyAddress(token, alias.Address), redact.Token(token), owners); errors.Is(err, errAutomatic) {
+	// answer it, so one address's mailbox can never write as another. For
+	// an unknown conversation every owner mailbox is checked, as for a
+	// start address.
+	owners, at, logID := r.allOwners(), rcpt, "unknown"
+	if known {
+		owners, at, logID = r.groupFor(alias.Address).owners, r.replyAddress(token, alias.Address), redact.Token(token)
+	}
+	if _, err := r.checkOwnerMail(ctx, msg, raw, at, logID, owners); errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
 		return "", err
+	}
+	if !known {
+		return "", Rejected{"unknown or expired conversation"}
 	}
 	if t.Status != store.StatusOpen {
 		r.log.Info("reply to a closed conversation refused", "thread", redact.Token(token))
@@ -1665,6 +1718,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 		}
 	}
 	if inReplyTo == "" {
+		var err error
 		if inReplyTo, err = r.store.LastOutwardID(ctx, token); err != nil {
 			return "", fmt.Errorf("last message: %w", err)
 		}

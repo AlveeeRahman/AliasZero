@@ -38,6 +38,10 @@ type Thread struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	RevokedAt    time.Time
+	// Apart marks a conversation started for one unproven mail that claimed
+	// a sender whose mail had proven itself in another conversation (see
+	// MarkProvenSender). LatestThread never picks it.
+	Apart bool
 }
 
 // ErrNotFound means no row matched.
@@ -68,7 +72,8 @@ CREATE TABLE IF NOT EXISTS threads (
 	status TEXT NOT NULL DEFAULT 'open',
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL,
-	revoked_at TEXT NOT NULL DEFAULT ''
+	revoked_at TEXT NOT NULL DEFAULT '',
+	apart INTEGER NOT NULL DEFAULT 0 -- 1: kept apart, see Thread.Apart
 );
 CREATE INDEX IF NOT EXISTS threads_customer ON threads(alias, customer_key, updated_at);
 CREATE TABLE IF NOT EXISTS messages (
@@ -205,6 +210,11 @@ CREATE TABLE IF NOT EXISTS thread_cc (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS thread_cc_thread ON thread_cc(thread_id, created_at);
+CREATE TABLE IF NOT EXISTS thread_proven (
+	id TEXT PRIMARY KEY,           -- blind index of the conversation and a sender whose mail proved its From
+	thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+	created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS bounce_tokens (
 	id TEXT PRIMARY KEY,           -- blind index of a conversation's bounce token
 	thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
@@ -391,6 +401,7 @@ func addSafeColumns(ctx context.Context, db queryExecer) error {
 		{"safe_copies", "resent", "INTEGER NOT NULL DEFAULT 0"},
 		{"safe_copies", "here", "INTEGER NOT NULL DEFAULT 1"},
 		{"safe_copies", "sender_key", "TEXT NOT NULL DEFAULT ''"},
+		{"threads", "apart", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		var n int
 		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('`+c.table+`') WHERE name = ?`, c.col).Scan(&n); err != nil {
@@ -522,11 +533,11 @@ func (s *Store) Index(kind, value string) string { return s.seal.Index(kind, val
 
 func (s *Store) insertThread(ctx context.Context, x execer, t Thread, created, updated string) error {
 	id := s.threadID(t.Token)
-	_, err := x.ExecContext(ctx, `INSERT INTO threads (id, token, alias, customer_name, customer_addr, customer_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+	_, err := x.ExecContext(ctx, `INSERT INTO threads (id, token, alias, customer_name, customer_addr, customer_key, status, created_at, updated_at, apart) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)`,
 		id, s.seal.Seal(t.Token, "thread:"+id+":token"), t.Alias,
 		s.seal.Seal(t.CustomerName, "thread:"+id+":customer_name"),
 		s.seal.Seal(strings.ToLower(t.CustomerAddr), "thread:"+id+":customer_addr"),
-		s.customerKey(t.CustomerAddr), created, updated)
+		s.customerKey(t.CustomerAddr), created, updated, t.Apart)
 	return err
 }
 
@@ -711,10 +722,10 @@ func (s *Store) Lookup(ctx context.Context, id string) (token, outwardID string,
 }
 
 // LatestThread is the most recently active open conversation between a
-// support address and a customer.
+// support address and a customer. One kept apart is never picked.
 func (s *Store) LatestThread(ctx context.Context, alias, customerAddr string) (string, error) {
 	var id, tok string
-	err := s.db.QueryRowContext(ctx, `SELECT id, token FROM threads WHERE alias = ? AND customer_key = ? AND status = 'open' ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
+	err := s.db.QueryRowContext(ctx, `SELECT id, token FROM threads WHERE alias = ? AND customer_key = ? AND status = 'open' AND apart = 0 ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
 		alias, s.customerKey(customerAddr)).Scan(&id, &tok)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound

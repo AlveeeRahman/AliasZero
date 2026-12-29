@@ -206,9 +206,37 @@ const (
 	reserveSlot
 )
 
+// proxiedReq is one request under way that holds a place of the pool for
+// clients behind the proxy, under mu.
+type proxiedReq struct {
+	key, net string
+	took     slot
+	body     *bodyRead
+	cut      func() // ends a body read still under way
+}
+
+// bodyRead notes when a request body has been read to its end or failed.
+type bodyRead struct {
+	io.ReadCloser
+	done atomic.Bool
+}
+
+func (b *bodyRead) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil {
+		b.done.Store(true)
+	}
+	return n, err
+}
+
 // perClient holds a client of the limits to MaxRequestsPerClient requests
 // under way, and clients behind a trusted proxy to the limits above. This
-// host and a proxy that names no client are not held.
+// host and a proxy that names no client are not held. A client behind the
+// proxy that finds its network's places or the whole pool taken gets the
+// place of the busiest client's oldest request, as the listener shares
+// places among direct clients (connlimit.go), but only a request that is
+// still sending its body is cut off: a post being handled is never
+// stopped half way.
 func (s *Server) perClient(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key, addr, proxied, limited := s.client(r)
@@ -217,28 +245,40 @@ func (s *Server) perClient(h http.Handler) http.Handler {
 			return
 		}
 		netKey := ""
+		var me *proxiedReq
 		if proxied {
 			netKey = network(addr)
+			me = &proxiedReq{key: key, net: netKey}
+			if r.Body != nil && r.Body != http.NoBody {
+				me.body = &bodyRead{ReadCloser: r.Body}
+				r.Body = me.body
+				rc := http.NewResponseController(w)
+				me.cut = func() { _ = rc.SetReadDeadline(time.Unix(1, 0)) }
+			}
 		}
 		signed := r.Method == http.MethodPost && r.URL.Path == "/inbound" && r.Header.Get("X-AliasZero-Signature") != ""
 		s.mu.Lock()
 		if s.inFlight == nil {
 			s.inFlight = map[string]int{}
 			s.proxiedNets = map[string]int{}
+			s.proxiedReqs = map[string][]*proxiedReq{}
 		}
-		took := noSlot
 		over := s.inFlight[key] >= MaxRequestsPerClient
 		if !over && proxied {
 			switch {
 			case s.proxiedNets[netKey] < perNetwork(MaxRequestsPerClient) && s.proxiedPool < MaxProxiedRequests:
-				took = poolSlot
-				s.proxiedPool++
-				s.proxiedNets[netKey]++
+				s.addPooled(me)
 			case signed && s.proxiedHeld < proxiedReserve && s.verifiedLocked(key):
-				took = reserveSlot
+				me.took = reserveSlot
 				s.proxiedHeld++
 			default:
-				over = true
+				if v := s.proxiedVictim(me); v != nil {
+					s.dropPooled(v)
+					v.cut()
+					s.addPooled(me)
+				} else {
+					over = true
+				}
 			}
 		}
 		if !over {
@@ -254,19 +294,106 @@ func (s *Server) perClient(h http.Handler) http.Handler {
 			if s.inFlight[key]--; s.inFlight[key] <= 0 {
 				delete(s.inFlight, key)
 			}
-			switch took {
-			case poolSlot:
-				s.proxiedPool--
-				if s.proxiedNets[netKey]--; s.proxiedNets[netKey] <= 0 {
-					delete(s.proxiedNets, netKey)
+			if me != nil {
+				switch me.took {
+				case poolSlot:
+					s.dropPooled(me)
+				case reserveSlot:
+					s.proxiedHeld--
 				}
-			case reserveSlot:
-				s.proxiedHeld--
 			}
 			s.mu.Unlock()
 		}()
 		h.ServeHTTP(w, r)
 	})
+}
+
+// addPooled counts q in the pool and its network, under mu.
+func (s *Server) addPooled(q *proxiedReq) {
+	q.took = poolSlot
+	s.proxiedPool++
+	s.proxiedNets[q.net]++
+	s.proxiedReqs[q.net] = append(s.proxiedReqs[q.net], q)
+}
+
+// dropPooled takes q out of the pool and its network, under mu.
+func (s *Server) dropPooled(q *proxiedReq) {
+	q.took = noSlot
+	s.proxiedPool--
+	if s.proxiedNets[q.net]--; s.proxiedNets[q.net] <= 0 {
+		delete(s.proxiedNets, q.net)
+	}
+	qs := s.proxiedReqs[q.net]
+	for i, x := range qs {
+		if x == q {
+			qs = append(qs[:i:i], qs[i+1:]...)
+			break
+		}
+	}
+	if len(qs) == 0 {
+		delete(s.proxiedReqs, q.net)
+	} else {
+		s.proxiedReqs[q.net] = qs
+	}
+}
+
+// proxiedVictim picks the request whose place q may take, under mu, or
+// nil. When q's network is full it is the oldest request of the client
+// there that holds at least two more than q's own client. When only the
+// pool is full it is taken from the network that holds the most, when
+// that one holds at least two more than q's, else from q's own network as
+// above. Only a request still sending its body can be picked.
+func (s *Server) proxiedVictim(q *proxiedReq) *proxiedReq {
+	mine := s.proxiedReqs[q.net]
+	have := 0
+	for _, x := range mine {
+		if x.key == q.key {
+			have++
+		}
+	}
+	if s.proxiedNets[q.net] < perNetwork(MaxRequestsPerClient) {
+		big := ""
+		for k, n := range s.proxiedNets {
+			if big == "" || n > s.proxiedNets[big] {
+				big = k
+			}
+		}
+		if big != "" && big != q.net && s.proxiedNets[big] > len(mine)+1 {
+			k, _ := busiestReq(s.proxiedReqs[big])
+			return oldestCuttable(s.proxiedReqs[big], k)
+		}
+	}
+	k, n := busiestReq(mine)
+	if n <= have+1 {
+		return nil
+	}
+	return oldestCuttable(mine, k)
+}
+
+// busiestReq is the client with the most requests in qs and how many. Of
+// two with as many, it is the one whose oldest request is older.
+func busiestReq(qs []*proxiedReq) (key string, n int) {
+	count := make(map[string]int, len(qs))
+	for _, q := range qs {
+		count[q.key]++
+	}
+	for _, q := range qs {
+		if count[q.key] > n {
+			key, n = q.key, count[q.key]
+		}
+	}
+	return key, n
+}
+
+// oldestCuttable is the oldest request of client key in qs whose body is
+// still being sent, or nil.
+func oldestCuttable(qs []*proxiedReq, key string) *proxiedReq {
+	for _, q := range qs {
+		if q.key == key && q.body != nil && q.cut != nil && !q.body.done.Load() {
+			return q
+		}
+	}
+	return nil
 }
 
 // verified notes that a post from r's client passed its signature check.
