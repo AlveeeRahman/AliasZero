@@ -25,8 +25,15 @@ func Sign(secret, ts, envelopeFrom, envelopeTo string, body []byte) string {
 // VerifySignature checks a signature the way the relay does, including the
 // five minute clock window. It is useful in tests and in your own receivers.
 func VerifySignature(secret, ts, envelopeFrom, envelopeTo, signature string, body []byte, now time.Time) bool {
-	if envelopeTo == "" || ts == "" {
+	// The timestamp is 1 to 20 ASCII digits and the signature lower-case
+	// hex of the right length, as every client and the server check them.
+	if envelopeTo == "" || ts == "" || len(ts) > 20 || len(signature) != sha256.Size*2 {
 		return false
+	}
+	for i := 0; i < len(signature); i++ {
+		if c := signature[i]; !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
 	}
 	for _, r := range ts {
 		if r < '0' || r > '9' {
