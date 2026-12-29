@@ -2,7 +2,7 @@
 import os, socket, ssl, sys, threading, time
 port, cert, key, outdir, ctl = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 os.makedirs(outdir, exist_ok=True)
-ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(cert, key)
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.minimum_version = ssl.TLSVersion.TLSv1_2; ctx.load_cert_chain(cert, key)
 n = [len(os.listdir(outdir))]; lock = threading.Lock()
 def refusing():
     try: return open(ctl).read().strip() == "refuse"
