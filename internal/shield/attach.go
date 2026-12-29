@@ -121,17 +121,25 @@ func (c *cleaner) rebuild(name, mt, cs string, raw []byte, depth int) (*file, er
 		return keep(map[string]string{"png": ".png", "jpeg": ".jpg", "gif": ".gif"}[what], "image/"+what, data)
 	case "pdf":
 		data, st, mailOnly := pdfMail(raw)
-		if st == pdfLocked {
-			// Like a zip with a password: nobody can look for scripts in its
-			// encrypted streams, so it is not passed on.
-			return withhold("the PDF has a password, so nobody could look inside")
-		}
 		var cut bool
 		if data, cut = pdfEnd(data); isZip(data) {
 			return withhold("it is built to open both as a PDF and as another kind of file")
 		}
 		if cut {
 			c.rep.note(Cleaned, shown, "data after the end of the PDF, which PDF readers don't show, was left out")
+		}
+		if st == pdfLocked {
+			// Nobody can look for scripts in its encrypted streams, so it
+			// can't be cleaned. A locked PDF, such as a bank statement or a
+			// payslip, is ordinary mail, and mail providers deliver it with
+			// a warning rather than hold it, so it comes as it came with a
+			// note that it was not checked.
+			c.rep.note(Unchecked, shown, "the PDF has a password, so nobody could look inside it: open it only if you expected it from this sender")
+			out := raw
+			if trimmed, more := pdfEnd(raw); more {
+				out = trimmed
+			}
+			return keep(".pdf", "application/pdf", out)
 		}
 		switch {
 		case st == pdfBroken:

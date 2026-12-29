@@ -7,21 +7,22 @@ import (
 	"testing"
 )
 
-// FS1: a PDF with a password can't be looked into, so a script inside its
-// encrypted streams would pass. It is taken out like a zip with a password,
-// and the original is kept for release.
-func TestR5PDFWithAPasswordIsTakenOut(t *testing.T) {
+// A PDF with a password can't be looked into, so it can't be cleaned. Locked
+// bank statements and payslips are ordinary mail, and Gmail holds back only
+// archives with a password, not PDFs, so it arrives as it came with a note
+// that says it was not checked, never held.
+func TestR5PDFWithAPasswordArrivesWithANote(t *testing.T) {
 	for _, n := range []string{"js-r3-owner", "js-r6-password"} {
-		h, b := attach("enc.pdf", "application/pdf", pdfFile(t, n))
-		_, ob, r, err := Clean(h, b, Options{Room: true})
-		if err != nil {
-			t.Fatal(err)
+		_, got, r := one(t, "enc.pdf", "application/pdf", pdfFile(t, n))
+		if len(r.Withheld()) != 0 || !bytes.Equal(got, pdfFile(t, n)) {
+			t.Errorf("%s: withheld %v, same bytes %v", n, r.Withheld(), bytes.Equal(got, pdfFile(t, n)))
 		}
-		if w := r.Withheld(); len(w) != 1 || w[0] != "enc.pdf" || len(r.Room) != 0 || bytes.Contains(ob, []byte("enc.pdf")) {
-			t.Errorf("%s: %+v", n, r.Notes)
+		var noted bool
+		for _, x := range r.Notes {
+			noted = noted || x.Action == Unchecked && strings.Contains(x.Why, "password")
 		}
-		if !strings.Contains(r.Notes[0].Why, "password") {
-			t.Errorf("%s: %q", n, r.Notes[0].Why)
+		if !noted {
+			t.Errorf("%s: no note that it has a password: %+v", n, r.Notes)
 		}
 	}
 	// A PDF with an empty password still opens and is checked as before.
