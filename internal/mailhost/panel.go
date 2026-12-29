@@ -684,9 +684,9 @@ func hasDKIM(rs []Record) bool {
 
 // LockScripts brings every mailbox on the domains the panel added to the
 // mail server under the rule new mailboxes get: no filter scripts of their
-// own, and no active script that could send as another customer (see
-// Backend.LockUserScripts). Each change is logged for the operator. It
-// returns the changes.
+// own, no active script that could send as another customer, and no
+// sharing with accounts on other domains (see Backend.LockUserScripts).
+// Each change is logged for the operator. It returns the changes.
 func (p *Panel) LockScripts(ctx context.Context) ([]string, error) {
 	ids, err := p.Store.BackendDomainIDs(ctx)
 	if err != nil {
@@ -694,7 +694,7 @@ func (p *Panel) LockScripts(ctx context.Context) ([]string, error) {
 	}
 	changes, err := p.Backend.LockUserScripts(ctx, ids)
 	for _, c := range changes {
-		p.Log.Warn("mail hosting: changed a hosted mailbox so its filter rules can't send as another customer", "change", c)
+		p.Log.Warn("mail hosting: changed a hosted mailbox so it can't send as, or share mail into, another customer's mailbox", "change", c)
 	}
 	return changes, err
 }

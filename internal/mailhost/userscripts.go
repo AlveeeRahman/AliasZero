@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -33,13 +34,14 @@ type permissionSet struct {
 	Disabled map[string]bool `json:"disabledPermissions"`
 }
 
-// withoutScriptRights returns the permissions an account should have so it
-// can't save or turn on a filter script, and whether that differs from p.
-// An account that takes its rights from its roles (Inherit) gets them
-// merged with the four turned off, the way CreateMailbox makes new ones.
-// An account with its own list (Merge or Replace) keeps every other right
-// in it. ok is false for a kind of permissions AliasZero doesn't know.
-func withoutScriptRights(raw json.RawMessage) (out map[string]any, changed, ok bool) {
+// withoutHostedRights returns the permissions an account should have so it
+// can't save or turn on a filter script or share a folder
+// (hostedRightsOff), and whether that differs from p. An account that
+// takes its rights from its roles (Inherit) gets them merged with those
+// turned off, the way CreateMailbox makes new ones. An account with its own
+// list (Merge or Replace) keeps every other right in it. ok is false for a
+// kind of permissions AliasZero doesn't know.
+func withoutHostedRights(raw json.RawMessage) (out map[string]any, changed, ok bool) {
 	var p permissionSet
 	if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
 		return nil, false, false
@@ -63,7 +65,7 @@ func withoutScriptRights(raw json.RawMessage) (out map[string]any, changed, ok b
 			disabled[k] = true
 		}
 	}
-	for _, r := range noUserScripts {
+	for _, r := range hostedRightsOff() {
 		if enabled[r] {
 			delete(enabled, r)
 			changed = true
@@ -84,11 +86,13 @@ type sieveScript struct {
 }
 
 // LockUserScripts brings mailboxes made before the panel turned off their
-// script rights (CreateMailbox) in line with new ones. For every mailbox on
-// the given mail server domains it turns off the rights to save and turn on
-// filter scripts (noUserScripts), and makes harmless, without deleting,
-// each script that could send mail looking as if another customer sent it
-// (sieveRisk, stopRiskyScripts).
+// script and sharing rights (CreateMailbox) in line with new ones. For
+// every mailbox on the given mail server domains it turns off the rights
+// to save and turn on filter scripts (noUserScripts) and to share
+// (noSharing), makes harmless, without deleting, each script that could
+// send mail looking as if another customer sent it (sieveRisk,
+// stopRiskyScripts), and takes back each share it made with an account on
+// another domain (stopForeignShares).
 // The out-of-office reply that mail apps set is a script Stalwart writes
 // with no :from, so it keeps working. It returns one line for each change,
 // and writes nothing when everything is already in place.
@@ -106,28 +110,114 @@ func (s *Stalwart) LockUserScripts(ctx context.Context, domainIDs []string) ([]s
 	if err := s.call(ctx, "x:Account/get", map[string]any{"ids": nil, "properties": []string{"id", "@type", "domainId", "emailAddress", "permissions"}}, &r); err != nil {
 		return nil, err
 	}
+	accounts := make(map[string]accountInfo, len(r.List))
+	for _, a := range r.List {
+		accounts[a.ID] = a
+	}
 	var changes []string
 	for _, a := range r.List {
 		if a.Type != "User" || !want[a.DomainID] {
 			continue
 		}
-		perm, changed, ok := withoutScriptRights(a.Permissions)
+		perm, changed, ok := withoutHostedRights(a.Permissions)
 		switch {
 		case !ok:
-			changes = append(changes, fmt.Sprintf("%s: its permissions are of a kind AliasZero doesn't know, so they were left alone; turn off %s in Stalwart", a.Email, strings.Join(noUserScripts, ", ")))
+			changes = append(changes, fmt.Sprintf("%s: its permissions are of a kind AliasZero doesn't know, so they were left alone; turn off %s in Stalwart", a.Email, strings.Join(hostedRightsOff(), ", ")))
 		case changed:
 			if err := s.update(ctx, "x:Account", a.ID, map[string]any{"permissions": perm}); err != nil {
 				return changes, err
 			}
-			changes = append(changes, a.Email+": turned off the rights to save and turn on filter scripts")
+			changes = append(changes, a.Email+": turned off the rights to save and turn on filter scripts and to share folders, calendars, address books and files")
 		}
 		c, err := s.stopRiskyScripts(ctx, a)
 		if err != nil {
 			return changes, err
 		}
 		changes = append(changes, c...)
+		c, err = s.stopForeignShares(ctx, a, accounts)
+		changes = append(changes, c...)
+		if err != nil {
+			return changes, err
+		}
 	}
 	return changes, nil
+}
+
+// shareKinds are the JMAP objects Stalwart keeps shares on, with the word
+// the operator's log uses for each. IMAP SETACL and WebDAV ACL change the
+// same shares, so reading them over JMAP finds those too.
+var shareKinds = []struct{ object, what string }{
+	{"Mailbox", "folder"}, {"Calendar", "calendar"}, {"AddressBook", "address book"}, {"FileNode", "file"},
+}
+
+// shareUsing is the capability list for reading and changing shareWith on
+// those objects (RFC 8621, RFC 9610, RFC 9670 and Stalwart's file nodes).
+const shareUsing = `["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail","urn:ietf:params:jmap:calendars","urn:ietf:params:jmap:contacts","urn:ietf:params:jmap:filenode"]`
+
+type sharedObject struct {
+	ID        string                     `json:"id"`
+	Name      string                     `json:"name"`
+	ShareWith map[string]json.RawMessage `json:"shareWith"`
+}
+
+// stopForeignShares takes back every share of the account's folders,
+// calendars, address books and files with an account on another domain,
+// or with one the mail server no longer lists. Such a share could have put
+// mail showing another customer's own domain in From into that customer's
+// mail app. A share with an account on the same domain is the same
+// customer's, so it stays. Only the shareWith entries are removed (a
+// RFC 8620 section 5.3 patch); the object and its contents stay.
+func (s *Stalwart) stopForeignShares(ctx context.Context, a accountInfo, accounts map[string]accountInfo) ([]string, error) {
+	var changes []string
+	for _, k := range shareKinds {
+		var r struct {
+			List []sharedObject `json:"list"`
+		}
+		if err := s.callUsing(ctx, shareUsing, k.object+"/get", map[string]any{"accountId": a.ID, "ids": nil, "properties": []string{"id", "name", "shareWith"}}, &r); err != nil {
+			return changes, fmt.Errorf("stalwart: shares of %s: %w", a.Email, err)
+		}
+		for _, o := range r.List {
+			patch := map[string]any{}
+			var with []string
+			for g := range o.ShareWith {
+				ga, known := accounts[g]
+				if known && ga.DomainID == a.DomainID {
+					continue
+				}
+				patch["shareWith/"+pointerEscape(g)] = nil
+				name := ga.Email
+				if !known || name == "" {
+					name = "an account the mail server no longer lists"
+				}
+				with = append(with, name)
+			}
+			if len(patch) == 0 {
+				continue
+			}
+			var u struct {
+				Updated    map[string]any      `json:"updated"`
+				NotUpdated map[string]setError `json:"notUpdated"`
+			}
+			if err := s.callUsing(ctx, shareUsing, k.object+"/set", map[string]any{"accountId": a.ID, "update": map[string]any{o.ID: patch}}, &u); err != nil {
+				return changes, err
+			}
+			if e, ok := u.NotUpdated[o.ID]; ok {
+				return changes, fmt.Errorf("stalwart: share of %s's %s %q not taken back: %w", a.Email, k.what, o.Name, e)
+			}
+			if _, ok := u.Updated[o.ID]; !ok {
+				return changes, fmt.Errorf("stalwart: %s/set gave no answer", k.object)
+			}
+			slices.Sort(with)
+			changes = append(changes, fmt.Sprintf("%s: took back the share of its %s %q with %s, on another domain", a.Email, k.what, o.Name, strings.Join(with, ", ")))
+		}
+	}
+	return changes, nil
+}
+
+// pointerEscape escapes a key for a JMAP patch path (RFC 6901 section 3,
+// which RFC 8620 section 5.3 uses).
+func pointerEscape(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "~", "~0"), "/", "~1")
 }
 
 // stopRiskyScripts makes every script of the account that could send as

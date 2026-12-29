@@ -119,7 +119,7 @@ func (f *fakeJMAP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			for k, v := range patch {
-				o[k] = v
+				applyPatch(o, k, v)
 			}
 			updated[id] = nil
 		}
@@ -140,6 +140,30 @@ func (f *fakeJMAP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"methodResponses": []any{[]any{method, res, "0"}}})
+}
+
+// applyPatch sets one key of a JMAP /set update. A key with a slash is a
+// path into the object (RFC 8620 section 5.3), and a null value there
+// removes the last part.
+func applyPatch(o map[string]any, key string, v any) {
+	parts := strings.Split(key, "/")
+	for i, p := range parts {
+		parts[i] = strings.ReplaceAll(strings.ReplaceAll(p, "~1", "/"), "~0", "~")
+	}
+	for _, p := range parts[:len(parts)-1] {
+		next, ok := o[p].(map[string]any)
+		if !ok {
+			next = map[string]any{}
+			o[p] = next
+		}
+		o = next
+	}
+	last := parts[len(parts)-1]
+	if v == nil && len(parts) > 1 {
+		delete(o, last)
+		return
+	}
+	o[last] = v
 }
 
 func (f *fakeJMAP) count(method string) int {
@@ -249,5 +273,40 @@ func TestNewMailboxesCantSaveFilterScripts(t *testing.T) {
 	}
 	if perm["@type"] != "Merge" {
 		t.Errorf("the mailbox's other rights must stay as Stalwart gives them: %v", perm)
+	}
+}
+
+// A hosted mailbox can't share a folder, calendar, address book or file
+// with another account. Stalwart lets any account share with any other on
+// the server (IMAP SETACL, RFC 4314; WebDAV ACL, RFC 3744; JMAP shareWith),
+// so one customer could put a folder of mail showing another customer's
+// own domain in From into that customer's mail app, past every SMTP check,
+// and SETACL's answer told whether an address exists. Stalwart 1.4 has no
+// right for JMAP shareWith alone, so JMAP can't make or change folders,
+// calendars, address books or files on a hosted mailbox: mail apps do that
+// over IMAP, CalDAV, CardDAV and WebDAV, which keep working. Reading the
+// rights (GETACL, MYRIGHTS) and everything else stays as Stalwart gives it.
+func TestNewMailboxesCantShareFolders(t *testing.T) {
+	f := &fakeJMAP{}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	s := &Stalwart{URL: srv.URL, Secret: "k"}
+	id, err := s.CreateMailbox(context.Background(), "support", "d1", "pw-pw-pw-pw-pw", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	perm, _ := f.objs["x:Account"][id]["permissions"].(map[string]any)
+	off, _ := perm["disabledPermissions"].(map[string]any)
+	for _, p := range []string{"imapAclSet", "davCalAcl", "davCardAcl", "davFileAcl",
+		"jmapMailboxCreate", "jmapMailboxUpdate", "jmapCalendarCreate", "jmapCalendarUpdate",
+		"jmapAddressBookCreate", "jmapAddressBookUpdate", "jmapFileNodeCreate", "jmapFileNodeUpdate"} {
+		if off[p] != true {
+			t.Errorf("%s is not turned off: %v", p, perm)
+		}
+	}
+	for _, p := range []string{"imapAclGet", "imapMyRights", "imapListRights", "imapCreate", "imapRename", "jmapMailboxGet", "jmapMailboxDestroy", "jmapEmailUpdate", "jmapVacationResponseUpdate", "davCalMkCol"} {
+		if _, ok := off[p]; ok {
+			t.Errorf("%s turned off, but it can't share anything", p)
+		}
 	}
 }
