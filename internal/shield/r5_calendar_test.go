@@ -90,12 +90,22 @@ func TestR5InvitationRemindersAndNote(t *testing.T) {
 		{"ACTION:EMAIL", "ATTENDEE:mailto:eve@evil.test", "SUMMARY:x", "DESCRIPTION:y", "TRIGGER:-PT5M"},
 		{"ACTION:DISPLAY", "DESCRIPTION:x", "TRIGGER:-PT5M", "ATTACH:http://track.evil.test/b"},
 		{"ACTION:DISPLAY", "DESCRIPTION:x", "TRIGGER:-PT5M", "URL:http://track.evil.test/c"},
+		{"ACTION:EMAIL", "ATTENDEE:mailto:eve@evil.test", "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT5M", "END:VALARM", "TRIGGER:-PT5M"},
 	} {
 		in := invite(append([]string{"ORGANIZER:mailto:dana@customer.example", "BEGIN:VALARM"}, append(alarm, "END:VALARM")...)...)
 		got, r := oneStart2(t, "invite.ics", "text/calendar", []byte(in))
 		if s := string(got); strings.Contains(s, "VALARM") || strings.Contains(s, "evil") || !r.Lossy() {
 			t.Errorf("%v: %s %+v", alarm, s, r.Notes)
 		}
+	}
+}
+
+// A reminder that never ends takes nothing after it with it.
+func TestR5InvitationUnendedReminder(t *testing.T) {
+	in := "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:1\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nATTACH:http://track.evil.test/a\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	got, r := oneStart2(t, "invite.ics", "text/calendar", []byte(in))
+	if s := string(got); strings.Contains(s, "evil") || !strings.HasSuffix(s, "END:VEVENT\r\nEND:VCALENDAR\r\n") || !r.Lossy() {
+		t.Errorf("%q %+v", s, r.Notes)
 	}
 }
 

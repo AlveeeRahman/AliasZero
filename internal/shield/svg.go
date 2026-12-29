@@ -186,6 +186,7 @@ func (c *cleaner) calendar(s string) (string, int) {
 	var b strings.Builder
 	active := 0
 	var alarm []string // the lines of the reminder being read, nil outside one
+	bad := false       // the reminder is not one that can stay
 	if strings.Contains(strings.ToUpper(s), "ACTION:PROCEDURE") {
 		active++ // a program to run (RFC 2445, removed in RFC 5545)
 	}
@@ -209,11 +210,22 @@ func (c *cleaner) calendar(s string) (string, int) {
 		switch {
 		case up == "":
 			continue
-		case up == "BEGIN:VALARM":
-			alarm = []string{}
+		case up == "BEGIN:VALARM" && alarm != nil:
+			bad = true // RFC 5545 has no reminder inside a reminder
 			continue
-		case up == "END:VALARM" && alarm != nil:
-			if kept, ok := shownAlarm(alarm); ok {
+		case up == "BEGIN:VALARM":
+			alarm, bad = []string{}, false
+			continue
+		case up == "END:VALARM" && alarm == nil:
+			continue
+		case alarm != nil && strings.HasPrefix(up, "END:") && up != "END:VALARM":
+			// The reminder never ended: it goes, and what holds it goes on.
+			active++
+			alarm = nil
+			write(l)
+			continue
+		case up == "END:VALARM":
+			if kept, ok := shownAlarm(alarm); ok && !bad {
 				write("BEGIN:VALARM")
 				for _, k := range kept {
 					write(k)
