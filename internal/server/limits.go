@@ -104,20 +104,52 @@ func agedConns(h http.Handler) http.Handler {
 		if r.Body != nil && r.Body != http.NoBody {
 			body = &trackedBody{ReadCloser: r.Body}
 			r.Body = body
+			// An answer that comes before the body was read, as for a
+			// refused post, says Connection: close. net/http then sends the
+			// whole answer and closes the connection instead of waiting for
+			// the rest of the body, so the place is free at once and the
+			// client still gets a complete answer.
+			w = &closeIfUnread{ResponseWriter: w, body: body}
 		}
 		h.ServeHTTP(w, r)
 		if body != nil && !body.eof {
-			// The answer came before the body was read, as for a refused
-			// post. net/http would wait for the rest of the body and then
-			// wait again before closing, holding the place all that time,
-			// so the connection is closed now.
-			if conn, buf, err := rc.Hijack(); err == nil {
-				_ = buf.Flush()
-				conn.Close()
-			}
+			// net/http writes the whole answer first and then reads what
+			// is left of a small body before it closes. Ending the read
+			// time now makes that read stop at once.
+			_ = rc.SetReadDeadline(time.Now())
 		}
 	})
 }
+
+// closeIfUnread adds Connection: close to an answer whose request body was
+// not read to its end when the answer started.
+type closeIfUnread struct {
+	http.ResponseWriter
+	body  *trackedBody
+	wrote bool
+}
+
+func (c *closeIfUnread) mark() {
+	if !c.wrote {
+		c.wrote = true
+		if !c.body.eof {
+			c.ResponseWriter.Header().Set("Connection", "close")
+		}
+	}
+}
+
+func (c *closeIfUnread) WriteHeader(code int) {
+	c.mark()
+	c.ResponseWriter.WriteHeader(code)
+}
+
+func (c *closeIfUnread) Write(b []byte) (int, error) {
+	c.mark()
+	return c.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the connection's own writer.
+func (c *closeIfUnread) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
 // trackedBody notes whether a request body was read to its end.
 type trackedBody struct {

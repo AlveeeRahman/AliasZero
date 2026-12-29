@@ -135,7 +135,10 @@ func TestR3OneClientBehindTheProxyCantTakeEverySlot(t *testing.T) {
 		fmt.Fprintf(c, "POST /inbound HTTP/1.1\r\nHost: x\r\nX-Forwarded-For: 198.51.100.200\r\nContent-Length: 100000\r\n\r\nx")
 		held = append(held, c)
 	}
-	time.Sleep(300 * time.Millisecond)
+	// A refused post gets its whole answer, and net/http then waits about
+	// half a second before it closes, so the client reads the answer
+	// instead of a reset.
+	time.Sleep(900 * time.Millisecond)
 	cl := ln.(*connLimiter)
 	cl.mu.Lock()
 	t.Logf("held %d, refused at dial %d, open at the server %d, in flight %v", len(held), refused, cl.open, s.inFlight)
