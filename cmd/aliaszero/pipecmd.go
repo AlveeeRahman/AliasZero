@@ -311,6 +311,8 @@ func pipeCheck(cfg config.Config, domain string, out io.Writer) error {
 	fmt.Fprintf(out, "%s: Line key %s (from %s)\n", d, t.Pin, t.Source)
 	if t.Seal != nil {
 		fmt.Fprintf(out, "mail to %s is sealed to key %s, which expires %s\n", d, t.Seal.ID(), t.Seal.Expires.Format(time.RFC3339))
+	} else if t.PolicyMissing && t.Signed {
+		fmt.Fprintf(out, "%s publishes signed DANE records, but its policy can't be read now, so mail to it waits\n", d)
 	} else {
 		fmt.Fprintf(out, "%s publishes no sealing key this instance trusts, so mail to it is not sealed\n", d)
 	}

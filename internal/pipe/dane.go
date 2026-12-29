@@ -182,6 +182,68 @@ func (d *DNSSEC) SRV(ctx context.Context, domain string) ([]*net.SRV, error) {
 	return parseSRV(ans, id, name)
 }
 
+// TXT returns the TXT records at name, each record's strings joined as
+// net.Resolver.LookupTXT joins them, and whether the resolver validated the
+// answer (the AD bit). "No such name" and "no TXT record" are an empty
+// list and no error, validated or not. Any other answer code is an error.
+func (d *DNSSEC) TXT(ctx context.Context, name string) ([]string, bool, error) {
+	name = strings.TrimSuffix(name, ".") + "."
+	q, id, err := dnssecQuery(name, dnsmessage.TypeTXT)
+	if err != nil {
+		return nil, false, err
+	}
+	ans, err := d.ask(ctx, q)
+	if err != nil {
+		return nil, false, err
+	}
+	return parseTXT(ans, id, name)
+}
+
+// parseTXT reads a TXT answer to the query id for name.
+func parseTXT(ans []byte, id uint16, name string) ([]string, bool, error) {
+	var p dnsmessage.Parser
+	h, err := p.Start(ans)
+	if err != nil {
+		return nil, false, err
+	}
+	if h.ID != id || !h.Response {
+		return nil, false, errors.New("pipe: DNS answer does not match the query")
+	}
+	switch h.RCode {
+	case dnsmessage.RCodeSuccess:
+	case dnsmessage.RCodeNameError:
+		return nil, h.AuthenticData, nil
+	default:
+		return nil, false, fmt.Errorf("pipe: TXT lookup for %s: %v", name, h.RCode)
+	}
+	owners, err := askedFor(&p, name, dnsmessage.TypeTXT)
+	if err != nil {
+		return nil, false, err
+	}
+	var out []string
+	for {
+		rh, err := p.AnswerHeader()
+		if errors.Is(err, dnsmessage.ErrSectionDone) {
+			break
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		if rh.Type != dnsmessage.TypeTXT || !owners.has(rh.Name) {
+			if err := owners.follow(&p, rh); err != nil {
+				return nil, false, err
+			}
+			continue
+		}
+		r, err := p.TXTResource()
+		if err != nil {
+			return nil, false, err
+		}
+		out = append(out, strings.Join(r.TXT, ""))
+	}
+	return out, h.AuthenticData, nil
+}
+
 // parseSRV reads a validated SRV answer to the query id for name.
 func parseSRV(ans []byte, id uint16, name string) ([]*net.SRV, error) {
 	var p dnsmessage.Parser
