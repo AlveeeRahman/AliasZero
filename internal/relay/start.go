@@ -93,8 +93,10 @@ func parseCustomer(spec string) (string, bool) {
 // customerAddresses undoes in the owner's answer what answerAddresses and
 // the shield did in the forward. The customer's calendar gets its own
 // organizer back, and a quoted start address is again the address the
-// customer wrote. Signed parts stay as they are.
-func (r *Relay) customerAddresses(h textproto.MIMEHeader, body []byte, replyAddr, customer string) (textproto.MIMEHeader, []byte) {
+// customer wrote. The address that releases a kept original is the owner's
+// own business, so it becomes the support address. Signed parts stay as
+// they are.
+func (r *Relay) customerAddresses(h textproto.MIMEHeader, body []byte, alias *mail.Address, replyAddr, customer string) (textproto.MIMEHeader, []byte) {
 	if r.cfg.ReplyPrefix == "" {
 		return h, body
 	}
@@ -104,7 +106,7 @@ func (r *Relay) customerAddresses(h textproto.MIMEHeader, body []byte, replyAddr
 	}
 	// A "+" and the "@" may be written as in a mailto link or in HTML.
 	prefix := strings.ReplaceAll(regexp.QuoteMeta(r.cfg.ReplyPrefix), `\+`, `(?:\+|%2B|&#43;)`)
-	re, err := regexp.Compile(`(?i)(^|[^a-z0-9._%+=-]|%3A)` + prefix + regexp.QuoteMeta(StartMarker) +
+	re, err := regexp.Compile(`(?i)(^|[^a-z0-9._%+=-]|%3A)` + prefix + `(` + regexp.QuoteMeta(StartMarker) + `|` + regexp.QuoteMeta(ReleaseMarker) + `)` +
 		`([^\s"'<>@:;,?]{3,400}?)(?:@|%40)(` + strings.Join(doms, "|") + `)($|[^a-z0-9.-]|\.(?:$|[^a-z0-9-]))`)
 	if err != nil {
 		return h, body
@@ -112,15 +114,18 @@ func (r *Relay) customerAddresses(h textproto.MIMEHeader, body []byte, replyAddr
 	starts := func(b []byte) []byte {
 		return re.ReplaceAllFunc(b, func(m []byte) []byte {
 			sub := re.FindSubmatch(m)
-			spec, err := url.PathUnescape(string(sub[2]))
+			if strings.EqualFold(string(sub[2]), ReleaseMarker) {
+				return append(append(append([]byte{}, sub[1]...), alias.Address...), sub[5]...)
+			}
+			spec, err := url.PathUnescape(string(sub[3]))
 			if err != nil {
 				return m
 			}
-			addr, _, ok := parseStart(spec, r.aliasLocals(asciiLower(string(sub[3]))))
+			addr, _, ok := parseStart(spec, r.aliasLocals(asciiLower(string(sub[4]))))
 			if !ok || !plainAddress(addr) || strings.ContainsAny(addr, "&'%") {
 				return m
 			}
-			return append(append(append([]byte{}, sub[1]...), addr...), sub[4]...)
+			return append(append(append([]byte{}, sub[1]...), addr...), sub[5]...)
 		})
 	}
 	s := &scrubber{}

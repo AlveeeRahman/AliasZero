@@ -211,8 +211,9 @@ func Above(s string, h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader,
 // WithBanner writes s above the text of a mail that Clean already rebuilt,
 // without cleaning it again: into its first plain text and first HTML part,
 // or as a part of its own above a mail that has neither. A sealed mail,
-// signed or encrypted as a whole, is left as it is.
-func WithBanner(s string, h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader, []byte) {
+// signed or encrypted as a whole, is left as it is. link, when set, is an
+// address in s that opens a new mail to it.
+func WithBanner(s, link string, h textproto.MIMEHeader, body []byte) (textproto.MIMEHeader, []byte) {
 	if s == "" {
 		return h, body
 	}
@@ -222,7 +223,7 @@ func WithBanner(s string, h textproto.MIMEHeader, body []byte) (textproto.MIMEHe
 		return h, body
 	}
 	said := map[string]bool{}
-	p, ok := banner(s, &out{h, body}, said, 0)
+	p, ok := banner(s, link, &out{h, body}, said, 0)
 	if !ok || len(said) == 0 {
 		return Above(s, h, body)
 	}
@@ -231,7 +232,7 @@ func WithBanner(s string, h textproto.MIMEHeader, body []byte) (textproto.MIMEHe
 
 // banner finds the text parts of a rebuilt mail. Every part was written by
 // this package, so its structure is known to be plain.
-func banner(s string, p *out, said map[string]bool, depth int) (*out, bool) {
+func banner(s, link string, p *out, said map[string]bool, depth int) (*out, bool) {
 	mt, params, err := mime.ParseMediaType(p.head.Get("Content-Type"))
 	if err != nil || depth > maxDepth {
 		return p, false
@@ -251,7 +252,7 @@ func banner(s string, p *out, said map[string]bool, depth int) (*out, bool) {
 			if !strings.Contains(t, "<body>") {
 				return p, false
 			}
-			return htmlPart(strings.Replace(t, "<body>", "<body>"+bannerHTML(s), 1)), true
+			return htmlPart(strings.Replace(t, "<body>", "<body>"+bannerHTML(s, link), 1)), true
 		}
 		return textPart(s + "\n" + t), true
 	case mt == "multipart/mixed" || mt == "multipart/alternative" || mt == "multipart/related" || mt == "multipart/report":
@@ -275,7 +276,7 @@ func banner(s string, p *out, said map[string]bool, depth int) (*out, bool) {
 					head.Set(f, v)
 				}
 			}
-			n, ok := banner(s, &out{head, data}, said, depth+1)
+			n, ok := banner(s, link, &out{head, data}, said, depth+1)
 			if !ok {
 				return p, false
 			}
@@ -415,7 +416,7 @@ func (c *cleaner) rebuildPart(h textproto.MIMEHeader, body []byte, depth int) (*
 				a.page.WriteString(strip(p) + "\n")
 			}
 			if b := c.banner("html"); b != "" {
-				p = strings.Replace(p, "<body>", "<body>"+bannerHTML(b), 1)
+				p = strings.Replace(p, "<body>", "<body>"+bannerHTML(b, ""), 1)
 			}
 			return htmlPart(p), nil
 		}
@@ -1115,7 +1116,11 @@ func or(a, b string) string {
 	return b
 }
 
-func bannerHTML(s string) string {
-	return `<div style="border:1px solid #b8860b;background-color:#fff8dc;color:#222222;padding:8px;margin:0 0 12px 0;font-family:sans-serif;font-size:13px">` +
-		strings.ReplaceAll(html.EscapeString(strings.TrimSpace(s)), "\n", "<br>") + "</div>"
+func bannerHTML(s, link string) string {
+	s = strings.ReplaceAll(html.EscapeString(strings.TrimSpace(s)), "\n", "<br>")
+	if link != "" {
+		l := html.EscapeString(link)
+		s = strings.ReplaceAll(s, l, `<a href="mailto:`+l+`">`+l+"</a>")
+	}
+	return `<div style="border:1px solid #b8860b;background-color:#fff8dc;color:#222222;padding:8px;margin:0 0 12px 0;font-family:sans-serif;font-size:13px">` + s + "</div>"
 }

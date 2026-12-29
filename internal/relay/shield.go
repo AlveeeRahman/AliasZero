@@ -194,8 +194,8 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		} else if full {
 			out.Extra = append(out.Extra, [2]string{shieldHeader, "over the keep limit, original not kept; " + summary(rep)})
 			ch.Set("Mime-Version", "1.0")
-			if banner := shieldBanner(rep, "", odd); banner != "" {
-				ch, cb = shield.WithBanner(banner+"[AliasZero] The original could not be kept, because the space for kept mail is full.\n", ch, cb)
+			if banner := shieldBanner(rep, "", "", odd); banner != "" {
+				ch, cb = shield.WithBanner(banner+"[AliasZero] The original could not be kept, because the space for kept mail is full.\n", "", ch, cb)
 			}
 			return ch, cb, sh, nil
 		}
@@ -215,13 +215,17 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		r.sent(ctx, eventShieldCleaned)
 		r.log.Info("mail cleaned, original kept", "id", id, "alias", alias.Address, "notes", len(rep.Notes))
 	}
-	if banner := shieldBanner(rep, id, odd); banner != "" {
+	get := ""
+	if id != "" {
+		get = r.releaseAddress(ctx, id, r.groupFor(alias.Address).forwardTo, alias)
+	}
+	if banner := shieldBanner(rep, id, get, odd); banner != "" {
 		// The banner goes into the clean copy as it is: the mail is not
 		// cleaned a second time.
 		if failed {
 			ch, cb = shield.Text(banner)
 		} else {
-			ch, cb = shield.WithBanner(banner, ch, cb)
+			ch, cb = shield.WithBanner(banner, get, ch, cb)
 		}
 	}
 	ch.Set("Mime-Version", "1.0")
@@ -351,8 +355,9 @@ func summary(rep *shield.Report) string {
 		cleaned, withheld, unchecked, rep.Remote, rep.Hidden, rep.Invisible, rep.Mislinked, rep.AIOrders)
 }
 
-// shieldBanner is the note above a mail. Most mail gets none.
-func shieldBanner(rep *shield.Report, id, odd string) string {
+// shieldBanner is the note above a mail. Most mail gets none. A reply to it
+// goes to the customer, so it asks for a mail to get, the release address.
+func shieldBanner(rep *shield.Report, id, get, odd string) string {
 	var l []string
 	for i, n := range rep.Notes {
 		if i == 8 {
@@ -373,7 +378,11 @@ func shieldBanner(rep *shield.Report, id, odd string) string {
 		return ""
 	}
 	if id != "" {
-		l = append(l, "The original is kept for 30 days. To get it, run: aliaszero release "+id)
+		l = append(l, "The original is kept for 30 days.")
+		if get != "" {
+			l = append(l, "To get it, write to "+get+" from this mailbox. An empty mail is enough.")
+		}
+		l = append(l, "On the server, run: aliaszero release "+id)
 	}
 	return "[AliasZero] " + strings.Join(l, "\n") + "\n"
 }

@@ -179,8 +179,8 @@ func (r *Relay) noteSendingService(ctx context.Context, rcpt string) {
 // that bounce can go astray, and then nobody would know of the mail. dedupe
 // is the mail's key and sender the key its hourly limits go by.
 func (r *Relay) noteRefusedForward(ctx context.Context, alias *mail.Address, owner string, from, customer *mail.Address, msg *Message, dedupe, sender string, cause error) {
-	if owner == "" {
-		return
+	if owner == "" || askedByMail(ctx) {
+		return // noteNotReleased answers the owner who asked
 	}
 	since := r.now().Add(-24 * time.Hour)
 	all, err := r.store.CountEvents(ctx, eventRefusedNote, "", since)

@@ -73,7 +73,7 @@ func failureReason(err error) string {
 var metricKinds = []string{
 	eventSent, eventOwnerSent, eventSendFailed, eventConfirmNote, eventBounceNote, eventLimitNote,
 	"spam-labelled", "spam-refused", eventSpamFailed, "spam-list-refused",
-	eventDMARCHeld, eventDMARCRefused, eventDMARCNote,
+	eventDMARCHeld, eventDMARCRefused, eventDMARCNote, eventReleaseReply,
 	eventAliasDisabled, eventAliasPaused, eventBlocked,
 	"delivery-" + EventBounced, "delivery-" + EventComplained,
 }

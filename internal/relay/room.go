@@ -265,7 +265,17 @@ func (r *Relay) sendCopies(ctx context.Context, h store.Held, res roomResult) er
 		subject = "Warning about an attachment"
 		b.WriteString("WARNING: " + n + " crashed or jammed the program that opened it in the scan room. Ordinary documents do not do that, so don't open the original.\r\n")
 	}
-	b.WriteString("The original is kept for 30 days. To get it, run: aliaszero release " + h.ID + "\r\n")
+	b.WriteString("\r\nThe document was taken out because it can hold code that AliasZero can't remove by itself.\r\n")
+	b.WriteString("The original is kept for 30 days.\r\n")
+	from := &mail.Address{Name: aliasName(alias), Address: alias.Address}
+	var replyTo *mail.Address
+	if get := r.releaseAddress(ctx, h.ID, owner, alias); get != "" {
+		b.WriteString("To get it, reply to this mail. What you write in the reply is not sent to anyone.\r\n")
+		b.WriteString("The reply goes to " + get + ".\r\n")
+		from = &mail.Address{Name: aliasName(alias), Address: get}
+		replyTo = from
+	}
+	b.WriteString("On the server, run: aliaszero release " + h.ID + "\r\n")
 
 	const bound = "az_safe_copy_7f3b91d2c5"
 	var body bytes.Buffer
@@ -280,7 +290,7 @@ func (r *Relay) sendCopies(ctx context.Context, h store.Held, res roomResult) er
 	head.Set("Mime-Version", "1.0")
 	head.Set("Content-Type", `multipart/mixed; boundary="`+bound+`"`)
 	out := Outgoing{
-		From: &mail.Address{Name: aliasName(alias), Address: alias.Address}, To: &mail.Address{Address: owner},
+		From: from, ReplyTo: replyTo, To: &mail.Address{Address: owner},
 		Subject: subject, Date: r.now(), MessageID: NewMessageID(r.domainOf(alias.Address)),
 		Extra: [][2]string{{"Auto-Submitted", "auto-generated"}},
 	}
