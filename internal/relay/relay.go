@@ -708,7 +708,7 @@ func (r *Relay) route(ctx context.Context, from, rcpt, local, domain string, msg
 		if b, ok := strings.CutPrefix(token, BounceMarker); ok {
 			return r.bounceTo(ctx, from, b, msg, raw)
 		}
-		return r.ownerReply(ctx, token, domain, msg, raw)
+		return r.ownerReply(ctx, rcpt, token, domain, msg, raw)
 	}
 	for _, a := range r.aliases() {
 		if sameAddr(a.Address, rcpt) {
@@ -1619,34 +1619,52 @@ func addressedTo(msg *Message, addr string, withCc bool) bool {
 }
 
 // ownerReply sends the owner's reply to the customer as the support address.
-func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Message, raw []byte) (Result, error) {
-	if !asciiOnly(token) {
-		// Tokens are lower-case base32, see newToken.
-		return "", Rejected{"unknown or expired conversation"}
+// The sender is checked before anything about the conversation is told, as
+// for start and confirm addresses: an outsider's mail to a real reply
+// address and to a made-up one gets the same answer after the same work,
+// so the answer tells no real token from a guess (OWASP Authentication
+// Cheat Sheet, "Authentication and Error Messages"). Only mail that passes
+// the owner check learns that a conversation is unknown.
+func (r *Relay) ownerReply(ctx context.Context, rcpt, token, domain string, msg *Message, raw []byte) (Result, error) {
+	var t store.Thread
+	var alias *mail.Address
+	known := false
+	// Tokens are lower-case base32, see newToken.
+	if asciiOnly(token) {
+		var err error
+		t, err = r.store.Thread(ctx, token)
+		switch {
+		case err == nil:
+			known = true
+		case !errors.Is(err, store.ErrNotFound):
+			return "", err
+		}
 	}
-	t, err := r.store.Thread(ctx, token)
-	if errors.Is(err, store.ErrNotFound) {
-		return "", Rejected{"unknown or expired conversation"}
-	}
-	if err != nil {
-		return "", err
-	}
-	alias, err := mail.ParseAddress(t.Alias)
-	if err != nil {
-		return "", fmt.Errorf("stored alias: %w", err)
-	}
-	// A conversation's token is only good at its own domain, so the same
-	// token on another of our domains looks like any unknown address.
-	if domainKey(domain) != domainKey(r.domainOf(alias.Address)) {
-		return "", Rejected{"unknown or expired conversation"}
+	if known {
+		var err error
+		if alias, err = mail.ParseAddress(t.Alias); err != nil {
+			return "", fmt.Errorf("stored alias: %w", err)
+		}
+		// A conversation's token is only good at its own domain, so the
+		// same token on another of our domains looks like any unknown
+		// address.
+		known = domainKey(domain) == domainKey(r.domainOf(alias.Address))
 	}
 	// Only the mailboxes of the conversation's own support address may
-	// answer it, so one address's mailbox can never write as another.
-	owners := r.groupFor(alias.Address).owners
-	if _, err := r.checkOwnerMail(ctx, msg, raw, r.replyAddress(token, alias.Address), redact.Token(token), owners); errors.Is(err, errAutomatic) {
+	// answer it, so one address's mailbox can never write as another. For
+	// an unknown conversation every owner mailbox is checked, as for a
+	// start address.
+	owners, at, logID := r.allOwners(), rcpt, "unknown"
+	if known {
+		owners, at, logID = r.groupFor(alias.Address).owners, r.replyAddress(token, alias.Address), redact.Token(token)
+	}
+	if _, err := r.checkOwnerMail(ctx, msg, raw, at, logID, owners); errors.Is(err, errAutomatic) {
 		return Dropped, nil
 	} else if err != nil {
 		return "", err
+	}
+	if !known {
+		return "", Rejected{"unknown or expired conversation"}
 	}
 	if t.Status != store.StatusOpen {
 		r.log.Info("reply to a closed conversation refused", "thread", redact.Token(token))
@@ -1695,6 +1713,7 @@ func (r *Relay) ownerReply(ctx context.Context, token, domain string, msg *Messa
 		}
 	}
 	if inReplyTo == "" {
+		var err error
 		if inReplyTo, err = r.store.LastOutwardID(ctx, token); err != nil {
 			return "", fmt.Errorf("last message: %w", err)
 		}

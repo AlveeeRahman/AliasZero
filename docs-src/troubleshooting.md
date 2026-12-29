@@ -74,7 +74,7 @@ Someone ran `aliaszero revoke` on this conversation. Open it again with `aliasze
 
 ### "unknown or expired conversation"
 
-The reply address doesn't match a conversation the server knows. The conversation may have been quiet for longer than `ALIASZERO_KEEP_DAYS` and been deleted. Ask the customer to write to the support address again.
+The reply address doesn't match a conversation the server knows. The conversation may have been quiet for longer than `ALIASZERO_KEEP_DAYS` and been deleted. Ask the customer to write to the support address again. Only mail that passes the checks on your own replies gets this answer. Anyone else gets "this address only accepts replies from the mailbox owner", for a real reply address or a made-up one alike, so the answer doesn't tell which conversations exist.
 
 ## A reply sent through Amazon SES bounced later and you got no note
 

@@ -25,10 +25,18 @@ func TestR3ANonASCIITokenIsAnUnknownConversation(t *testing.T) {
 		if fake == token {
 			continue
 		}
-		_, err := f.relay.Handle(context.Background(), envFrom, "reply+"+fake+"@example.com", f.sign(t, ownerReply(token)))
+		// The owner's mail written to the look-alike address is told the
+		// conversation is unknown. Since 2.2.3 (final-fwd row 6) the sender
+		// is checked first, so mail written to the real token and delivered
+		// to the look-alike fails the signed-recipient check instead.
+		_, err := f.relay.Handle(context.Background(), envFrom, "reply+"+fake+"@example.com", f.sign(t, ownerReply(fake)))
 		var rej Rejected
 		if !errors.As(err, &rej) || rej.Reason != "unknown or expired conversation" {
 			t.Errorf("token %q: want the unknown-conversation refusal, got %v", fake, err)
+		}
+		_, err = f.relay.Handle(context.Background(), envFrom, "reply+"+fake+"@example.com", f.sign(t, ownerReply(token)))
+		if !errors.As(err, &rej) || rej.Reason != notOwner {
+			t.Errorf("token %q, mail written to the real token: want the stranger's refusal, got %v", fake, err)
 		}
 		if _, err := f.relay.store.Thread(context.Background(), fake); err == nil {
 			t.Errorf("the store found the conversation for %q", fake)
