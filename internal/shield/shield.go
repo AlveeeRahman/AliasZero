@@ -443,6 +443,12 @@ func (c *cleaner) file(h textproto.MIMEHeader, mt string, params map[string]stri
 	if !bytes.Equal(f.data, raw) {
 		c.rep.Rebuilt++
 	}
+	// An invitation that came unnamed is a view of the mail, next to its text
+	// (RFC 6047 section 2.4). With a file name Outlook shows it as an
+	// attachment without Accept and Decline.
+	if name == "" && disp != "attachment" && mt == "text/calendar" && f.mime == "text/calendar" {
+		f.name = ""
+	}
 	head := textproto.MIMEHeader{}
 	cp := map[string]string{}
 	if f.name != "" {
