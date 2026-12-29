@@ -44,7 +44,7 @@ func TestALookAlikeSenderDomainIsShownInItsASCIIForm(t *testing.T) {
 		if dmarcFailed(msg) {
 			t.Fatalf("%s: DMARC did not pass in the test mail", c.addr)
 		}
-		got := f.relay.senderName(from, from, msg)
+		got := f.relay.senderName(from, from, msg, false)
 		if !strings.Contains(got, c.want) || strings.Contains(got, c.not) {
 			t.Errorf("%s: shown %q, want %q without %q", c.addr, got, c.want, c.not)
 		}
