@@ -80,15 +80,15 @@ The reply address doesn't match a conversation the server knows. The conversatio
 
 Check these in the SES console, in the Region of your SMTP host:
 
-- **Email Feedback Forwarding** is on for your domain. Without it, SES may send no bounce report by mail.
-- Your own mailbox is not on the **Suppression list** under **Configuration**. SES accepts mail to an address on it but doesn't deliver it, forwards and notes included.
+- Email Feedback Forwarding is on for your domain. Without it, SES may send no bounce report by mail.
+- Your own mailbox is not on the Suppression list under Configuration. SES accepts mail to an address on it but doesn't deliver it, forwards and notes included.
 - The domain itself is verified, and not only your support address.
 
 Then check that mail to `reply+` addresses reaches the Email Worker, as [the setup guide](setup.md) shows. The report comes back to an address that starts with `reply+b.`. [Amazon SES](sending.md#amazon-ses) has a test you can run.
 
 ## Forwards stopped after you moved to Amazon SES
 
-Your own mailbox may be on the **Suppression list** under **Configuration** in the SES console. Remove it there. `sudo aliaszero failures` shows it when a bounce report named your mailbox. [Amazon SES](sending.md#amazon-ses) shows how SES can tell you directly the next time.
+Your own mailbox may be on the Suppression list under Configuration in the SES console. Remove it there. `sudo aliaszero failures` shows it when a bounce report named your mailbox. [Amazon SES](sending.md#amazon-ses) shows how SES can tell you directly the next time.
 
 ## You got a note "A mail to you was refused"
 
@@ -184,4 +184,4 @@ On a new install these warnings are expected. They are DNS checks and never stop
 
 ## The doctor says the database key is missing
 
-The database is sealed with a key. Since version 2 it is kept in the encrypted system credential `/etc/aliaszero/data-key.cred`, or in `/etc/aliaszero/data.key`, and 1.x kept it in `aliaszero.key` next to the database. Without that key the stored conversations can't be read. Get it back from the recovery copy or a backup with your recovery key, as [Keys, backups and recovery](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md) shows. The service never makes a new key for a database that already exists.
+The database is sealed with a key. It is kept in the encrypted system credential `/etc/aliaszero/data-key.cred`, or in `/etc/aliaszero/data.key` on a machine without `systemd-creds`. On an old install it can still be `aliaszero.key` next to the database. Without that key the stored conversations can't be read. Get it back from the recovery copy or a backup with your recovery key, as [Keys, backups and recovery](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md) shows. The service never makes a new key for a database that already exists.

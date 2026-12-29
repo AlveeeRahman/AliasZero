@@ -26,9 +26,9 @@ Then check port 25 to a receiving mail server, for sending mail yourself:
 timeout 10 bash -c 'exec 3<>/dev/tcp/gmail-smtp-in.l.google.com/25 && head -c 3 <&3' && echo " port 25 is open" || echo "port 25 is blocked"
 ```
 
-**Pass.** A port that answers prints `open`. For port 25 to Gmail you see `220 port 25 is open`.
+Pass: a port that answers prints `open`. For port 25 to Gmail you see `220 port 25 is open`.
 
-**Failure.** `blocked` means the connection didn't get through within the time allowed. Test only against a host that listens on that port. A host that doesn't listen on a port looks the same as a blocked port, so that test proves nothing. Postmark, for example, lists only ports 25, 2525 and 587, so test those and not 465. When a port your service lists is blocked, read your host's page on outgoing mail. [Hosts that block port 25](sending.md#hosts-that-block-port-25) lists what the large hosts say and links to each page.
+Failure: `blocked` means the connection didn't get through within the time allowed. Test only against a host that listens on that port. A host that doesn't listen on a port looks the same as a blocked port, so that test proves nothing. Postmark, for example, lists only ports 25, 2525 and 587, so test those and not 465. When a port your service lists is blocked, read your host's page on outgoing mail. [Hosts that block port 25](sending.md#hosts-that-block-port-25) lists what the large hosts say and links to each page.
 
 ## 2. Pick a way to send
 
@@ -36,15 +36,15 @@ Go by what step 1 printed:
 
 | Result | Way to send |
 | --- | --- |
-| Port 25 to Gmail is open | **Own server**: AliasZero delivers mail itself. An SMTP relay works here too. |
-| Port 25 is blocked, and 465, 587 or 2525 to your service is open | **SMTP relay** through that service, on the port that is open. |
-| Every port is blocked | **Exit server**: own delivery through a small VPS on another host that allows port 25, over WireGuard. Or ask your host to lift the block. |
+| Port 25 to Gmail is open | Own server: AliasZero delivers mail itself. An SMTP relay works here too. |
+| Port 25 is blocked, and 465, 587 or 2525 to your service is open | SMTP relay through that service, on the port that is open. |
+| Every port is blocked | Exit server: own delivery through a small VPS on another host that allows port 25, over WireGuard. Or ask your host to lift the block. |
 
 [Sending mail](sending.md) compares the three, with who sees your mail in each. For own server or exit server, follow its steps 1 to 5 and then go on to step 4 here.
 
-**Pass.** You have one row that fits.
+Pass: you have one row that fits.
 
-**Failure.** No port is open and you can't rent a second server. Ask your host's support which ports they will open for you, then run step 1 again.
+Failure: no port is open and you can't rent a second server. Ask your host's support which ports they will open for you, then run step 1 again.
 
 ## 3. Pick the sending service and set it up
 
@@ -72,9 +72,9 @@ sudo nano /etc/aliaszero/env
 sudo systemctl restart aliaszero
 ```
 
-**Pass.** The installer prints `wrote /etc/aliaszero/env`, or the restart gives no error.
+Pass: the installer prints `wrote /etc/aliaszero/env`, or the restart gives no error.
 
-**Failure.** The installer stops with `--smtp-port must be a port number such as 465, 587 or 2525`: give the number alone. It stops with `set ALIASZERO_SMTP_PASSWORD, or run in a terminal to type it`: run it in a terminal, so it can ask you for the password. On a second run the installer keeps the settings file as it is, so change the relay settings in the file instead.
+Failure: the installer stops with `--smtp-port must be a port number such as 465, 587 or 2525`: give the number alone. It stops with `set ALIASZERO_SMTP_PASSWORD, or run in a terminal to type it`: run it in a terminal, so it can ask you for the password. On a second run the installer keeps the settings file as it is, so change the relay settings in the file instead.
 
 ## 4. Run the doctor
 
@@ -86,9 +86,9 @@ The doctor prints one line per check. A `FAIL` line means the service should not
 
 For a script, `sudo aliaszero doctor --json` prints the same checks as JSON Lines, and the exit status is the same.
 
-**Pass.** The last line is `No blocking problems. WARN lines do not stop mail.`, and a line that starts with `ok` or `WARN` names `SMTP relay smtp.sendgrid.net` and the TLS it agreed. `WARN` there only means the relay agreed on no post-quantum key exchange.
+Pass: the last line is `No blocking problems. WARN lines do not stop mail.`, and a line that starts with `ok` or `WARN` names `SMTP relay smtp.sendgrid.net` and the TLS it agreed. `WARN` there only means the relay agreed on no post-quantum key exchange.
 
-**Failure.** Fix each `FAIL` line, then run the doctor again. The lines you are most likely to see at this step, and their fixes:
+Failure: fix each `FAIL` line, then run the doctor again. The lines you are most likely to see at this step, and their fixes:
 
 - `WARN could not check TLS to the SMTP relay ...`: the doctor still passes, but the relay can't be reached. The port is blocked or the host or port is wrong. Run step 1 again with the values from the settings file.
 - `no DKIM key for ... at ...` or `no SPF record at ...`: publish the record your service's dashboard shows, then wait for DNS and run the doctor again.
@@ -149,7 +149,7 @@ Postmark, Mailgun, SendGrid and Resend report a bounce that comes after they too
 
    The user name is always `aliaszero`. Read the password on the server with `sudo sed -n 's/^ALIASZERO_EVENTS_PASSWORD=//p' /etc/aliaszero/env` and paste it into the dashboard only. A password from `openssl rand -hex 32` has only letters and digits, so it needs no escaping in the address. Have the webhook send the events your service's section in [Sending mail](sending.md#other-sending-services) names: bounces, spam complaints and suppressions.
 
-**Pass.** This answers `401` with `bad credentials`, which shows the route reaches AliasZero:
+Pass: this answers `401` with `bad credentials`, which shows the route reaches AliasZero:
 
 ```bash
 curl -s -X POST https://example.com/aliaszero/events/sendgrid
@@ -157,7 +157,7 @@ curl -s -X POST https://example.com/aliaszero/events/sendgrid
 
 The service's own test button, where it has one, should then get `200`.
 
-**Failure.** The doctor prints a `FAIL settings:` line about `ALIASZERO_EVENTS_*`: it says which setting is wrong, such as a password shorter than 32 characters or a signing key in the wrong form, and the service won't start until you fix it. `404 page not found` means the endpoint is off: `ALIASZERO_EVENTS_SERVICE` is empty, or the service wasn't restarted after the change. A page from your site means the Caddy block is missing or sits below a catch-all. The service's test gets `404` with `not found`: the address names another service than `ALIASZERO_EVENTS_SERVICE`. The service's test gets `401` with `bad signature`: the signing key is wrong. `401` with `stale request`: the server's clock is off. [HTTP API](http-api.md#delivery-events) lists the answers.
+Failure: the doctor prints a `FAIL settings:` line about `ALIASZERO_EVENTS_*`. It says which setting is wrong, such as a password shorter than 32 characters or a signing key in the wrong form. The service won't start until you fix it. `404 page not found` means the endpoint is off: `ALIASZERO_EVENTS_SERVICE` is empty, or the service wasn't restarted after the change. A page from your site means the Caddy block is missing or sits below a catch-all. The service's test gets `404` with `not found`: the address names another service than `ALIASZERO_EVENTS_SERVICE`. The service's test gets `401` with `bad signature`: the signing key is wrong. `401` with `stale request`: the server's clock is off. [HTTP API](http-api.md#delivery-events) lists the answers.
 
 ## 6. Test a reply
 
@@ -182,9 +182,9 @@ Then read the log:
 sudo journalctl -u aliaszero -n 50 --no-pager
 ```
 
-**Pass.** The log shows `subject start` for step 1, `forwarded` for step 2 and `replied` for step 3. In the test mailbox, the original of your answer shows `dkim=pass` and `dmarc=pass` for your domain, and no header names your own address. Its Message-ID ends in `@example.com`, so the service kept AliasZero's id and the thread holds. Amazon SES always puts its own Message-ID on a mail, so there an id on SES's domain is expected.
+Pass: the log shows `subject start` for step 1, `forwarded` for step 2 and `replied` for step 3. In the test mailbox, the original of your answer shows `dkim=pass` and `dmarc=pass` for your domain, and no header names your own address. Its Message-ID ends in `@example.com`, so the service kept AliasZero's id and the thread holds. Amazon SES always puts its own Message-ID on a mail, so there an id on SES's domain is expected.
 
-**Failure.**
+Failure:
 
 - The log shows `the sending service refused the relay`: the user name or password is wrong, or the service doesn't let this account send yet. Copy them again from the service's dashboard into `/etc/aliaszero/env` and restart. The mail waits and is sent again on its own.
 - The test mailbox gets nothing and the log shows no `subject start`: the mail didn't come from an owner mailbox, or the Subject has no address and colon in front. Check `ALIASZERO_OWNERS`.

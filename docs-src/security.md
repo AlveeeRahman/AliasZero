@@ -9,11 +9,11 @@ AliasZero makes three promises:
 This page says how the code keeps each promise, and where it stops. The repository's `SECURITY.md` says how to report a problem privately.
 
 ```{image} ../docs/images/workflow/trust-boundaries.png
-:alt: Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support@, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare's addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, and only your owner mailboxes can write as support@. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each.
+:alt: Where each check happens. Mail crosses four zones, top to bottom. The internet: anyone can write to support@, and nothing there is trusted. MX records point to Cloudflare Email Routing. Cloudflare: Email Routing checks spam and DMARC and hands the mail to the Email Worker, which posts only to an https address with a secret of at least 32 characters. The post is signed with HMAC-SHA256, made in the last 5 minutes, each signature used once, and Caddy lets in Cloudflare's addresses only. Your server: AliasZero listens on 127.0.0.1:8090 with only /aliaszero/inbound open to the web, the database is sealed with AES-256-GCM, its key is in an encrypted system credential away from the database, and settings are in /etc/aliaszero/env, mode 0640. Inside your server, optional: the mail shield runs in a locked process of its own that gets one mail, no settings and no keys, has a time limit and a fixed amount of memory, can't open files on Linux 5.13 and newer, and can't open network connections from Linux 6.7. SMTP goes over TLS 1.2 or later, and a reply needs aligned DKIM. Your mail accounts: your SMTP provider sends as your domain, or AliasZero delivers the mail itself, and only your owner mailboxes can write as support@. Beside them, optional: the scan room, a second machine of yours reached over SSH from your server only. It opens documents the shield can't build again, each in a gVisor container of its own with no network and no key, thrown away afterwards. Only pixels come back, and AliasZero makes a new PDF from them. Out of reach: a taken-over mailbox, Cloudflare account, SMTP provider or server. Use two-step sign-in on each.
 :width: 100%
 ```
 
-The picture still shows the SMTP provider of 1.x. From 2.0 that SMTP relay is still the default, and AliasZero can instead sign and deliver mail itself on port 25, over TLS, from your server or through your exit server ([Sending mail](sending.md)).
+An SMTP relay is the default way to send. AliasZero can instead sign and deliver mail itself on port 25, over TLS, from your server or through your exit server ([Sending mail](sending.md)). [Mail shield](mail-shield.md) explains the two optional parts, the shield's locked process and the scan room.
 
 ## Who it plans for
 
@@ -49,7 +49,7 @@ In `internal/relay`:
 - A signed reply goes out unsigned. That covers PGP/MIME, inline PGP and S/MIME with a separate signature. The signature, its certificate and any attached public key are left out, because they would tie the reply to your address. The signed text is checked and rewritten like any other. Proton Mail's "Attach public key" file is left out the same way.
 - A reply is refused when an attached file, or a block of encoded text in it, shows your private address: in the file's text or properties, a picture's text fields, or the text a PDF prints. A file can't be rewritten without breaking it.
 - An opaque S/MIME message (`smime.p7m`) can't be taken apart, so it is refused when it names your private address.
-- A reply with a part AliasZero can't decode, or with Outlook's `winmail.dat`, is refused. An encrypted reply the relay can't open is refused too, since version 2, because it can't be checked. `ALIASZERO_ENCRYPTED_REPLIES=pass` lets it through unchanged. A reply encrypted to the relay's own key is opened and checked like any other. See [Encryption](encryption.md).
+- A reply with a part AliasZero can't decode, or with Outlook's `winmail.dat`, is refused. An encrypted reply the relay can't open is refused too, because it can't be checked. `ALIASZERO_ENCRYPTED_REPLIES=pass` lets it through unchanged. A reply encrypted to the relay's own key is opened and checked like any other. See [Encryption](encryption.md).
 
 ### Every hop is checked
 
@@ -58,7 +58,7 @@ In `internal/server`, `workers/inbound` and `internal/smtpout`:
 - The Worker signs each post with HMAC-SHA256 over a timestamp, the envelope and a hash of the body. The server accepts it only within 5 minutes and remembers each signature, so a captured post can't be sent again.
 - The Worker posts only to an `https` address, with a secret of 32 characters or more. It never follows a redirect.
 - When the server can't be reached, the Worker by default tells the sender's server to try again later. No copy reaches your inbox without a `reply+` address unless you choose `forward-unsafe`.
-- Outgoing mail needs STARTTLS with TLS 1.2 or later and a certificate that passes the checks (MTA-STS and DANE where published). Without it, the mail waits in the queue and is never sent in clear.
+- Outgoing mail needs TLS 1.2 or later and a certificate that passes the checks (MTA-STS and DANE where published, with direct delivery). Without it, the mail waits and is never sent in clear.
 - Posts that are too large or badly formed are refused before or while the body is read.
 - A per-customer hourly limit and a daily send cap stop floods.
 
@@ -67,7 +67,7 @@ In `internal/server`, `workers/inbound` and `internal/smtpout`:
 In `internal/seal`, `internal/store` and `internal/redact`:
 
 - Customer addresses, names and reply tokens are sealed in SQLite with AES-256-GCM, using keys made with HKDF, and found again by a blind index.
-- Message bodies and subjects are stored only for mail that is held or waiting, and always sealed: a start mail held for your confirmation (until it is sent, or the next daily clean-up after its 24 hour hold ends), a customer's mail held for your decision and an original the [mail shield](mail-shield.md) kept (30 days), and mail in the queue when AliasZero delivers it itself (until it is delivered or given up).
+- Message bodies and subjects are stored only for mail that is held or waiting, and always sealed. A start mail held for your confirmation goes once it is sent, or at the next daily clean-up after its 24 hour hold ends. A customer's mail held for your decision and an original the [mail shield](mail-shield.md) kept go after 30 days. Mail in the queue, when AliasZero delivers it itself, goes once it is delivered or given up.
 - Logs mask addresses and tokens.
 
 ### Contact forms are safe by default
@@ -84,7 +84,7 @@ In `.github/` and `scripts/ci.sh`:
 
 - Every GitHub Action is pinned to a commit. Dependabot watches the Go modules, the client packages and the Actions. CodeQL and the OpenSSF Scorecard run on every push to `main`.
 - gitleaks scans the whole git history. Go fuzz tests cover the relay, the PGP code and log masking.
-- Releases carry `SHA256SUMS`. From 2.0 that file is signed with ML-DSA-87 (`SHA256SUMS.sig`), and `aliaszero verify-release --pub release-signing.pub SHA256SUMS` checks it against the public key in the repository. Releases 1.0 to 1.5 carry signed build provenance instead. The 1.6 and 1.7 downloads have checksums only.
+- Releases carry `SHA256SUMS`, signed with ML-DSA-87 (`SHA256SUMS.sig`), and `aliaszero verify-release --pub release-signing.pub SHA256SUMS` checks it against the public key in the repository.
 
 The [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/AlveeeRahman/AliasZero) grades how safely a project is built and kept. For today's score and each check, open the viewer. Checks that stay at 0 need project history rather than code: the repository's age, reviewed pull requests, and an OpenSSF Best Practices badge.
 
@@ -206,7 +206,7 @@ in the same order, with repeats removed. Ids from other conversations, and ids t
 
 Files: `internal/seal/seal.go` and `internal/store/store.go`
 
-One 32 byte master key $M$ sits in a file that only the server's user can read, or in `ALIASZERO_DATA_KEY`. It gives two keys through HKDF ([RFC 5869](https://www.rfc-editor.org/rfc/rfc5869)) with SHA-256. No salt is passed, which HKDF treats as 32 zero bytes:
+One 32 byte master key $M$ is kept apart from the database, in the encrypted system credential `/etc/aliaszero/data-key.cred`. Without `systemd-creds` it is in `/etc/aliaszero/data.key`, and `ALIASZERO_DATA_KEY` can hold it too. It gives two keys through HKDF ([RFC 5869](https://www.rfc-editor.org/rfc/rfc5869)) with SHA-256. No salt is passed, which HKDF treats as 32 zero bytes:
 
 $$
 K_{\text{enc}} = \text{HKDF}\big(M,\ \text{"aliaszero column encryption v1"}\big), \qquad K_{\text{idx}} = \text{HKDF}\big(M,\ \text{"aliaszero blind index v1"}\big)
@@ -270,12 +270,12 @@ Technique ids follow ATT&CK Enterprise v20 and D3FEND 1.6.0.
 | T1040 Network Sniffing | https only from the Worker, TLS required on port 25, queued instead of sent in clear | D3-ET | In place |
 | T1190 Exploit Public-Facing Application | Strict header parsing, size checks before the body is read | D3-ITF | In place |
 | T1190 (server-side request forgery through a customer's domain) | Key lookups reach only public addresses, https only, size and time limits | D3-OTF | In place |
-| T1114.002 Email Collection: Remote Email Collection | Optional PGP/MIME, so a copy taken from a provider is ciphertext. Dropped in version 2, code off by default | D3-MENCR | In place, opt-in |
+| T1114.002 Email Collection: Remote Email Collection | Optional PGP/MIME, so a copy taken from a provider is ciphertext. Off by default | D3-MENCR | In place, opt-in |
 | T1114.003 Email Collection: Forwarding Rule | Conversations expire and can be closed | D3-ACH | Partly |
 | T1528 Steal Application Access Token | Logs mask tokens, keys and addresses | D3-CRO | In place |
 | T1552.001 Unsecured Credentials: Credentials In Files | Settings and key files private to the service user, secret scanning of the whole history | D3-LFP | In place |
 | T1059.004 Command and Scripting Interpreter: Unix Shell | The installer reads settings as plain text, never as shell | D3-ACH | In place |
-| T1195.001 Supply Chain Compromise: Software Dependencies | Pinned dependencies and Actions, clean pinned builds, release checksums, release provenance up to 1.5 | D3-SU | In place |
+| T1195.001 Supply Chain Compromise: Software Dependencies | Pinned dependencies and Actions, clean pinned builds, signed release checksums | D3-SU | In place |
 | T1583.001 Acquire Infrastructure: Domains | The real sender address is shown. No look-alike domain check | D3-HD | Partly |
 | T1586.002 Compromise Accounts: Email Accounts | Out of scope: a taken-over mailbox passes every check | D3-CH | Your setting, two-step sign-in |
 | T1078 Valid Accounts | Out of scope: Cloudflare, host and exit server logins | D3-CH | Your setting |
@@ -295,7 +295,7 @@ AliasZero blocks only what a real mail app would never send. Anything that depen
 | Your address in your reply text | Rewrites by default | `ALIASZERO_LEAK_POLICY`: rewrite, block or off |
 | Your name in quote lines, contact cards and calendar files | Rewrites by default | `ALIASZERO_LEAK_POLICY`, `ALIASZERO_OWNER_NAMES` |
 | Your address inside an opaque S/MIME reply, a signed part nested in the reply, or its S/MIME certificate | Blocks, and the bounce says which | On unless `ALIASZERO_LEAK_POLICY=off` |
-| Per-customer (by From address) and per-sender-domain hourly limits (keyed on the domain DMARC or SPF proved, and on the sending network, lower, for mail that proved neither) and the daily send cap, with its own smaller part for mail that proved no domain, a part for each sender domain (subdomains counted with their domain), and room kept for open conversations | Asks the sender to try again later | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DOMAIN_RATE_PER_HOUR`, `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` |
+| Hourly limits per customer and per sender domain, and a daily limit on all sending. Mail that proved no domain has lower limits of its own, and part of the day is kept for open conversations | Asks the sender to try again later | `ALIASZERO_RATE_PER_HOUR`, `ALIASZERO_DOMAIN_RATE_PER_HOUR`, `ALIASZERO_DMARC_FAIL_RATE_PER_HOUR`, `ALIASZERO_DAILY_SEND_LIMIT` |
 | Sender address and DMARC label on forwards | Warns | `ALIASZERO_SENDER_NOTICE` |
 | Worker fallback when the relay is down | Tells the sender to try again. A raw forward happens only with `forward-unsafe` | `ALIASZERO_FALLBACK`, `ALIASES` |
 | Owner PGP key that runs out | Forwards go out plain with a note, and the doctor warns 30 days ahead | `ALIASZERO_PGP` |

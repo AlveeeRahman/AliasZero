@@ -389,7 +389,7 @@ Jane gets "Your listing is live" from `founder@example.com`. `Jane Doe <jane@cus
 
 ### When Outlook asks you to confirm
 
-Outlook and Microsoft 365 don't sign the To header, so the relay can't prove that you wrote to the support address. Since 2.2.0 every Outlook Subject start waits for you to confirm it. AliasZero sends a note from the support name: "Confirm: send your mail to jane@customer.example?". Reply to it within 24 hours and your mail goes out as the address you wrote to. Your reply's own text is not sent. If you didn't write to that person, ignore the note.
+Outlook and Microsoft 365 don't sign the To header, so the relay can't prove that you wrote to the support address. Every Outlook Subject start waits for you to confirm it. AliasZero sends a note from the support name: "Confirm: send your mail to jane@customer.example?". Reply to it within 24 hours and your mail goes out as the address you wrote to. Your reply's own text is not sent. If you didn't write to that person, ignore the note.
 
 ### Bounces you may see
 

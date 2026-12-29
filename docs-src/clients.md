@@ -29,7 +29,7 @@ All three packages are version 2.2.3 and pass the same tests.
 go get github.com/AlveeeRahman/AliasZero/clients/go@main
 ```
 
-Install it from `main`. A Go module tag from v2 on needs `/v2` at the end of the module path, which this client doesn't have, so 2.2.3 has no Go module tag. The tags `clients/go/v1.6.0` and `clients/go/v1.5.0` hold older versions.
+Install it from `main`. A Go module tag from v2 on needs `/v2` at the end of the module path, which this client doesn't have, so 2.2.3 has no Go module tag.
 
 A contact form in a few lines:
 

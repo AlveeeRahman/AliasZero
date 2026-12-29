@@ -102,7 +102,7 @@ AliasZero's own encryption between two servers, and QUIC without head-of-line bl
 :link: release-notes
 :link-type: doc
 
-What changed in 2.2.3, 2.2.2, 2.2.1, 2.2.0, 2.1.1, 2.1.0, 2.0, 1.7, 1.6, 1.5 and 1.0.
+What 2.2.3 adds to 2.1.1, and what to check when you update.
 :::
 ::::
 

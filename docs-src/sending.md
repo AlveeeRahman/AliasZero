@@ -5,15 +5,15 @@ AliasZero sends forwards and replies one of two ways: through an SMTP relay, or 
 | | SMTP relay (default) | Own server | Exit server |
 | --- | --- | --- | --- |
 | Set up | `ALIASZERO_SMTP_HOST` and the rest | `ALIASZERO_DKIM_KEY` | `ALIASZERO_DKIM_KEY`, plus WireGuard or `ALIASZERO_SOCKS5` |
-| How mail leaves | Through an SMTP account at a sending service such as Resend or Amazon SES, as in 1.x. | AliasZero delivers each mail itself to the recipient's mail servers on port 25. | The same, through a small VPS that allows port 25. |
+| How mail leaves | Through an SMTP account at a sending service such as Resend or Amazon SES. | AliasZero delivers each mail itself to the recipient's mail servers on port 25. | The same, through a small VPS that allows port 25. |
 | When | Your host blocks port 25 and you would rather not run a second server, or you want the quickest start. | The machine can open port 25 (most small VPS hosts once asked, a home server where the ISP allows it). | The machine's host blocks port 25 (most large clouds). |
 | What you need | An account with the service and its DKIM and SPF records. | A DKIM key, SPF and reverse DNS. | The same, plus the VPS and a WireGuard tunnel to it. |
 | Who sees the mail | The sending service reads each mail it sends and may keep it for a time set by its own policy. | Only the recipient's server. | Only the recipient's server. The exit VPS sees which server you connect to and the EHLO greeting, and the mail passes it inside TLS. |
-| If a send fails | The mail goes back to the Email Worker, which hands it to the sender's server to try again, as in 1.x. | It waits in AliasZero's own queue, tried again on the usual mail server timing. | The same. |
+| If a send fails | The mail goes back to the Email Worker, which hands it to the sender's server to try again. | It waits in AliasZero's own queue, tried again on the usual mail server timing. | The same. |
 
 ## SMTP relay (the default)
 
-This is how 1.x sent mail, and a 1.x settings file works unchanged. For Resend, add your domain in Resend, publish the DKIM and SPF records it shows, make an API key with sending access, and set:
+For Resend, add your domain in Resend, publish the DKIM and SPF records it shows, make an API key with sending access, and set:
 
 ```text
 ALIASZERO_SMTP_HOST=smtp.resend.com
@@ -26,9 +26,9 @@ Any SMTP service works the same way with its own host, port, user name and passw
 
 ### Amazon SES
 
-1. **Verify your domain.** In the SES console, pick a Region and create an identity of type Domain with Easy DKIM. Add the three CNAME records it shows at your DNS provider. In Cloudflare, set them to DNS only. Verify the whole domain and not a single address, because each forward leaves from a `reply+` address on it. Do the same for every domain in `ALIASZERO_MORE_DOMAINS`.
-2. **Ask for production access.** A new SES account is in a sandbox and sends only to addresses and domains you verified and to Amazon's own test addresses. That includes your own mailbox, so verify it in SES too if you want to try AliasZero in the sandbox. Mail to anyone else waits, and goes back to its sender if the approval takes too long. Get Amazon's approval before you point your support address at SES.
-3. **Make SMTP credentials.** Choose **SMTP settings**, then **Create SMTP credentials**, in the same Region. This makes an IAM user for sending. Its user name and password work in that Region only, and they are not your AWS access keys. The steps here are for a host that starts with `email-smtp`, not for a Mail Manager endpoint.
+1. Verify your domain. In the SES console, pick a Region and create an identity of type Domain with Easy DKIM. Add the three CNAME records it shows at your DNS provider. In Cloudflare, set them to DNS only. Verify the whole domain and not a single address, because each forward leaves from a `reply+` address on it. Do the same for every domain in `ALIASZERO_MORE_DOMAINS`.
+2. Ask for production access. A new SES account is in a sandbox and sends only to addresses and domains you verified and to Amazon's own test addresses. That includes your own mailbox, so verify it in SES too if you want to try AliasZero in the sandbox. Mail to anyone else waits, and goes back to its sender if the approval takes too long. Get Amazon's approval before you point your support address at SES.
+3. Make SMTP credentials. Choose SMTP settings, then Create SMTP credentials, in the same Region. This makes an IAM user for sending. Its user name and password work in that Region only, and they are not your AWS access keys. The steps here are for a host that starts with `email-smtp`, not for a Mail Manager endpoint.
 
 ```text
 ALIASZERO_SMTP_HOST=email-smtp.us-east-1.amazonaws.com
@@ -39,7 +39,7 @@ ALIASZERO_SMTP_PASSWORD=<the SMTP password>
 
 Put your own Region in the host name. Keep `ALIASZERO_DAILY_SEND_LIMIT` below the daily quota your SES account shows, with some room, because SES counts every person on a reply and every note to you.
 
-**Limit what the key can do.** The SMTP user that SES makes may send as any address you verified in the account. If its password ever leaks, a policy keeps the damage small. In the IAM console, open the user, and replace its policy with this one, with your own domain:
+Limit what the key can do. The SMTP user that SES makes may send as any address you verified in the account. If its password ever leaks, a policy keeps the damage small. In the IAM console, open the user, and replace its policy with this one, with your own domain:
 
 ```json
 {
@@ -55,7 +55,7 @@ Put your own Region in the host name. Keep `ALIASZERO_DAILY_SEND_LIMIT` below th
 
 The key can then send mail from your domain and do nothing else in your AWS account. With more than one domain, give a list: `["*@example.com", "*@second.example"]`. If the server has a fixed public address, add `"IpAddress": {"aws:SourceIp": "203.0.113.5/32"}` to the condition, and the key is worth nothing anywhere else. Send yourself a test mail right after the change. Amazon explains the condition keys on [its page on user access](https://docs.aws.amazon.com/ses/latest/dg/control-user-access.html).
 
-**Write first with a Subject start.** This works through SES as everywhere. Write to your support address from your own mailbox and put the person's address and a colon in front of the Subject:
+Write first with a Subject start. This works through SES as everywhere. Write to your support address from your own mailbox and put the person's address and a colon in front of the Subject:
 
 ```text
 To:      support@example.com
@@ -64,9 +64,9 @@ Subject: jane@customer.example: Your listing is live
 
 Jane gets the mail from `support@example.com` with the Subject `Your listing is live`. If it bounces later, the note you get says it was your mail to `jane@customer.example`. From Outlook, first answer the [confirmation note](concepts.md#outlook-and-start-addresses) AliasZero sends you, because the mail waits for it.
 
-**Later bounces reach you.** SES replaces the Message-ID of every mail, so a bounce can't be matched by it. That is why, with an SES host, AliasZero sends each reply and start mail with a bounce address (`reply+b.`) as the envelope sender. SES mails the report there. You get it as a note that names the person, with the report attached. The customer doesn't see the bounce address, because SES puts its own in the Return-Path. When reports a day or more apart say the same address failed for good, AliasZero stops replies to it, as described for own server below. A reply to several people still leaves as one mail, and a report on one of them reaches you without stopping that address.
+Later bounces reach you. SES replaces the Message-ID of every mail, so a bounce can't be matched by it. That is why, with an SES host, AliasZero sends each reply and start mail with a bounce address (`reply+b.`) as the envelope sender. SES mails the report there. You get it as a note that names the person, with the report attached. The customer doesn't see the bounce address, because SES puts its own in the Return-Path. When reports a day or more apart say the same address failed for good, AliasZero stops replies to it, as described for own server below. A reply to several people still leaves as one mail, and a report on one of them reaches you without stopping that address.
 
-Leave **Email Feedback Forwarding** on for the domain. It is on by default, and without it SES may send no report by mail. Test it with a Subject start to Amazon's own bounce address:
+Leave Email Feedback Forwarding on for the domain. It is on by default, and without it SES may send no report by mail. Test it with a Subject start to Amazon's own bounce address:
 
 ```text
 To:      support@example.com
@@ -75,26 +75,26 @@ Subject: bounce+1@simulator.amazonses.com: Bounce test
 
 From Outlook, answer the confirmation note first here too. A note named "Your mail was not delivered" should then come back to you. Use another number after the plus sign each time, because AliasZero stops an address that keeps failing.
 
-**Keep your own mailbox off the suppression list.** SES can keep a list of addresses that bounced for good or complained, and an account that started with SES after November 25, 2019 has it on by default. SES accepts mail to an address on the list but doesn't deliver it. If your own mailbox gets on it, for example because your provider refused one forward for good, no more forwards or notes reach you until you take it off. When forwards stop, look under **Configuration**, then **Suppression list** in the SES console and remove your address. `sudo aliaszero failures` also shows it when a bounce report named your own mailbox. Leave the list itself on. Without it, SES goes by a list it shares between all its customers, and you can't take an address off that one yourself. A customer's address that bounced for good has to come off your list too before a new mail can reach them.
+Keep your own mailbox off the suppression list. SES can keep a list of addresses that bounced for good or complained, and an account that started with SES after November 25, 2019 has it on by default. SES accepts mail to an address on the list but doesn't deliver it. If your own mailbox gets on it, for example because your provider refused one forward for good, no more forwards or notes reach you until you take it off. When forwards stop, look under Configuration, then Suppression list in the SES console and remove your address. `sudo aliaszero failures` also shows it when a bounce report named your own mailbox. Leave the list itself on. Without it, SES goes by a list it shares between all its customers, and you can't take an address off that one yourself. A customer's address that bounced for good has to come off your list too before a new mail can reach them.
 
-**Let SES write to you directly.** AliasZero's own notes go through SES as well, so a notice about your own mailbox needs another way. Amazon SNS can mail it to you. Set this up once, in the same Region:
+Let SES write to you directly. AliasZero's own notes go through SES as well, so a notice about your own mailbox needs another way. Amazon SNS can mail it to you. Set this up once, in the same Region:
 
-1. In the Amazon SNS console, create a topic of type **Standard**. Add a subscription with the protocol **Email** and a mailbox you read. Use a real mailbox and not a support address, best one other than the mailbox AliasZero forwards to. Then open the confirmation link that Amazon mails there.
-2. In the SES console, under **Configuration sets**, create a set. On its **Event destinations** tab add a destination for **Hard bounces**, **Complaints** and **Rejects**, with Amazon SNS as its type and your topic, and make sure **Event publishing** is enabled for it.
+1. In the Amazon SNS console, create a topic of type Standard. Add a subscription with the protocol Email and a mailbox you read. Use a real mailbox and not a support address, best one other than the mailbox AliasZero forwards to. Then open the confirmation link that Amazon mails there.
+2. In the SES console, under Configuration sets, create a set. On its Event destinations tab add a destination for Hard bounces, Complaints and Rejects, with Amazon SNS as its type and your topic, and make sure Event publishing is enabled for it.
 3. Let SES publish to the topic with the access policy that [Amazon's guide](https://docs.aws.amazon.com/ses/latest/dg/event-publishing-add-event-destination-sns.html) shows.
-4. Open your domain under **Identities**. On its **Configuration set** tab, make this set the default. SES then uses it for the mail AliasZero sends from that domain. Do the same for each of your other domains, and for a single address if you verified one on its own. Don't delete the set while a domain uses it, because SES then refuses to send.
+4. Open your domain under Identities. On its Configuration set tab, make this set the default. SES then uses it for the mail AliasZero sends from that domain. Do the same for each of your other domains, and for a single address if you verified one on its own. Don't delete the set while a domain uses it, because SES then refuses to send.
 
-A reject means SES took a mail, found a virus in it and did not deliver it. Only this notice tells you about that. With **Email Feedback Forwarding** on as well, a customer's bounce reaches you twice, as AliasZero's note and as Amazon's notice.
+A reject means SES took a mail, found a virus in it and did not deliver it. Only this notice tells you about that. With Email Feedback Forwarding on as well, a customer's bounce reaches you twice, as AliasZero's note and as Amazon's notice.
 
-**Attachments SES doesn't take.** SES refuses mail with [some file types](https://docs.aws.amazon.com/ses/latest/dg/attachments.html), such as `.exe`, `.js` and `.bat`. When a customer sends you one, the server that sent it gets the refusal with the reason, and you get a note that names the sender, the Subject and what SES said. Ask them for a link or another file type. When your own reply has such a file, your mail app gets the reason back.
+Attachments SES doesn't take. SES refuses mail with [some file types](https://docs.aws.amazon.com/ses/latest/dg/attachments.html), such as `.exe`, `.js` and `.bat`. When a customer sends you one, the server that sent it gets the refusal with the reason, and you get a note that names the sender, the Subject and what SES said. Ask them for a link or another file type. When your own reply has such a file, your mail app gets the reason back.
 
-**When SES refuses your account.** If Amazon pauses your sending, your domain is no longer verified or the SMTP password stops working, AliasZero does not bounce the customer's mail. The sender's server is asked to try again later, and the log says why. Amazon advises to keep bounces below 2% and complaints below 0.1%, and it can review or pause an account that stays well above that ([its page on this](https://docs.aws.amazon.com/ses/latest/dg/reputationdashboardmessages.html)).
+When SES refuses your account. If Amazon pauses your sending, your domain is no longer verified or the SMTP password stops working, AliasZero does not bounce the customer's mail. The sender's server is asked to try again later, and the log says why. Amazon advises to keep bounces below 2% and complaints below 0.1%, and it can review or pause an account that stays well above that ([its page on this](https://docs.aws.amazon.com/ses/latest/dg/reputationdashboardmessages.html)).
 
 `sudo aliaszero doctor` can't look up SES DKIM records, because their names are random. It prints a `note` line that says what to check in the SES console. A custom MAIL FROM domain is optional. If you set one up, give it a subdomain that nothing else uses.
 
 ### Delivery events
 
-Amazon SES mails a late bounce back to AliasZero. Most other services report it only to a webhook: a web address they post each event to. Since 2.2.2 AliasZero can take those events at `POST /events/SERVICE` for one of four services, Resend, Postmark, Mailgun or SendGrid. It is off by default. Once it is on, a permanent bounce, a spam complaint or a suppression for a customer's address stops later replies and start mails to that address, and you get one short note about it. An event about your own mailbox stops nothing and is listed in `sudo aliaszero failures`. [Set up on any host and sending service](setup-any-host.md#5-delivery-events-optional) has the steps, and [HTTP API](http-api.md#delivery-events) says what the endpoint answers.
+Amazon SES mails a late bounce back to AliasZero. Most other services report it only to a webhook: a web address they post each event to. AliasZero can take those events at `POST /events/SERVICE` for one of four services, Resend, Postmark, Mailgun or SendGrid. It is off by default. Once it is on, a permanent bounce, a spam complaint or a suppression for a customer's address stops later replies and start mails to that address, and you get one short note about it. An event about your own mailbox stops nothing and is listed in `sudo aliaszero failures`. [Set up on any host and sending service](setup-any-host.md#5-delivery-events-optional) has the steps, and [HTTP API](http-api.md#delivery-events) says what the endpoint answers.
 
 ### Other sending services
 
@@ -113,8 +113,8 @@ Most of these services keep a list of addresses that bounced for good or complai
 
 ### Postmark
 
-1. Add your domain in Postmark under **Sender Signatures** or **Domains**, and publish the DKIM record and the Return-Path CNAME it shows. The doctor can't look up Postmark's DKIM name, so it prints a `note` line that says to check this in Postmark.
-2. Copy the **Server API Token** of the Postmark server you send with. It is both the user name and the password.
+1. Add your domain in Postmark under Sender Signatures or Domains, and publish the DKIM record and the Return-Path CNAME it shows. The doctor can't look up Postmark's DKIM name, so it prints a `note` line that says to check this in Postmark.
+2. Copy the Server API Token of the Postmark server you send with. It is both the user name and the password.
 
 ```text
 ALIASZERO_SMTP_HOST=smtp.postmarkapp.com
@@ -125,16 +125,16 @@ ALIASZERO_SMTP_PASSWORD=<the Server API Token>
 
 Postmark lists ports 25, 2525 and 587, all with STARTTLS. Use one of those, not 465. Mail goes to the server's default transactional message stream.
 
-**What AliasZero adds.** Postmark replaces the Message-ID of every mail sent over SMTP unless the mail carries `X-PM-KeepID: true`. AliasZero adds that header, so your replies keep their own Message-ID and stay in the customer's thread. With `ALIASZERO_EVENTS_SERVICE=postmark` it also adds `X-PM-Metadata-aliaszero-msgid` with the same Message-ID. Postmark keeps it as metadata and sends it back in its webhook events, which is how AliasZero finds the conversation an event is about.
+What AliasZero adds: Postmark replaces the Message-ID of every mail sent over SMTP unless the mail carries `X-PM-KeepID: true`. AliasZero adds that header, so your replies keep their own Message-ID and stay in the customer's thread. With `ALIASZERO_EVENTS_SERVICE=postmark` it also adds `X-PM-Metadata-aliaszero-msgid` with the same Message-ID. Postmark keeps it as metadata and sends it back in its webhook events, which is how AliasZero finds the conversation an event is about.
 
-**Later bounces.** Postmark accepts every mail over SMTP first and checks it afterwards, so a refused mail shows up only in its activity log and its webhooks. Postmark doesn't mail bounces back. To have AliasZero act on them, turn on delivery events with `ALIASZERO_EVENTS_SERVICE=postmark` and add a webhook in Postmark for bounces, spam complaints and subscription changes. Postmark signs nothing, so the password in the webhook address is the only check.
+Later bounces: Postmark accepts every mail over SMTP first and checks it afterwards, so a refused mail shows up only in its activity log and its webhooks. Postmark doesn't mail bounces back. To have AliasZero act on them, turn on delivery events with `ALIASZERO_EVENTS_SERVICE=postmark` and add a webhook in Postmark for bounces, spam complaints and subscription changes. Postmark signs nothing, so the password in the webhook address is the only check.
 
-**Your own mailbox.** Postmark can mark an address inactive after a hard bounce or a spam complaint. Because Postmark accepts SMTP mail first and checks it afterwards, mail to an inactive address is accepted and not delivered. If forwards stop, look for your own mailbox among Postmark's suppressions and reactivate it.
+Your own mailbox: Postmark can mark an address inactive after a hard bounce or a spam complaint. Because Postmark accepts SMTP mail first and checks it afterwards, mail to an inactive address is accepted and not delivered. If forwards stop, look for your own mailbox among Postmark's suppressions and reactivate it.
 
 ### Mailgun
 
-1. Add your domain in Mailgun under **Domains**, and publish the SPF record with `include:mailgun.org` and the DKIM record it shows. Mailgun picks the DKIM selector, so the doctor prints a `note` line for DKIM and checks the SPF record itself.
-2. Under **Sending**, **Domain Settings**, **SMTP Credentials**, make an SMTP user for the domain and copy its password. Mailgun keeps SMTP credentials per domain.
+1. Add your domain in Mailgun under Domains, and publish the SPF record with `include:mailgun.org` and the DKIM record it shows. Mailgun picks the DKIM selector, so the doctor prints a `note` line for DKIM and checks the SPF record itself.
+2. Under Sending, Domain Settings, SMTP Credentials, make an SMTP user for the domain and copy its password. Mailgun keeps SMTP credentials per domain.
 
 ```text
 ALIASZERO_SMTP_HOST=smtp.mailgun.org
@@ -145,15 +145,15 @@ ALIASZERO_SMTP_PASSWORD=<its password>
 
 For a domain in Mailgun's EU region, use the EU host Mailgun shows for that domain. Port 465 is TLS from the start. Ports 587 and 2525 take STARTTLS.
 
-**What AliasZero adds.** Nothing. Mailgun's events carry the mail's From and Message-ID, which is enough to find the conversation.
+What AliasZero adds: nothing. Mailgun's events carry the mail's From and Message-ID, which is enough to find the conversation.
 
-**Later bounces.** Mailgun reports them only to webhooks. Turn on delivery events with `ALIASZERO_EVENTS_SERVICE=mailgun`, set `ALIASZERO_EVENTS_SIGNING_KEY` to Mailgun's HTTP webhook signing key (not the API key), and add webhooks for permanent failures and spam complaints. A temporary failure is only logged, because Mailgun tries again.
+Later bounces: Mailgun reports them only to webhooks. Turn on delivery events with `ALIASZERO_EVENTS_SERVICE=mailgun`, set `ALIASZERO_EVENTS_SIGNING_KEY` to Mailgun's HTTP webhook signing key (not the API key), and add webhooks for permanent failures and spam complaints. A temporary failure is only logged, because Mailgun tries again.
 
-**Your own mailbox.** Mailgun keeps suppression lists for bounces, complaints and unsubscribes per domain. If forwards stop, look for your own mailbox there and remove it.
+Your own mailbox: Mailgun keeps suppression lists for bounces, complaints and unsubscribes per domain. If forwards stop, look for your own mailbox there and remove it.
 
 ### SendGrid
 
-1. In SendGrid, set up **Domain Authentication** for your domain and publish the records it shows. The doctor looks for the DKIM record at `s1._domainkey` or `m1._domainkey`. If you picked a custom selector in SendGrid, the doctor can't find the record and warns. Check in SendGrid that the domain shows as verified.
+1. In SendGrid, set up Domain Authentication for your domain and publish the records it shows. The doctor looks for the DKIM record at `s1._domainkey` or `m1._domainkey`. If you picked a custom selector in SendGrid, the doctor can't find the record and warns. Check in SendGrid that the domain shows as verified.
 2. Make an API key with permission to send mail. The user name is the word `apikey` itself, and the password is the key.
 
 ```text
@@ -165,18 +165,18 @@ ALIASZERO_SMTP_PASSWORD=<the API key>
 
 Port 465 is TLS from the start. Ports 25, 587 and 2525 take STARTTLS.
 
-**What AliasZero adds.** With `ALIASZERO_EVENTS_SERVICE=sendgrid`, an `X-SMTPAPI` header with a unique argument, `aliaszero_msgid`, that holds the mail's Message-ID. Without delivery events it adds nothing. SendGrid's events name no From and its own message id is not the Message-ID, so AliasZero finds the conversation an event is about by this argument. The header carries nothing about the customer.
+What AliasZero adds: with `ALIASZERO_EVENTS_SERVICE=sendgrid`, an `X-SMTPAPI` header with a unique argument, `aliaszero_msgid`, that holds the mail's Message-ID. Without delivery events it adds nothing. SendGrid's events name no From and its own message id is not the Message-ID, so AliasZero finds the conversation an event is about by this argument. The header carries nothing about the customer.
 
-**Later bounces.** Two ways, and you can use both:
+Later bounces: two ways, and you can use both:
 
 - Delivery events. Turn them on with `ALIASZERO_EVENTS_SERVICE=sendgrid`, set `ALIASZERO_EVENTS_SIGNING_KEY` to the verification key SendGrid shows once you turn on signature verification for the Event Webhook, and have the webhook send bounces, drops and spam reports.
-- **Forward Bounce**, an optional setting under SendGrid's mail settings. It mails each bounce report to an address you enter. Enter your support address. AliasZero reads that mail like any other delivery report to your support address: when it is a standard report that quotes your reply's Message-ID, you get a note about it. A report that comes to the support address never stops an address on its own.
+- Forward Bounce, an optional setting under SendGrid's mail settings. It mails each bounce report to an address you enter. Enter your support address. AliasZero reads that mail like any other delivery report to your support address: when it is a standard report that quotes your reply's Message-ID, you get a note about it. A report that comes to the support address never stops an address on its own.
 
-**Your own mailbox.** SendGrid drops mail to an address on its suppression lists, such as one that bounced before. If forwards stop, look for your own mailbox under SendGrid's suppressions and remove it.
+Your own mailbox: SendGrid drops mail to an address on its suppression lists, such as one that bounced before. If forwards stop, look for your own mailbox under SendGrid's suppressions and remove it.
 
 ### Brevo
 
-1. Add your domain in Brevo under **Senders, Domains and Dedicated IPs**, and publish the DKIM and Brevo code records it shows. The doctor prints a `note` line that says to check that Brevo shows the domain as authenticated.
+1. Add your domain in Brevo under Senders, Domains and Dedicated IPs, and publish the DKIM and Brevo code records it shows. The doctor prints a `note` line that says to check that Brevo shows the domain as authenticated.
 2. On Brevo's SMTP and API settings page, copy your SMTP login and make an SMTP key. Use an SMTP key, not an API key.
 
 ```text
@@ -188,16 +188,16 @@ ALIASZERO_SMTP_PASSWORD=<the SMTP key>
 
 Port 465 is TLS from the start. Ports 587 and 2525 take STARTTLS.
 
-**What AliasZero adds.** Nothing.
+What AliasZero adds: nothing.
 
-**Later bounces.** Brevo reports them in its logs and to webhooks of its own. AliasZero's events endpoint doesn't take Brevo's webhook, so check Brevo's logs when a customer says they got no answer.
+Later bounces: Brevo reports them in its logs and to webhooks of its own. AliasZero's events endpoint doesn't take Brevo's webhook, so check Brevo's logs when a customer says they got no answer.
 
-**Your own mailbox.** Brevo keeps a list of blocked contacts. If forwards stop, look for your own mailbox there and unblock it.
+Your own mailbox: Brevo keeps a list of blocked contacts. If forwards stop, look for your own mailbox there and unblock it.
 
 ### Zoho ZeptoMail
 
-1. Add your domain in ZeptoMail under **Domains**, and publish the DKIM and bounce records it shows. The doctor prints a `note` line that says to check that both show as verified.
-2. Under **Agents**, open your Mail Agent, then **SMTP/API** and the **SMTP** tab, and copy the password it shows. The user name is `emailapikey`.
+1. Add your domain in ZeptoMail under Domains, and publish the DKIM and bounce records it shows. The doctor prints a `note` line that says to check that both show as verified.
+2. Under Agents, open your Mail Agent, then SMTP/API and the SMTP tab, and copy the password it shows. The user name is `emailapikey`.
 
 ```text
 ALIASZERO_SMTP_HOST=smtp.zeptomail.com
@@ -208,16 +208,16 @@ ALIASZERO_SMTP_PASSWORD=<the password ZeptoMail shows>
 
 Port 465 is TLS from the start. Port 587 takes STARTTLS.
 
-**What AliasZero adds.** Nothing.
+What AliasZero adds: nothing.
 
-**Later bounces.** ZeptoMail reports them in its logs and to webhooks of its own. AliasZero's events endpoint doesn't take ZeptoMail's webhook, so check ZeptoMail's logs when a customer says they got no answer.
+Later bounces: ZeptoMail reports them in its logs and to webhooks of its own. AliasZero's events endpoint doesn't take ZeptoMail's webhook, so check ZeptoMail's logs when a customer says they got no answer.
 
-**Your own mailbox.** ZeptoMail keeps a suppression list. If forwards stop, look for your own mailbox there and remove it.
+Your own mailbox: ZeptoMail keeps a suppression list. If forwards stop, look for your own mailbox there and remove it.
 
 ### Mailtrap
 
 1. Add your domain in Mailtrap as a sending domain, and publish the records it shows, including the two DKIM CNAMEs at `rwmt1._domainkey` and `rwmt2._domainkey`. The doctor looks for them.
-2. In **Sending Setup**, pick the transactional stream and switch to SMTP to see the credentials. The user name is `api` and the password is the API token for the domain.
+2. In Sending Setup, pick the transactional stream and switch to SMTP to see the credentials. The user name is `api` and the password is the API token for the domain.
 
 ```text
 ALIASZERO_SMTP_HOST=live.smtp.mailtrap.io
@@ -228,16 +228,16 @@ ALIASZERO_SMTP_PASSWORD=<the API token>
 
 For an account in Mailtrap's EU region, use `live.smtp.eu.mailtrap.io`. Port 587 takes STARTTLS. `sandbox.smtp.mailtrap.io` is Mailtrap's test inbox and delivers nothing to real people, so AliasZero treats it as an unknown host.
 
-**What AliasZero adds.** Nothing.
+What AliasZero adds: nothing.
 
-**Later bounces.** Mailtrap reports them to webhooks of its own. AliasZero's events endpoint doesn't take Mailtrap's webhook, so check Mailtrap's logs when a customer says they got no answer.
+Later bounces: Mailtrap reports them to webhooks of its own. AliasZero's events endpoint doesn't take Mailtrap's webhook, so check Mailtrap's logs when a customer says they got no answer.
 
-**Your own mailbox.** Mailtrap keeps a suppressions list and refuses mail to an address on it. If forwards stop, look for your own mailbox there and remove it.
+Your own mailbox: Mailtrap keeps a suppressions list and refuses mail to an address on it. If forwards stop, look for your own mailbox there and remove it.
 
 ### SMTP2GO
 
-1. Add your domain in SMTP2GO under **Sending**, **Verified Senders**, and publish the records it shows. The doctor prints a `note` line that says to check that the domain shows as verified.
-2. Under **Sending**, **SMTP Users**, make an SMTP user and copy its user name and password.
+1. Add your domain in SMTP2GO under Sending, Verified Senders, and publish the records it shows. The doctor prints a `note` line that says to check that the domain shows as verified.
+2. Under Sending, SMTP Users, make an SMTP user and copy its user name and password.
 
 ```text
 ALIASZERO_SMTP_HOST=mail.smtp2go.com
@@ -248,9 +248,9 @@ ALIASZERO_SMTP_PASSWORD=<its password>
 
 Ports 465, 8465 and 443 are TLS from the start. Ports 25, 2525, 8025, 587 and 80 take STARTTLS.
 
-**What AliasZero adds.** Nothing.
+What AliasZero adds: nothing.
 
-**Later bounces.** **Bounce Notifications**, an optional setting on the SMTP user's **Advanced** tab, mails you a notice when a mail bounces. Have it mail an address you name, and name your support address. AliasZero reads that mail like any other delivery report to your support address: when it is a standard report that quotes your reply's Message-ID, you get a note about it. A report that comes to the support address never stops an address on its own. AliasZero's events endpoint doesn't take SMTP2GO's webhook.
+Later bounces: Bounce Notifications, an optional setting on the SMTP user's Advanced tab, mails you a notice when a mail bounces. Have it mail an address you name, and name your support address. AliasZero reads that mail like any other delivery report to your support address: when it is a standard report that quotes your reply's Message-ID, you get a note about it. A report that comes to the support address never stops an address on its own. AliasZero's events endpoint doesn't take SMTP2GO's webhook.
 
 ### Resend
 
@@ -266,11 +266,11 @@ The rest of this page is for own server and exit server.
 
 AliasZero sends every forward and reply itself, straight to the recipient's mail servers on port 25 (RFC 5321). It signs each mail with its own DKIM key. There is no outside sending service and no account to make, so no third party keeps a copy of your mail.
 
-- **TLS is always required.** AliasZero sends only after STARTTLS. A server that offers no STARTTLS, or a certificate that fails the check, leaves the mail in the queue to try again. Mail never goes out in plain text. The one exception is the daily TLS report to another domain's mail team: if TLS to their server fails, the report is sent again without it, as its standard allows (RFC 8460), because a broken TLS setup is what the report is about.
-- **Certificates are checked.** With `ALIASZERO_DIRECT_TLS=verify` (the default) the certificate must be valid for the server's name. Where the recipient's domain publishes an MTA-STS policy (RFC 8461), the MX must match it. Where it publishes DANE TLSA records (RFC 7672) and you set `ALIASZERO_DANE_RESOLVER`, the certificate must match those records.
-- **Nothing is lost while a server is down.** Mail that fails for now (a 4xx answer, no answer, no STARTTLS) waits in a queue in the database, sealed like the rest of it. It is tried again on the usual mail server timing, short gaps first and longer ones later (RFC 5321 section 4.5.4.1). If a reply never goes out, it is given up and the owner of that conversation gets a failure report, which also stops later replies to that address. The report is a standard delivery report (RFC 3464), sent from the null sender to the address the mail went out from, so it can't bounce back and it reaches the owner who wrote the reply. Mail for the owners' own mailboxes is never given up. When it passes that point the owners get a delay report once, and it keeps being tried. If the owner's server refuses it outright, it stops, keeps its copy and the owners are told once. `sudo aliaszero queue` lists the queue, `sudo aliaszero queue retry ID` tries one again and `sudo aliaszero queue drop ID` removes one mail.
-- **A refusal comes back at once.** A 5xx answer to the message is not tried again. It is bounced to the person who sent it, as before. A server that refuses the connection itself (at the greeting, at EHLO or at the sender address) is skipped, and the domain's next mail server is tried.
-- **Later bounces reach the owner.** A reply or start mail leaves with a bounce address made for its conversation and for the one recipient of that copy (`reply+b.`, a token of its own, and a short recipient tag), so a reply to several people goes out as one send per recipient. The customer's mail app may show that address as the Return-Path, so its token is not the reply token and can't be used to reply into the conversation. A delivery report that comes back there, or to the support address quoting the reply's Message-ID, goes on to the owner with the report attached, marked as the receiving side's claim, because anyone can write a delivery report (RFC 3464 section 4.1). Only reports on the conversation's own addresses, the customer and the people on Cc, are used, and a report counts only against the recipient whose bounce address it came to. A report to the customer's bounce address that names someone on Cc is passed on and acts on no one. One report never stops an address. AliasZero stops replies to an address only when a second report to the conversation's bounce address says it failed again at least a day after the first, as RFC 3464 appendix C recommends. A report that came to the support address is passed on but never stops an address. `aliaszero unsuppress ADDRESS` allows a stopped address again.
+- TLS is always required. AliasZero sends only after STARTTLS. A server that offers no STARTTLS, or a certificate that fails the check, leaves the mail in the queue to try again. Mail never goes out in plain text. The one exception is the daily TLS report to another domain's mail team. If TLS to their server fails, the report is sent again without it, as its standard allows (RFC 8460), because a broken TLS setup is what the report is about.
+- Certificates are checked. With `ALIASZERO_DIRECT_TLS=verify` (the default) the certificate must be valid for the server's name. Where the recipient's domain publishes an MTA-STS policy (RFC 8461), the MX must match it. Where it publishes DANE TLSA records (RFC 7672) and you set `ALIASZERO_DANE_RESOLVER`, the certificate must match those records.
+- Nothing is lost while a server is down. Mail that fails for now (a 4xx answer, no answer, no STARTTLS) waits in a queue in the database, sealed like the rest of it. It is tried again on the usual mail server timing, short gaps first and longer ones later (RFC 5321 section 4.5.4.1). If a reply never goes out, it is given up and the owner of that conversation gets a failure report, which also stops later replies to that address. The report is a standard delivery report (RFC 3464), sent from the null sender to the address the mail went out from, so it can't bounce back and it reaches the owner who wrote the reply. Mail for the owners' own mailboxes is never given up. When it passes that point the owners get a delay report once, and it keeps being tried. If the owner's server refuses it outright, it stops, keeps its copy and the owners are told once. `sudo aliaszero queue` lists the queue, `sudo aliaszero queue retry ID` tries one again and `sudo aliaszero queue drop ID` removes one mail.
+- A refusal comes back at once. A 5xx answer to the message is not tried again. It is bounced to the person who sent it. A server that refuses the connection itself (at the greeting, at EHLO or at the sender address) is skipped, and the domain's next mail server is tried.
+- Later bounces reach the owner. A reply or start mail leaves with a bounce address made for its conversation and for the one recipient of that copy (`reply+b.`, a token of its own, and a short recipient tag), so a reply to several people goes out as one send per recipient. The customer's mail app may show that address as the Return-Path, so its token is not the reply token and can't be used to reply into the conversation. A delivery report that comes back there, or to the support address quoting the reply's Message-ID, goes on to the owner with the report attached. The note calls it the receiving side's claim, because anyone can write a delivery report (RFC 3464 section 4.1). Only reports on the conversation's own addresses, the customer and the people on Cc, are used, and a report counts only against the recipient whose bounce address it came to. A report to the customer's bounce address that names someone on Cc is passed on and acts on no one. One report never stops an address. AliasZero stops replies to an address only when a second report to the conversation's bounce address says it failed again at least a day after the first, as RFC 3464 appendix C recommends. A report that came to the support address is passed on but never stops an address. `aliaszero unsuppress ADDRESS` allows a stopped address again.
 
 SPF and reverse DNS use the IP mail leaves from: this machine's for own server, the exit VPS's for exit server. Set `ALIASZERO_DKIM_KEY`, or run the installer with `--send direct`. Keep the SMTP relay lines too if you want it as the fallback.
 
@@ -282,7 +282,7 @@ Run this on the machine AliasZero runs on. It asks Gmail's mail server for its g
 timeout 10 bash -c 'exec 3<>/dev/tcp/gmail-smtp-in.l.google.com/25 && head -c 3 <&3' && echo " port 25 is open" || echo "port 25 is blocked"
 ```
 
-`220 port 25 is open` means **own server** works. `port 25 is blocked` means you need an **exit server** (step 5). After setup, `aliaszero doctor` runs the same check against your own mailbox's servers, through the tunnel or proxy if you set one.
+`220 port 25 is open` means own server works. `port 25 is blocked` means you need an exit server (step 5). After setup, `aliaszero doctor` runs the same check against your own mailbox's servers, through the tunnel or proxy if you set one.
 
 ## 2. Make the DKIM key
 
@@ -362,13 +362,13 @@ AliasZero stays where it is. Only its outgoing port 25 goes through a WireGuard 
 
 ### Pick a VPS
 
-Any small Linux VPS works if its host allows outgoing port 25 and lets you set reverse DNS. Many low-cost hosts open port 25 on request. DartNode is one example: its help page says port 25 is "disabled until requested" on all services, IPv4 and IPv6, and opened from **SMTP Request** in its dashboard, and it recommends a matching PTR record ([DartNode's page](https://help.dartnode.com/faq/can-i-send-smtp-traffic-using-my-vps)). Ask for port 25 before you start, then do step 4 for the VPS's IP.
+Any small Linux VPS works if its host allows outgoing port 25 and lets you set reverse DNS. Many low-cost hosts open port 25 on request. DartNode is one example: its help page says port 25 is "disabled until requested" on all services, IPv4 and IPv6, and opened from SMTP Request in its dashboard, and it recommends a matching PTR record ([DartNode's page](https://help.dartnode.com/faq/can-i-send-smtp-traffic-using-my-vps)). Ask for port 25 before you start, then do step 4 for the VPS's IP.
 
 ### The tunnel
 
 Install WireGuard on both machines (`sudo apt install wireguard nftables`) and make a key pair on each with `wg genkey | tee private.key | wg pubkey > public.key`. The examples use `10.8.0.1` for the exit and `10.8.0.2` for the AliasZero machine. Change `eth0` to each machine's own network interface (`ip route get 1.1.1.1` shows it).
 
-On the **exit VPS**, `/etc/wireguard/wg0.conf`. It forwards only port 25 from the tunnel and nothing else:
+On the exit VPS, `/etc/wireguard/wg0.conf`. It forwards only port 25 from the tunnel and nothing else:
 
 ```ini
 [Interface]
@@ -402,7 +402,7 @@ table inet exit25 {
 
 Open UDP 51820 in the exit's firewall, then `sudo systemctl enable --now wg-quick@wg0`.
 
-On the **AliasZero machine**, `/etc/wireguard/wg0.conf`. `Table = off` keeps all other traffic on its normal route. The rules mark outgoing port 25 and send only that through the tunnel:
+On the AliasZero machine, `/etc/wireguard/wg0.conf`. `Table = off` keeps all other traffic on its normal route. The rules mark outgoing port 25 and send only that through the tunnel:
 
 ```ini
 [Interface]
@@ -466,7 +466,7 @@ What their own pages say:
 | Oracle Cloud | Port 25 blocked for tenancies made after June 23, 2021. | Open a service limits request for an exemption. [Oracle's note](https://docs.oracle.com/en-us/iaas/releasenotes/changes/f7e95770-9844-43db-916c-6ccbaf2cfe24) |
 | OVHcloud | Blocked on Public Cloud instances. Open by default on VPS and dedicated servers, where its anti-spam system can block one IP after spam. | Read the page. [OVHcloud's page](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/dedicated-servers/mail-sending-optimization) |
 | IONOS | Blocked by default. | Call customer service once the server has a fixed domain name, reverse DNS that points to it and an SPF record. [IONOS's page](https://www.ionos.com/help/server-cloud-infrastructure/firewall-policies/unblocking-port-25-for-sending-emails/) |
-| Scaleway | Ports 25, 465 and 587 blocked by default on Instances. | Tick **Enable SMTP** in the Instance's security group. [Scaleway's page](https://www.scaleway.com/en/docs/instances/how-to/send-emails-from-your-instance/) |
+| Scaleway | Ports 25, 465 and 587 blocked by default on Instances. | Tick Enable SMTP in the Instance's security group. [Scaleway's page](https://www.scaleway.com/en/docs/instances/how-to/send-emails-from-your-instance/) |
 | Render | Port 25 blocked on every service. Ports 465 and 587 blocked on free web services, open on paid plans. | Use an SMTP relay on 465 or 587 from a paid plan. [Render's page](https://render.com/docs/outbound-connections) |
 | Railway | SMTP only on the Pro plan and above. | Move to Pro and redeploy the service. [Railway's page](https://docs.railway.com/networking/outbound-networking) |
 
@@ -504,6 +504,6 @@ ALIASZERO_TLSRPT=on
 
 AliasZero then counts each delivery to such a domain as a success or a failure with its RFC 8460 result type, such as `starttls-not-supported` or `certificate-expired`, under the MTA-STS or DANE policy it used. Once a UTC day is over, it sends that domain one report: by HTTPS POST where the record lists an `https` address, and by mail to every `mailto` address otherwise. Report mail comes from `tls-reports@` your domain, carries the DKIM signature over the `TLS-Report-Domain` and `TLS-Report-Submitter` fields, and goes out even where the receiving server's TLS fails, as RFC 8460 section 3 asks. Counts are kept sealed in the database until a report goes out, and a report that cannot be delivered is tried again on the usual timing and then dropped. Set `ALIASZERO_TLSRPT_CONTACT` to the contact you want in each report. Unset, it is the reports' own From address.
 
-## Moving from 1.x
+## Moving from an SMTP relay to direct delivery
 
-A 1.x settings file keeps sending through its SMTP relay, since it has no DKIM key. To add own server or exit server, do steps 1 to 5 first, then add `ALIASZERO_DKIM_KEY` and restart. With the SMTP lines kept, the relay is the fallback. Set `ALIASZERO_SEND=direct` to never use it. `ALIASZERO_SMTP_IDEMPOTENCY` and `ALIASZERO_EVENTS_SECRET` from earlier 2.0 builds are ignored, and the doctor lists them so you can remove them.
+Without a DKIM key, AliasZero sends through its SMTP relay. To add own server or exit server, do steps 1 to 5 first, then add `ALIASZERO_DKIM_KEY` and restart. With the SMTP lines kept, the relay is the fallback. Set `ALIASZERO_SEND=direct` to never use it. If the doctor lists a setting AliasZero no longer uses, remove it.

@@ -29,8 +29,8 @@ AliasZero has no web dashboard on purpose. A dashboard would be one more login o
 | `aliaszero block SENDER` | Drops mail from an address, or from a whole domain written as `@domain`. |
 | `aliaszero unblock SENDER` | Lifts a block. |
 | `aliaszero blocks` | Lists blocked senders. |
-| `aliaszero wkd ADDRESS` | Shows the PGP key an address publishes through WKD, if any. Goes with the PGP code that version 2 dropped. |
-| `aliaszero relay-key [ADDRESS]` | Prints the relay key for a support or reply address. Version 2 dropped the relay key, and it stays off by default. |
+| `aliaszero wkd ADDRESS` | Shows the PGP key an address publishes through WKD, if any. Part of the optional PGP support, off by default. |
+| `aliaszero relay-key [ADDRESS]` | Prints the relay key for a support or reply address. The relay key is optional and off by default. |
 | `aliaszero pipe setup \| rotate \| check DOMAIN` | Internal encryption between AliasZero servers: makes the keys, prints the settings and DNS records, and tests a domain. |
 | `aliaszero line keygen FILE \| pin FILE \| status` | AliasZero Line keys and fallback counts. |
 | `aliaszero key ...` | Makes, moves, rotates and recovers the database key. See [Keys, backups and recovery](https://github.com/AlveeeRahman/AliasZero/blob/main/docs/RECOVERY.md). |
@@ -55,7 +55,7 @@ Run them with `sudo`:
 sudo aliaszero threads
 ```
 
-Since version 2 the database key is an encrypted system credential that only root can open. A command that opens the database reads the key as root, then switches to the owner of the database before it opens it, so files there stay owned by the service user.
+The database key is an encrypted system credential that only root can open. A command that opens the database reads the key as root, then switches to the owner of the database before it opens it, so files there stay owned by the service user.
 
 ## doctor
 
@@ -109,7 +109,7 @@ For a script or an AI agent that sets AliasZero up. It runs the same checks and 
 sudo aliaszero check
 ```
 
-`check` loads the settings and prints what they will do, without opening the database. It shows each support address and where its mail goes, the owner mailboxes and whether DKIM is required, how outgoing mail is sent (EHLO name and any SOCKS5 proxy), how long conversations are kept, the leak policy and limits, where the database key comes from, and the PGP state. It also says whether Outlook replies are accepted and how Outlook start mail is handled. If `ALIASZERO_ALLOW_UNSIGNED_TO` is on or `ALIASZERO_REQUIRE_DKIM` is off, it prints a `WARNING` line.
+`check` loads the settings and prints what they will do, without opening the database. It shows each support address and where its mail goes, the owner mailboxes and whether DKIM is required. It also shows how outgoing mail is sent (EHLO name and any SOCKS5 proxy), how long conversations are kept, the leak policy and limits, where the database key comes from, and the PGP state. For Outlook, it says whether replies are accepted and how start mail is handled. If `ALIASZERO_ALLOW_UNSIGNED_TO` is on or `ALIASZERO_REQUIRE_DKIM` is off, it prints a `WARNING` line.
 
 ## threads, revoke and reopen
 
@@ -155,7 +155,7 @@ aliaszero init --domain example.com \
 
 Give `--alias` once for each support address, as many as you need, and `--inbox` once for each address that gets a mailbox of its own. init checks the result the way the service reads it, so a typo, an unknown address in `--inbox` or a mailbox listed twice stops it.
 
-Prints a settings file to standard output with a fresh secret, your domain, support addresses, owners and inboxes, direct delivery with the DKIM key at `/etc/aliaszero/dkim.pem`, commented lines for an exit server, and the database path. The installer uses it on the first run. Save the output to `/etc/aliaszero/env` and make the key with `aliaszero dkim-key`.
+Prints a settings file to standard output with a fresh secret, your domain, support addresses, owners and inboxes, the SMTP relay settings, commented steps for direct delivery and an exit server, and the database path. The installer uses it on the first run. Save the output to `/etc/aliaszero/env`.
 
 ## wkd
 

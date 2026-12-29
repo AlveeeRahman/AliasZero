@@ -158,6 +158,11 @@ class Figure:
         self._dashed([(220, y - 7), (262, y - 7)], C["red"], 1.6)
         self.text(282, y, label, 19, "red")
 
+    def optional(self, y, label):
+        """The legend for grey dashed panels: parts that are off until the owner turns them on."""
+        self._dashed([(220, y - 7), (262, y - 7)], C["soft"], 1.6)
+        self.text(282, y, label, 19, "soft")
+
     def number(self, cx, cy, n, color):
         r = 15
         self.d.ellipse([self.s(cx - r), self.s(cy - r), self.s(cx + r), self.s(cy + r)], fill=C.get(color, color))

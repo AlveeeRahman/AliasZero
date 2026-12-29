@@ -5,7 +5,7 @@ This guide walks through every step by hand, with the checks to run before real 
 It uses one example setup: a domain on Cloudflare (the Free plan is enough), Cloudflare Email Routing for mail coming in, an SMTP relay such as Resend for mail going out, and a Linux server behind Caddy. To send without an outside service, AliasZero can deliver mail itself on port 25 instead, or through a small exit server over WireGuard where your host blocks port 25 ([Sending mail](sending.md)).
 
 ```{image} ../docs/images/workflow/install-deploy.png
-:alt: Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply@ rule and point support@ at the Worker. To update later, pull the new code and run install.sh again.
+:alt: Install and deploy in eight steps. On your server: get the code with a clean checkout, run install.sh to make the aliaszero user, a new secret and the systemd service, let the doctor check settings, DNS and keys, where a FAIL line stops the service and WARN lines only warn, and add the printed Caddy block. In Cloudflare: deploy the Worker and give it the same secret, route a test address to it, write to the test address and press Reply in your mailbox, then add Subaddressing and a reply@ rule and point support@ at the Worker. Optional: a resolver on your server that checks DNSSEC, for internal encryption and DANE. Install Unbound on 127.0.0.1:53 and set ALIASZERO_PIPE_RESOLVER and ALIASZERO_DANE_RESOLVER to it. To update, pin the release: fetch the tags, check out the release's tag, run install.sh with ALIASZERO_COMMIT set to that commit, then run aliaszero doctor. It keeps the settings and the database, and installs the new program and service file.
 :width: 100%
 ```
 
@@ -47,7 +47,7 @@ sudo ./deploy/install.sh --domain example.com \
   --inbox "founder@example.com=you@example.org"
 ```
 
-The installer makes the DKIM key that signs outgoing mail, at `/etc/aliaszero/dkim.pem`, and prints its DNS record. If this host blocks port 25, set up the exit server from [Sending mail](sending.md) first, or after: until port 25 is open, replies wait in the queue and incoming mail is not affected.
+With `--send direct`, the installer makes the DKIM key that signs outgoing mail, at `/etc/aliaszero/dkim.pem`, and prints its DNS record. If this host then blocks port 25, set up the exit server from [Sending mail](sending.md) first, or after: until port 25 is open, replies wait in the queue and incoming mail is not affected.
 
 ### Installer options
 
@@ -72,13 +72,13 @@ To build one exact commit, run the installer with `ALIASZERO_COMMIT=<full 40-cha
 ### What the installer does
 
 1. It checks that it runs as root, with systemd, Go and git, from a checkout with no local changes. It also looks for Go in `/usr/local/go/bin`, because `sudo` drops that folder from the path.
-2. It prints the commit it builds and a version taken from the nearest `v` tag before that commit. A build after that tag gets a longer name. For example, 12 commits after `v1.6.0` the version reads like `1.6.0-12-gabc1234`, where the last part is the start of the commit id.
+2. It prints the commit it builds and a version taken from the nearest `v` tag before that commit. A build after that tag gets a longer name. For example, 12 commits after `v2.2.3` the version reads like `2.2.3-12-gabc1234`, where the last part is the start of the commit id.
 3. It builds `/usr/local/bin/aliaszero` and creates the `aliaszero` user.
-4. On the first run, it writes `/etc/aliaszero/env` with a new secret and makes the DKIM key. The file is owned by `root:aliaszero` with mode `0640`. On later runs it says "keeping /etc/aliaszero/env" and changes nothing in it.
+4. On the first run, it writes `/etc/aliaszero/env` with a new secret. With `--send direct` it also makes the DKIM key. The settings file is owned by `root:aliaszero` with mode `0640`. On later runs it says "keeping /etc/aliaszero/env" and changes nothing in it.
 5. It runs `aliaszero check`. A settings problem stops the install here.
 6. It installs the systemd service, starts it and waits for the health check.
 7. It runs the doctor. If the doctor prints a `FAIL` line, the installer stops the service.
-8. It prints the steps left for you: the DKIM, SPF and reverse DNS records, backing up the key, the Caddy block, the Worker commands and the Email Routing rules.
+8. It prints the steps left for you: the DNS records, backing up the key, the Caddy block, the Worker commands and the Email Routing rules.
 
 The installer never changes Cloudflare, your DNS or your web server.
 
@@ -259,7 +259,11 @@ The installer can set this up on the first run: give `--alias` once per address 
 
 ## Bounces and spam complaints
 
-A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers "try later" leaves the reply in the queue, tried again on the usual mail server timing. A bounce that arrives later, after the receiving server first took the mail, reaches you with own server or exit server. There each reply leaves with a bounce address for its conversation and recipient, and AliasZero passes the report on to you with the report attached. A report that comes to the support address instead and quotes your reply's Message-ID is passed on the same way. When reports to a recipient's own bounce address say the mail to that address failed for good at least a day apart, later replies to it are held back until `aliaszero unsuppress ADDRESS`. A single report, or one that came to the support address, only reaches you. With a sending service, a late bounce goes to the service first. Amazon SES mails the report back, and AliasZero passes it on to you in the same way. Postmark, Mailgun, SendGrid and Resend report it to a webhook, and AliasZero's [delivery events](sending.md#delivery-events) endpoint, off by default, takes those reports and stops later replies to an address that bounced for good or complained. SendGrid's Forward Bounce and SMTP2GO's Bounce Notifications are optional settings that mail the report to an address you name. Name your support address, and AliasZero passes on a standard report that quotes your reply's Message-ID. With other services, late bounces stay in the service's own logs. See [Sending mail](sending.md#other-sending-services).
+A receiving server that refuses a reply at send time (a 5xx answer) is not tried again: your mail app gets the reason back at once. A server that is down or answers "try later" leaves the reply in the queue, tried again on the usual mail server timing. A bounce that arrives later, after the receiving server first took the mail, reaches you with own server or exit server. There each reply leaves with a bounce address for its conversation and recipient, and AliasZero passes the report on to you with the report attached. A report that comes to the support address instead and quotes your reply's Message-ID is passed on the same way.
+
+When reports to a recipient's own bounce address say the mail to that address failed for good at least a day apart, later replies to it are held back until `aliaszero unsuppress ADDRESS`. A single report, or one that came to the support address, only reaches you.
+
+With a sending service, a late bounce goes to the service first. Amazon SES mails the report back, and AliasZero passes it on to you in the same way. Postmark, Mailgun, SendGrid and Resend report it to a webhook, and AliasZero's [delivery events](sending.md#delivery-events) endpoint, off by default, takes those reports and stops later replies to an address that bounced for good or complained. SendGrid's Forward Bounce and SMTP2GO's Bounce Notifications are optional settings that mail the report to an address you name. Name your support address, and AliasZero passes on a standard report that quotes your reply's Message-ID. With other services, late bounces stay in the service's own logs. See [Sending mail](sending.md#other-sending-services).
 
 `sudo aliaszero suppressed` lists addresses AliasZero itself stopped, and `sudo aliaszero unsuppress ADDRESS` allows mail to one again. `sudo aliaszero queue` lists the mail waiting to go out.
 
@@ -281,8 +285,8 @@ What happens to customer mail:
 - By default the relay doesn't pass the sending server's IP address to rspamd, because Cloudflare's Worker doesn't hand it over. Rules that check the connecting IP, such as SPF, don't fire. Content rules, rspamd's learning and blocklist rules that read the addresses in `Received` lines still do.
 - `ALIASZERO_SPAM_SENDER_IP=on` reads the address from the top `Received` line, and only when Cloudflare's own mail server (`mx.cloudflare.net`) wrote it. Lower lines are ignored, because the sender can write those. The address and the name the sender gave in HELO go to rspamd, so SPF and IP blocklist rules run. Mail without such a line is scored as before. Cloudflare doesn't document the format of this line, so look at the top `Received` line of one real mail before you turn it on. Spamhaus's lists run too unless you set `ALIASZERO_SPAM_SPAMHAUS=off`, as the next points say.
 - The relay asks rspamd to skip its `hfilter` rules, because it never knows the sending host's name from reverse DNS, and those rules would otherwise add points to every mail. It does this with rspamd's `Settings` request header, so a settings rule of your own in rspamd is not applied to this mail.
-- `ALIASZERO_SPAM_SPAMHAUS` is `on` by default since 2.1.0. rspamd then asks Spamhaus about the addresses in `Received` lines (the ZEN list) and the domains in the mail (the DBL list) on every mail. Spamhaus's free lists are for non-commercial, low-volume use through your own DNS resolver. If your use doesn't fit, set it to `off`, and the relay asks rspamd to skip its `spamhaus` group, so mail that AliasZero scores sends no question to Spamhaus.
-- Turn it on only if your use fits Spamhaus's terms at `https://www.spamhaus.org/blocklists/dnsbl-fair-use-policy/`. Its free public lists are for non-commercial use at non-commercial volume, and the questions must come from a DNS resolver on your own network or a public resolver that supports ECS. Spamhaus refuses questions sent through big public resolvers such as `1.1.1.1` or `8.8.8.8`, so run a local resolver such as Unbound and point rspamd at it.
+- `ALIASZERO_SPAM_SPAMHAUS` is `on` by default. rspamd then asks Spamhaus about the addresses in `Received` lines (the ZEN list) and the domains in the mail (the DBL list) on every mail. If your use doesn't fit Spamhaus's terms, set it to `off`, and the relay asks rspamd to skip its `spamhaus` group, so mail that AliasZero scores sends no question to Spamhaus.
+- Leave it on only if your use fits Spamhaus's terms at `https://www.spamhaus.org/blocklists/dnsbl-fair-use-policy/`. Its free public lists are for non-commercial use at non-commercial volume, and the questions must come from a DNS resolver on your own network or a public resolver that supports ECS. Spamhaus refuses questions sent through big public resolvers such as `1.1.1.1` or `8.8.8.8`, so run a local resolver such as Unbound and point rspamd at it.
 - Spamhaus also gives some non-commercial users a free Data Query Service key, after a sign-up form. The key goes into rspamd's own config with Spamhaus's `rspamd-dqs` files, never into AliasZero. Keep `ALIASZERO_SPAM_SPAMHAUS=on` with those files, because some of their rules sit outside the `spamhaus` group and the setting can't switch them all off.
 - When Spamhaus refuses a question, rspamd adds a `BLOCKED` symbol with no score, such as `RBL_SPAMHAUS_BLOCKED_OPENRESOLVER`. The relay then logs one warning, counts `spam-list-refused` in `/metrics`, and the mail is scored without Spamhaus's lists.
 
@@ -361,7 +365,7 @@ ALIASZERO_ALIASES=Example Support <support@example.com>; Second Help <help@secon
 - Each support address in `ALIASZERO_ALIASES` may be on `ALIASZERO_DOMAIN` or on any of these domains. The owners in `ALIASZERO_OWNERS` and `ALIASZERO_FORWARD_TO` may be on none of them, because that would loop.
 - A conversation stays on the domain of its support address. Its reply addresses and Message-IDs use that domain, so a customer of `second.example` never sees `example.com`.
 - A start address works on each domain, and the start goes out as a support address on the domain you sent it to.
-- Each extra domain needs the same mail setup as the main one: Email Routing in Cloudflare with its support addresses and a `reply@` rule sent to the same `aliaszero-inbound` Worker, Subaddressing turned on, a DMARC record, the DKIM record and the SPF record from [Sending mail](sending.md). For MTA-STS, run `aliaszero mta-sts --domain second.example`.
+- Each extra domain needs the same mail setup as the main one. In Cloudflare, turn on Email Routing and Subaddressing, and send its support addresses and a `reply@` rule to the same `aliaszero-inbound` Worker. Add a DMARC record, and the DKIM and SPF records from [Sending mail](sending.md). For MTA-STS, run `aliaszero mta-sts --domain second.example`.
 - `sudo aliaszero doctor` checks the MX, DMARC, MTA-STS and TLS reporting records of every domain. It also checks that each domain publishes the DKIM key in `ALIASZERO_DKIM_KEY`, has at most one SPF record and that it does not end in `+all`.
 - The Web Key Directory answers for each domain at the host it is asked on.
 
@@ -426,7 +430,7 @@ If something else already uses port 53 on 127.0.0.1, use another port such as 53
 
 ## Update
 
-The installer keeps `/etc/aliaszero/env` and the database, and only rebuilds. Fetch the release you want, check it out, then run the installer pinned to that commit:
+The installer keeps `/etc/aliaszero/env` and the database, and installs the new program and service file. Fetch the release you want, check it out, then run the installer pinned to that commit:
 
 ```bash
 cd AliasZero
