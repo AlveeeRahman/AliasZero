@@ -624,3 +624,39 @@ func TestQueuedCopyKeepsTheResultField(t *testing.T) {
 		t.Fatalf("queued copy: %v", err)
 	}
 }
+
+// Forwards that proved no sender domain fill only their own part of the
+// folder, and the owner gets a note that says so. A proven customer of a
+// domain the forged mail named still gets a copy.
+func TestUnprovenForwardsKeepToTheirPart(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	one, _ := r.k.Save(ctx, forward(), "probe")
+	fi, _ := os.Stat(r.k.Path(one))
+	r.k.Drop(ctx, one)
+	r.k.MaxBytes = 40 * fi.Size()
+	var notes []string
+	r.k.Notify = func(_ context.Context, kind, _, _ string) { notes = append(notes, kind) }
+	kept := 0
+	for i := 0; i < 40; i++ {
+		c := forward()
+		c.EnvFrom = fmt.Sprintf("a%d@made-up-%d.example", i, i)
+		if _, err := r.k.Save(ctx, c, fmt.Sprint("forged ", i)); err == nil {
+			kept++
+		} else if !errors.Is(err, ErrFull) {
+			t.Fatal(err)
+		}
+	}
+	if kept == 0 || int64(kept) > r.k.MaxBytes/2/fi.Size() {
+		t.Fatalf("%d unproven copies kept in a folder for 40", kept)
+	}
+	if len(notes) == 0 || notes[len(notes)-1] != "safe-unproven" {
+		t.Fatalf("notes %v", notes)
+	}
+	c := forward()
+	c.EnvFrom = "a1@made-up-1.example"
+	c.Proven = store.SafeShare{Addr: "customer@example.com", Domain: "example.com"}
+	if _, err := r.k.Save(ctx, c, "proven"); err != nil {
+		t.Fatalf("a proven customer's copy: %v", err)
+	}
+}

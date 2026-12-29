@@ -11,6 +11,7 @@ import (
 
 	"github.com/AlveeeRahman/AliasZero/internal/redact"
 	"github.com/AlveeeRahman/AliasZero/internal/safecopy"
+	"github.com/AlveeeRahman/AliasZero/internal/store"
 )
 
 // SafeCopier keeps a sealed copy of mail the relay had in hand and could
@@ -79,7 +80,7 @@ func heldSafeKey(rcpt, dedupe string) string { return "held " + strings.ToLower(
 // the copy's key (safeKey), the same for every retry of the mail. A retry
 // that ends any other way (dropped, held) keeps the copy, since nothing says
 // the mail arrived.
-func (r *Relay) keepSafe(ctx context.Context, from, rcpt string, raw []byte, key string, res Result, err error) {
+func (r *Relay) keepSafe(ctx context.Context, from, rcpt string, msg *Message, raw []byte, key string, res Result, err error) {
 	if r.cfg.Safe == nil {
 		return
 	}
@@ -105,6 +106,9 @@ func (r *Relay) keepSafe(ctx context.Context, from, rcpt string, raw []byte, key
 		Kind: sf.kind, Stage: safecopy.StageReceived, Reason: reason, Detail: failureReason(sf.cause),
 		EnvFrom: from, Rcpt: rcpt, MaybeSent: maybeDelivered(sf.cause), Raw: raw,
 	}
+	if sf.kind == FailedForward && sf.held == nil {
+		c.Proven = provenSender(msg, from)
+	}
 	id, serr := r.cfg.Safe.Save(ctx, c, key)
 	if serr != nil {
 		r.sent(ctx, eventSafeNotKept)
@@ -113,6 +117,33 @@ func (r *Relay) keepSafe(ctx context.Context, from, rcpt string, raw []byte, key
 	}
 	r.sent(ctx, eventSafeKept)
 	r.log.Info("safe copy of a mail that was not delivered", "id", id, "kind", sf.kind, "reason", reason)
+}
+
+// provenSender is a customer's mail's sender as far as the receiving edge
+// proved it, for the share of the safe copy folder its copy counts toward.
+// This is the proof the daily and hourly limits go by (senderKey,
+// fromProven): the From address when DMARC passed for its domain or a DKIM
+// signature aligned with it passed (RFC 7489 section 3.1), else the
+// envelope sender when SPF passed for its domain (RFC 7208 section 2.6.1).
+// Domain is the registrable domain, and "" when nothing proved one.
+func provenSender(msg *Message, envFrom string) store.SafeShare {
+	if msg == nil {
+		return store.SafeShare{}
+	}
+	if fromProven(msg) {
+		if a, err := mail.ParseAddress(msg.Header.Get("From")); err == nil {
+			if d := asciiDomain(domainOf(a.Address)); d != "" {
+				return store.SafeShare{Addr: a.Address, Domain: registrable(d)}
+			}
+		}
+	}
+	env := strings.Trim(strings.TrimSpace(envFrom), "<>")
+	if d := asciiDomain(domainOf(env)); d != "" && strings.Contains(env, "@") {
+		if spf, checked := edgeResult(msg, "spf", "smtp.mailfrom"); spf == "pass" && asciiDomain(domainOf(checked)) == d {
+			return store.SafeShare{Addr: env, Domain: registrable(d)}
+		}
+	}
+	return store.SafeShare{}
 }
 
 // safeDelivered removes the safe copy kept under key, after a held mail
