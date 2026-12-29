@@ -366,24 +366,22 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 	}
 	if unknown && pol == nil {
 		switch {
-		case errors.Is(daneErr, ErrResolverNotRunning) && errors.Is(err, ErrResolverNotRunning) && r.Pinned[domain] == "":
-			// This machine's own resolver is not running, which no one on
-			// the network can cause. Holding the mail would hold every
-			// reply to a domain this server never met, to people who don't
-			// run AliasZero too, so mail with nothing kept goes as before
-			// this feature. A kept policy still holds (above).
-			r.log().Warn("pipe: the validating resolver is not running, mail to a domain with nothing kept goes as before",
-				"domain", domain, "err", err)
-			return e, err
 		case daneErr != nil && r.Pinned[domain] == "":
-			// Neither the TXT record nor the DANE records can be read, so
-			// nothing shows that the domain has no internal encryption.
-			// Its mail waits. Like any lookup error this is not cached, so
-			// the next try asks again.
-			r.log().Warn("pipe: the domain's TXT and DANE records can't be checked now, mail to it waits",
+			// Neither the TXT record nor the DANE records can be read: this
+			// machine's resolver is not running, or it answers SERVFAIL or
+			// nothing for the domain. Nothing is kept for the domain and no
+			// signed record shows that it runs AliasZero, and most domains
+			// that fail this way don't, so holding the mail would hold
+			// replies to people who never run AliasZero. As MTA-STS does for
+			// a first contact (RFC 8461 section 3.3), the mail goes as
+			// before this feature. A kept policy still holds (above), and
+			// signed DANE records with an unknown TXT answer still hold
+			// (below).
+			r.log().Warn("pipe: the domain's TXT and DANE records can't be checked now and nothing is kept for it, mail goes as before",
 				"domain", domain, "txt_err", err, "dane_err", daneErr)
-			e.err, e.until = ErrDANEUnavailable, now
-			return e, nil
+			if err != nil {
+				return e, err
+			}
 		case len(danePins) > 0:
 			// The domain's signed SRV and TLSA records show it runs
 			// AliasZero, so an unknown TXT answer (a SERVFAIL, or "no

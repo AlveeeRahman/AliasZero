@@ -203,23 +203,52 @@ func TestUnknownTXTWithSignedDANEMarksKeysUnknown(t *testing.T) {
 	}
 }
 
-// When the domain's DANE records can't be checked either, nothing shows
-// that it has no internal encryption, so its mail waits.
-func TestFirstContactTXTAndSRVServfailWaits(t *testing.T) {
-	fc, _, s, out, _, _ := newFirstContact(t)
+// When the domain's DANE records can't be checked either and nothing is
+// kept for it, nothing shows that it runs AliasZero, and most domains whose
+// DNS fails this way don't. Its mail goes as before this feature, as
+// MTA-STS treats a first contact (RFC 8461 section 3.3), so replies to
+// people who never run AliasZero are not held while DNS fails.
+func TestFirstContactTXTAndSRVServfailGoesAsBefore(t *testing.T) {
+	fc, _, s, out, logs, _ := newFirstContact(t)
 	fc.set(func(fc *firstContact) {
 		fc.txt = zoneAnswer{rcode: dnsmessage.RCodeServerFailure}
 		fc.srv = zoneAnswer{rcode: dnsmessage.RCodeServerFailure}
 	})
-	if sealed, err := sendOnce(t, s, out); sealed || out.raw != nil || !errors.Is(err, ErrSealFailed) {
-		t.Fatalf("TXT and SRV SERVFAIL: sealed %v, sent %v, %v (want it to wait)", sealed, out.raw != nil, err)
+	if sealed, err := sendOnce(t, s, out); sealed || out.raw == nil || err != nil {
+		t.Fatalf("TXT and SRV SERVFAIL, nothing kept: sealed %v, sent %v, %v (want it sent as before)", sealed, out.raw != nil, err)
+	}
+	if !strings.Contains(logs.String(), "can't be checked now and nothing is kept") {
+		t.Fatalf("the log does not say why:\n%s", logs.String())
 	}
 	fc.set(func(fc *firstContact) {
 		fc.txt = zoneAnswer{ad: true, txt: []string{fc.signal}}
 		fc.srv = zoneAnswer{ad: true, srv: "line.b.example."}
 	})
+	out.raw = nil
 	if sealed, err := sendOnce(t, s, out); !sealed || err != nil {
 		t.Fatalf("right after DNS answers again: sealed %v, %v", sealed, err)
+	}
+}
+
+// A domain whose policy is kept still waits while its DNS fails.
+func TestKeptDomainWaitsWhileTXTAndSRVFail(t *testing.T) {
+	fc, r, s, out, _, _ := newFirstContact(t)
+	if sealed, err := sendOnce(t, s, out); !sealed || err != nil {
+		t.Fatalf("first send: sealed %v, %v", sealed, err)
+	}
+	fc.set(func(fc *firstContact) {
+		fc.txt = zoneAnswer{rcode: dnsmessage.RCodeServerFailure}
+		fc.srv = zoneAnswer{rcode: dnsmessage.RCodeServerFailure}
+	})
+	r.mu.Lock()
+	for k, e := range r.cache {
+		e.until = time.Time{}
+		r.cache[k] = e
+	}
+	r.mu.Unlock()
+	out.raw = nil
+	if sealed, err := sendOnce(t, s, out); out.raw != nil && !sealed {
+		t.Fatalf("kept domain with DNS failing: sent plain (%v)", err)
 	}
 }
 
