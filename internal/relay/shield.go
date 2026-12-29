@@ -146,7 +146,7 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		// lost a file waits at the sender's server, which tries again, so
 		// nothing harmful passes and nothing is lost. Mail that only lost
 		// parts of its text goes on clean, without a kept original.
-		if full, err := r.keepFull(ctx, dedupe, from, raw); err != nil {
+		if full, err := r.keepFull(ctx, dedupe, from, raw, verifiedSender(msg)); err != nil {
 			return nil, nil, nil, err
 		} else if full && (failed || len(rep.Withheld()) > 0 || len(rep.Room) > 0) {
 			r.noteKeepFull(ctx, alias, from)
@@ -164,7 +164,7 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 	if rep.Lossy() || failed || len(rep.Room) > 0 {
 		// The original is kept first. When that fails the mail waits for the
 		// next try, so nothing is ever left out for good.
-		if id, err = r.keepOriginal(ctx, alias, envFrom, from, raw, dedupe); err != nil {
+		if id, err = r.keepOriginal(ctx, alias, envFrom, from, raw, dedupe, verifiedSender(msg)); err != nil {
 			return nil, nil, nil, fmt.Errorf("keep the original: %w", err)
 		}
 		if len(rep.Room) > 0 {
@@ -192,9 +192,10 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 var keepLimit int64 = 2 << 30
 
 // keepFull reports that the kept originals take up keepLimit, or those of
-// this sender's domain their share of it, and logs it once an hour.
-func (r *Relay) keepFull(ctx context.Context, dedupe string, from *mail.Address, raw []byte) (bool, error) {
-	fits, err := r.store.KeepFits(ctx, originalID(dedupe), from.Address, int64(len(raw)), keepLimit)
+// this sender's domain, or of all senders that were not verified, their
+// share of it, and logs it once an hour.
+func (r *Relay) keepFull(ctx context.Context, dedupe string, from *mail.Address, raw []byte, verified bool) (bool, error) {
+	fits, err := r.store.KeepFits(ctx, originalID(dedupe), from.Address, verified, int64(len(raw)), keepLimit)
 	if err != nil || fits {
 		return false, err
 	}
@@ -246,12 +247,47 @@ func (r *Relay) noteKeepFull(ctx context.Context, alias, from *mail.Address) {
 	}
 }
 
+// verifiedSender reports a mail whose From domain passed DMARC with a DKIM
+// signature aligned with it, as the edge's Authentication-Results say (RFC
+// 7489 section 3.1.1, RFC 8601 section 2.7.1). Only that ties the mail to
+// its domain: anyone can write any domain in From, and SPF vouches for the
+// envelope sender. Such senders keep a part of the keep folder for
+// themselves, see store.KeepFits.
+func verifiedSender(msg *Message) bool {
+	if !dmarcPassed(msg) {
+		return false
+	}
+	from, err := mail.ParseAddress(msg.Header.Get("From"))
+	if err != nil {
+		return false
+	}
+	fd := asciiDomain(domainOf(from.Address))
+	// dmarcPassed read the edge's own header, the topmost one.
+	for _, p := range resinfos(strings.ToLower(msg.Header.Values("Authentication-Results")[0]))[1:] {
+		v, ok := strings.CutPrefix(strings.TrimSpace(p), "dkim=")
+		if f := strings.Fields(v); !ok || len(f) == 0 || f[0] != "pass" {
+			continue
+		}
+		for _, w := range strings.Fields(v)[1:] {
+			if d, ok := strings.CutPrefix(w, "header.d="); ok && aligned(asciiDomain(strings.Trim(d, `"`)), fd) {
+				return true
+			}
+			if i, ok := strings.CutPrefix(w, "header.i="); ok {
+				if _, d, ok := strings.Cut(strings.Trim(i, `"`), "@"); ok && aligned(asciiDomain(d), fd) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // originalID is the key a mail's original is kept under.
 func originalID(dedupe string) string { return dedupe + " original" }
 
-func (r *Relay) keepOriginal(ctx context.Context, alias *mail.Address, envFrom string, from *mail.Address, raw []byte, dedupe string) (string, error) {
+func (r *Relay) keepOriginal(ctx context.Context, alias *mail.Address, envFrom string, from *mail.Address, raw []byte, dedupe string, verified bool) (string, error) {
 	key := originalID(dedupe)
-	id, added, err := r.store.Quarantine(ctx, key, store.Held{Alias: alias.Address, EnvFrom: envFrom, Sender: from.Address, Raw: raw, Reason: reasonShield})
+	id, added, err := r.store.Quarantine(ctx, key, store.Held{Alias: alias.Address, EnvFrom: envFrom, Sender: from.Address, Raw: raw, Reason: reasonShield, Verified: verified})
 	if err != nil || added {
 		return id, err
 	}

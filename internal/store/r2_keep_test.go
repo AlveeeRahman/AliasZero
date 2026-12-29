@@ -15,7 +15,7 @@ func keepAll(t *testing.T, st *Store, d string, n, limit int64) int {
 	kept := 0
 	for i := 0; i < 1000; i++ {
 		id := fmt.Sprintf("<%d@%s>", i, d)
-		ok, err := st.KeepFits(ctx, id, "x@mail."+d, n, limit)
+		ok, err := st.KeepFits(ctx, id, "x@mail."+d, false, n, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,13 +48,15 @@ func TestR2KeepFolderRotation(t *testing.T) {
 			t.Errorf("k%02d kept %d bytes, over a quarter", i, int64(got)*size)
 		}
 	}
+	// Since round 3 that room is for senders whose domain vouched for them:
+	// the domains that took turns here did not (see r3_keep_test.go).
 	for i, size := range []int64{1536, 3 << 10} {
-		if ok, err := st.KeepFits(context.Background(), fmt.Sprintf("<new%d@x>", i), fmt.Sprintf("jane@new%d.example", i), size, limit); err != nil || !ok {
+		if ok, err := st.KeepFits(context.Background(), fmt.Sprintf("<new%d@x>", i), fmt.Sprintf("jane@new%d.example", i), true, size, limit); err != nil || !ok {
 			t.Errorf("a new sender's %d byte mail does not fit: %v", size, err)
 		}
 	}
 	// One of the domains that filled it, with mail kept, finds no room.
-	if ok, _ := st.KeepFits(context.Background(), "<again@k01>", "x@mail.k01.example", 2<<10, limit); ok {
+	if ok, _ := st.KeepFits(context.Background(), "<again@k01>", "x@mail.k01.example", false, 2<<10, limit); ok {
 		t.Error("a domain with mail kept used the room kept for new senders")
 	}
 }
