@@ -42,7 +42,7 @@ The server acts on a post only when all three of these hold:
 - The signature matches. The comparison takes the same time no matter how many characters match.
 - The same signature has not been seen before. A repeat gets `200 {"status": "duplicate"}` and nothing more is done.
 
-Every client has `Sign` and `VerifySignature`, so you rarely write this yourself. The Go server, the Worker and all three clients check one shared test vector, `internal/server/testdata/signature.json`, so a client that signs differently fails its tests.
+Every client has `Sign` and `VerifySignature`, so you rarely write this yourself. The Go server, the Worker and all five clients (Go, JavaScript, PHP, Python and Ruby) check one shared test vector, `internal/server/testdata/signature.json`, so a client that signs differently fails its tests.
 
 ## Answers
 

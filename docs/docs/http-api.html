@@ -697,7 +697,7 @@
 <li><p>The signature matches. The comparison takes the same time no matter how many characters match.</p></li>
 <li><p>The same signature has not been seen before. A repeat gets <code class="docutils literal notranslate"><span class="pre">200</span> <span class="pre">{&quot;status&quot;:</span> <span class="pre">&quot;duplicate&quot;}</span></code> and nothing more is done.</p></li>
 </ul>
-<p>Every client has <code class="docutils literal notranslate"><span class="pre">Sign</span></code> and <code class="docutils literal notranslate"><span class="pre">VerifySignature</span></code>, so you rarely write this yourself. The Go server, the Worker and all three clients check one shared test vector, <code class="docutils literal notranslate"><span class="pre">internal/server/testdata/signature.json</span></code>, so a client that signs differently fails its tests.</p>
+<p>Every client has <code class="docutils literal notranslate"><span class="pre">Sign</span></code> and <code class="docutils literal notranslate"><span class="pre">VerifySignature</span></code>, so you rarely write this yourself. The Go server, the Worker and all five clients (Go, JavaScript, PHP, Python and Ruby) check one shared test vector, <code class="docutils literal notranslate"><span class="pre">internal/server/testdata/signature.json</span></code>, so a client that signs differently fails its tests.</p>
 </section>
 <section id="answers">
 <h2>Answers<a class="headerlink" href="#answers" title="Link to this heading">#</a></h2>

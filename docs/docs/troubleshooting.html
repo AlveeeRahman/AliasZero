@@ -683,6 +683,10 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 <span id="an-attachment-the-relay-cant-check-or-could-not-be-read"></span><h3>“an attachment the relay can’t check” or “could not be read”<a class="headerlink" href="#an-attachment-the-relay-can-t-check-or-could-not-be-read" title="Link to this heading">#</a></h3>
 <p>AliasZero can’t rewrite Outlook’s <code class="docutils literal notranslate"><span class="pre">winmail.dat</span></code> or an opaque S/MIME message, and it never sends a part it can’t decode. These checks are skipped only when <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY</span></code> is <code class="docutils literal notranslate"><span class="pre">off</span></code>. Send the reply again without that attachment, without S/MIME signing, or as plain mail.</p>
 </section>
+<section id="has-your-private-address-in-it">
+<h3>“has your private address in it”<a class="headerlink" href="#has-your-private-address-in-it" title="Link to this heading">#</a></h3>
+<p>An attached file, or a block of encoded text such as base64 in the reply, shows your own address: in the file’s text or properties, a picture’s text fields, or the text a PDF prints. AliasZero can’t rewrite a file without breaking it, so the reply bounces. Remove the address from the file, or send the file another way.</p>
+</section>
 <section id="names-your-private-address-in-its-text">
 <h3>“names your private address in its text”<a class="headerlink" href="#names-your-private-address-in-its-text" title="Link to this heading">#</a></h3>
 <p>Your reply still contained your own address, or your name in a quote line, and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY</span></code> is <code class="docutils literal notranslate"><span class="pre">block</span></code>. Remove it from the quote or the signature and send again. With the default, <code class="docutils literal notranslate"><span class="pre">rewrite</span></code>, the server swaps it for the support address instead of bouncing.</p>
@@ -873,6 +877,7 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#does-not-cover-the-mail-s-date-and-message-id-headers">“does not cover the mail’s Date and Message-ID headers”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-mail-is-too-old-or-dated-in-the-future">“the mail is too old or dated in the future”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#an-attachment-the-relay-can-t-check-or-could-not-be-read">“an attachment the relay can’t check” or “could not be read”</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#has-your-private-address-in-it">“has your private address in it”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#names-your-private-address-in-its-text">“names your private address in its text”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#this-conversation-was-closed-in-aliaszero">“this conversation was closed in AliasZero”</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#unknown-or-expired-conversation">“unknown or expired conversation”</a></li>
