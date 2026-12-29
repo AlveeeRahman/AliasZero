@@ -13,6 +13,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -119,8 +120,12 @@ func (d *DNSSEC) ask(ctx context.Context, q []byte) ([]byte, error) {
 	}
 	var ans, servfail []byte
 	var err error
+	refused := 0
 	for _, srv := range servers {
 		ans, err = d.askOne(ctx, srv, q)
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			refused++
+		}
 		var h dnsmessage.Header
 		if err == nil {
 			if ph, herr := peekHeader(ans); herr == nil {
@@ -143,8 +148,19 @@ func (d *DNSSEC) ask(ctx context.Context, q []byte) ([]byte, error) {
 	if err != nil && servfail != nil {
 		return servfail, nil
 	}
+	if err != nil && refused == len(servers) {
+		// Every resolver refused the connection: nothing listens there. On
+		// a loopback address that is this machine's own resolver not
+		// running, which no one on the network can cause, unlike a
+		// timeout or SERVFAIL.
+		return nil, fmt.Errorf("%w: %v", ErrResolverNotRunning, err)
+	}
 	return ans, err
 }
+
+// ErrResolverNotRunning says that no listed validating resolver accepted the
+// connection at all.
+var ErrResolverNotRunning = errors.New("pipe: the validating resolver is not running")
 
 func (d *DNSSEC) askOne(ctx context.Context, server string, q []byte) ([]byte, error) {
 	timeout := d.Timeout

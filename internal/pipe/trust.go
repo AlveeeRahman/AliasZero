@@ -366,6 +366,15 @@ func (r *Resolver) resolve(ctx context.Context, domain string, old entry, had bo
 	}
 	if unknown && pol == nil {
 		switch {
+		case errors.Is(daneErr, ErrResolverNotRunning) && errors.Is(err, ErrResolverNotRunning) && r.Pinned[domain] == "":
+			// This machine's own resolver is not running, which no one on
+			// the network can cause. Holding the mail would hold every
+			// reply to a domain this server never met, to people who don't
+			// run AliasZero too, so mail with nothing kept goes as before
+			// this feature. A kept policy still holds (above).
+			r.log().Warn("pipe: the validating resolver is not running, mail to a domain with nothing kept goes as before",
+				"domain", domain, "err", err)
+			return e, err
 		case daneErr != nil && r.Pinned[domain] == "":
 			// Neither the TXT record nor the DANE records can be read, so
 			// nothing shows that the domain has no internal encryption.

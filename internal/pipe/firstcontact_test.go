@@ -284,3 +284,52 @@ func TestValidatedNegativeIsCached(t *testing.T) {
 		t.Fatalf("TXT asked %d times, want once", asked)
 	}
 }
+
+// closedUDP is a loopback address where nothing listens, as when the
+// server's own validating resolver is not running.
+func closedUDP(t *testing.T) string {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := pc.LocalAddr().String()
+	pc.Close()
+	return addr
+}
+
+// When this server's own validating resolver is not running at all, no one
+// on the network made that happen, and holding the mail would hold every
+// reply to a domain this server never met, to Gmail and Outlook users too.
+// Mail to a domain with nothing kept goes as before this feature, and the
+// log says why. A domain whose policy is kept still waits.
+func TestResolverNotRunningKeepsFirstContactMailFlowing(t *testing.T) {
+	_, r, s, out, logs, _ := newFirstContact(t)
+	r.DANE = &DNSSEC{Server: closedUDP(t), Timeout: 2 * time.Second}
+	sealed, err := sendOnce(t, s, out)
+	if sealed || err != nil || out.raw == nil {
+		t.Fatalf("resolver not running, first contact: sealed %v, sent %v, %v (want it sent as before)", sealed, out.raw != nil, err)
+	}
+	if !strings.Contains(logs.String(), "resolver is not running") {
+		t.Fatalf("the log does not say the resolver is not running:\n%s", logs.String())
+	}
+}
+
+func TestResolverNotRunningStillHoldsAKeptDomain(t *testing.T) {
+	_, r, s, out, _, _ := newFirstContact(t)
+	if sealed, err := sendOnce(t, s, out); !sealed || err != nil {
+		t.Fatalf("first send: sealed %v, %v", sealed, err)
+	}
+	r.DANE = &DNSSEC{Server: closedUDP(t), Timeout: 2 * time.Second}
+	r.mu.Lock()
+	for k, e := range r.cache {
+		e.until = time.Time{}
+		r.cache[k] = e
+	}
+	r.mu.Unlock()
+	out.raw = nil
+	sealed, err := sendOnce(t, s, out)
+	if out.raw != nil && !sealed {
+		t.Fatalf("resolver not running, kept domain: sent plain (%v)", err)
+	}
+}
