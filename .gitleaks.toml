@@ -10,7 +10,7 @@ paths = [
 ]
 
 [[allowlists]]
-description = "The example secret printed in the Standard Webhooks spec, a public test vector"
+description = "The public test secret of the Standard Webhooks reference libraries' tests"
 regexes = [
   '''MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw''',
 ]

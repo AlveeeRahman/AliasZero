@@ -95,7 +95,7 @@ Your endpoint should:
 3. Save the body as `ID.azcopy`, where the id is the `webhook-id`. A copy is never written again, so every post with the same id carries the same body, and a repeat does no harm.
 4. Answer with a 2xx code quickly. Keep the files out of the web root.
 
-Any other answer, or no answer within 30 seconds, is tried again on the Standard Webhooks schedule: after 5 seconds, 5 minutes, 30 minutes, 2 hours, 5 hours, 10 hours, 14 hours, 20 hours and 24 hours. The server looks for posts that are due once a minute, so a retry can come up to a minute later than that. After the last try the copy stays on the server and `aliaszero doctor` warns. A `410 Gone` answer stops every post to that URL, as Standard Webhooks asks: the copies stay on the server, you get a note, and `aliaszero safe repost` or a new URL turns posts on again. With `post`, a copy leaves this server only after the endpoint took it.
+Any other answer, or no answer within 30 seconds, is tried again on the Standard Webhooks schedule: after 5 seconds, 5 minutes, 30 minutes, 2 hours, 5 hours, 10 hours, 14 hours, 20 hours and 24 hours. The server looks for posts that are due from time to time, so a retry can come a little later than that. After the last try the copy stays on the server and `aliaszero doctor` warns. A `410 Gone` answer stops every post to that URL, as Standard Webhooks asks: the copies stay on the server, you get a note, and `aliaszero safe repost` or a new URL turns posts on again. With `post`, a copy leaves this server only after the endpoint took it.
 
 The URL must lead to a public address unless `ALIASZERO_SAFE_URL_PRIVATE=on`, and redirects are not followed.
 
