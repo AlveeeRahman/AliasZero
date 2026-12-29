@@ -2,6 +2,8 @@ package relay
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/mail"
 	"strings"
@@ -49,10 +51,13 @@ func (e *sendFailure) Error() string { return e.err.Error() }
 func (e *sendFailure) Unwrap() error { return e.err }
 
 // safeKey is the key of a mail's safe copy: the relay's key for the mail
-// (recipient and Message-ID) with its envelope sender and From address, so
-// another mail that reuses the Message-ID can't remove the copy.
+// (recipient and Message-ID) with its envelope sender, From address and a
+// hash of its body. Another mail that reuses the Message-ID, sender and
+// From, which anyone can write, is a different mail to the relay's
+// duplicate check and is forwarded, so it must not remove the copy. A retry
+// of the same mail has the same body, and so the same key.
 func safeKey(key, envFrom string, msg *Message) string {
-	from := ""
+	from, body := "", ""
 	if msg != nil {
 		v := msg.Header.Get("From")
 		if a, err := mail.ParseAddress(v); err == nil {
@@ -60,8 +65,10 @@ func safeKey(key, envFrom string, msg *Message) string {
 		} else {
 			from = strings.TrimSpace(v)
 		}
+		sum := sha256.Sum256(msg.Body)
+		body = hex.EncodeToString(sum[:16])
 	}
-	return key + "\x00" + strings.ToLower(strings.TrimSpace(envFrom)) + "\x00" + strings.ToLower(from)
+	return key + "\x00" + asciiLower(strings.TrimSpace(envFrom)) + "\x00" + asciiLower(from) + "\x00" + body
 }
 
 // heldSafeKey is the key of the safe copy of a held start.

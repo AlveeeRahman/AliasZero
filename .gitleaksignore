@@ -11,3 +11,9 @@ b7ed2627711d656562d4a6d4e88e7f52f71d494f:cmd/aliaszero/peer_test.go:generic-api-
 # The same made-up test body shows again in merge commit 6d52f64, which brought
 # b7ed262 into feat/v2.1. This ignores only that line in that one merge commit.
 6d52f641920e9d8d2d2df386ce7c405a631260ec:cmd/aliaszero/peer_test.go:generic-api-key:318
+
+# The Standard Webhooks specification's own published test vector (secret,
+# message id and signature), used to check the safe copy signature. It is
+# public example data, not a secret.
+1aa8bd187cee7613dbc52c5697176e85c72a4a8a:internal/safecopy/safecopy_test.go:generic-api-key:419
+1aa8bd187cee7613dbc52c5697176e85c72a4a8a:internal/safecopy/safecopy_test.go:generic-api-key:423
