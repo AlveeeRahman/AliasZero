@@ -403,10 +403,18 @@ func addSafeColumns(ctx context.Context, db queryExecer) error {
 		}
 	}
 	// An earlier build marked a copy posted away by size 0. A sealed file
-	// is never empty and nothing writes size 0 now, so this runs on every
-	// open: a run cut short after the column was added is finished later.
-	if _, err := db.ExecContext(ctx, `UPDATE safe_copies SET here = 0 WHERE size = 0 AND here = 1`); err != nil {
-		return fmt.Errorf("mark posted safe copies: %w", err)
+	// is never empty and nothing writes size 0 now, so this is checked on
+	// every open, and a run cut short after the column was added is
+	// finished later. The read comes first, so an open takes the write
+	// lock only when there is something to fix.
+	var old bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM safe_copies WHERE size = 0 AND here = 1)`).Scan(&old); err != nil {
+		return fmt.Errorf("look for posted safe copies: %w", err)
+	}
+	if old {
+		if _, err := db.ExecContext(ctx, `UPDATE safe_copies SET here = 0 WHERE size = 0 AND here = 1`); err != nil {
+			return fmt.Errorf("mark posted safe copies: %w", err)
+		}
 	}
 	return nil
 }
