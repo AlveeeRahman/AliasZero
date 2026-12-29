@@ -23,9 +23,10 @@ import (
 type ShieldMode string
 
 const (
-	// ShieldOff leaves mail as it came. It is the default, also for "".
+	// ShieldOff leaves mail as it came, apart from the addresses an answer
+	// would go to, see answerAddresses. It is the default, also for "".
 	ShieldOff ShieldMode = "off"
-	// ShieldWatch changes nothing and writes what the shield would have done
+	// ShieldWatch does the same and writes what the shield would have done
 	// in the X-AliasZero-Shield header.
 	ShieldWatch ShieldMode = "watch"
 	// ShieldOn forwards a clean copy at once and keeps the original for 30
@@ -60,7 +61,7 @@ var ErrCleanerBusy = box.ErrBusy
 type originalKey struct{}
 
 // original reports whether ctx carries a kept original the owner asked for.
-// It is forwarded as it came.
+// It is forwarded as it came, apart from the addresses an answer would go to.
 func original(ctx context.Context) bool {
 	v, _ := ctx.Value(originalKey{}).(bool)
 	return v
@@ -72,23 +73,48 @@ type shape struct {
 	row    novelty.Row
 }
 
-// shield returns the content to forward. It changes nothing when the shield
-// is off, only watches, or the mail is an original the owner released.
+// startFor says where an answer to an address in a customer's mail goes, or
+// nil when there are no reply addresses. A mail link would make the owner's
+// mail app write from the owner's own address, so it gets the start address.
+func (r *Relay) startFor(alias, replyTo *mail.Address) *shield.Start {
+	local, _, ok := strings.Cut(alias.Address, "@")
+	if !ok || r.cfg.ReplyPrefix == "" {
+		return nil
+	}
+	st := &shield.Start{Prefix: r.cfg.ReplyPrefix, Domain: r.domainOf(alias.Address), As: local, Ours: r.domains()}
+	// An invitation's Accept goes to the conversation, like Reply.
+	if replyTo != nil {
+		st.Reply = replyTo.Address
+	}
+	return st
+}
+
+// answerAddresses changes the addresses an answer would go to and nothing
+// else, for a mail the shield does not rebuild. Accept on an invitation and
+// a click on a mail link would otherwise write to the customer straight from
+// the owner's own mailbox. changed says whether there were any.
+func (r *Relay) answerAddresses(st *shield.Start, h textproto.MIMEHeader, body []byte) (_ textproto.MIMEHeader, _ []byte, changed bool) {
+	if st == nil {
+		return h, body, false
+	}
+	h, body, n, err := shield.Addresses(h, body, st)
+	if err != nil {
+		r.log.Error("addresses in a mail not changed, so an answer to an invitation in it would not go through the relay", "why", redact.Err(err))
+	}
+	return h, body, n > 0
+}
+
+// shield returns the content to forward. When the shield is off or only
+// watches, or the mail is an original the owner released, only the addresses
+// an answer would go to change.
 func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string, from, customer *mail.Address, msg *Message, h textproto.MIMEHeader, body, raw []byte, dedupe string, out *Outgoing) (textproto.MIMEHeader, []byte, *shape, error) {
 	mode := r.cfg.Shield
+	start := r.startFor(alias, out.ReplyTo)
 	if mode != ShieldOn && mode != ShieldWatch || original(ctx) {
+		h, body, _ = r.answerAddresses(start, h, body)
 		return h, body, nil, nil
 	}
-	opt := shield.Options{KeepRemoteImages: r.cfg.ShieldKeepImages}
-	// A mail link in the customer's mail would make the owner's mail app
-	// write from the owner's own address, so it goes to the start address.
-	if local, _, ok := strings.Cut(alias.Address, "@"); ok && r.cfg.ReplyPrefix != "" {
-		opt.Start = &shield.Start{Prefix: r.cfg.ReplyPrefix, Domain: r.domainOf(alias.Address), As: local, Ours: r.domains()}
-		// An invitation's Accept goes to the conversation, like Reply.
-		if out.ReplyTo != nil {
-			opt.Start.Reply = out.ReplyTo.Address
-		}
-	}
+	opt := shield.Options{KeepRemoteImages: r.cfg.ShieldKeepImages, Start: start}
 	// The scan room works from the kept original, so a mail that arrived
 	// encrypted to the relay and was opened here never goes there.
 	opt.Room = mode == ShieldOn && r.cfg.ScanRoom != "" && len(body) > 0 && len(msg.Body) > 0 && &body[0] == &msg.Body[0]
@@ -105,7 +131,12 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		// came and says so.
 		r.log.Error("mail shield is not working, mail passes unchecked", "why", redact.Err(err))
 		r.sent(ctx, eventShieldDown)
-		out.Extra = append(out.Extra, [2]string{shieldHeader, "not checked, the cleaner is not working"})
+		what := "not checked, the cleaner is not working"
+		h, body, changed := r.answerAddresses(start, h, body)
+		if changed {
+			what += ", only addresses were changed"
+		}
+		out.Extra = append(out.Extra, [2]string{shieldHeader, what})
 		return h, body, nil, nil
 	case errors.Is(err, box.ErrBusy):
 		return nil, nil, nil, err
@@ -140,7 +171,12 @@ func (r *Relay) shield(ctx context.Context, alias *mail.Address, envFrom string,
 		sh = nil
 	}
 	if mode == ShieldWatch {
-		out.Extra = append(out.Extra, [2]string{shieldHeader, "watching, nothing was changed; " + summary(rep)})
+		what := "watching, nothing was changed; "
+		h, body, changed := r.answerAddresses(start, h, body)
+		if changed {
+			what = "watching, only addresses were changed; "
+		}
+		out.Extra = append(out.Extra, [2]string{shieldHeader, what + summary(rep)})
 		return h, body, sh, nil
 	}
 

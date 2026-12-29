@@ -156,6 +156,9 @@ type cleaner struct {
 	// came counts as Changed, so the signed original passes only when the
 	// clean copy would show the reader the same thing.
 	checking int
+	// onlyAddresses has calAddresses change addresses and leave the rest of
+	// a line as it came, see Addresses.
+	onlyAddresses bool
 	// alts are the multipart/alternative parts around the current part, the
 	// innermost last, with the words of their plain text and HTML parts.
 	alts []*alt

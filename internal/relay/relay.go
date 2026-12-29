@@ -1193,7 +1193,7 @@ func (r *Relay) customerMail(ctx context.Context, alias *mail.Address, envFrom s
 	}
 	src := msg
 	var sh *shape
-	if r.cfg.PGP == nil && r.cfg.Shield != "" && r.cfg.Shield != ShieldOff {
+	if r.cfg.PGP == nil {
 		h, b, s, err := r.shield(ctx, alias, envFrom, from, customer, msg, content(msg.Header), msg.Body, raw, dedupe, &out)
 		if err != nil {
 			return "", err
@@ -2140,7 +2140,8 @@ func signatureTooOld(v *dkim.Verification, now time.Time) bool {
 // quote line or a file name becomes the support name.
 func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr, customer string) (textproto.MIMEHeader, []byte, error) {
 	if r.cfg.LeakPolicy == LeakOff {
-		return msg.Header, msg.Body, nil
+		h, b := r.customerAddresses(msg.Header, msg.Body, replyAddr, customer)
+		return h, b, nil
 	}
 	owners := r.privateAddresses()
 	s := newScrubber(append([]string{replyAddr}, owners...), alias.Address)
@@ -2154,6 +2155,7 @@ func (r *Relay) scrubLeaks(msg *Message, alias *mail.Address, replyAddr, custome
 	s.withOrganizer(replyAddr, customer)
 	// A signed reply is sent on unsigned, see unwrapSigned.
 	top, topBody, _ := unwrapSigned(msg.Header, msg.Body)
+	top, topBody = r.customerAddresses(top, topBody, replyAddr, customer)
 	body, err := s.Scrub(top, topBody)
 	if errors.Is(err, errSignedLeak) || errors.Is(err, errSignedCert) || errors.Is(err, errPGPSigned) ||
 		errors.Is(err, errUncheckable) || errors.Is(err, errFileNamesOwner) || errors.Is(err, errRightsProtected) || errors.Is(err, errUnreadable) ||

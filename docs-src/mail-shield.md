@@ -6,6 +6,8 @@ A virus scanner looks for known attacks, so it misses new ones. The shield works
 
 You get the clean mail right away. When something was left out, AliasZero keeps the original for 30 days and the mail says how to get it. Scripts, forms, trackers and invisible characters in the text of a mail are left out without a note, because mail apps do not run or show them anyway.
 
+Invitations and mail links always answer through AliasZero, whether the shield is on or off, so your answer leaves from the support address.
+
 ## What it does with each part
 
 | Part of the mail | What you get |
@@ -29,7 +31,7 @@ You get the clean mail right away. When something was left out, AliasZero keeps 
 
 ## Turn it on
 
-1. Set `ALIASZERO_SHIELD=watch` and restart AliasZero. Nothing changes in your mail. The `X-AliasZero-Shield` header of each mail says what the shield would have done.
+1. Set `ALIASZERO_SHIELD=watch` and restart AliasZero. The shield changes nothing in your mail yet. The `X-AliasZero-Shield` header of each mail says what the shield would have done.
 2. After a week, look at a few headers. Then set `ALIASZERO_SHIELD=on`.
 
 `aliaszero held` lists the kept originals, and `aliaszero release ID` sends you one as it came. If your sending service refuses that file type, as Amazon SES does with programs, the original stays kept.

@@ -84,7 +84,7 @@ These turn on `POST /events/{service}` for one sending service's webhook, so a b
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ALIASZERO_DMARC_ACTION` | `label` | What happens to customer mail whose From domain failed DMARC. `label` forwards it with `Unverified:` in front of the sender's name. `hold` keeps it on the server and sends you a note, then `aliaszero release ID` forwards it and `aliaszero drop ID` deletes it. `reject` refuses it. A missing or broken DMARC record is always labelled. |
-| `ALIASZERO_SHIELD` | `off` | The [mail shield](mail-shield.md). `watch` changes nothing and reports in a header what it would do. `on` forwards a clean copy and keeps the original for 30 days when something was left out. |
+| `ALIASZERO_SHIELD` | `off` | The [mail shield](mail-shield.md). `watch` only reports in a header what it would do. `on` forwards a clean copy and keeps the original for 30 days when something was left out. |
 | `ALIASZERO_SHIELD_IMAGES` | `block` | `block` leaves out pictures that load from the internet. `keep` leaves out only the tiny ones that track you. |
 | `ALIASZERO_SCANROOM_CMD` | empty | The full path of a program that leads to the [scan room](mail-shield.md#the-scan-room). Needs `ALIASZERO_SHIELD=on`. Only variables that start with `SCANROOM_` are passed to it. |
 | `ALIASZERO_REPLY_CC` | `off` | `on` sends your replies to the other To and Cc addresses of the customer's mail as well, when it passed DMARC. Your own addresses and the owners are left out. The forward's From names them, so you see who your reply reaches. |

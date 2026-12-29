@@ -390,14 +390,22 @@ func (c *cleaner) calAddresses(l, name string) (string, int, bool) {
 	b.WriteString(n)
 	for _, p := range params {
 		pn := strings.ToUpper(p.name)
-		if pn == "ALTREP" {
+		if pn == "ALTREP" && !c.onlyAddresses {
 			active++
 			continue
 		}
 		var vals []string
 		for _, v := range p.vals {
 			q := strings.Trim(v, `"`)
-			if pn != "CN" && strings.Contains(strings.ToUpper(q), "MAILTO") {
+			if pn == "EMAIL" && st != nil && strings.Contains(q, "@") {
+				// The address itself, without mailto (RFC 7986 section 6.2).
+				// Apple writes it beside a value that is no address.
+				n := strings.TrimPrefix(to("mailto:"+q, organizer), "mailto:")
+				if n == "" {
+					return "", active, false
+				}
+				v = strings.Replace(v, q, n, 1)
+			} else if pn != "CN" && strings.Contains(strings.ToUpper(q), "MAILTO") {
 				q = to(q, organizer || pn == "SENT-BY")
 				if q == "" {
 					return "", active, false
