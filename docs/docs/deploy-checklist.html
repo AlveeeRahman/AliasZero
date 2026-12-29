@@ -240,6 +240,13 @@
 
 
 <li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="safe-copy.html">
+    Safe copy
+  </a>
+</li>
+
+
+<li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="security.html">
     Security
   </a>
@@ -456,6 +463,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="safe-copy.html">
+    Safe copy
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="security.html">
     Security
   </a>
@@ -550,6 +564,7 @@
 <li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-shield.html">Mail shield</a></li>
+<li class="toctree-l1"><a class="reference internal" href="safe-copy.html">Safe copy</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
@@ -697,7 +712,7 @@ handle @aliaszero {
 <p>Safe default: <code class="docutils literal notranslate"><span class="pre">ALIASES</span></code> set to your support addresses, and <code class="docutils literal notranslate"><span class="pre">ALIASZERO_FALLBACK</span></code> set to <code class="docutils literal notranslate"><span class="pre">retry</span></code>.</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">ALIASES</span></code>: with it set, only mail to those addresses can ever skip the relay and go to <code class="docutils literal notranslate"><span class="pre">FALLBACK_TO</span></code>. Leave it empty only if no catch-all rule sends other addresses to the Worker. For example, <code class="docutils literal notranslate"><span class="pre">ALIASES</span> <span class="pre">=</span> <span class="pre">&quot;support&#64;example.com&quot;</span></code>.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_FALLBACK</span></code>: <code class="docutils literal notranslate"><span class="pre">retry</span></code> is the default, and the old value <code class="docutils literal notranslate"><span class="pre">forward</span></code> now means the same. It tells the sender’s server to try again later when the relay is down or busy, so the mail arrives late through the relay, not raw in your inbox. <code class="docutils literal notranslate"><span class="pre">off</span></code> refuses the mail with a permanent error. <code class="docutils literal notranslate"><span class="pre">forward-unsafe</span></code> sends a raw copy to your private inbox with an <code class="docutils literal notranslate"><span class="pre">X-AliasZero-Fallback</span></code> header. Don’t reply to such a copy, because the reply would come from your private address.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_FALLBACK</span></code>: <code class="docutils literal notranslate"><span class="pre">retry</span></code> is the default, and the old value <code class="docutils literal notranslate"><span class="pre">forward</span></code> now means the same. It tells the sender’s server to try again later when the relay is down or busy, so the mail arrives late through the relay, not raw in your inbox. <code class="docutils literal notranslate"><span class="pre">off</span></code> refuses the mail with a permanent error, so a mail sent while the server is down, restarting or busy bounces back to its sender instead of waiting. <code class="docutils literal notranslate"><span class="pre">forward-unsafe</span></code> sends a raw copy to your private inbox with an <code class="docutils literal notranslate"><span class="pre">X-AliasZero-Fallback</span></code> header. Don’t reply to such a copy, because the reply would come from your private address.</p></li>
 </ul>
 <p>Owner replies are never forwarded in any mode. Only the relay’s own refusals, 413 and 422, bounce for good. Any other answer is handled by this setting. That covers any other 4xx, which could come from Caddy or a proxy, a 5xx, and no answer within <code class="docutils literal notranslate"><span class="pre">ALIASZERO_TIMEOUT_MS</span></code> (90 seconds by default).</p>
 <p>Set both under the Worker’s Settings, Variables and Secrets. Or set them in <code class="docutils literal notranslate"><span class="pre">wrangler.toml</span></code> and run <code class="docutils literal notranslate"><span class="pre">npx</span> <span class="pre">wrangler&#64;4.171.0</span> <span class="pre">deploy</span></code>.</p>

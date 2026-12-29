@@ -240,6 +240,13 @@
 
 
 <li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="safe-copy.html">
+    Safe copy
+  </a>
+</li>
+
+
+<li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="security.html">
     Security
   </a>
@@ -456,6 +463,13 @@
 
 
 <li class="nav-item ">
+  <a class="nav-link nav-internal" href="safe-copy.html">
+    Safe copy
+  </a>
+</li>
+
+
+<li class="nav-item ">
   <a class="nav-link nav-internal" href="security.html">
     Security
   </a>
@@ -550,6 +564,7 @@
 <li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-shield.html">Mail shield</a></li>
+<li class="toctree-l1"><a class="reference internal" href="safe-copy.html">Safe copy</a></li>
 <li class="toctree-l1"><a class="reference internal" href="security.html">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
@@ -627,7 +642,7 @@
 <li><p>Proxy the web record. The DNS record for the host that serves <code class="docutils literal notranslate"><span class="pre">/aliaszero/inbound</span></code> should be proxied (the orange cloud), so the Worker reaches it through Cloudflare. MX records are never proxied.</p></li>
 <li><p>Let only Cloudflare in. Allow only Cloudflare’s addresses at the host, or run a Cloudflare Tunnel and open no port at all. The Caddy block in step 3 does the first. Cloudflare lists its addresses at <a class="reference external" href="https://www.cloudflare.com/ips-v4/">https://www.cloudflare.com/ips-v4/</a> and <a class="reference external" href="https://www.cloudflare.com/ips-v6/">https://www.cloudflare.com/ips-v6/</a>. The lists change, so read them each time you deploy.</p></li>
 <li><p>Set SSL/TLS to Full (strict). Then Cloudflare talks to your host only over a certificate that is valid for the hostname. Flexible would send the signed post in plain HTTP.</p></li>
-<li><p>Forwarded IP headers don’t matter. AliasZero never reads <code class="docutils literal notranslate"><span class="pre">X-Forwarded-For</span></code> or <code class="docutils literal notranslate"><span class="pre">CF-Connecting-IP</span></code>. It trusts only the signature on each post, so a fake IP header changes nothing.</p></li>
+<li><p>Forwarded IP headers can’t get mail in. AliasZero trusts only the signature on each post, so a fake IP header changes nothing about what is delivered. It reads <code class="docutils literal notranslate"><span class="pre">X-Forwarded-For</span></code> only from the proxies you list in <code class="docutils literal notranslate"><span class="pre">ALIASZERO_TRUSTED_PROXIES</span></code>, and only to tell clients apart for its limits per client. It never reads <code class="docutils literal notranslate"><span class="pre">CF-Connecting-IP</span></code>.</p></li>
 <li><p>Mail on the same domain. Email Routing needs Cloudflare’s MX records. If another provider already receives mail for the domain, only one set of MX records can win. Use Email Routing for the domain, or put AliasZero on a subdomain with its own MX records.</p></li>
 </ul>
 </section>
@@ -752,7 +767,13 @@ handle @aliaszero {
 }
 </pre></div>
 </div>
-<p>It passes on only <code class="docutils literal notranslate"><span class="pre">/aliaszero/inbound</span></code>, and only from Cloudflare. The health check stays on localhost. Then check and reload Caddy:</p>
+<p>It passes on only <code class="docutils literal notranslate"><span class="pre">/aliaszero/inbound</span></code>, and only from Cloudflare. The health check stays on localhost.</p>
+<p>Caddy reaches AliasZero from 127.0.0.1, so every request looks as if it came from this host. Tell AliasZero that Caddy is a proxy it can trust, so its limits per client see each client’s own address from Caddy’s <code class="docutils literal notranslate"><span class="pre">X-Forwarded-For</span></code>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">echo</span><span class="w"> </span><span class="s1">'ALIASZERO_TRUSTED_PROXIES=127.0.0.1'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sudo<span class="w"> </span>tee<span class="w"> </span>-a<span class="w"> </span>/etc/aliaszero/env
+sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aliaszero
+</pre></div>
+</div>
+<p>Then check and reload Caddy:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>caddy<span class="w"> </span>validate<span class="w"> </span>--config<span class="w"> </span>/etc/caddy/Caddyfile<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>systemctl<span class="w"> </span>reload<span class="w"> </span>caddy
 </pre></div>
 </div>

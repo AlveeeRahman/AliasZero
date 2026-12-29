@@ -56,7 +56,7 @@
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
     <link rel="next" title="Encryption" href="encryption.html" />
-    <link rel="prev" title="Mail shield" href="mail-shield.html" />
+    <link rel="prev" title="Safe copy" href="safe-copy.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
@@ -237,6 +237,13 @@
 <li class=" ">
   <a class="nav-link dropdown-item nav-internal" href="mail-shield.html">
     Mail shield
+  </a>
+</li>
+
+
+<li class=" ">
+  <a class="nav-link dropdown-item nav-internal" href="safe-copy.html">
+    Safe copy
   </a>
 </li>
 
@@ -457,6 +464,13 @@
 </li>
 
 
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="safe-copy.html">
+    Safe copy
+  </a>
+</li>
+
+
 <li class="nav-item current active">
   <a class="nav-link nav-internal" href="#" aria-current="page">
     Security
@@ -552,6 +566,7 @@
 <li class="toctree-l1"><a class="reference internal" href="http-api.html">HTTP API</a></li>
 <li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-shield.html">Mail shield</a></li>
+<li class="toctree-l1"><a class="reference internal" href="safe-copy.html">Safe copy</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Security</a></li>
 <li class="toctree-l1"><a class="reference internal" href="encryption.html">Encryption</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mail-hosting.html">Mail hosting with Stalwart</a></li>
@@ -971,7 +986,7 @@
 <td><p>Blocks, and the bounce says which</p></td>
 <td><p>On unless <code class="docutils literal notranslate"><span class="pre">ALIASZERO_LEAK_POLICY=off</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>Per-customer (by From address) and per-sender-domain hourly limits (keyed on the domain DMARC or SPF proved, and on the sending network, lower, for mail that proved neither) and the daily send cap, with its own smaller part for mail that proved no domain</p></td>
+<tr class="row-odd"><td><p>Per-customer (by From address) and per-sender-domain hourly limits (keyed on the domain DMARC or SPF proved, and on the sending network, lower, for mail that proved neither) and the daily send cap, with its own smaller part for mail that proved no domain, a part for each sender domain (subdomains counted with their domain), and room kept for open conversations</p></td>
 <td><p>Asks the sender to try again later</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">ALIASZERO_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DOMAIN_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DMARC_FAIL_RATE_PER_HOUR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALIASZERO_DAILY_SEND_LIMIT</span></code></p></td>
 </tr>
@@ -1012,12 +1027,12 @@
                   
 <div class="prev-next-area">
     <a class="left-prev"
-       href="mail-shield.html"
+       href="safe-copy.html"
        title="previous page">
       <i class="fa-solid fa-angle-left"></i>
       <div class="prev-next-info">
         <p class="prev-next-subtitle">previous</p>
-        <p class="prev-next-title">Mail shield</p>
+        <p class="prev-next-title">Safe copy</p>
       </div>
     </a>
     <a class="right-next"
