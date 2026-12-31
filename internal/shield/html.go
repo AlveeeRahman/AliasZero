@@ -51,6 +51,9 @@ type page struct {
 	c    *cleaner
 	b    strings.Builder
 	name string // what the notes call this page
+	// shown says the copy has words or a picture, and lost that words were
+	// left out because nobody could see them.
+	shown, lost bool
 }
 
 func (c *cleaner) html(s, name string) string {
@@ -69,6 +72,11 @@ func (c *cleaner) html(s, name string) string {
 	}
 	p.kids(doc, l, 0)
 	p.b.WriteString("</body></html>")
+	if p.lost && !p.shown {
+		// An empty mail with no word about it would look like the sender's
+		// doing. The note has the original kept.
+		c.rep.note(Cleaned, name, "all of its words were hidden from view, so they were left out")
+	}
 	return p.b.String()
 }
 
@@ -111,9 +119,12 @@ func (p *page) node(n *html.Node, l look, depth int) {
 			p.c.rep.Hidden++
 			plain, _, tags := visible(n.Data)
 			p.c.orders(plain + " " + tags)
+			p.lost = true
 			return
 		}
-		p.b.WriteString(html.EscapeString(p.c.text(n.Data)))
+		t := p.c.text(n.Data)
+		p.shown = p.shown || strings.TrimSpace(t) != ""
+		p.b.WriteString(html.EscapeString(t))
 		return
 	case html.ElementNode:
 	case html.CommentNode:
@@ -144,13 +155,20 @@ func (p *page) node(n *html.Node, l look, depth int) {
 		p.c.rep.Sheets++
 	}
 	st := parseStyle(attr(n, "style"))
-	if hidden(n, st, l) {
-		if words := strings.TrimSpace(textOf(n, 4000)); words != "" {
+	if out := hidden(n, st, l); out || pale(n, st, l) {
+		words := strings.TrimSpace(textOf(n, 4000))
+		plain, _, tags := visible(words)
+		if words != "" {
 			p.c.rep.Hidden++
-			plain, _, tags := visible(words)
 			p.c.orders(plain + " " + tags)
 		}
-		return
+		if out || orderRe.MatchString(strings.Join(strings.Fields(plain+" "+tags), " ")) {
+			p.lost = p.lost || words != ""
+			return
+		}
+		// Pale words may be all the sender wrote, so the copy shows them in
+		// a colour people can read. Words in plain sight hide nothing.
+		p.c.rep.Changed++
 	}
 	written := depth <= maxHTMLDepth && kept[n.DataAtom]
 	around := l
@@ -175,6 +193,11 @@ func (p *page) node(n *html.Node, l look, depth int) {
 			l.ink = "#ffffff"
 		}
 		st["color"] = l.ink
+		if strings.Contains(st["background-color"]+" "+st["background"], "currentcolor") {
+			// It would follow the new text colour.
+			delete(st, "background")
+			st["background-color"] = l.out
+		}
 	}
 	if !written {
 		if n.DataAtom == atom.Button || n.DataAtom == atom.Label || n.DataAtom == atom.Form {
@@ -184,7 +207,9 @@ func (p *page) node(n *html.Node, l look, depth int) {
 		return
 	}
 	if n.DataAtom == atom.Img {
+		before := p.b.Len()
 		p.img(n, st)
+		p.shown = p.shown || p.b.Len() > before
 		return
 	}
 	tag := n.DataAtom.String()

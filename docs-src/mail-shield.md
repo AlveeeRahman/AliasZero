@@ -4,7 +4,7 @@ The mail shield protects you from harmful mail, including attacks nobody has see
 
 A virus scanner looks for known attacks, so it misses new ones. The shield works the other way round. It takes every mail apart and writes a new one from the harmless parts only. Whatever is not on its list of harmless parts stays behind, known or not.
 
-You get the clean mail right away. When something was left out, AliasZero keeps the original for 30 days and the mail says how to get it. Scripts, forms, trackers and invisible characters in the text of a mail are left out without a note, because mail apps do not run or show them anyway.
+You get the clean mail right away. When something was left out, AliasZero keeps the original for 30 days and the mail says how to get it. Scripts, forms, trackers and invisible characters in the text of a mail are left out without a note, because mail apps do not run or show them anyway. When all the words of a mail were hidden, the mail says so and the original is kept.
 
 Invitations and mail links always answer through AliasZero, whether the shield is on or off, so your answer leaves from the support address.
 
@@ -12,7 +12,7 @@ Invitations and mail links always answer through AliasZero, whether the shield i
 
 | Part of the mail | What you get |
 | --- | --- |
-| The text and the Subject | The same text without scripts, forms, hidden words and invisible characters. Words too small, too faint or too see-through to read, or drawn as symbols by a symbol font, count as hidden. Orders to an AI in comments, titles and other places nobody sees are found too. A link whose text names another site shows where it goes, also when the text uses look-alike letters. A mail link writes to the sender's start address, so your answer leaves from the support address. Text in a colour too close to its background counts as hidden, in whatever way the colour is written. |
+| The text and the Subject | The same text without scripts, forms, hidden words and invisible characters. Words too small or too see-through to read, or drawn as symbols by a symbol font, count as hidden. Orders to an AI in comments, titles and other places nobody sees are found too. A link whose text names another site shows where it goes, also when the text uses look-alike letters. A mail link writes to the sender's start address, so your answer leaves from the support address. Text in a colour too close to its background, in whatever way the colour is written, is shown in a readable colour, because people who write in a dark mail app send light text without knowing it. When such text gives orders to an AI, it is left out and you get a note. |
 | Pictures from the internet | Left out, because they tell the sender that you opened the mail. `ALIASZERO_SHIELD_IMAGES=keep` keeps all but the tiny ones. |
 | PNG, JPEG and GIF files | The same picture, drawn again from its pixels. |
 | WEBP, BMP and TIFF files | The same picture, drawn again from its pixels as a PNG. A TIFF with several pages is treated like a document. |
