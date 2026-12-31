@@ -37,7 +37,7 @@ AliasZero gives you both halves for free, as open source you run yourself. Mail 
 
 It is a small Go server and a Cloudflare Email Worker. The server runs on any Linux host with systemd. It sends mail through an SMTP relay such as Resend or Amazon SES, or straight to the receiving servers on port 25 with its own DKIM signature. There is no account with us, no dashboard and no hosted service. Your mail stays between you, Cloudflare, your server and the sending service you pick. The licence is MIT.
 
-This page covers version 2.2.3. The [docs site](https://alveeerahman.github.io/AliasZero/docs/) goes deeper on every part.
+This page covers version 2.2.4. The [docs site](https://alveeerahman.github.io/AliasZero/docs/) goes deeper on every part.
 
 <details>
 <summary><b>Stats for nerds</b> (how a reply is trusted)</summary>
@@ -357,7 +357,7 @@ Fetch the release you want, check it out, then run the installer pinned to that 
 ```
 cd AliasZero
 git fetch --force --tags origin
-git checkout --detach v2.2.3
+git checkout --detach v2.2.4
 sudo ALIASZERO_COMMIT="$(git rev-parse HEAD)" ./deploy/install.sh
 sudo aliaszero doctor
 ```
@@ -693,9 +693,13 @@ Nothing from us. Cloudflare Email Routing and Email Workers have free plans. Dir
 
 ## What changed in version 2
 
+### 2.2.4
+
+The stable release. It fixes one fault in the mail shield. A reply written in light text, as a dark mail app sends it, could arrive empty. Its words now arrive in a readable colour. If you use the mail shield, update.
+
 ### 2.2.3
 
-The stable release. Coming from 2.1.1, the stable release before it, you get:
+Coming from 2.1.1, the stable release before it, you get:
 
 - The optional [mail shield](docs-src/mail-shield.md), with a scan room on a second machine for documents it can't make safe.
 - Kept originals back by answering the note about them.

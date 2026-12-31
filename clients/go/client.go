@@ -17,7 +17,7 @@ import (
 )
 
 // Version is the client version sent in the User-Agent header.
-const Version = "2.2.3"
+const Version = "2.2.4"
 
 // Error is returned for every failure the relay or the network reports. Use
 // errors.Is with the Err* values to tell the kinds apart.

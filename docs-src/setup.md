@@ -72,7 +72,7 @@ To build one exact commit, run the installer with `ALIASZERO_COMMIT=<full 40-cha
 ### What the installer does
 
 1. It checks that it runs as root, with systemd, Go and git, from a checkout with no local changes. It also looks for Go in `/usr/local/go/bin`, because `sudo` drops that folder from the path.
-2. It prints the commit it builds and a version taken from the nearest `v` tag before that commit. A build after that tag gets a longer name. For example, 12 commits after `v2.2.3` the version reads like `2.2.3-12-gabc1234`, where the last part is the start of the commit id.
+2. It prints the commit it builds and a version taken from the nearest `v` tag before that commit. A build after that tag gets a longer name. For example, 12 commits after `v2.2.4` the version reads like `2.2.4-12-gabc1234`, where the last part is the start of the commit id.
 3. It builds `/usr/local/bin/aliaszero` and creates the `aliaszero` user.
 4. On the first run, it writes `/etc/aliaszero/env` with a new secret. With `--send direct` it also makes the DKIM key. The settings file is owned by `root:aliaszero` with mode `0640`. On later runs it says "keeping /etc/aliaszero/env" and changes nothing in it.
 5. It runs `aliaszero check`. A settings problem stops the install here.
@@ -435,7 +435,7 @@ The installer keeps `/etc/aliaszero/env` and the database, and installs the new 
 ```bash
 cd AliasZero
 git fetch --force --tags origin
-git checkout --detach v2.2.3
+git checkout --detach v2.2.4
 sudo ALIASZERO_COMMIT="$(git rev-parse HEAD)" ./deploy/install.sh
 sudo aliaszero doctor
 ```
