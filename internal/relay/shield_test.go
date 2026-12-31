@@ -108,6 +108,25 @@ func TestShieldForwardsAtOnceAndKeepsTheOriginal(t *testing.T) {
 	}
 }
 
+// A customer who writes light text on a white page, as a dark mail app
+// makes it, is read like anyone else. A mail whose words were all hidden
+// arrives with a note, and its original is kept.
+func TestShieldNeverForwardsAnEmptyMailInSilence(t *testing.T) {
+	f := newFixture(t)
+	f.relay.cfg.Shield, f.relay.cfg.Clean = ShieldOn, inProcess
+	f.take(t, withFile("p1", `<span style="color:#ffffff">Yes, it works over the internet.</span>`, "notes.txt", "one"))
+	if got := strings.ReplaceAll(f.last(), "=\r\n", ""); !strings.Contains(got, "Yes, it works over the internet.") || strings.Contains(got, "[AliasZero]") {
+		t.Fatal(got)
+	}
+	f.take(t, withFile("p2", `<span style="display:none">Yes, it works over the internet.</span>`, "notes.txt", "one"))
+	if got := strings.ReplaceAll(f.last(), "=\r\n", ""); strings.Contains(got, "over the internet") || !strings.Contains(got, "The original is kept for 30 days") {
+		t.Fatal(got)
+	}
+	if l, err := f.relay.store.ListQuarantine(context.Background()); err != nil || len(l) != 1 {
+		t.Fatalf("%+v %v", l, err)
+	}
+}
+
 // Ordinary mail gets no note, no copy and keeps its text.
 func TestShieldLeavesOrdinaryMailQuiet(t *testing.T) {
 	f := newFixture(t)

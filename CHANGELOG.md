@@ -2,6 +2,11 @@
 
 Changes that matter to someone running AliasZero. Every release is built from `main` and listed on the [releases page](https://github.com/AlveeeRahman/AliasZero/releases).
 
+## Unreleased
+
+- The [mail shield](docs-src/mail-shield.md) no longer leaves out words whose colour is too close to the background. Someone who writes in a dark mail app sends light text without knowing it, and that reply could arrive empty. The words now arrive in a readable colour. Orders to an AI in such text are still left out, with a note.
+- When all the words of a mail were hidden, the mail now says so and the original is kept for 30 days. Before, it arrived empty without a note.
+
 ## 2.2.3 (2026-12-28)
 
 2.2.3 is the stable release. The stable release before it is 2.1.1, and this list compares the two. Every new feature is off until you turn it on.

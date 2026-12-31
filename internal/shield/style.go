@@ -673,8 +673,9 @@ func fontAttr(v string, parent float64) (float64, bool) {
 	return []float64{10, 10, 13, 16, 18, 24, 32, 48}[min(max(n, 1), 7)], true
 }
 
-// hidden reports whether the reader could not have seen n. Hidden text is
-// used to feed filters and AI assistants words the reader never sees.
+// hidden reports whether the reader could not have seen n, whatever its
+// colour. Hidden text is used to feed filters and AI assistants words the
+// reader never sees. Text that only blends in is for pale to find.
 func hidden(n *html.Node, st style, l look) bool {
 	for _, a := range n.Attr {
 		if a.Key == "hidden" {
@@ -721,7 +722,6 @@ func hidden(n *html.Node, st style, l look) bool {
 	if v := st["clip"] + st["clip-path"]; strings.Contains(v, "rect(0") && !strings.Contains(v, "auto") || strings.HasPrefix(v, "inset(50%") || strings.HasPrefix(v, "inset(100%") || strings.HasPrefix(v, "circle(0") {
 		return true
 	}
-	// Text in the colour of its background, when both are known for sure.
 	if !directText(n) {
 		return false
 	}
@@ -730,6 +730,20 @@ func hidden(n *html.Node, st style, l look) bool {
 	if own.symbols && letters(n) >= 4 {
 		return true
 	}
+	// See-through text is hidden on purpose: nobody writes in it.
+	f, ok := rgb(own.fg)
+	return ok && f[3]*(1-own.fade) < 0.1
+}
+
+// pale reports text in the colour of its background, when both are known
+// for sure. An attacker writes it to hide words. An honest sender does too,
+// without knowing it: text copied from a dark page or typed in a dark mail
+// app stays white, on a page the reader sees as white.
+func pale(n *html.Node, st style, l look) bool {
+	if !directText(n) {
+		return false
+	}
+	own := l.with(n, st)
 	yes, ok := faint(own.fg, own.bg, own.fade)
 	return ok && yes
 }
