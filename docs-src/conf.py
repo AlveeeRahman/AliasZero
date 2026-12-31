@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 project = "AliasZero"
 author = "Mr Pirate"
 copyright = f"{datetime.now(timezone.utc).year} Mr Pirate, MIT licence"
-release = "2.2.3"
+release = "2.2.4"
 
 REPO = "https://github.com/AlveeeRahman/AliasZero"
 

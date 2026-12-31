@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=53448620"></script>
+    <script src="_static/documentation_options.js?v=b65ab1bd"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -725,7 +725,7 @@ sudo<span class="w"> </span>./deploy/install.sh<span class="w"> </span>--domain<
 <h3>What the installer does<a class="headerlink" href="#what-the-installer-does" title="Link to this heading">#</a></h3>
 <ol class="arabic simple">
 <li><p>It checks that it runs as root, with systemd, Go and git, from a checkout with no local changes. It also looks for Go in <code class="docutils literal notranslate"><span class="pre">/usr/local/go/bin</span></code>, because <code class="docutils literal notranslate"><span class="pre">sudo</span></code> drops that folder from the path.</p></li>
-<li><p>It prints the commit it builds and a version taken from the nearest <code class="docutils literal notranslate"><span class="pre">v</span></code> tag before that commit. A build after that tag gets a longer name. For example, 12 commits after <code class="docutils literal notranslate"><span class="pre">v2.2.3</span></code> the version reads like <code class="docutils literal notranslate"><span class="pre">2.2.3-12-gabc1234</span></code>, where the last part is the start of the commit id.</p></li>
+<li><p>It prints the commit it builds and a version taken from the nearest <code class="docutils literal notranslate"><span class="pre">v</span></code> tag before that commit. A build after that tag gets a longer name. For example, 12 commits after <code class="docutils literal notranslate"><span class="pre">v2.2.4</span></code> the version reads like <code class="docutils literal notranslate"><span class="pre">2.2.4-12-gabc1234</span></code>, where the last part is the start of the commit id.</p></li>
 <li><p>It builds <code class="docutils literal notranslate"><span class="pre">/usr/local/bin/aliaszero</span></code> and creates the <code class="docutils literal notranslate"><span class="pre">aliaszero</span></code> user.</p></li>
 <li><p>On the first run, it writes <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> with a new secret. With <code class="docutils literal notranslate"><span class="pre">--send</span> <span class="pre">direct</span></code> it also makes the DKIM key. The settings file is owned by <code class="docutils literal notranslate"><span class="pre">root:aliaszero</span></code> with mode <code class="docutils literal notranslate"><span class="pre">0640</span></code>. On later runs it says “keeping /etc/aliaszero/env” and changes nothing in it.</p></li>
 <li><p>It runs <code class="docutils literal notranslate"><span class="pre">aliaszero</span> <span class="pre">check</span></code>. A settings problem stops the install here.</p></li>
@@ -1073,7 +1073,7 @@ sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
 <p>The installer keeps <code class="docutils literal notranslate"><span class="pre">/etc/aliaszero/env</span></code> and the database, and installs the new program and service file. Fetch the release you want, check it out, then run the installer pinned to that commit:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>AliasZero
 git<span class="w"> </span>fetch<span class="w"> </span>--force<span class="w"> </span>--tags<span class="w"> </span>origin
-git<span class="w"> </span>checkout<span class="w"> </span>--detach<span class="w"> </span>v2.2.3
+git<span class="w"> </span>checkout<span class="w"> </span>--detach<span class="w"> </span>v2.2.4
 sudo<span class="w"> </span><span class="nv">ALIASZERO_COMMIT</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>git<span class="w"> </span>rev-parse<span class="w"> </span>HEAD<span class="k">)</span><span class="s2">"</span><span class="w"> </span>./deploy/install.sh
 sudo<span class="w"> </span>aliaszero<span class="w"> </span>doctor
 </pre></div>

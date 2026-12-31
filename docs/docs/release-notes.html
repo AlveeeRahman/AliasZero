@@ -40,7 +40,7 @@
   <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
 <link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
 
-    <script src="_static/documentation_options.js?v=53448620"></script>
+    <script src="_static/documentation_options.js?v=b65ab1bd"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
@@ -630,16 +630,17 @@
   <section class="tex2jax_ignore mathjax_ignore" id="release-notes">
 <h1>Release notes<a class="headerlink" href="#release-notes" title="Link to this heading">#</a></h1>
 <p>The tagged releases are on the <a class="reference external" href="https://github.com/AlveeeRahman/AliasZero/releases">releases page</a>.</p>
-<section id="unreleased">
-<h2>Unreleased<a class="headerlink" href="#unreleased" title="Link to this heading">#</a></h2>
+<section id="id1">
+<span id="224"></span><h2>2.2.4<a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
+<p>2.2.4 is the stable release. It fixes one fault in the mail shield. If you use the mail shield, update. You change no settings.</p>
 <ul class="simple">
 <li><p>The <a class="reference internal" href="mail-shield.html"><span class="std std-doc">mail shield</span></a> no longer leaves out words whose colour is too close to the background. Someone who writes in a dark mail app sends light text without knowing it, and that reply could arrive empty. The words now arrive in a readable colour. Orders to an AI in such text are still left out, with a note.</p></li>
 <li><p>When all the words of a mail were hidden, the mail now says so and the original is kept for 30 days. Before, it arrived empty without a note.</p></li>
 </ul>
 </section>
-<section id="id1">
-<span id="223"></span><h2>2.2.3<a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
-<p>2.2.3 is the stable release. The stable release before it is 2.1.1, and this list compares the two. Every new feature is off until you turn it on.</p>
+<section id="id2">
+<span id="223"></span><h2>2.2.3<a class="headerlink" href="#id2" title="Link to this heading">#</a></h2>
+<p>The stable release before 2.2.3 is 2.1.1, and this list compares the two. Every new feature is off until you turn it on.</p>
 <p>New features:</p>
 <ul class="simple">
 <li><p>The <a class="reference internal" href="mail-shield.html"><span class="std std-doc">mail shield</span></a> forwards a new copy of each customer mail, made from its harmless parts only. An optional scan room on a second machine handles documents that can’t be made safe on the AliasZero server.</p></li>
@@ -667,8 +668,8 @@
 <li><p>Run <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">aliaszero</span> <span class="pre">doctor</span></code> and send one test mail each way.</p></li>
 </ol>
 </section>
-<section id="id2">
-<span id="21"></span><h2>2.1<a class="headerlink" href="#id2" title="Link to this heading">#</a></h2>
+<section id="id3">
+<span id="21"></span><h2>2.1<a class="headerlink" href="#id3" title="Link to this heading">#</a></h2>
 <ul class="simple">
 <li><p>Line and internal encryption are on by default between AliasZero servers. Mail to everyone else goes out the normal way.</p></li>
 <li><p>Internal encryption and the Line handshake use ML-DSA-65 signatures beside Ed25519.</p></li>
@@ -677,8 +678,8 @@
 <li><p>The JavaScript client is on npm as <code class="docutils literal notranslate"><span class="pre">&#64;aliaszero/client</span></code>.</p></li>
 </ul>
 </section>
-<section id="id3">
-<span id="20"></span><h2>2.0<a class="headerlink" href="#id3" title="Link to this heading">#</a></h2>
+<section id="id4">
+<span id="20"></span><h2>2.0<a class="headerlink" href="#id4" title="Link to this heading">#</a></h2>
 <ul class="simple">
 <li><p>As many support addresses as you need, each with its own mailbox if you like, and more than one domain on one install.</p></li>
 <li><p>Subject start: write first from a support address by putting the person’s address at the front of the Subject.</p></li>
@@ -730,10 +731,10 @@
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="pst-show_toc_level nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#unreleased">Unreleased</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">2.2.3</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id2">2.1</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id3">2.0</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">2.2.4</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id2">2.2.3</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id3">2.1</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#id4">2.0</a></li>
 </ul>
   </nav></div>
 
